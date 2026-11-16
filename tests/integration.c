@@ -187,8 +187,10 @@ static void test_exit_node(const fake_daemon *fake)
     CHECK_STR(after.exit_node_id, "nBackup4CNTRL");
     ts_prefs_clear(&after);
     CHECK(fetch_status(fake, &s));
-    CHECK(ts_status_exit_node(&s) != NULL &&
-          strcmp(ts_status_exit_node(&s)->id, "nBackup4CNTRL") == 0);
+    CHECK(ts_status_find_peer(&s, "nBackup4CNTRL") != NULL &&
+          ts_status_find_peer(&s, "nBackup4CNTRL")->exit_node);
+    CHECK(ts_status_find_peer(&s, "nExit3CNTRL") != NULL &&
+          !ts_status_find_peer(&s, "nExit3CNTRL")->exit_node);
     ts_status_clear(&s);
 
     CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), &after));
@@ -196,7 +198,8 @@ static void test_exit_node(const fake_daemon *fake)
     CHECK_STR(after.exit_node_ip, "");
     ts_prefs_clear(&after);
     CHECK(fetch_status(fake, &s));
-    CHECK(ts_status_exit_node(&s) == NULL);
+    for (size_t i = 0; i < s.n_peers; i++)
+        CHECK(!s.peers[i].exit_node);
     ts_status_clear(&s);
 }
 

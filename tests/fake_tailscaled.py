@@ -83,6 +83,7 @@ class Daemon:
         self.deny_writes = bool(options.get("deny_writes", False))
         self.chunked = bool(options.get("chunked", False))
         self.broken_status = bool(options.get("broken_status", False))
+        self.broken_prefs = bool(options.get("broken_prefs", False))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -196,6 +197,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, d.status, chunked=d.chunked)
         elif method == "GET" and path == "/localapi/v0/prefs":
+            if d.broken_prefs:
+                self.send_json(500, {"error": "prefs unavailable"})
+                return
             self.send_json(200, d.prefs)
         elif method == "PATCH" and path == "/localapi/v0/prefs":
             if d.deny_writes:

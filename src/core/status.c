@@ -210,15 +210,6 @@ const ts_peer *ts_status_find_peer(const ts_status *status, const char *id)
     return NULL;
 }
 
-const ts_peer *ts_status_exit_node(const ts_status *status)
-{
-    for (size_t i = 0; i < status->n_peers; i++) {
-        if (status->peers[i].exit_node)
-            return &status->peers[i];
-    }
-    return NULL;
-}
-
 static bool contains(char *const *items, size_t n, const char *item)
 {
     for (size_t i = 0; i < n; i++) {

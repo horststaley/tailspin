@@ -11,7 +11,7 @@
 #define POLL_SECONDS 5
 #define LOGIN_POLL_SECONDS 1
 #define LOGIN_WAIT_SECONDS 30
-/* tailscaled keeps a login URL it still trusts; one it hasn't replaced by then is that. */
+/* A login URL tailscaled hasn't replaced within this long is one it still trusts. */
 #define LOGIN_REUSE_SECONDS 3
 
 struct _TsWindow {
@@ -185,9 +185,7 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
     GError *error = NULL;
 
     if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error)) {
-        /* A closed window has no widgets left to tell. */
-        if (!g_cancellable_is_cancelled(self->cancellable) &&
-            !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+        if (!g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
             char *text = g_strdup_printf("Couldn't open the login page: %s", error->message);
             ts_window_toast(self, text);
             g_free(text);
@@ -438,6 +436,8 @@ static void update_content(TsWindow *self)
     const ts_peer *peer = ts_status_find_peer(status, self->selected_id);
     gboolean is_self = peer == NULL;
 
+    if (is_self && !status->have_self)
+        return;
     if (is_self)
         peer = &status->self;
     adw_navigation_page_set_title(self->content, peer->name);

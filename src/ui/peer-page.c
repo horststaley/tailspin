@@ -19,7 +19,7 @@ struct _TsPeerPage {
     GtkWidget *subtitle;
     RowList addresses;
 
-    AdwPreferencesGroup *options;
+    AdwPreferencesGroup *settings;
     GtkWidget *exit_node_row;
     GtkWidget *exit_node_value;
     GtkWidget *exit_node_arrow;
@@ -213,15 +213,15 @@ static void on_exit_node_activated(AdwActionRow *row, gpointer data)
 static GtkWidget *flag_row(TsPeerPage *page, const char *title, const char *subtitle,
                            ts_pref_flag flag)
 {
-    GtkWidget *row = switch_row(page, page->options, title, subtitle, G_CALLBACK(on_flag_toggled));
+    GtkWidget *row = switch_row(page, page->settings, title, subtitle, G_CALLBACK(on_flag_toggled));
 
     g_object_set_data(G_OBJECT(row), "flag", GINT_TO_POINTER(flag));
     return row;
 }
 
-static void build_options(TsPeerPage *page, GtkWidget *box)
+static void build_settings(TsPeerPage *page, GtkWidget *box)
 {
-    page->options = add_group(box, "Settings");
+    page->settings = add_group(box, "Settings");
 
     page->exit_node_row = adw_action_row_new();
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->exit_node_row), "Exit Node");
@@ -232,9 +232,9 @@ static void build_options(TsPeerPage *page, GtkWidget *box)
     adw_action_row_add_suffix(ADW_ACTION_ROW(page->exit_node_row), page->exit_node_value);
     adw_action_row_add_suffix(ADW_ACTION_ROW(page->exit_node_row), page->exit_node_arrow);
     g_signal_connect(page->exit_node_row, "activated", G_CALLBACK(on_exit_node_activated), page);
-    adw_preferences_group_add(page->options, page->exit_node_row);
+    adw_preferences_group_add(page->settings, page->exit_node_row);
 
-    page->advertise_exit = switch_row(page, page->options, "Run as Exit Node",
+    page->advertise_exit = switch_row(page, page->settings, "Run as Exit Node",
                                       "Let other devices send their internet traffic through this one",
                                       G_CALLBACK(on_advertise_toggled));
     page->allow_lan = flag_row(page, "Allow Local Network Access",
@@ -292,7 +292,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     gtk_box_append(GTK_BOX(box), header);
 
     row_list_init(&page->addresses, add_group(box, "Tailscale Addresses"));
-    build_options(page, box);
+    build_settings(page, box);
     build_details(page, box);
     row_list_init(&page->routes, add_group(box, "Subnet Routes"));
     row_list_init(&page->health, add_group(box, "Warnings"));
@@ -381,7 +381,7 @@ static void update_health(TsPeerPage *page, const ts_status *status)
         row_list_add(&page->health, text_row(status->health[i], FALSE));
 }
 
-static void update_options(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs)
+static void update_settings(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs)
 {
     const ts_peer *exit = ts_status_find_peer(status, prefs->exit_node_id);
     const char *value;
@@ -468,13 +468,13 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     gtk_widget_set_visible(page->subtitle, peer->dns_name[0] != '\0');
     update_addresses(page, peer);
 
-    gtk_widget_set_visible(GTK_WIDGET(page->options), is_self);
+    gtk_widget_set_visible(GTK_WIDGET(page->settings), is_self);
     gtk_widget_set_visible(GTK_WIDGET(page->health.group), is_self && status->n_health > 0);
     gtk_widget_set_visible(GTK_WIDGET(page->details), !is_self);
     gtk_widget_set_visible(GTK_WIDGET(page->exit_group),
                            !is_self && (peer->exit_node_option || peer->exit_node));
     if (is_self) {
-        update_options(page, status, prefs);
+        update_settings(page, status, prefs);
         update_health(page, status);
         update_routes(page, peer, prefs->advertise_routes, prefs->n_advertise_routes, TRUE);
     } else {

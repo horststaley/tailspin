@@ -132,6 +132,20 @@ static void test_unreadable_status(const fake_daemon *fake)
     ts_snapshot_free(s);
 }
 
+static void test_prefs_failure(const fake_daemon *fake)
+{
+    TsSnapshot *s;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"broken_prefs\":true}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && !s->ok);
+    if (s == NULL)
+        return;
+    CHECK_STR(s->error, "tailscaled answered with status 500: prefs unavailable");
+    CHECK(s->status.version == NULL && s->status.peers == NULL && s->prefs.exit_node_id == NULL);
+    ts_snapshot_free(s);
+}
+
 static void test_unreachable(void)
 {
     struct sockaddr_in sin;
@@ -182,6 +196,7 @@ int main(int argc, char **argv)
     test_fetch(&fake);
     test_send(&fake);
     test_unreadable_status(&fake);
+    test_prefs_failure(&fake);
     test_cancelled(&fake);
     fake_stop(&fake);
     test_unreachable();

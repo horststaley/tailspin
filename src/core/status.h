@@ -75,9 +75,6 @@ ts_backend_state ts_backend_state_from_string(const char *s);
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 
-/* The exit node in use, or NULL. */
-const ts_peer *ts_status_exit_node(const ts_status *status);
-
 /* Whether the control server approved a route for the node: it is among the
  * routes the node serves or the prefixes allowed to route to it. */
 bool ts_peer_route_approved(const ts_peer *peer, const char *route);

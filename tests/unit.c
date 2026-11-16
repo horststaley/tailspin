@@ -629,7 +629,6 @@ static void test_status_fixture(void)
     p = peer(&s, "nExit3CNTRL");
     CHECK(p->exit_node && p->exit_node_option && p->online);
     CHECK_STR(p->relay, "ams");
-    CHECK(ts_status_exit_node(&s) == p);
 
     p = peer(&s, "nBackup4CNTRL");
     CHECK(!p->online && p->exit_node_option && !p->exit_node);
@@ -740,7 +739,7 @@ static void test_status_variants(void)
     CHECK(ts_status_parse(mullvad, strlen(mullvad), &s));
     CHECK(s.n_peers == 2);
     CHECK(ts_status_find_peer(&s, "m1") == NULL);
-    CHECK(ts_status_find_peer(&s, "m2") != NULL && ts_status_exit_node(&s) == ts_status_find_peer(&s, "m2"));
+    CHECK(ts_status_find_peer(&s, "m2") != NULL && ts_status_find_peer(&s, "m2")->exit_node);
     CHECK(ts_status_find_peer(&s, "m3") != NULL);
     ts_status_clear(&s);
 
