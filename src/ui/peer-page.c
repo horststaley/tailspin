@@ -221,7 +221,7 @@ static GtkWidget *flag_row(TsPeerPage *page, const char *title, const char *subt
 
 static void build_options(TsPeerPage *page, GtkWidget *box)
 {
-    page->options = add_group(box, "Options");
+    page->options = add_group(box, "Settings");
 
     page->exit_node_row = adw_action_row_new();
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->exit_node_row), "Exit Node");
@@ -249,7 +249,7 @@ static void build_options(TsPeerPage *page, GtkWidget *box)
 static void build_details(TsPeerPage *page, GtkWidget *box)
 {
     page->exit_group = add_group(box, "Exit Node");
-    page->use_exit = switch_row(page, page->exit_group, "Use as Exit Node",
+    page->use_exit = switch_row(page, page->exit_group, "Use This Exit Node",
                                 "Send your internet traffic through this device",
                                 G_CALLBACK(on_use_exit_toggled));
 

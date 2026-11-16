@@ -11,6 +11,8 @@
 #define POLL_SECONDS 5
 #define LOGIN_POLL_SECONDS 1
 #define LOGIN_WAIT_SECONDS 30
+/* tailscaled keeps a login URL it still trusts; one it hasn't replaced by then is that. */
+#define LOGIN_REUSE_SECONDS 3
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -22,9 +24,11 @@ struct _TsWindow {
     gboolean fetching;
     gboolean fetch_again;
     guint edits_pending; /* prefs edits sent and not yet answered */
+    guint edits_sent;    /* counts edits; a fetch begun before the latest one is stale */
     gboolean updating;
     gboolean login_pending;
-    gint64 login_deadline; /* monotonic microseconds */
+    gint64 login_started; /* monotonic microseconds */
+    char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
     AdwDialog *permission_dialog;
 
@@ -35,7 +39,7 @@ struct _TsWindow {
     GtkWidget *spinner;
     GtkWidget *login_box;
     GtkWidget *login_button;
-    GtkWidget *auth_link;
+    GtkWidget *auth_url; /* the login page's address, for copying into a browser */
 
     AdwNavigationSplitView *split;
     GtkWidget *peers_switch;
@@ -44,7 +48,7 @@ struct _TsWindow {
     AdwNavigationPage *content;
     TsPeerPage *page;
     char *selected_id; /* "" for this device */
-    char *sidebar_key; /* what the sidebar shows */
+    GHashTable *rows;  /* stable ID ("" for this device) to sidebar row */
 };
 
 G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -142,6 +146,7 @@ static void send_edit(TsWindow *self, char *body, const char *what)
         return;
     }
     self->edits_pending++;
+    self->edits_sent++;
     ts_client_send_async(&self->addr, "PATCH", "/localapi/v0/prefs", body, self, self->cancellable,
                          on_edit_sent, g_strdup(what));
     free(body);
@@ -221,15 +226,16 @@ static void show_login(TsWindow *self)
     if (self->login_pending)
         description = "Waiting for tailscaled to provide a login link…";
     else if (url[0] != '\0')
-        description = "Finish logging in in your web browser. If no browser opened, use the link.";
+        description = "Finish logging in in your web browser. If none opened, open this address in one:";
     else
         description = "This device isn't logged in to a tailnet.";
     show_message(self, "avatar-default-symbolic", "Log In to Tailscale", description, FALSE);
     gtk_widget_set_visible(self->login_box, TRUE);
     gtk_widget_set_sensitive(self->login_button, !self->login_pending);
-    gtk_widget_set_visible(self->auth_link, url[0] != '\0');
-    if (url[0] != '\0')
-        gtk_link_button_set_uri(GTK_LINK_BUTTON(self->auth_link), url);
+    gtk_button_set_label(GTK_BUTTON(self->login_button),
+                         url[0] != '\0' ? "_Open the Login Page" : "_Log In…");
+    gtk_label_set_text(GTK_LABEL(self->auth_url), url);
+    gtk_widget_set_visible(self->auth_url, url[0] != '\0');
 }
 
 static void on_login_sent(GObject *source, GAsyncResult *result, gpointer data)
@@ -254,30 +260,34 @@ static void on_login_clicked(GtkButton *button, gpointer data)
     TsWindow *self = data;
 
     (void)button;
-    if (self->snapshot != NULL && self->snapshot->status.auth_url[0] != '\0') {
-        open_login_page(self, self->snapshot->status.auth_url);
-        return;
-    }
+    g_free(self->login_url);
+    self->login_url = g_strdup(self->snapshot != NULL ? self->snapshot->status.auth_url : "");
     self->login_pending = TRUE;
-    self->login_deadline = g_get_monotonic_time() + LOGIN_WAIT_SECONDS * G_USEC_PER_SEC;
+    self->login_started = g_get_monotonic_time();
     ts_client_send_async(&self->addr, "POST", "/localapi/v0/login-interactive", NULL, self,
                          self->cancellable, on_login_sent, NULL);
     show_login(self);
 }
 
-/* After a fetch: opens the login page once tailscaled has its URL. */
+/*
+ * After a fetch: opens the login page once tailscaled has a URL for it, either
+ * a new one or, after LOGIN_REUSE_SECONDS, the one it had and still trusts.
+ */
 static void check_login(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
+    gint64 elapsed = g_get_monotonic_time() - self->login_started;
 
     if (!self->login_pending)
         return;
     if (status->backend_state != TS_BACKEND_NEEDS_LOGIN) {
         self->login_pending = FALSE;
-    } else if (status->auth_url[0] != '\0') {
+    } else if (status->auth_url[0] != '\0' &&
+               (strcmp(status->auth_url, self->login_url) != 0 ||
+                elapsed >= LOGIN_REUSE_SECONDS * G_USEC_PER_SEC)) {
         self->login_pending = FALSE;
         open_login_page(self, status->auth_url);
-    } else if (g_get_monotonic_time() > self->login_deadline) {
+    } else if (elapsed >= LOGIN_WAIT_SECONDS * G_USEC_PER_SEC) {
         self->login_pending = FALSE;
         ts_window_toast(self, "tailscaled didn't provide a login link. Try again.");
     }
@@ -310,15 +320,56 @@ static const ts_peer *row_peer(const ts_status *status, const ts_sidebar_entry *
     return row->peer == TS_SIDEBAR_SELF ? &status->self : &status->peers[row->peer];
 }
 
-static GtkWidget *sidebar_row(const ts_status *status, const ts_sidebar_entry *entry)
+/* What a sidebar row shows, kept on the row so it can be updated in place. */
+typedef struct {
+    char *id; /* "" for this device */
+    ts_section section;
+    size_t position; /* in the order ts_sidebar_build gives */
+    GtkWidget *icon;
+    GtkWidget *label;
+    GtkWidget *check; /* marks the exit node in use */
+} SidebarRow;
+
+static void sidebar_row_free(gpointer data)
 {
-    const ts_peer *peer = row_peer(status, entry);
+    SidebarRow *row = data;
+
+    g_free(row->id);
+    g_free(row);
+}
+
+static SidebarRow *sidebar_row_data(GtkListBoxRow *row)
+{
+    return g_object_get_data(G_OBJECT(row), "sidebar-row");
+}
+
+static GtkListBoxRow *sidebar_row_new(const char *id)
+{
     GtkWidget *row = gtk_list_box_row_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    GtkWidget *label = gtk_label_new(peer->name);
+    SidebarRow *data = g_new0(SidebarRow, 1);
+
+    data->id = g_strdup(id);
+    data->icon = gtk_image_new();
+    data->label = gtk_label_new(NULL);
+    data->check = gtk_image_new_from_icon_name("object-select-symbolic");
+    gtk_label_set_xalign(GTK_LABEL(data->label), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(data->label), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(data->label, TRUE);
+    gtk_box_append(GTK_BOX(box), data->icon);
+    gtk_box_append(GTK_BOX(box), data->label);
+    gtk_box_append(GTK_BOX(box), data->check);
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+    g_object_set_data_full(G_OBJECT(row), "sidebar-row", data, sidebar_row_free);
+    return GTK_LIST_BOX_ROW(row);
+}
+
+static void sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean is_self)
+{
+    SidebarRow *data = sidebar_row_data(row);
     const char *icon, *tooltip;
 
-    if (entry->peer == TS_SIDEBAR_SELF) {
+    if (is_self) {
         icon = "computer-symbolic";
         tooltip = "This device";
     } else if (peer->exit_node) {
@@ -331,41 +382,46 @@ static GtkWidget *sidebar_row(const ts_status *status, const ts_sidebar_entry *e
         icon = peer->online ? "network-wired-symbolic" : "network-offline-symbolic";
         tooltip = peer->online ? "Online" : "Offline";
     }
-    gtk_box_append(GTK_BOX(box), gtk_image_new_from_icon_name(icon));
-    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
-    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_hexpand(label, TRUE);
-    gtk_box_append(GTK_BOX(box), label);
-    if (peer->exit_node)
-        gtk_box_append(GTK_BOX(box), gtk_image_new_from_icon_name("object-select-symbolic"));
-    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
-    gtk_widget_set_tooltip_text(row, tooltip);
-    g_object_set_data_full(G_OBJECT(row), "peer-id",
-                           g_strdup(entry->peer == TS_SIDEBAR_SELF ? "" : peer->id), g_free);
-    g_object_set_data(G_OBJECT(row), "section", GINT_TO_POINTER(entry->section));
-    return row;
+    if (g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(data->icon)), icon) != 0)
+        gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), icon);
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), peer->name) != 0)
+        gtk_label_set_text(GTK_LABEL(data->label), peer->name);
+    gtk_widget_set_visible(data->check, !is_self && peer->exit_node);
+    if (g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), tooltip) != 0)
+        gtk_widget_set_tooltip_text(GTK_WIDGET(row), tooltip);
+}
+
+static int compare_sidebar_rows(GtkListBoxRow *a, GtkListBoxRow *b, gpointer data)
+{
+    size_t x = sidebar_row_data(a)->position, y = sidebar_row_data(b)->position;
+
+    (void)data;
+    return x < y ? -1 : x > y ? 1 : 0;
 }
 
 static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer data)
 {
-    int section = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "section"));
+    ts_section section = sidebar_row_data(row)->section;
+    const char *title = ts_section_title(section);
     GtkWidget *label;
 
     (void)data;
-    if (before != NULL &&
-        GPOINTER_TO_INT(g_object_get_data(G_OBJECT(before), "section")) == section) {
+    if (before != NULL && sidebar_row_data(before)->section == section) {
         gtk_list_box_row_set_header(row, NULL);
         return;
     }
-    label = gtk_label_new(ts_section_title((ts_section)section));
-    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
-    gtk_widget_add_css_class(label, "heading");
-    gtk_widget_add_css_class(label, "dim-label");
-    gtk_widget_set_margin_start(label, 12);
-    gtk_widget_set_margin_end(label, 12);
+    label = gtk_list_box_row_get_header(row);
+    if (label == NULL || strcmp(gtk_label_get_text(GTK_LABEL(label)), title) != 0) {
+        label = gtk_label_new(title);
+        gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+        gtk_widget_add_css_class(label, "heading");
+        gtk_widget_add_css_class(label, "dim-label");
+        gtk_widget_set_margin_start(label, 12);
+        gtk_widget_set_margin_end(label, 12);
+        gtk_widget_set_margin_bottom(label, 6);
+        gtk_list_box_row_set_header(row, label);
+    }
     gtk_widget_set_margin_top(label, before != NULL ? 18 : 6);
-    gtk_widget_set_margin_bottom(label, 6);
-    gtk_list_box_row_set_header(row, label);
 }
 
 static void update_content(TsWindow *self)
@@ -383,45 +439,71 @@ static void update_content(TsWindow *self)
     self->updating = FALSE;
 }
 
-/* Rebuilds the sidebar when its rows changed, keeping the selection. */
+/*
+ * Brings the sidebar in line with the status: updates rows in place, adds and
+ * removes rows only for devices that come and go, so selection and keyboard
+ * focus stay put.
+ */
 static void update_sidebar(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
     size_t cap = status->n_peers + 1;
-    ts_sidebar_entry *rows = g_new(ts_sidebar_entry, cap);
-    size_t n = ts_sidebar_build(status, rows, cap);
-    GString *key = g_string_new(NULL);
-    GtkListBoxRow *selected = NULL;
-
-    for (size_t i = 0; i < n; i++) {
-        const ts_peer *peer = row_peer(status, &rows[i]);
-        g_string_append_printf(key, "%d %d %d %d %s\n%s\n", rows[i].section, peer->online,
-                               peer->exit_node, peer->exit_node_option, peer->id, peer->name);
-    }
-    if (self->sidebar_key != NULL && strcmp(self->sidebar_key, key->str) == 0) {
-        g_string_free(key, TRUE);
-        g_free(rows);
-        return;
-    }
-    g_free(self->sidebar_key);
-    self->sidebar_key = g_string_free(key, FALSE);
+    ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
+    size_t n = ts_sidebar_build(status, entries, cap);
+    GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+    gboolean reorder = FALSE;
+    GHashTableIter iter;
+    gpointer key, value;
+    GtkListBoxRow *row;
 
     self->updating = TRUE;
-    gtk_list_box_remove_all(self->sidebar);
     for (size_t i = 0; i < n; i++) {
-        GtkWidget *row = sidebar_row(status, &rows[i]);
-        gtk_list_box_append(self->sidebar, row);
-        if (strcmp(g_object_get_data(G_OBJECT(row), "peer-id"), self->selected_id) == 0)
-            selected = GTK_LIST_BOX_ROW(row);
+        gboolean is_self = entries[i].peer == TS_SIDEBAR_SELF;
+        const ts_peer *peer = row_peer(status, &entries[i]);
+        const char *id = is_self ? "" : peer->id;
+        gboolean added = FALSE;
+        SidebarRow *data;
+
+        row = g_hash_table_lookup(self->rows, id);
+        if (row == NULL) {
+            row = sidebar_row_new(id);
+            g_hash_table_insert(self->rows, g_strdup(id), row);
+            added = TRUE;
+        }
+        data = sidebar_row_data(row);
+        if (added || data->position != i || data->section != entries[i].section)
+            reorder = TRUE;
+        data->position = i;
+        data->section = entries[i].section;
+        sidebar_row_fill(row, peer, is_self);
+        if (added)
+            gtk_list_box_append(self->sidebar, GTK_WIDGET(row));
+        g_hash_table_add(seen, data->id);
     }
-    if (selected == NULL) {
+    g_hash_table_iter_init(&iter, self->rows);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        if (!g_hash_table_contains(seen, key)) {
+            gtk_list_box_remove(self->sidebar, GTK_WIDGET(value));
+            g_hash_table_iter_remove(&iter);
+            reorder = TRUE;
+        }
+    }
+    if (reorder) {
+        gtk_list_box_invalidate_sort(self->sidebar);
+        gtk_list_box_invalidate_headers(self->sidebar);
+    }
+
+    row = g_hash_table_lookup(self->rows, self->selected_id);
+    if (row == NULL) {
         g_free(self->selected_id);
         self->selected_id = g_strdup("");
-        selected = gtk_list_box_get_row_at_index(self->sidebar, 0);
+        row = g_hash_table_lookup(self->rows, "");
     }
-    gtk_list_box_select_row(self->sidebar, selected);
+    if (row != NULL && gtk_list_box_get_selected_row(self->sidebar) != row)
+        gtk_list_box_select_row(self->sidebar, row);
     self->updating = FALSE;
-    g_free(rows);
+    g_hash_table_unref(seen);
+    g_free(entries);
 }
 
 static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
@@ -432,7 +514,7 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
     if (self->updating || row == NULL || self->snapshot == NULL)
         return;
     g_free(self->selected_id);
-    self->selected_id = g_strdup(g_object_get_data(G_OBJECT(row), "peer-id"));
+    self->selected_id = g_strdup(sidebar_row_data(row)->id);
     update_content(self);
 }
 
@@ -447,15 +529,12 @@ static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 
 void ts_window_show_peer(TsWindow *self, const char *id)
 {
-    GtkListBoxRow *row;
+    GtkListBoxRow *row = g_hash_table_lookup(self->rows, id);
 
-    for (int i = 0; (row = gtk_list_box_get_row_at_index(self->sidebar, i)) != NULL; i++) {
-        if (g_strcmp0(g_object_get_data(G_OBJECT(row), "peer-id"), id) == 0) {
-            gtk_list_box_select_row(self->sidebar, row);
-            adw_navigation_split_view_set_show_content(self->split, TRUE);
-            return;
-        }
-    }
+    if (row == NULL)
+        return;
+    gtk_list_box_select_row(self->sidebar, row);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
 }
 
 static void show_peers(TsWindow *self)
@@ -525,13 +604,13 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     TsSnapshot *snapshot = ts_client_fetch_finish(result);
     TsWindow *self;
 
-    (void)data;
     if (snapshot == NULL) /* cancelled: the window is closing */
         return;
     self = TS_WINDOW(source);
     self->fetching = FALSE;
-    /* While an edit is on its way this may predate it; the refresh after the edit follows. */
-    if (self->edits_pending > 0)
+    /* A fetch begun before an edit, or while one is unanswered, may predate it.
+     * The refresh each edit's answer asks for shows the result instead. */
+    if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edits_sent)
         ts_snapshot_free(snapshot);
     else
         apply_snapshot(self, snapshot);
@@ -549,7 +628,8 @@ static void ts_window_refresh(TsWindow *self)
         return;
     }
     self->fetching = TRUE;
-    ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched, NULL);
+    ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
+                          GUINT_TO_POINTER(self->edits_sent));
 }
 
 static gboolean on_poll(gpointer data)
@@ -621,11 +701,14 @@ static GtkWidget *build_message_view(TsWindow *self)
     gtk_widget_add_css_class(self->login_button, "suggested-action");
     gtk_widget_add_css_class(self->login_button, "pill");
     g_signal_connect(self->login_button, "clicked", G_CALLBACK(on_login_clicked), self);
-    self->auth_link = gtk_link_button_new("https://login.tailscale.com/");
-    gtk_widget_set_halign(self->auth_link, GTK_ALIGN_CENTER);
+    self->auth_url = gtk_label_new(NULL);
+    gtk_label_set_selectable(GTK_LABEL(self->auth_url), TRUE);
+    gtk_label_set_wrap(GTK_LABEL(self->auth_url), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(self->auth_url), PANGO_WRAP_CHAR);
+    gtk_label_set_justify(GTK_LABEL(self->auth_url), GTK_JUSTIFY_CENTER);
     self->login_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_box_append(GTK_BOX(self->login_box), self->auth_url);
     gtk_box_append(GTK_BOX(self->login_box), self->login_button);
-    gtk_box_append(GTK_BOX(self->login_box), self->auth_link);
 
     gtk_box_append(GTK_BOX(box), self->spinner);
     gtk_box_append(GTK_BOX(box), self->login_box);
@@ -654,6 +737,7 @@ static GtkWidget *build_peers_view(TsWindow *self)
 
     self->sidebar = GTK_LIST_BOX(gtk_list_box_new());
     gtk_widget_add_css_class(GTK_WIDGET(self->sidebar), "navigation-sidebar");
+    gtk_list_box_set_sort_func(self->sidebar, compare_sidebar_rows, NULL, NULL);
     gtk_list_box_set_header_func(self->sidebar, section_header, NULL, NULL);
     g_signal_connect(self->sidebar, "row-selected", G_CALLBACK(on_row_selected), self);
     g_signal_connect(self->sidebar, "row-activated", G_CALLBACK(on_row_activated), self);
@@ -693,7 +777,8 @@ static void ts_window_finalize(GObject *object)
     g_clear_object(&self->cancellable);
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     g_free(self->selected_id);
-    g_free(self->sidebar_key);
+    g_free(self->login_url);
+    g_clear_pointer(&self->rows, g_hash_table_unref);
     G_OBJECT_CLASS(ts_window_parent_class)->finalize(object);
 }
 
@@ -715,6 +800,7 @@ static void ts_window_init(TsWindow *self)
 
     self->cancellable = g_cancellable_new();
     self->selected_id = g_strdup("");
+    self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);

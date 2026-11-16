@@ -640,6 +640,7 @@ static void test_status_fixture(void)
     CHECK_STR(p->dns_name, "");
     CHECK_STR(p->owner, "");
 
+    CHECK(ts_status_find_peer(&s, "nSharee8CNTRL") == NULL);
     CHECK(ts_status_find_peer(&s, "nSelf1CNTRL") == NULL);
     CHECK(ts_status_find_peer(&s, "") == NULL);
     CHECK(ts_status_find_peer(&s, NULL) == NULL);

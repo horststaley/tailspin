@@ -111,7 +111,9 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
         return false;
     for (size_t m = 0; m < count && key != TS_JSON_NONE; m++) {
         size_t value = key + 1;
-        if (ts_json_type_at(doc, value) == TS_JSON_OBJECT) {
+        /* Nodes of users this tailnet shares a device with; tailscaled hides them. */
+        if (ts_json_type_at(doc, value) == TS_JSON_OBJECT &&
+            !ts_field_bool(doc, value, "ShareeNode")) {
             if (!parse_peer(doc, value, users, &out->peers[out->n_peers]))
                 return false;
             out->n_peers++;

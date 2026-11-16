@@ -54,7 +54,7 @@ typedef struct {
     size_t n_health;
     bool have_self;
     ts_peer self;
-    ts_peer *peers;
+    ts_peer *peers; /* without the nodes of users a device is shared with */
     size_t n_peers;
 } ts_status;
 

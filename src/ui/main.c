@@ -13,7 +13,6 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
 {
     const char *spec = NULL;
 
-    (void)app;
     (void)data;
     if (!g_variant_dict_lookup(options, "socket", "&s", &spec))
         spec = g_getenv("TAILSPIN_SOCKET");
@@ -21,6 +20,9 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);
         return EXIT_FAILURE;
     }
+    /* An instance already running may talk to another daemon, so don't hand over to it. */
+    if (spec != NULL && spec[0] != '\0')
+        g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
     return -1;
 }
 
@@ -53,8 +55,8 @@ int main(int argc, char **argv)
 
     g_application_add_main_option(
         G_APPLICATION(app), "socket", 's', G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
-        "Where tailscaled listens: a socket path, unix:PATH or tcp:HOST:PORT (default "
-        TS_LOCALAPI_DEFAULT_SOCKET ", or $TAILSPIN_SOCKET)",
+        "Where tailscaled listens: a socket path, unix:PATH, or tcp:IP:PORT with a numeric IP "
+        "([::1] for IPv6). Default: $TAILSPIN_SOCKET, else " TS_LOCALAPI_DEFAULT_SOCKET,
         "ADDRESS");
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
