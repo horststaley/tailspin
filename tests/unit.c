@@ -38,6 +38,20 @@ static char *read_fixture(const char *name, size_t *len)
     return data;
 }
 
+/* The status fixture, parsed; one that doesn't parse ends the run. */
+static void load_status(ts_status *s)
+{
+    size_t len;
+    char *json = read_fixture("status.json", &len);
+    bool ok = ts_status_parse(json, len, s);
+
+    free(json);
+    if (!ok) {
+        fprintf(stderr, "%s/status.json doesn't parse\n", fixtures);
+        exit(1);
+    }
+}
+
 static ts_json_error tokenize(const char *s, size_t *n)
 {
     return ts_json_tokenize(s, strlen(s), NULL, 0, n);
@@ -49,6 +63,9 @@ static void test_json_valid(void)
         "{}", "[]", "0", "-0", "12", "-1.5e-3", "1E+2", "\"\"", "true", "false", "null",
         " \t\r\n[ 1 , \"two\" , { \"three\" : [ ] } ] \n", "\"\\u00e9\\ud83d\\ude00\"",
         "\"caf\xc3\xa9 \xf0\x9f\x98\x80\"", "{\"a\":{\"b\":{\"c\":[[[]]]}}}",
+        /* the lowest and highest character of each UTF-8 range, raw */
+        "\"\xc2\x80\"", "\"\xdf\xbf\"", "\"\xe0\xa0\x80\"", "\"\xed\x9f\xbf\"", "\"\xee\x80\x80\"",
+        "\"\xef\xbf\xbf\"", "\"\xf0\x90\x80\x80\"", "\"\xf4\x8f\xbf\xbf\"",
     };
     size_t n;
 
@@ -212,6 +229,9 @@ static void test_json_strings(void)
     check_string("\"\\ud83dx\"", "\xef\xbf\xbdx");
     check_string("\"\\ud83d\\u0041\"", "\xef\xbf\xbd" "A");
     check_string("\"caf\xc3\xa9\"", "caf\xc3\xa9");
+    check_string("\"Alex\xe2\x80\x99s iPhone\"", "Alex\xe2\x80\x99s iPhone");
+    check_string("\"\xd0\x96\"", "\xd0\x96");
+    check_string("\"\xed\x95\x9c\"", "\xed\x95\x9c");
     check_string("\"\\u0000\"", NULL);
     check_string("\"a\\u0000b\"", NULL);
 
@@ -605,12 +625,10 @@ static const ts_peer *peer(const ts_status *s, const char *id)
 
 static void test_status_fixture(void)
 {
-    size_t len;
-    char *json = read_fixture("status.json", &len);
     ts_status s;
     const ts_peer *p;
 
-    CHECK(ts_status_parse(json, len, &s));
+    load_status(&s);
     CHECK(s.backend_state == TS_BACKEND_RUNNING);
     CHECK_STR(s.version, "1.90.6-tdeadbeef-gcafef00d");
     CHECK_STR(s.auth_url, "");
@@ -656,7 +674,7 @@ static void test_status_fixture(void)
     CHECK(p->created == 1643853906);
 
     p = peer(&s, "nCafe7CNTRL");
-    CHECK_STR(p->name, "Caf\xc3\xa9 <b>&amp; \"quoted\"");
+    CHECK_STR(p->name, "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\"");
     CHECK_STR(p->dns_name, "");
     CHECK_STR(p->owner, "");
 
@@ -667,7 +685,6 @@ static void test_status_fixture(void)
     CHECK(ts_status_find_peer(&s, NULL) == NULL);
     ts_status_clear(&s);
     CHECK(s.peers == NULL && s.n_peers == 0 && s.version == NULL);
-    free(json);
 }
 
 static void check_connection(const ts_peer *p, const char *want)
@@ -680,12 +697,10 @@ static void check_connection(const ts_peer *p, const char *want)
 
 static void test_connection(void)
 {
-    size_t len;
-    char *json = read_fixture("status.json", &len);
     ts_status s;
     ts_peer p;
 
-    CHECK(ts_status_parse(json, len, &s));
+    load_status(&s);
     check_connection(peer(&s, "nLaptop2CNTRL"), "Direct, 198.51.100.7:41641");
     check_connection(peer(&s, "nRouter5CNTRL"), "Through peer relay 203.0.113.9:7777:vni:3");
     check_connection(peer(&s, "nExit3CNTRL"), "Relayed through DERP ams");
@@ -705,25 +720,21 @@ static void test_connection(void)
     p.active = false;
     check_connection(&p, "Idle");
     ts_status_clear(&s);
-    free(json);
 }
 
 static void test_route_approval(void)
 {
-    size_t len;
-    char *json = read_fixture("status.json", &len);
     const char *allowed_only = "{\"Self\":{\"ID\":\"n1\",\"AllowedIPs\":[\"100.64.0.1/32\","
                                "\"10.1.0.0/16\"]}}";
     ts_status s;
 
-    CHECK(ts_status_parse(json, len, &s));
+    load_status(&s);
     CHECK(ts_peer_route_approved(peer(&s, "nRouter5CNTRL"), "192.168.1.0/24"));
     CHECK(ts_peer_route_approved(peer(&s, "nRouter5CNTRL"), "10.20.0.0/16"));
     CHECK(!ts_peer_route_approved(peer(&s, "nRouter5CNTRL"), "10.20.0.0/24"));
     CHECK(!ts_peer_route_approved(&s.self, "192.168.50.0/24"));
     CHECK(s.self.n_allowed_ips == 2);
     ts_status_clear(&s);
-    free(json);
 
     CHECK(ts_status_parse(allowed_only, strlen(allowed_only), &s));
     CHECK(s.have_self && s.self.n_routes == 0);
@@ -889,10 +900,8 @@ static void test_prefs(void)
 
 static void test_sidebar(void)
 {
-    size_t len;
-    char *json = read_fixture("status.json", &len);
     static const char *const order[] = {
-        NULL, "backup-exit", "exit-amsterdam", "Caf\xc3\xa9 <b>&amp; \"quoted\"",
+        NULL, "backup-exit", "exit-amsterdam", "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\"",
         "home-router", "laptop", "pixel",
     };
     static const ts_section sections[] = {
@@ -904,7 +913,7 @@ static void test_sidebar(void)
     ts_peer twins[2];
     size_t n;
 
-    CHECK(ts_status_parse(json, len, &s));
+    load_status(&s);
     n = ts_sidebar_build(&s, rows, 8);
     CHECK(n == 7);
     for (size_t i = 0; i < n && i < 7; i++) {
@@ -923,7 +932,6 @@ static void test_sidebar(void)
     CHECK(n == 6 && rows[0].section == TS_SECTION_EXIT_NODES);
     s.have_self = true;
     ts_status_clear(&s);
-    free(json);
 
     /* Equal names are ordered by stable ID. */
     memset(&s, 0, sizeof s);

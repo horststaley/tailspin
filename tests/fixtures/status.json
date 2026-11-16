@@ -195,7 +195,7 @@
     "nodekey:7777777777777777777777777777777777777777777777777777777777777777": {
       "ID": "nCafe7CNTRL",
       "PublicKey": "nodekey:7777777777777777777777777777777777777777777777777777777777777777",
-      "HostName": "Café <b>&amp; \"quoted\"",
+      "HostName": "Café’s <b>&amp; \"quoted\"",
       "DNSName": "",
       "OS": "windows",
       "UserID": 1003,

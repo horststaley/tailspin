@@ -299,13 +299,20 @@ static void check_login(TsWindow *self)
     }
 }
 
+static void set_switch(GtkWidget *sw, gboolean active, gboolean sensitive)
+{
+    /* gtk_switch_set_active cancels a toggle the user has just begun, even to
+     * the same value, so a switch that already shows the value is left alone. */
+    if (!gtk_switch_get_active(GTK_SWITCH(sw)) != !active)
+        gtk_switch_set_active(GTK_SWITCH(sw), active);
+    gtk_widget_set_sensitive(sw, sensitive);
+}
+
 static void set_switches(TsWindow *self, gboolean active, gboolean sensitive)
 {
     self->updating = TRUE;
-    gtk_switch_set_active(GTK_SWITCH(self->message_switch), active);
-    gtk_switch_set_active(GTK_SWITCH(self->peers_switch), active);
-    gtk_widget_set_sensitive(self->message_switch, sensitive);
-    gtk_widget_set_sensitive(self->peers_switch, sensitive);
+    set_switch(self->message_switch, active, sensitive);
+    set_switch(self->peers_switch, active, sensitive);
     self->updating = FALSE;
 }
 

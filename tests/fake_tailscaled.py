@@ -281,7 +281,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def send_json(self, code, value, chunked=False):
-        data = json.dumps(value, indent=1).encode("utf-8")
+        # Raw UTF-8, as tailscaled's Go encoder writes it, not \u escapes.
+        data = json.dumps(value, indent=1, ensure_ascii=False).encode("utf-8")
         self.send_bytes(code, "application/json", data, chunked)
 
     def send_text(self, code, text):

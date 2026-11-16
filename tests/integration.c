@@ -85,12 +85,18 @@ static ts_backend_state backend_state(const fake_daemon *fake)
 static void test_status(const fake_daemon *fake)
 {
     ts_status s;
+    const ts_peer *cafe;
 
     scenario(fake, "{}");
     CHECK(fetch_status(fake, &s));
     CHECK(s.backend_state == TS_BACKEND_RUNNING && s.have_self && s.n_peers == 6);
     CHECK_STR(s.self.name, "workstation");
     CHECK_STR(s.tailnet, "example-tailnet.ts.net");
+    /* tailscaled sends names as raw UTF-8, as the fake does. */
+    cafe = ts_status_find_peer(&s, "nCafe7CNTRL");
+    CHECK(cafe != NULL);
+    if (cafe != NULL)
+        CHECK_STR(cafe->name, "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\"");
     ts_status_clear(&s);
 }
 
