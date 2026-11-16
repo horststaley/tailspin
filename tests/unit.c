@@ -433,7 +433,7 @@ static void test_describe_failure(void)
     ts_localapi_addr a;
     ts_localapi_response r;
     char text[512];
-    char body[64];
+    char body[128];
 
     ts_localapi_addr_parse("/var/run/tailscale/tailscaled.sock", &a);
     memset(&r, 0, sizeof r);
@@ -466,6 +466,14 @@ static void test_describe_failure(void)
     r.body_len = strlen(body);
     ts_localapi_describe_failure(&a, &r, text, sizeof text);
     CHECK_STR(text, "tailscaled answered with status 500: something broke");
+
+    r.status = 400;
+    strcpy(body, "{\"Error\":\"Cannot advertise an exit node and use an exit node at the same time.\"}");
+    r.body_len = strlen(body);
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 400: Cannot advertise an exit node and use an "
+                    "exit node at the same time.");
+    r.status = 500;
 
     strcpy(body, "  bad\x01\xc3\xa9 byte\nsecond line");
     r.body_len = strlen(body);
@@ -646,6 +654,44 @@ static void test_status_fixture(void)
     CHECK(ts_status_find_peer(&s, NULL) == NULL);
     ts_status_clear(&s);
     CHECK(s.peers == NULL && s.n_peers == 0 && s.version == NULL);
+    free(json);
+}
+
+static void check_connection(const ts_peer *p, const char *want)
+{
+    char text[160];
+
+    ts_peer_describe_connection(p, text, sizeof text);
+    CHECK_STR(text, want);
+}
+
+static void test_connection(void)
+{
+    size_t len;
+    char *json = read_fixture("status.json", &len);
+    ts_status s;
+    ts_peer p;
+
+    CHECK(ts_status_parse(json, len, &s));
+    check_connection(peer(&s, "nLaptop2CNTRL"), "Direct, 198.51.100.7:41641");
+    check_connection(peer(&s, "nRouter5CNTRL"), "Through peer relay 203.0.113.9:7777");
+    check_connection(peer(&s, "nExit3CNTRL"), "Relayed through DERP ams");
+    check_connection(peer(&s, "nPhone6CNTRL"), "Idle");
+    CHECK_STR(peer(&s, "nRouter5CNTRL")->peer_relay, "203.0.113.9:7777");
+    CHECK_STR(peer(&s, "nLaptop2CNTRL")->peer_relay, "");
+
+    memset(&p, 0, sizeof p);
+    p.cur_addr = "";
+    p.peer_relay = "";
+    p.relay = "";
+    p.active = true;
+    check_connection(&p, "Active");
+    p.online = false;
+    p.relay = "fra";
+    check_connection(&p, "Relayed through DERP fra");
+    p.active = false;
+    check_connection(&p, "Idle");
+    ts_status_clear(&s);
     free(json);
 }
 
@@ -871,6 +917,7 @@ int main(int argc, char **argv)
     test_time();
     test_format();
     test_status_fixture();
+    test_connection();
     test_status_variants();
     test_prefs();
     test_sidebar();

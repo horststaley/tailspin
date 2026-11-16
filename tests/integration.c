@@ -205,6 +205,7 @@ static void test_advertise_exit_node(const fake_daemon *fake)
     ts_prefs before, after;
 
     scenario(fake, "{}");
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), NULL));
     CHECK(fetch_prefs(fake, &before));
     CHECK(!ts_prefs_advertises_exit_node(&before));
     CHECK(edit(fake, ts_prefs_edit_advertise_exit_node(&before, true), &after));
@@ -216,6 +217,44 @@ static void test_advertise_exit_node(const fake_daemon *fake)
     CHECK(before.n_advertise_routes == 1);
     ts_prefs_clear(&before);
     ts_prefs_clear(&after);
+}
+
+/* tailscaled won't let a device use an exit node and offer itself as one at once. */
+static void test_exit_node_conflict(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_prefs p;
+    char text[256];
+    char *body;
+
+    scenario(fake, "{}");
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(p.exit_node_id[0] != '\0');
+    body = ts_prefs_edit_advertise_exit_node(&p, true);
+    ts_prefs_clear(&p);
+    request(fake, "PATCH", "/localapi/v0/prefs", body, &r);
+    free(body);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 400);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 400: Cannot advertise an exit node and use "
+                    "an exit node at the same time.");
+    ts_localapi_response_free(&r);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(p.n_advertise_routes == 1 && !ts_prefs_advertises_exit_node(&p));
+
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), NULL));
+    ts_prefs_clear(&p);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(edit(fake, ts_prefs_edit_advertise_exit_node(&p, true), NULL));
+    ts_prefs_clear(&p);
+    body = ts_prefs_edit_exit_node("nExit3CNTRL");
+    request(fake, "PATCH", "/localapi/v0/prefs", body, &r);
+    free(body);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 400);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK_STR(p.exit_node_id, "");
+    ts_prefs_clear(&p);
 }
 
 static void test_permission_denied(const fake_daemon *fake)
@@ -445,6 +484,7 @@ int main(int argc, char **argv)
     test_flags(&fake);
     test_exit_node(&fake);
     test_advertise_exit_node(&fake);
+    test_exit_node_conflict(&fake);
     test_permission_denied(&fake);
     test_login(&fake);
     test_failures(&fake);

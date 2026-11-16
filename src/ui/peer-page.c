@@ -367,9 +367,9 @@ static void update_options(TsPeerPage *page, const ts_status *status, const ts_p
     else if (prefs->exit_node_ip[0] != '\0')
         value = prefs->exit_node_ip;
     else if (prefs->exit_node_id[0] != '\0')
-        value = "Unavailable";
+        value = "Not in your tailnet";
     else
-        value = "None";
+        value = "Off";
     gtk_label_set_text(GTK_LABEL(page->exit_node_value), value);
     gtk_widget_set_visible(page->exit_node_arrow, exit != NULL);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(page->exit_node_row), exit != NULL);
@@ -412,19 +412,9 @@ static void set_bytes(GtkWidget *label, int64_t bytes)
 
 static void update_details(TsPeerPage *page, const ts_peer *peer, gint64 now)
 {
-    char *connection;
+    char connection[160];
 
-    if (!peer->online)
-        connection = g_strdup("None");
-    else if (!peer->active)
-        connection = g_strdup("Idle");
-    else if (peer->cur_addr[0] != '\0')
-        connection = g_strdup_printf("Direct, %s", peer->cur_addr);
-    else if (peer->relay[0] != '\0')
-        connection = g_strdup_printf("Relayed through DERP %s", peer->relay);
-    else
-        connection = g_strdup("Active");
-
+    ts_peer_describe_connection(peer, connection, sizeof connection);
     gtk_label_set_text(GTK_LABEL(page->online), peer->online ? "Online" : "Offline");
     gtk_label_set_text(GTK_LABEL(page->os), peer->os[0] != '\0' ? peer->os : "Unknown");
     gtk_label_set_text(GTK_LABEL(page->owner), peer->owner);
@@ -436,7 +426,6 @@ static void update_details(TsPeerPage *page, const ts_peer *peer, gint64 now)
     set_ago(page->handshake, peer->last_handshake, now);
     set_bytes(page->received, peer->rx_bytes);
     set_bytes(page->sent, peer->tx_bytes);
-    g_free(connection);
 }
 
 void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs,

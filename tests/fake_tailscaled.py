@@ -33,6 +33,10 @@ BACKEND_STATES = {
 }
 
 
+class Refused(Exception):
+    """An edit tailscaled turns down."""
+
+
 def zero_like(value):
     """The zero value Go would decode a missing MaskedPrefs field to."""
     if value is None:
@@ -105,16 +109,21 @@ class Daemon:
             peer["ExitNode"] = bool(chosen) and peer["ID"] == chosen
 
     def edit_prefs(self, masked):
+        prefs = copy.deepcopy(self.prefs)
         for key, value in masked.items():
             if not key.endswith("Set"):
                 if key + "Set" not in masked:
-                    raise KeyError("%s sent without %sSet" % (key, key))
+                    raise Refused("%s sent without %sSet" % (key, key))
                 continue
             field = key[: -len("Set")]
-            if field not in self.prefs:
-                raise KeyError("unknown field %s" % field)
+            if field not in prefs:
+                raise Refused("unknown field %s" % field)
             if value is True:
-                self.prefs[field] = masked.get(field, zero_like(self.prefs[field]))
+                prefs[field] = masked.get(field, zero_like(prefs[field]))
+        routes = prefs.get("AdvertiseRoutes") or []
+        if (prefs.get("ExitNodeID") or prefs.get("ExitNodeIP")) and "0.0.0.0/0" in routes and "::/0" in routes:
+            raise Refused("Cannot advertise an exit node and use an exit node at the same time.")
+        self.prefs = prefs
         self.sync()
 
     def complete_login(self):
@@ -195,10 +204,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 masked = json.loads(body)
                 if not isinstance(masked, dict):
-                    raise ValueError("not an object")
+                    raise Refused("not an object")
                 d.edit_prefs(masked)
-            except (ValueError, KeyError) as e:
-                self.send_text(400, "%s\n" % e)
+            except (ValueError, Refused) as e:
+                # tailscaled answers a refused edit with {"Error": ...}.
+                self.send_json(400, {"Error": str(e)})
                 return
             self.send_json(200, d.prefs)
         elif method == "POST" and path == "/localapi/v0/login-interactive":

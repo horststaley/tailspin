@@ -39,6 +39,7 @@ static void peer_clear(ts_peer *p)
     free(p->owner);
     free(p->cur_addr);
     free(p->relay);
+    free(p->peer_relay);
     ts_strings_free(p->ips, p->n_ips);
     ts_strings_free(p->routes, p->n_routes);
     memset(p, 0, sizeof *p);
@@ -67,6 +68,7 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
         !ts_field_string(doc, obj, "OS", &p->os) ||
         !ts_field_string(doc, obj, "CurAddr", &p->cur_addr) ||
         !ts_field_string(doc, obj, "Relay", &p->relay) ||
+        !ts_field_string(doc, obj, "PeerRelay", &p->peer_relay) ||
         !ts_field_strings(doc, obj, "TailscaleIPs", &p->ips, &p->n_ips) ||
         !ts_field_strings(doc, obj, "PrimaryRoutes", &p->routes, &p->n_routes))
         goto fail;
@@ -195,4 +197,20 @@ const ts_peer *ts_status_exit_node(const ts_status *status)
             return &status->peers[i];
     }
     return NULL;
+}
+
+void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)
+{
+    if (size == 0)
+        return;
+    if (!peer->active)
+        snprintf(buf, size, "Idle");
+    else if (peer->cur_addr[0] != '\0')
+        snprintf(buf, size, "Direct, %s", peer->cur_addr);
+    else if (peer->peer_relay[0] != '\0')
+        snprintf(buf, size, "Through peer relay %s", peer->peer_relay);
+    else if (peer->relay[0] != '\0')
+        snprintf(buf, size, "Relayed through DERP %s", peer->relay);
+    else
+        snprintf(buf, size, "Active");
 }

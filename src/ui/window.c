@@ -24,7 +24,7 @@ struct _TsWindow {
     gboolean fetching;
     gboolean fetch_again;
     guint edits_pending; /* prefs edits sent and not yet answered */
-    guint edits_sent;    /* counts edits; a fetch begun before the latest one is stale */
+    guint edit_changes;  /* bumped as each edit is sent and answered */
     gboolean updating;
     gboolean login_pending;
     gint64 login_started; /* monotonic microseconds */
@@ -62,8 +62,11 @@ gboolean ts_window_is_updating(TsWindow *self)
 
 void ts_window_toast(TsWindow *self, const char *text)
 {
-    AdwToast *toast = adw_toast_new("");
+    AdwToast *toast;
 
+    if (self->toasts == NULL) /* the window is closing */
+        return;
+    toast = adw_toast_new("");
     adw_toast_set_use_markup(toast, FALSE);
     adw_toast_set_title(toast, text);
     adw_toast_overlay_add_toast(self->toasts, toast);
@@ -131,6 +134,7 @@ static void on_edit_sent(GObject *source, GAsyncResult *result, gpointer data)
     }
     self = TS_WINDOW(source);
     self->edits_pending--;
+    self->edit_changes++;
     if (!ts_localapi_succeeded(resp))
         report_failure(self, resp, what);
     ts_client_response_free(resp);
@@ -146,7 +150,7 @@ static void send_edit(TsWindow *self, char *body, const char *what)
         return;
     }
     self->edits_pending++;
-    self->edits_sent++;
+    self->edit_changes++;
     ts_client_send_async(&self->addr, "PATCH", "/localapi/v0/prefs", body, self, self->cancellable,
                          on_edit_sent, g_strdup(what));
     free(body);
@@ -181,7 +185,9 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
     GError *error = NULL;
 
     if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error)) {
-        if (!g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+        /* A closed window has no widgets left to tell. */
+        if (!g_cancellable_is_cancelled(self->cancellable) &&
+            !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
             char *text = g_strdup_printf("Couldn't open the login page: %s", error->message);
             ts_window_toast(self, text);
             g_free(text);
@@ -223,7 +229,9 @@ static void show_login(TsWindow *self)
     const char *url = self->snapshot != NULL ? self->snapshot->status.auth_url : "";
     const char *description;
 
-    if (self->login_pending)
+    if (self->login_pending && url[0] != '\0')
+        description = "Checking with tailscaled that this login link is still valid…";
+    else if (self->login_pending)
         description = "Waiting for tailscaled to provide a login link…";
     else if (url[0] != '\0')
         description = "Finish logging in in your web browser. If none opened, open this address in one:";
@@ -608,9 +616,9 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         return;
     self = TS_WINDOW(source);
     self->fetching = FALSE;
-    /* A fetch begun before an edit, or while one is unanswered, may predate it.
+    /* A fetch begun before an edit was sent or answered may predate the edit.
      * The refresh each edit's answer asks for shows the result instead. */
-    if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edits_sent)
+    if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes)
         ts_snapshot_free(snapshot);
     else
         apply_snapshot(self, snapshot);
@@ -629,7 +637,7 @@ static void ts_window_refresh(TsWindow *self)
     }
     self->fetching = TRUE;
     ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
-                          GUINT_TO_POINTER(self->edits_sent));
+                          GUINT_TO_POINTER(self->edit_changes));
 }
 
 static gboolean on_poll(gpointer data)
@@ -765,6 +773,7 @@ static void ts_window_dispose(GObject *object)
     g_clear_handle_id(&self->poll_id, g_source_remove);
     if (self->page != NULL) {
         adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), NULL);
+        self->toasts = NULL;
         g_clear_pointer(&self->page, ts_peer_page_free);
     }
     G_OBJECT_CLASS(ts_window_parent_class)->dispose(object);

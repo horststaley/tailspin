@@ -27,7 +27,8 @@ typedef struct {
     char *os;
     char *owner;     /* login name of the node's user, or "" */
     char *cur_addr;  /* the direct endpoint in use, or "" */
-    char *relay;     /* the DERP region that relays its traffic, or "" */
+    char *relay;     /* its home DERP region, or "" */
+    char *peer_relay; /* the peer relay its traffic goes through, or "" */
     char **ips;      /* Tailscale addresses */
     size_t n_ips;
     char **routes;   /* subnet routes the node serves */
@@ -69,5 +70,9 @@ const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 
 /* The exit node in use, or NULL. */
 const ts_peer *ts_status_exit_node(const ts_status *status);
+
+/* How traffic to a peer travels, for people: "Idle", "Direct, ADDR", "Through
+ * peer relay ADDR", "Relayed through DERP REGION" or "Active". */
+void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size);
 
 #endif

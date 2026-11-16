@@ -337,7 +337,10 @@ bool ts_localapi_succeeded(const ts_localapi_response *resp)
     return resp->error == TS_LOCALAPI_OK && resp->status >= 200 && resp->status <= 299;
 }
 
-/* The message of an error body: a JSON object's "error", else its first line, as ASCII. */
+/*
+ * The message of an error body, as ASCII: a JSON object's "error", or "Error"
+ * as some LocalAPI handlers spell it, else the body's first line.
+ */
 static void error_detail(const char *body, size_t len, char *buf, size_t size)
 {
     ts_json_doc doc;
@@ -352,6 +355,8 @@ static void error_detail(const char *body, size_t len, char *buf, size_t size)
         return;
     if (ts_json_parse(&doc, body, len) == TS_JSON_OK) {
         message = ts_json_get_string(&doc, ts_json_object_get(&doc, 0, "error"));
+        if (message == NULL)
+            message = ts_json_get_string(&doc, ts_json_object_get(&doc, 0, "Error"));
         ts_json_free(&doc);
         if (message != NULL) {
             text = message;
