@@ -11,8 +11,10 @@ Tailspin is not made by or affiliated with Tailscale.
 - Shows whether Tailscale is connected, and connects or disconnects it with a switch.
 - Lists this device and the other devices of the tailnet, grouped into exit nodes, online
   devices and offline devices.
-- Shows each device's Tailscale addresses, with buttons to copy them, its operating system,
-  owner, connection, traffic, when it was last seen, and the subnet routes it serves.
+- Shows each device's Tailscale addresses, with buttons to copy them. For the other devices
+  it also shows their operating system, owner, connection, traffic, when they were last seen,
+  and the subnet routes they serve; for this device, the subnet routes it offers and whether
+  they are approved.
 - Chooses an exit node or stops using one, and offers this device as an exit node.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.

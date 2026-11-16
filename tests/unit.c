@@ -649,6 +649,7 @@ static void test_status_fixture(void)
     CHECK_STR(p->owner, "");
 
     CHECK(ts_status_find_peer(&s, "nSharee8CNTRL") == NULL);
+    CHECK(ts_status_find_peer(&s, "nMullvad9CNTRL") == NULL);
     CHECK(ts_status_find_peer(&s, "nSelf1CNTRL") == NULL);
     CHECK(ts_status_find_peer(&s, "") == NULL);
     CHECK(ts_status_find_peer(&s, NULL) == NULL);
@@ -674,10 +675,10 @@ static void test_connection(void)
 
     CHECK(ts_status_parse(json, len, &s));
     check_connection(peer(&s, "nLaptop2CNTRL"), "Direct, 198.51.100.7:41641");
-    check_connection(peer(&s, "nRouter5CNTRL"), "Through peer relay 203.0.113.9:7777");
+    check_connection(peer(&s, "nRouter5CNTRL"), "Through peer relay 203.0.113.9:7777:vni:3");
     check_connection(peer(&s, "nExit3CNTRL"), "Relayed through DERP ams");
     check_connection(peer(&s, "nPhone6CNTRL"), "Idle");
-    CHECK_STR(peer(&s, "nRouter5CNTRL")->peer_relay, "203.0.113.9:7777");
+    CHECK_STR(peer(&s, "nRouter5CNTRL")->peer_relay, "203.0.113.9:7777:vni:3");
     CHECK_STR(peer(&s, "nLaptop2CNTRL")->peer_relay, "");
 
     memset(&p, 0, sizeof p);
@@ -695,8 +696,39 @@ static void test_connection(void)
     free(json);
 }
 
+static void test_route_approval(void)
+{
+    size_t len;
+    char *json = read_fixture("status.json", &len);
+    const char *allowed_only = "{\"Self\":{\"ID\":\"n1\",\"AllowedIPs\":[\"100.64.0.1/32\","
+                               "\"10.1.0.0/16\"]}}";
+    ts_status s;
+
+    CHECK(ts_status_parse(json, len, &s));
+    CHECK(ts_peer_route_approved(peer(&s, "nRouter5CNTRL"), "192.168.1.0/24"));
+    CHECK(ts_peer_route_approved(peer(&s, "nRouter5CNTRL"), "10.20.0.0/16"));
+    CHECK(!ts_peer_route_approved(peer(&s, "nRouter5CNTRL"), "10.20.0.0/24"));
+    CHECK(!ts_peer_route_approved(&s.self, "192.168.50.0/24"));
+    CHECK(s.self.n_allowed_ips == 2);
+    ts_status_clear(&s);
+    free(json);
+
+    CHECK(ts_status_parse(allowed_only, strlen(allowed_only), &s));
+    CHECK(s.have_self && s.self.n_routes == 0);
+    CHECK(ts_peer_route_approved(&s.self, "10.1.0.0/16"));
+    CHECK(!ts_peer_route_approved(&s.self, "10.2.0.0/16"));
+    ts_status_clear(&s);
+}
+
 static void test_status_variants(void)
 {
+    const char *mullvad = "{\"Peer\":{"
+                          "\"a\":{\"ID\":\"m1\",\"DNSName\":\"se-sto-wg-001.mullvad.ts.net.\","
+                          "\"ExitNodeOption\":true},"
+                          "\"b\":{\"ID\":\"m2\",\"DNSName\":\"de-fra-wg-002.mullvad.ts.net.\","
+                          "\"ExitNodeOption\":true,\"ExitNode\":true},"
+                          "\"c\":{\"ID\":\"m3\",\"DNSName\":\"mine.example-tailnet.ts.net.\","
+                          "\"ExitNodeOption\":true}}}";
     ts_status s;
     const char *login = "{\"BackendState\":\"NeedsLogin\",\"AuthURL\":\"https://login.example.invalid/a/1\","
                         "\"Self\":null,\"Peer\":null,\"User\":null,\"CurrentTailnet\":null,"
@@ -704,6 +736,13 @@ static void test_status_variants(void)
     const char *odd = "{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"n1\"},"
                       "\"Peer\":{\"a\":1,\"b\":{\"ID\":\"n2\",\"HostName\":\"bee\",\"DNSName\":\"\"},"
                       "\"c\":{}},\"User\":{\"0\":{\"LoginName\":\"zero@example.com\"}}}";
+
+    CHECK(ts_status_parse(mullvad, strlen(mullvad), &s));
+    CHECK(s.n_peers == 2);
+    CHECK(ts_status_find_peer(&s, "m1") == NULL);
+    CHECK(ts_status_find_peer(&s, "m2") != NULL && ts_status_exit_node(&s) == ts_status_find_peer(&s, "m2"));
+    CHECK(ts_status_find_peer(&s, "m3") != NULL);
+    ts_status_clear(&s);
 
     CHECK(ts_status_parse("{}", 2, &s));
     CHECK(s.backend_state == TS_BACKEND_UNKNOWN && !s.have_self && s.n_peers == 0);
@@ -724,10 +763,9 @@ static void test_status_variants(void)
     CHECK(s.have_self);
     CHECK_STR(s.self.name, "n1");
     CHECK_STR(s.self.owner, "zero@example.com");
-    CHECK(s.n_peers == 2);
+    CHECK(s.n_peers == 1); /* "c" has no stable ID */
     CHECK_STR(s.peers[0].name, "bee");
-    CHECK_STR(s.peers[1].name, "");
-    CHECK(s.peers[1].created == TS_TIME_NONE);
+    CHECK(s.peers[0].created == TS_TIME_NONE);
     ts_status_clear(&s);
 
     CHECK(!ts_status_parse("[]", 2, &s));
@@ -918,6 +956,7 @@ int main(int argc, char **argv)
     test_format();
     test_status_fixture();
     test_connection();
+    test_route_approval();
     test_status_variants();
     test_prefs();
     test_sidebar();

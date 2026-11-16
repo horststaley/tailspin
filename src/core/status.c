@@ -42,6 +42,7 @@ static void peer_clear(ts_peer *p)
     free(p->peer_relay);
     ts_strings_free(p->ips, p->n_ips);
     ts_strings_free(p->routes, p->n_routes);
+    ts_strings_free(p->allowed_ips, p->n_allowed_ips);
     memset(p, 0, sizeof *p);
 }
 
@@ -70,7 +71,8 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
         !ts_field_string(doc, obj, "Relay", &p->relay) ||
         !ts_field_string(doc, obj, "PeerRelay", &p->peer_relay) ||
         !ts_field_strings(doc, obj, "TailscaleIPs", &p->ips, &p->n_ips) ||
-        !ts_field_strings(doc, obj, "PrimaryRoutes", &p->routes, &p->n_routes))
+        !ts_field_strings(doc, obj, "PrimaryRoutes", &p->routes, &p->n_routes) ||
+        !ts_field_strings(doc, obj, "AllowedIPs", &p->allowed_ips, &p->n_allowed_ips))
         goto fail;
 
     dns_len = strlen(p->dns_name);
@@ -100,6 +102,19 @@ fail:
     return false;
 }
 
+static bool ends_with(const char *s, const char *suffix)
+{
+    size_t n = strlen(s), m = strlen(suffix);
+
+    return n >= m && strcmp(s + n - m, suffix) == 0;
+}
+
+/* tailscaled lists every Mullvad exit node; `tailscale status` shows only the one in use. */
+static bool is_idle_mullvad_exit(const ts_peer *p)
+{
+    return p->exit_node_option && !p->exit_node && ends_with(p->dns_name, "mullvad.ts.net");
+}
+
 static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
 {
     size_t map = ts_json_object_get(doc, 0, "Peer");
@@ -116,9 +131,14 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
         /* Nodes of users this tailnet shares a device with; tailscaled hides them. */
         if (ts_json_type_at(doc, value) == TS_JSON_OBJECT &&
             !ts_field_bool(doc, value, "ShareeNode")) {
-            if (!parse_peer(doc, value, users, &out->peers[out->n_peers]))
+            ts_peer *p = &out->peers[out->n_peers];
+            if (!parse_peer(doc, value, users, p))
                 return false;
-            out->n_peers++;
+            /* Without a stable ID it has left the network map; nothing to show. */
+            if (p->id[0] == '\0' || is_idle_mullvad_exit(p))
+                peer_clear(p);
+            else
+                out->n_peers++;
         }
         key = ts_json_skip(doc, value);
     }
@@ -197,6 +217,21 @@ const ts_peer *ts_status_exit_node(const ts_status *status)
             return &status->peers[i];
     }
     return NULL;
+}
+
+static bool contains(char *const *items, size_t n, const char *item)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(items[i], item) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool ts_peer_route_approved(const ts_peer *peer, const char *route)
+{
+    return contains(peer->routes, peer->n_routes, route) ||
+           contains(peer->allowed_ips, peer->n_allowed_ips, route);
 }
 
 void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)

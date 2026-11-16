@@ -331,21 +331,45 @@ static void update_addresses(TsPeerPage *page, const ts_peer *peer)
                                           peer->n_ips == 0 ? "No addresses yet." : NULL);
 }
 
-/* Subnet routes, leaving out the default routes an exit node advertises. */
-static void update_routes(TsPeerPage *page, char *const *routes, size_t n)
+/*
+ * Subnet routes, leaving out the default routes an exit node advertises: the
+ * routes a peer serves, or the routes this device offers and whether the
+ * control server approved them.
+ */
+static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *routes, size_t n,
+                          gboolean is_self)
 {
     GPtrArray *shown = g_ptr_array_new();
+    GPtrArray *key = g_ptr_array_new_with_free_func(g_free);
 
+    g_ptr_array_add(key, g_strdup(is_self ? "offered" : "served"));
     for (size_t i = 0; i < n; i++) {
-        if (!ts_route_is_exit(routes[i]))
-            g_ptr_array_add(shown, routes[i]);
+        if (ts_route_is_exit(routes[i]))
+            continue;
+        g_ptr_array_add(shown, routes[i]);
+        g_ptr_array_add(key, g_strdup_printf("%s %d", routes[i],
+                                             is_self && ts_peer_route_approved(peer, routes[i])));
     }
-    if (row_list_needs_rebuild(&page->routes, (char *const *)shown->pdata, shown->len)) {
-        for (guint i = 0; i < shown->len; i++)
-            row_list_add(&page->routes, text_row(g_ptr_array_index(shown, i), TRUE));
-        adw_preferences_group_set_description(page->routes.group,
-                                              shown->len == 0 ? "No subnet routes." : NULL);
+    if (row_list_needs_rebuild(&page->routes, (char *const *)key->pdata, key->len)) {
+        adw_preferences_group_set_title(page->routes.group,
+                                        is_self ? "Offered Subnet Routes" : "Subnet Routes");
+        for (guint i = 0; i < shown->len; i++) {
+            const char *route = g_ptr_array_index(shown, i);
+            GtkWidget *row = text_row(route, TRUE);
+            if (is_self)
+                adw_action_row_set_subtitle(ADW_ACTION_ROW(row),
+                                            ts_peer_route_approved(peer, route)
+                                                ? "Approved"
+                                                : "Waiting for approval");
+            row_list_add(&page->routes, row);
+        }
+        adw_preferences_group_set_description(
+            page->routes.group,
+            shown->len > 0 ? NULL
+            : is_self      ? "This device offers no subnet routes."
+                           : "No subnet routes.");
     }
+    g_ptr_array_unref(key);
     g_ptr_array_unref(shown);
 }
 
@@ -452,11 +476,11 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     if (is_self) {
         update_options(page, status, prefs);
         update_health(page, status);
-        update_routes(page, prefs->advertise_routes, prefs->n_advertise_routes);
+        update_routes(page, peer, prefs->advertise_routes, prefs->n_advertise_routes, TRUE);
     } else {
         update_details(page, peer, now);
         adw_switch_row_set_active(ADW_SWITCH_ROW(page->use_exit),
                                   peer->exit_node || strcmp(prefs->exit_node_id, peer->id) == 0);
-        update_routes(page, peer->routes, peer->n_routes);
+        update_routes(page, peer, peer->routes, peer->n_routes, FALSE);
     }
 }

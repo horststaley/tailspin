@@ -203,11 +203,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 masked = json.loads(body)
+            except ValueError as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            try:
                 if not isinstance(masked, dict):
                     raise Refused("not an object")
                 d.edit_prefs(masked)
-            except (ValueError, Refused) as e:
-                # tailscaled answers a refused edit with {"Error": ...}.
+            except Refused as e:
+                # tailscaled answers a refused edit with {"Error": ...}, a body it can't decode with text.
                 self.send_json(400, {"Error": str(e)})
                 return
             self.send_json(200, d.prefs)

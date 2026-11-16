@@ -33,6 +33,8 @@ typedef struct {
     size_t n_ips;
     char **routes;   /* subnet routes the node serves */
     size_t n_routes;
+    char **allowed_ips; /* its addresses and the routes approved for it */
+    size_t n_allowed_ips;
     int64_t rx_bytes;
     int64_t tx_bytes;
     ts_time created;
@@ -55,11 +57,16 @@ typedef struct {
     size_t n_health;
     bool have_self;
     ts_peer self;
-    ts_peer *peers; /* without the nodes of users a device is shared with */
+    ts_peer *peers; /* without nodes tailscaled hides: see ts_status_parse */
     size_t n_peers;
 } ts_status;
 
-/* Parses a status response. On failure returns false and leaves *out empty. */
+/*
+ * Parses a status response. Like `tailscale status`, it leaves out the nodes
+ * of users a device is shared with, and Mullvad's exit nodes unless one is in
+ * use; it also leaves out entries without a stable ID, which have left the
+ * network map. On failure returns false and leaves *out empty.
+ */
 bool ts_status_parse(const char *json, size_t len, ts_status *out);
 void ts_status_clear(ts_status *status);
 
@@ -70,6 +77,10 @@ const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 
 /* The exit node in use, or NULL. */
 const ts_peer *ts_status_exit_node(const ts_status *status);
+
+/* Whether the control server approved a route for the node: it is among the
+ * routes the node serves or the prefixes allowed to route to it. */
+bool ts_peer_route_approved(const ts_peer *peer, const char *route);
 
 /* How traffic to a peer travels, for people: "Idle", "Direct, ADDR", "Through
  * peer relay ADDR", "Relayed through DERP REGION" or "Active". */
