@@ -350,6 +350,19 @@ static void test_utf8_exhaustive(void)
         b[1] = b[2] = b[3] = 0x80;
         accepted += raw_string(b, 4) != -1;
     }
+    for (unsigned c = 0xE0; c <= 0xF4; c++) { /* a bad third or fourth byte */
+        static const unsigned char bad[] = {'A', 0xC3, 0xFF};
+        size_t len = c < 0xF0 ? 3 : 4;
+        for (size_t pos = 2; pos < len; pos++) {
+            for (size_t k = 0; k < sizeof bad; k++) {
+                b[0] = (unsigned char)c;
+                b[1] = c == 0xE0 ? 0xA0 : c == 0xF0 ? 0x90 : 0x80;
+                b[2] = b[3] = 0x80;
+                b[pos] = bad[k];
+                accepted += raw_string(b, len) != -1;
+            }
+        }
+    }
     for (unsigned c = 0xC2; c <= 0xF4; c++) { /* a lead byte, then no continuation */
         b[0] = (unsigned char)c;
         b[1] = 'A';
@@ -749,8 +762,10 @@ static void test_status_fixture(void)
     CHECK_STR(s.self.dns_name, "workstation.example-tailnet.ts.net");
     CHECK_STR(s.self.owner, "alex@example.com");
     CHECK(s.self.n_ips == 2);
-    CHECK_STR(s.self.ips[0], "100.100.1.1");
-    CHECK_STR(s.self.ips[1], "fd7a:115c:a1e0::1");
+    if (s.self.n_ips == 2) {
+        CHECK_STR(s.self.ips[0], "100.100.1.1");
+        CHECK_STR(s.self.ips[1], "fd7a:115c:a1e0::1");
+    }
     CHECK(s.self.created == 1741064767);
     CHECK(s.self.last_seen == TS_TIME_NONE);
     CHECK(s.n_peers == 6);
@@ -777,8 +792,10 @@ static void test_status_fixture(void)
     p = peer(&s, "nRouter5CNTRL");
     CHECK_STR(p->owner, "tagged-devices");
     CHECK(p->n_routes == 2);
-    CHECK_STR(p->routes[0], "192.168.1.0/24");
-    CHECK_STR(p->routes[1], "10.20.0.0/16");
+    if (p->n_routes == 2) {
+        CHECK_STR(p->routes[0], "192.168.1.0/24");
+        CHECK_STR(p->routes[1], "10.20.0.0/16");
+    }
     CHECK(p->created == 1643853906);
 
     p = peer(&s, "nCafe7CNTRL");
@@ -886,8 +903,10 @@ static void test_status_variants(void)
     CHECK_STR(s.auth_url, "https://login.example.invalid/a/1");
     CHECK(!s.have_self && s.n_peers == 0);
     CHECK(s.n_health == 2);
-    CHECK_STR(s.health[0], "not logged in");
-    CHECK_STR(s.health[1], "second");
+    if (s.n_health == 2) {
+        CHECK_STR(s.health[0], "not logged in");
+        CHECK_STR(s.health[1], "second");
+    }
     ts_status_clear(&s);
 
     CHECK(ts_status_parse(odd, strlen(odd), &s));
@@ -895,8 +914,10 @@ static void test_status_variants(void)
     CHECK_STR(s.self.name, "n1");
     CHECK_STR(s.self.owner, "zero@example.com");
     CHECK(s.n_peers == 1); /* "c" has no stable ID */
-    CHECK_STR(s.peers[0].name, "bee");
-    CHECK(s.peers[0].created == TS_TIME_NONE);
+    if (s.n_peers == 1) {
+        CHECK_STR(s.peers[0].name, "bee");
+        CHECK(s.peers[0].created == TS_TIME_NONE);
+    }
     ts_status_clear(&s);
 
     CHECK(!ts_status_parse("[]", 2, &s));
@@ -942,7 +963,8 @@ static void test_prefs(void)
     CHECK_STR(p.exit_node_ip, "");
     CHECK_STR(p.operator_user, "alex");
     CHECK(p.n_advertise_routes == 1);
-    CHECK_STR(p.advertise_routes[0], "192.168.50.0/24");
+    if (p.n_advertise_routes == 1)
+        CHECK_STR(p.advertise_routes[0], "192.168.50.0/24");
     CHECK(!ts_prefs_advertises_exit_node(&p));
 
     check_edit(ts_prefs_edit_advertise_exit_node(&p, true),

@@ -208,8 +208,10 @@ static void open_login_page(TsWindow *self, const char *url)
     g_object_unref(launcher);
 }
 
+/* login shows the login controls. They are never hidden and shown again in
+ * one go, as that would take keyboard focus away from them on every poll. */
 static void show_message(TsWindow *self, const char *icon, const char *title,
-                         const char *description, gboolean busy)
+                         const char *description, gboolean busy, gboolean login)
 {
     char *markup = g_markup_escape_text(description, -1);
 
@@ -217,7 +219,7 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
     adw_status_page_set_title(self->message, title);
     adw_status_page_set_description(self->message, markup);
     gtk_widget_set_visible(self->spinner, busy);
-    gtk_widget_set_visible(self->login_box, FALSE);
+    gtk_widget_set_visible(self->login_box, login);
     gtk_stack_set_visible_child_name(self->stack, "message");
     g_free(markup);
 }
@@ -235,8 +237,7 @@ static void show_login(TsWindow *self)
         description = "Finish logging in in your web browser. If none opened, open this address in one:";
     else
         description = "This device isn't logged in to a tailnet.";
-    show_message(self, "avatar-default-symbolic", "Log In to Tailscale", description, FALSE);
-    gtk_widget_set_visible(self->login_box, TRUE);
+    show_message(self, "avatar-default-symbolic", "Log In to Tailscale", description, FALSE, TRUE);
     gtk_widget_set_sensitive(self->login_button, !self->login_pending);
     gtk_button_set_label(GTK_BUTTON(self->login_button),
                          url[0] != '\0' ? "_Open the Login Page" : "_Log In…");
@@ -571,7 +572,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     if (!snapshot->ok) {
-        show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE);
+        show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
+                     FALSE);
         set_switches(self, FALSE, FALSE);
         ts_snapshot_free(snapshot);
         return;
@@ -587,15 +589,16 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
             show_peers(self);
         else
             show_message(self, "network-vpn-acquiring-symbolic", "Connecting",
-                         "Waiting for this device's details.", TRUE);
+                         "Waiting for this device's details.", TRUE, FALSE);
         break;
     case TS_BACKEND_STARTING:
         show_message(self, "network-vpn-acquiring-symbolic", "Connecting",
-                     "Tailscale is connecting to your tailnet.", TRUE);
+                     "Tailscale is connecting to your tailnet.", TRUE, FALSE);
         break;
     case TS_BACKEND_STOPPED:
         show_message(self, "network-vpn-disabled-symbolic", "Disconnected",
-                     "Turn on the switch at the top to connect to your tailnet.", FALSE);
+                     "Turn on the switch at the top to connect to your tailnet.", FALSE,
+                     FALSE);
         break;
     case TS_BACKEND_NEEDS_LOGIN:
         show_login(self);
@@ -603,13 +606,13 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     case TS_BACKEND_NEEDS_MACHINE_AUTH:
         show_message(self, "dialog-password-symbolic", "Waiting for Approval",
                      "An admin of your tailnet has to approve this device before it can connect.",
-                     FALSE);
+                     FALSE, FALSE);
         break;
     case TS_BACKEND_NO_STATE:
     case TS_BACKEND_UNKNOWN:
     default:
         show_message(self, "network-vpn-acquiring-symbolic", "Starting",
-                     "Waiting for tailscaled to start.", TRUE);
+                     "Waiting for tailscaled to start.", TRUE, FALSE);
         break;
     }
 }
@@ -838,7 +841,7 @@ static void ts_window_init(TsWindow *self)
     adw_application_window_add_breakpoint(ADW_APPLICATION_WINDOW(self), breakpoint);
 
     show_message(self, "network-vpn-acquiring-symbolic", "Starting",
-                 "Connecting to tailscaled…", TRUE);
+                 "Connecting to tailscaled…", TRUE, FALSE);
     set_switches(self, FALSE, FALSE);
 }
 
