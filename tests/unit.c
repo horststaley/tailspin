@@ -251,6 +251,114 @@ static void test_json_strings(void)
     ts_json_free(&doc);
 }
 
+/* UTF-8 for a code point up to U+1FFFFF, written apart from the code under test. */
+static size_t utf8_of(uint32_t cp, unsigned char out[4])
+{
+    if (cp < 0x80) {
+        out[0] = (unsigned char)cp;
+        return 1;
+    }
+    if (cp < 0x800) {
+        out[0] = (unsigned char)(0xC0 | cp >> 6);
+        out[1] = (unsigned char)(0x80 | (cp & 0x3F));
+        return 2;
+    }
+    if (cp < 0x10000) {
+        out[0] = (unsigned char)(0xE0 | cp >> 12);
+        out[1] = (unsigned char)(0x80 | (cp >> 6 & 0x3F));
+        out[2] = (unsigned char)(0x80 | (cp & 0x3F));
+        return 3;
+    }
+    out[0] = (unsigned char)(0xF0 | cp >> 18);
+    out[1] = (unsigned char)(0x80 | (cp >> 12 & 0x3F));
+    out[2] = (unsigned char)(0x80 | (cp >> 6 & 0x3F));
+    out[3] = (unsigned char)(0x80 | (cp & 0x3F));
+    return 4;
+}
+
+/* Tokenizes the bytes as the content of a JSON string: -1 if refused, 0 if
+ * accepted and decoded back to the same bytes, 1 if decoded differently. */
+static int raw_string(const unsigned char *bytes, size_t n)
+{
+    char buf[8];
+    ts_json_token token;
+    ts_json_doc doc;
+    size_t count;
+    char *s;
+    int result;
+
+    buf[0] = '"';
+    memcpy(buf + 1, bytes, n);
+    buf[n + 1] = '"';
+    if (ts_json_tokenize(buf, n + 2, &token, 1, &count) != TS_JSON_OK)
+        return -1;
+    doc.src = buf;
+    doc.len = n + 2;
+    doc.tokens = &token;
+    doc.ntokens = 1;
+    s = ts_json_get_string(&doc, 0);
+    result = s != NULL && strlen(s) == n && memcmp(s, bytes, n) == 0 &&
+                     ts_json_string_equals(&doc, 0, s)
+                 ? 0
+                 : 1;
+    free(s);
+    return result;
+}
+
+/* Every scalar value a JSON string may hold raw, and every class of bad UTF-8. */
+static void test_utf8_exhaustive(void)
+{
+    unsigned char b[4];
+    size_t wrong = 0, accepted = 0;
+
+    for (uint32_t cp = 0x20; cp <= 0x10FFFF; cp++) {
+        if (cp == '"' || cp == '\\' || (cp >= 0xD800 && cp <= 0xDFFF))
+            continue;
+        if (raw_string(b, utf8_of(cp, b)) != 0)
+            wrong++;
+    }
+    CHECK(wrong == 0);
+
+    for (uint32_t cp = 0xD800; cp <= 0xDFFF; cp++) /* surrogates */
+        accepted += raw_string(b, utf8_of(cp, b)) != -1;
+    for (uint32_t cp = 0x110000; cp <= 0x1FFFFF; cp++) /* past U+10FFFF */
+        accepted += raw_string(b, utf8_of(cp, b)) != -1;
+    for (uint32_t cp = 0; cp < 0x80; cp++) { /* overlong two-byte forms */
+        b[0] = (unsigned char)(0xC0 | cp >> 6);
+        b[1] = (unsigned char)(0x80 | (cp & 0x3F));
+        accepted += raw_string(b, 2) != -1;
+    }
+    for (uint32_t cp = 0; cp < 0x800; cp++) { /* overlong three-byte forms */
+        b[0] = 0xE0;
+        b[1] = (unsigned char)(0x80 | cp >> 6);
+        b[2] = (unsigned char)(0x80 | (cp & 0x3F));
+        accepted += raw_string(b, 3) != -1;
+    }
+    for (uint32_t cp = 0; cp < 0x10000; cp++) { /* overlong four-byte forms */
+        b[0] = 0xF0;
+        b[1] = (unsigned char)(0x80 | cp >> 12);
+        b[2] = (unsigned char)(0x80 | (cp >> 6 & 0x3F));
+        b[3] = (unsigned char)(0x80 | (cp & 0x3F));
+        accepted += raw_string(b, 4) != -1;
+    }
+    for (unsigned c = 0x80; c <= 0xBF; c++) { /* a continuation byte alone */
+        b[0] = (unsigned char)c;
+        accepted += raw_string(b, 1) != -1;
+    }
+    for (unsigned c = 0xF8; c <= 0xFF; c++) { /* bytes that never start a character */
+        b[0] = (unsigned char)c;
+        b[1] = b[2] = b[3] = 0x80;
+        accepted += raw_string(b, 4) != -1;
+    }
+    for (unsigned c = 0xC2; c <= 0xF4; c++) { /* a lead byte, then no continuation */
+        b[0] = (unsigned char)c;
+        b[1] = 'A';
+        b[2] = b[3] = 0x80;
+        accepted += raw_string(b, c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4) != -1;
+    }
+    CHECK(accepted == 0);
+}
+
 static void test_strbuf(void)
 {
     ts_strbuf b;
@@ -674,7 +782,7 @@ static void test_status_fixture(void)
     CHECK(p->created == 1643853906);
 
     p = peer(&s, "nCafe7CNTRL");
-    CHECK_STR(p->name, "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\"");
+    CHECK_STR(p->name, "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80");
     CHECK_STR(p->dns_name, "");
     CHECK_STR(p->owner, "");
 
@@ -901,7 +1009,8 @@ static void test_prefs(void)
 static void test_sidebar(void)
 {
     static const char *const order[] = {
-        NULL, "backup-exit", "exit-amsterdam", "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\"",
+        NULL, "backup-exit", "exit-amsterdam",
+        "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
         "home-router", "laptop", "pixel",
     };
     static const ts_section sections[] = {
@@ -967,6 +1076,7 @@ int main(int argc, char **argv)
     test_json_tokens();
     test_json_access();
     test_json_strings();
+    test_utf8_exhaustive();
     test_strbuf();
     test_http_build();
     test_http_parse();

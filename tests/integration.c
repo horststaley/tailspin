@@ -28,11 +28,14 @@ static void request(const fake_daemon *fake, const char *method, const char *pat
                         TIMEOUT_MS, TS_LOCALAPI_MAX_RESPONSE, resp);
 }
 
+/* The fetch and edit helpers leave their output empty when they fail, so
+ * the checks after them fail instead of reading garbage. */
 static bool fetch_status(const fake_daemon *fake, ts_status *status)
 {
     ts_localapi_response r;
     bool ok;
 
+    memset(status, 0, sizeof *status);
     request(fake, "GET", "/localapi/v0/status", NULL, &r);
     ok = ts_localapi_succeeded(&r) && ts_status_parse(r.body, r.body_len, status);
     ts_localapi_response_free(&r);
@@ -44,6 +47,7 @@ static bool fetch_prefs(const fake_daemon *fake, ts_prefs *prefs)
     ts_localapi_response r;
     bool ok;
 
+    memset(prefs, 0, sizeof *prefs);
     request(fake, "GET", "/localapi/v0/prefs", NULL, &r);
     ok = ts_localapi_succeeded(&r) && ts_prefs_parse(r.body, r.body_len, prefs);
     ts_localapi_response_free(&r);
@@ -56,6 +60,8 @@ static bool edit(const fake_daemon *fake, char *body, ts_prefs *after)
     ts_localapi_response r;
     bool ok;
 
+    if (after != NULL)
+        memset(after, 0, sizeof *after);
     if (body == NULL)
         return false;
     request(fake, "PATCH", "/localapi/v0/prefs", body, &r);
@@ -96,7 +102,8 @@ static void test_status(const fake_daemon *fake)
     cafe = ts_status_find_peer(&s, "nCafe7CNTRL");
     CHECK(cafe != NULL);
     if (cafe != NULL)
-        CHECK_STR(cafe->name, "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\"");
+        CHECK_STR(cafe->name,
+                  "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80");
     ts_status_clear(&s);
 }
 
@@ -238,7 +245,7 @@ static void test_exit_node_conflict(const fake_daemon *fake)
 
     scenario(fake, "{}");
     CHECK(fetch_prefs(fake, &p));
-    CHECK(p.exit_node_id[0] != '\0');
+    CHECK(p.exit_node_id != NULL && p.exit_node_id[0] != '\0');
     body = ts_prefs_edit_advertise_exit_node(&p, true);
     ts_prefs_clear(&p);
     request(fake, "PATCH", "/localapi/v0/prefs", body, &r);
