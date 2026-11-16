@@ -71,9 +71,9 @@ const char *ts_section_title(ts_section section)
     case TS_SECTION_EXIT_NODES:
         return "Exit Nodes";
     case TS_SECTION_ONLINE:
-        return "Online";
+        return "Online Devices";
     case TS_SECTION_OFFLINE:
     default:
-        return "Offline";
+        return "Offline Devices";
     }
 }

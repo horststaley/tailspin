@@ -68,7 +68,13 @@ static void test_json_invalid(void)
         "\"\\x\"", "\"\\u12\"", "\"\\u12g4\"", "\"a\x01\"", "\"\xff\"", "\"\xc0\xaf\"",
         "\"\xed\xa0\x80\"", "\"\xf4\x90\x80\x80\"", "\"\xe2\x82\"", "[1] 2", "[1]]", "{}}",
         "[\"a\":1]", "{\"a\":1 \"b\":2}", "\xef\xbb\xbf{}", "NaN", "[1 2]",
+        /* overlong three- and four-byte forms, and a bad fourth byte */
+        "\"\xe0\x80\xaf\"", "\"\xe0\x9f\xbf\"", "\"\xf0\x80\x80\xaf\"", "\"\xf0\x8f\xbf\xbf\"",
+        "\"\xf0\x90\x80\x28\"",
     };
+    /* Input that ends inside a multi-byte character, as exact-size copies so
+     * that reading past the end would be caught. */
+    static const char *const cut_off[] = {"\"\xe2", "\"\xe2\x82", "\"\xf0\x9f\x98"};
     size_t n;
 
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
@@ -76,6 +82,13 @@ static void test_json_invalid(void)
         if (err != TS_JSON_ERR_SYNTAX)
             fprintf(stderr, "invalid JSON #%zu accepted or misreported: %s\n", i, invalid[i]);
         CHECK(err == TS_JSON_ERR_SYNTAX);
+    }
+    for (size_t i = 0; i < sizeof cut_off / sizeof cut_off[0]; i++) {
+        size_t len = strlen(cut_off[i]);
+        char *copy = malloc(len);
+        memcpy(copy, cut_off[i], len);
+        CHECK(ts_json_tokenize(copy, len, NULL, 0, &n) == TS_JSON_ERR_SYNTAX);
+        free(copy);
     }
     /* A NUL byte inside the input is no whitespace. */
     CHECK(ts_json_tokenize("[1]\0", 4, NULL, 0, &n) == TS_JSON_ERR_SYNTAX);
@@ -928,8 +941,8 @@ static void test_sidebar(void)
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
-    CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online");
-    CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline");
+    CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online Devices");
+    CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline Devices");
 }
 
 int main(int argc, char **argv)

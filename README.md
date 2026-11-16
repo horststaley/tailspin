@@ -60,9 +60,10 @@ Tailscale's operator. To make your user the operator, run this once:
 sudo tailscale set --operator=$USER
 ```
 
-Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket=PATH` or
-set `TAILSPIN_SOCKET`. An address of the form `tcp:IP:PORT`, with a numeric IP (`[::1]` for
-IPv6), reaches a local API over TCP; the tests use that to reach the fake. Given an address
+Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
+`TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
+with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over TCP; the tests
+use that to reach the fake. Given an address
 either way, Tailspin runs as a separate instance, so it never hands over to a Tailspin that
 is already running and may be talking to another daemon.
 

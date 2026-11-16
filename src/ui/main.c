@@ -55,7 +55,7 @@ int main(int argc, char **argv)
 
     g_application_add_main_option(
         G_APPLICATION(app), "socket", 's', G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
-        "Where tailscaled listens: a socket path, unix:PATH, or tcp:IP:PORT with a numeric IP "
+        "Where tailscaled listens: an absolute socket path, unix:PATH, or tcp:IP:PORT with a numeric IP "
         "([::1] for IPv6). Default: $TAILSPIN_SOCKET, else " TS_LOCALAPI_DEFAULT_SOCKET,
         "ADDRESS");
     g_application_set_option_context_summary(

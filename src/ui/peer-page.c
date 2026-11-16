@@ -390,6 +390,8 @@ static void update_settings(TsPeerPage *page, const ts_status *status, const ts_
         value = exit->name;
     else if (prefs->exit_node_ip[0] != '\0')
         value = prefs->exit_node_ip;
+    else if (g_str_has_prefix(prefs->exit_node_id, "auto:"))
+        value = "Automatic"; /* tailscaled picks the node, and hasn't found one yet */
     else if (prefs->exit_node_id[0] != '\0')
         value = "Not in your tailnet";
     else
