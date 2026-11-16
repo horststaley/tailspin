@@ -1,0 +1,51 @@
+/* tailscaled's preferences (GET /localapi/v0/prefs) and edits to them (PATCH). */
+#ifndef TAILSPIN_PREFS_H
+#define TAILSPIN_PREFS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Strings are never NULL. */
+typedef struct {
+    bool want_running;
+    bool route_all; /* accept subnet routes other nodes advertise */
+    bool corp_dns;  /* use the tailnet's DNS settings */
+    bool exit_node_allow_lan_access;
+    bool logged_out;
+    char *exit_node_id; /* stable ID of the chosen exit node, or "" */
+    char *exit_node_ip;
+    char *operator_user;
+    char **advertise_routes;
+    size_t n_advertise_routes;
+} ts_prefs;
+
+/* Parses a prefs response. On failure returns false and leaves *out empty. */
+bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out);
+void ts_prefs_clear(ts_prefs *prefs);
+
+/* Whether a route is one of the two default routes that make a node an exit node. */
+bool ts_route_is_exit(const char *route);
+
+/* Whether this node offers to be an exit node: it advertises both default routes. */
+bool ts_prefs_advertises_exit_node(const ts_prefs *prefs);
+
+typedef enum {
+    TS_PREF_WANT_RUNNING,
+    TS_PREF_ROUTE_ALL,
+    TS_PREF_CORP_DNS,
+    TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS,
+} ts_pref_flag;
+
+/*
+ * JSON bodies for PATCH /localapi/v0/prefs, which takes an ipn.MaskedPrefs:
+ * each field to change, plus "<field>Set": true. malloc'd; NULL on no memory.
+ */
+char *ts_prefs_edit_flag(ts_pref_flag flag, bool value);
+
+/* Uses the node with this stable ID as exit node; NULL or "" stops using one. */
+char *ts_prefs_edit_exit_node(const char *id);
+
+/* Starts or stops offering this node as an exit node, keeping its other routes. */
+char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise);
+
+#endif

@@ -1,0 +1,144 @@
+#include "format.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+static bool parse_digits(const char *s, size_t n, int *out)
+{
+    int value = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9')
+            return false;
+        value = value * 10 + (s[i] - '0');
+    }
+    *out = value;
+    return true;
+}
+
+static bool is_leap_year(int year)
+{
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+static int days_in_month(int year, int month)
+{
+    static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+    if (month == 2 && is_leap_year(year))
+        return 29;
+    return days[month - 1];
+}
+
+/* Days from 1970-01-01 to the given proleptic Gregorian date. */
+static int64_t days_from_civil(int64_t year, int month, int day)
+{
+    int64_t y = month <= 2 ? year - 1 : year;
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    int64_t year_of_era = y - era * 400;
+    int64_t month_from_march = month > 2 ? month - 3 : month + 9;
+    int64_t day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    int64_t day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+
+    return era * 146097 + day_of_era - 719468;
+}
+
+bool ts_time_parse_rfc3339(const char *s, ts_time *out)
+{
+    size_t len = strlen(s), i;
+    int year, month, day, hour, minute, second, offset_hours = 0, offset_minutes = 0;
+    int64_t sign = 0, t;
+
+    if (len < 20)
+        return false;
+    if (!parse_digits(s, 4, &year) || s[4] != '-' || !parse_digits(s + 5, 2, &month) ||
+        s[7] != '-' || !parse_digits(s + 8, 2, &day) || (s[10] != 'T' && s[10] != 't') ||
+        !parse_digits(s + 11, 2, &hour) || s[13] != ':' || !parse_digits(s + 14, 2, &minute) ||
+        s[16] != ':' || !parse_digits(s + 17, 2, &second))
+        return false;
+    i = 19;
+    if (s[i] == '.') {
+        size_t first = ++i;
+        while (i < len && s[i] >= '0' && s[i] <= '9')
+            i++;
+        if (i == first)
+            return false;
+    }
+    if (i < len && (s[i] == 'Z' || s[i] == 'z')) {
+        i++;
+    } else if (i < len && (s[i] == '+' || s[i] == '-')) {
+        sign = s[i] == '+' ? 1 : -1;
+        if (len - i < 6 || !parse_digits(s + i + 1, 2, &offset_hours) || s[i + 3] != ':' ||
+            !parse_digits(s + i + 4, 2, &offset_minutes))
+            return false;
+        i += 6;
+    } else {
+        return false;
+    }
+    if (i != len || month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) ||
+        hour > 23 || minute > 59 || second > 60 || offset_hours > 23 || offset_minutes > 59)
+        return false;
+    if (year <= 1) {
+        *out = TS_TIME_NONE;
+        return true;
+    }
+    if (second == 60)
+        second = 59; /* a leap second */
+    t = days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
+    *out = t - sign * (offset_hours * 3600 + offset_minutes * 60);
+    return true;
+}
+
+void ts_format_bytes(int64_t bytes, char *buf, size_t size)
+{
+    static const char *const units[] = {"kB", "MB", "GB", "TB", "PB", "EB"};
+    uint64_t n = bytes > 0 ? (uint64_t)bytes : 0;
+    uint64_t unit = 1000, tenths;
+    size_t u = 0;
+
+    if (n < 1000) {
+        snprintf(buf, size, "%" PRIu64 " B", n);
+        return;
+    }
+    for (;;) {
+        tenths = (n + unit / 20) / (unit / 10);
+        if (tenths < 10000 || u == 5)
+            break;
+        unit *= 1000;
+        u++;
+    }
+    snprintf(buf, size, "%" PRIu64 ".%" PRIu64 " %s", tenths / 10, tenths % 10, units[u]);
+}
+
+void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
+{
+    int64_t elapsed, count;
+    const char *unit;
+
+    if (then == TS_TIME_NONE) {
+        snprintf(buf, size, "Never");
+        return;
+    }
+    if (then >= now)
+        elapsed = 0;
+    else if (then < 0 && now > INT64_MAX + then)
+        elapsed = INT64_MAX;
+    else
+        elapsed = now - then;
+    if (elapsed < 60) {
+        snprintf(buf, size, "Just now");
+        return;
+    }
+    if (elapsed < 3600) {
+        count = elapsed / 60;
+        unit = "minute";
+    } else if (elapsed < 86400) {
+        count = elapsed / 3600;
+        unit = "hour";
+    } else {
+        count = elapsed / 86400;
+        unit = "day";
+    }
+    snprintf(buf, size, "%" PRId64 " %s%s ago", count, unit, count == 1 ? "" : "s");
+}

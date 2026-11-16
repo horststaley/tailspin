@@ -1,0 +1,877 @@
+/* Unit tests of the core: run as `unit FIXTURES_DIR`. */
+#include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+#include "check.h"
+#include "core/format.h"
+#include "core/http.h"
+#include "core/json.h"
+#include "core/localapi.h"
+#include "core/prefs.h"
+#include "core/sidebar.h"
+#include "core/status.h"
+#include "core/strbuf.h"
+
+static const char *fixtures;
+
+static char *read_fixture(const char *name, size_t *len)
+{
+    char path[1024];
+    FILE *f;
+    char *data;
+    long size;
+
+    snprintf(path, sizeof path, "%s/%s", fixtures, name);
+    f = fopen(path, "rb");
+    if (f == NULL || fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) < 0 ||
+        fseek(f, 0, SEEK_SET) != 0) {
+        fprintf(stderr, "can't read %s\n", path);
+        exit(2);
+    }
+    data = malloc((size_t)size + 1);
+    if (data == NULL || fread(data, 1, (size_t)size, f) != (size_t)size)
+        exit(2);
+    data[size] = '\0';
+    fclose(f);
+    *len = (size_t)size;
+    return data;
+}
+
+static ts_json_error tokenize(const char *s, size_t *n)
+{
+    return ts_json_tokenize(s, strlen(s), NULL, 0, n);
+}
+
+static void test_json_valid(void)
+{
+    static const char *const valid[] = {
+        "{}", "[]", "0", "-0", "12", "-1.5e-3", "1E+2", "\"\"", "true", "false", "null",
+        " \t\r\n[ 1 , \"two\" , { \"three\" : [ ] } ] \n", "\"\\u00e9\\ud83d\\ude00\"",
+        "\"caf\xc3\xa9 \xf0\x9f\x98\x80\"", "{\"a\":{\"b\":{\"c\":[[[]]]}}}",
+    };
+    size_t n;
+
+    for (size_t i = 0; i < sizeof valid / sizeof valid[0]; i++) {
+        ts_json_error err = tokenize(valid[i], &n);
+        if (err != TS_JSON_OK)
+            fprintf(stderr, "valid JSON rejected: %s\n", valid[i]);
+        CHECK(err == TS_JSON_OK);
+    }
+}
+
+static void test_json_invalid(void)
+{
+    static const char *const invalid[] = {
+        "", " ", "{", "}", "[1,]", "[,1]", "{\"a\":1,}", "{\"a\" 1}", "{1:2}", "{\"a\"}",
+        "01", "1.", ".5", "-", "+1", "1e", "1e+", "--1", "tru", "nul", "falsey", "\"abc",
+        "\"\\x\"", "\"\\u12\"", "\"\\u12g4\"", "\"a\x01\"", "\"\xff\"", "\"\xc0\xaf\"",
+        "\"\xed\xa0\x80\"", "\"\xf4\x90\x80\x80\"", "\"\xe2\x82\"", "[1] 2", "[1]]", "{}}",
+        "[\"a\":1]", "{\"a\":1 \"b\":2}", "\xef\xbb\xbf{}", "NaN", "[1 2]",
+    };
+    size_t n;
+
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        ts_json_error err = tokenize(invalid[i], &n);
+        if (err != TS_JSON_ERR_SYNTAX)
+            fprintf(stderr, "invalid JSON #%zu accepted or misreported: %s\n", i, invalid[i]);
+        CHECK(err == TS_JSON_ERR_SYNTAX);
+    }
+    /* A NUL byte inside the input is no whitespace. */
+    CHECK(ts_json_tokenize("[1]\0", 4, NULL, 0, &n) == TS_JSON_ERR_SYNTAX);
+}
+
+static void test_json_depth(void)
+{
+    char deep[2 * (TS_JSON_MAX_DEPTH + 1) + 1];
+    size_t n;
+
+    memset(deep, '[', TS_JSON_MAX_DEPTH);
+    memset(deep + TS_JSON_MAX_DEPTH, ']', TS_JSON_MAX_DEPTH);
+    deep[2 * TS_JSON_MAX_DEPTH] = '\0';
+    CHECK(tokenize(deep, &n) == TS_JSON_OK);
+    CHECK(n == TS_JSON_MAX_DEPTH);
+
+    memset(deep, '[', TS_JSON_MAX_DEPTH + 1);
+    memset(deep + TS_JSON_MAX_DEPTH + 1, ']', TS_JSON_MAX_DEPTH + 1);
+    deep[2 * (TS_JSON_MAX_DEPTH + 1)] = '\0';
+    CHECK(tokenize(deep, &n) == TS_JSON_ERR_DEPTH);
+}
+
+static void test_json_tokens(void)
+{
+    const char *src = "{\"a\":[1,2,{\"b\":null}],\"c\":\"d\"}";
+    ts_json_token tokens[10];
+    size_t n = 0;
+
+    CHECK(tokenize(src, &n) == TS_JSON_OK);
+    CHECK(n == 10);
+    CHECK(ts_json_tokenize(src, strlen(src), tokens, 9, &n) == TS_JSON_ERR_NOMEM);
+    CHECK(ts_json_tokenize(src, strlen(src), tokens, 10, &n) == TS_JSON_OK);
+    CHECK(n == 10);
+    CHECK(tokens[0].type == TS_JSON_OBJECT && tokens[0].count == 2 && tokens[0].next == 10);
+    CHECK(tokens[0].start == 0 && tokens[0].end == strlen(src));
+    CHECK(tokens[1].type == TS_JSON_STRING && tokens[1].start == 2 && tokens[1].end == 3);
+    CHECK(tokens[2].type == TS_JSON_ARRAY && tokens[2].count == 3 && tokens[2].next == 8);
+    CHECK(tokens[3].type == TS_JSON_NUMBER && tokens[3].next == 4);
+    CHECK(tokens[5].type == TS_JSON_OBJECT && tokens[5].count == 1 && tokens[5].next == 8);
+    CHECK(tokens[7].type == TS_JSON_NULL);
+    CHECK(tokens[9].type == TS_JSON_STRING && tokens[9].next == 10);
+}
+
+static void test_json_access(void)
+{
+    const char *src = "{\"num\":-42,\"big\":9223372036854775807,\"small\":-9223372036854775808,"
+                      "\"over\":9223372036854775808,\"under\":-9223372036854775809,"
+                      "\"frac\":1.5,\"exp\":1e3,\"yes\":true,\"no\":false,\"nil\":null,"
+                      "\"esc\\u0061ped\":1,\"list\":[\"x\",2,\"y\"]}";
+    ts_json_doc doc;
+    int64_t v = 0;
+    bool b = true;
+    size_t list, item;
+
+    CHECK(ts_json_parse(&doc, src, strlen(src)) == TS_JSON_OK);
+    CHECK(ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "num"), &v) && v == -42);
+    CHECK(ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "big"), &v) && v == INT64_MAX);
+    CHECK(ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "small"), &v) && v == INT64_MIN);
+    CHECK(!ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "over"), &v));
+    CHECK(!ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "under"), &v));
+    CHECK(!ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "frac"), &v));
+    CHECK(!ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "exp"), &v));
+    CHECK(!ts_json_get_int64(&doc, ts_json_object_get(&doc, 0, "yes"), &v));
+    CHECK(ts_json_get_bool(&doc, ts_json_object_get(&doc, 0, "yes"), &b) && b);
+    CHECK(ts_json_get_bool(&doc, ts_json_object_get(&doc, 0, "no"), &b) && !b);
+    CHECK(!ts_json_get_bool(&doc, ts_json_object_get(&doc, 0, "nil"), &b));
+    CHECK(ts_json_type_at(&doc, ts_json_object_get(&doc, 0, "nil")) == TS_JSON_NULL);
+    CHECK(ts_json_object_get(&doc, 0, "escaped") != TS_JSON_NONE);
+    CHECK(ts_json_object_get(&doc, 0, "missing") == TS_JSON_NONE);
+    CHECK(ts_json_object_get(&doc, 0, "nu") == TS_JSON_NONE);
+    CHECK(ts_json_object_get(&doc, 1, "num") == TS_JSON_NONE);
+    CHECK(ts_json_object_get(&doc, TS_JSON_NONE, "num") == TS_JSON_NONE);
+    CHECK(!ts_json_get_int64(&doc, TS_JSON_NONE, &v));
+    CHECK(ts_json_get_string(&doc, TS_JSON_NONE) == NULL);
+
+    list = ts_json_object_get(&doc, 0, "list");
+    CHECK(ts_json_count(&doc, list) == 3);
+    item = ts_json_first(&doc, list);
+    CHECK(ts_json_string_equals(&doc, item, "x"));
+    item = ts_json_skip(&doc, item);
+    CHECK(ts_json_get_int64(&doc, item, &v) && v == 2);
+    item = ts_json_skip(&doc, item);
+    CHECK(ts_json_string_equals(&doc, item, "y"));
+    CHECK(ts_json_first(&doc, ts_json_object_get(&doc, 0, "num")) == TS_JSON_NONE);
+    ts_json_free(&doc);
+
+    CHECK(ts_json_parse(&doc, "[]", 2) == TS_JSON_OK);
+    CHECK(ts_json_first(&doc, 0) == TS_JSON_NONE && ts_json_count(&doc, 0) == 0);
+    ts_json_free(&doc);
+}
+
+static void check_string(const char *json, const char *expected)
+{
+    ts_json_doc doc;
+    char *s;
+
+    CHECK(ts_json_parse(&doc, json, strlen(json)) == TS_JSON_OK);
+    s = ts_json_get_string(&doc, 0);
+    if (expected == NULL)
+        CHECK(s == NULL);
+    else
+        CHECK_STR(s, expected);
+    if (expected != NULL)
+        CHECK(ts_json_string_equals(&doc, 0, expected));
+    free(s);
+    ts_json_free(&doc);
+}
+
+static void test_json_strings(void)
+{
+    ts_json_doc doc;
+
+    check_string("\"plain\"", "plain");
+    check_string("\"\"", "");
+    check_string("\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\"", "a\"b\\c/d\b\f\n\r\t");
+    check_string("\"\\u00e9\"", "\xc3\xa9");
+    check_string("\"\\u20AC\"", "\xe2\x82\xac");
+    check_string("\"\\ud83d\\ude00\"", "\xf0\x9f\x98\x80");
+    check_string("\"\\ud83d\"", "\xef\xbf\xbd");
+    check_string("\"\\ude00\"", "\xef\xbf\xbd");
+    check_string("\"\\ud83dx\"", "\xef\xbf\xbdx");
+    check_string("\"\\ud83d\\u0041\"", "\xef\xbf\xbd" "A");
+    check_string("\"caf\xc3\xa9\"", "caf\xc3\xa9");
+    check_string("\"\\u0000\"", NULL);
+    check_string("\"a\\u0000b\"", NULL);
+
+    CHECK(ts_json_parse(&doc, "\"ab\\u0063\"", 10) == TS_JSON_OK);
+    CHECK(ts_json_string_equals(&doc, 0, "abc"));
+    CHECK(!ts_json_string_equals(&doc, 0, "ab"));
+    CHECK(!ts_json_string_equals(&doc, 0, "abcd"));
+    CHECK(!ts_json_string_equals(&doc, 0, "abd"));
+    ts_json_free(&doc);
+    CHECK(ts_json_parse(&doc, "\"abc\"", 5) == TS_JSON_OK);
+    CHECK(!ts_json_string_equals(&doc, 0, "ab"));
+    CHECK(!ts_json_string_equals(&doc, 0, "abcd"));
+    ts_json_free(&doc);
+    CHECK(ts_json_parse(&doc, "1", 1) == TS_JSON_OK);
+    CHECK(!ts_json_string_equals(&doc, 0, "1"));
+    CHECK(ts_json_get_string(&doc, 0) == NULL);
+    ts_json_free(&doc);
+}
+
+static void test_strbuf(void)
+{
+    ts_strbuf b;
+    char *s;
+    size_t len = 99;
+
+    ts_strbuf_init(&b);
+    s = ts_strbuf_finish(&b, &len);
+    CHECK_STR(s, "");
+    CHECK(len == 0);
+    free(s);
+
+    ts_strbuf_init(&b);
+    ts_strbuf_append_json_string(&b, "q\"b\\n\n\x01\x7f\xc3\xa9");
+    s = ts_strbuf_finish(&b, NULL);
+    CHECK_STR(s, "\"q\\\"b\\\\n\\u000a\\u0001\\u007f\xc3\xa9\"");
+    free(s);
+
+    ts_strbuf_init(&b);
+    for (int i = 0; i < 1000; i++)
+        ts_strbuf_append_str(&b, "0123456789");
+    s = ts_strbuf_finish(&b, &len);
+    CHECK(s != NULL && len == 10000 && strlen(s) == 10000);
+    free(s);
+}
+
+static void test_http_build(void)
+{
+    size_t len = 0;
+    char *req;
+
+    req = ts_http_build_request("GET", "/localapi/v0/status", NULL, 0, &len);
+    CHECK_STR(req, "GET /localapi/v0/status HTTP/1.1\r\n"
+                   "Host: local-tailscaled.sock\r\n"
+                   "User-Agent: tailspin\r\n"
+                   "Connection: close\r\n"
+                   "\r\n");
+    CHECK(req != NULL && len == strlen(req));
+    free(req);
+
+    req = ts_http_build_request("PATCH", "/localapi/v0/prefs", "{\"a\":1}", 7, &len);
+    CHECK_STR(req, "PATCH /localapi/v0/prefs HTTP/1.1\r\n"
+                   "Host: local-tailscaled.sock\r\n"
+                   "User-Agent: tailspin\r\n"
+                   "Connection: close\r\n"
+                   "Content-Type: application/json\r\n"
+                   "Content-Length: 7\r\n"
+                   "\r\n"
+                   "{\"a\":1}");
+    free(req);
+
+    req = ts_http_build_request("POST", "/localapi/v0/login-interactive", NULL, 0, &len);
+    CHECK(req != NULL && strstr(req, "\r\nContent-Length: 0\r\n") != NULL);
+    CHECK(req != NULL && strstr(req, "Content-Type") == NULL);
+    free(req);
+
+    CHECK(ts_http_build_request("GE T", "/", NULL, 0, &len) == NULL);
+    CHECK(ts_http_build_request("", "/", NULL, 0, &len) == NULL);
+    CHECK(ts_http_build_request("GET", "status", NULL, 0, &len) == NULL);
+    CHECK(ts_http_build_request("GET", "/a b", NULL, 0, &len) == NULL);
+    CHECK(ts_http_build_request("GET", "/a\r\nX: y", NULL, 0, &len) == NULL);
+    CHECK(ts_http_build_request("GET", "/caf\xc3\xa9", NULL, 0, &len) == NULL);
+    CHECK(ts_http_build_request("GET", "", NULL, 0, &len) == NULL);
+}
+
+/* Parses a copy of raw; on success returns the body (malloc'd). */
+static ts_http_error parse(const char *raw, int *status, char **body)
+{
+    size_t len = strlen(raw);
+    char *buf = malloc(len + 1);
+    ts_http_response resp;
+    ts_http_error err;
+
+    memcpy(buf, raw, len + 1);
+    err = ts_http_parse_response(buf, len, &resp);
+    *body = NULL;
+    if (err == TS_HTTP_OK) {
+        *status = resp.status;
+        *body = malloc(resp.body_len + 1);
+        memcpy(*body, buf + resp.body_off, resp.body_len);
+        (*body)[resp.body_len] = '\0';
+    }
+    free(buf);
+    return err;
+}
+
+#define CHECK_PARSE(raw, want_status, want_body)                                               \
+    do {                                                                                       \
+        int status_ = 0;                                                                       \
+        char *body_ = NULL;                                                                    \
+        CHECK(parse((raw), &status_, &body_) == TS_HTTP_OK);                                   \
+        CHECK(status_ == (want_status));                                                       \
+        CHECK_STR(body_, (want_body));                                                         \
+        free(body_);                                                                           \
+    } while (0)
+
+#define CHECK_PARSE_FAILS(raw, want_error)                                                     \
+    do {                                                                                       \
+        int status_ = 0;                                                                       \
+        char *body_ = NULL;                                                                    \
+        CHECK(parse((raw), &status_, &body_) == (want_error));                                 \
+        free(body_);                                                                           \
+    } while (0)
+
+static void test_http_parse(void)
+{
+    CHECK_PARSE("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", 200, "hello");
+    CHECK_PARSE("HTTP/1.1 200 OK\r\ncontent-length:5\r\n\r\nhello, extra", 200, "hello");
+    CHECK_PARSE("HTTP/1.0 404 Not Found\r\nCONTENT-LENGTH:  3 \r\n\r\nno\n", 404, "no\n");
+    CHECK_PARSE("HTTP/1.1 200\r\n\r\nuntil the end", 200, "until the end");
+    CHECK_PARSE("HTTP/1.1 200 \r\nX-Empty:\r\n\r\n", 200, "");
+    CHECK_PARSE("HTTP/1.1 204 No Content\r\nContent-Length: 10\r\n\r\n", 204, "");
+    CHECK_PARSE("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nok", 200, "ok");
+    CHECK_PARSE("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                "5\r\nhello\r\n7;name=value\r\n, world\r\nA\r\n0123456789\r\n0\r\n\r\n",
+                200, "hello, world0123456789");
+    CHECK_PARSE("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, Chunked\r\nContent-Length: 1\r\n\r\n"
+                "3\r\nabc\r\n0\r\nTrailer: yes\r\n\r\n",
+                200, "abc");
+    CHECK_PARSE("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 200, "");
+    CHECK_PARSE("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\nraw", 200, "raw");
+    CHECK_PARSE("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\n\r\nboom", 500, "boom");
+
+    CHECK_PARSE_FAILS("", TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK", TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n", TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhell", TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel",
+                      TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n",
+                      TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n",
+                      TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5",
+                      TS_HTTP_ERR_TRUNCATED);
+    CHECK_PARSE_FAILS("this is not HTTP\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/2 200 OK\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 20 OK\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 600 OK\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200OK\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nNo colon here\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\n: no name\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nX: a\r\n folded\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab",
+                      TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n", TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\n\r\n",
+                      TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n",
+                      TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                      "fffffffffffffffffff\r\n",
+                      TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcX\r\n0\r\n\r\n",
+                      TS_HTTP_ERR_MALFORMED);
+    CHECK_PARSE_FAILS("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3x\r\nabc\r\n0\r\n\r\n",
+                      TS_HTTP_ERR_MALFORMED);
+}
+
+static void test_addr(void)
+{
+    ts_localapi_addr a;
+    char text[200];
+    char long_path[120];
+
+    CHECK(ts_localapi_addr_parse(NULL, &a) && a.kind == TS_ADDR_UNIX);
+    CHECK_STR(a.path, TS_LOCALAPI_DEFAULT_SOCKET);
+    CHECK(ts_localapi_addr_parse("", &a) && a.kind == TS_ADDR_UNIX);
+    CHECK_STR(a.path, TS_LOCALAPI_DEFAULT_SOCKET);
+    CHECK(ts_localapi_addr_parse("/run/tailscale/tailscaled.sock", &a) && a.kind == TS_ADDR_UNIX);
+    CHECK_STR(a.path, "/run/tailscale/tailscaled.sock");
+    CHECK(ts_localapi_addr_parse("unix:relative.sock", &a) && a.kind == TS_ADDR_UNIX);
+    CHECK_STR(a.path, "relative.sock");
+    CHECK(!ts_localapi_addr_parse("unix:", &a));
+
+    CHECK(ts_localapi_addr_parse("tcp:127.0.0.1:41112", &a) && a.kind == TS_ADDR_TCP);
+    CHECK_STR(a.host, "127.0.0.1");
+    CHECK_STR(a.port, "41112");
+    ts_localapi_addr_format(&a, text, sizeof text);
+    CHECK_STR(text, "127.0.0.1:41112");
+    CHECK(ts_localapi_addr_parse("tcp:[::1]:8080", &a) && a.kind == TS_ADDR_TCP);
+    CHECK_STR(a.host, "::1");
+    ts_localapi_addr_format(&a, text, sizeof text);
+    CHECK_STR(text, "[::1]:8080");
+    CHECK(ts_localapi_addr_parse("tcp:127.0.0.1:65535", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:127.0.0.1:65536", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:127.0.0.1:0", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:127.0.0.1:", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:127.0.0.1:12a", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:127.0.0.1:+80", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:127.0.0.1", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:localhost:80", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:::1:80", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:[127.0.0.1]:80", &a));
+    CHECK(!ts_localapi_addr_parse("tcp:[::1]80", &a));
+    CHECK(!ts_localapi_addr_parse("http://127.0.0.1/", &a));
+    CHECK(!ts_localapi_addr_parse("relative.sock", &a));
+
+    memset(long_path, 'a', sizeof long_path);
+    long_path[0] = '/';
+    long_path[107] = '\0';
+    CHECK(ts_localapi_addr_parse(long_path, &a));
+    long_path[107] = 'a';
+    long_path[108] = '\0';
+    CHECK(!ts_localapi_addr_parse(long_path, &a));
+    ts_localapi_addr_parse("/var/run/x.sock", &a);
+    ts_localapi_addr_format(&a, text, sizeof text);
+    CHECK_STR(text, "/var/run/x.sock");
+}
+
+static void test_describe_failure(void)
+{
+    ts_localapi_addr a;
+    ts_localapi_response r;
+    char text[512];
+    char body[64];
+
+    ts_localapi_addr_parse("/var/run/tailscale/tailscaled.sock", &a);
+    memset(&r, 0, sizeof r);
+    r.error = TS_LOCALAPI_ERR_SOCKET;
+    r.sys_errno = ENOENT;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "There is no tailscaled socket at /var/run/tailscale/tailscaled.sock. "
+                    "Is tailscaled running?");
+    r.sys_errno = ECONNREFUSED;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK(strstr(text, "Nothing is listening at /var/run/tailscale/tailscaled.sock") != NULL);
+    r.sys_errno = EACCES;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK(strstr(text, "Can't connect to tailscaled at /var/run/tailscale/tailscaled.sock: ") ==
+          text);
+    r.error = TS_LOCALAPI_ERR_TIMEOUT;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK(strstr(text, "didn't answer in time") != NULL);
+
+    r.error = TS_LOCALAPI_OK;
+    r.status = 403;
+    strcpy(body, "prefs write access denied\n");
+    r.body = body;
+    r.body_len = strlen(body);
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 403: prefs write access denied");
+
+    r.status = 500;
+    strcpy(body, "{\"error\":\"something broke\"}");
+    r.body_len = strlen(body);
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 500: something broke");
+
+    strcpy(body, "  bad\x01\xc3\xa9 byte\nsecond line");
+    r.body_len = strlen(body);
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 500: bad??? byte");
+
+    r.body = NULL;
+    r.body_len = 0;
+    r.status = 502;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 502.");
+
+    ts_localapi_describe_failure(&a, &r, text, 8);
+    CHECK(strlen(text) == 7);
+}
+
+static void check_time(const char *s, ts_time want)
+{
+    ts_time t = 12345;
+    bool ok = ts_time_parse_rfc3339(s, &t);
+
+    if (!ok || t != want)
+        fprintf(stderr, "parsing %s gave %d, %lld\n", s, ok, (long long)t);
+    CHECK(ok && t == want);
+}
+
+static void test_time(void)
+{
+    ts_time t;
+    static const char *const invalid[] = {
+        "", "2024-01-01", "2024-01-01T00:00:00", "2024-01-01 00:00:00Z",
+        "2024-1-01T00:00:00Z", "2023-02-29T00:00:00Z", "1900-02-29T00:00:00Z",
+        "2024-13-01T00:00:00Z", "2024-00-01T00:00:00Z", "2024-04-31T00:00:00Z",
+        "2024-01-00T00:00:00Z", "2024-01-01T24:00:00Z", "2024-01-01T00:60:00Z",
+        "2024-01-01T00:00:61Z", "2024-01-01T00:00:00.Z", "2024-01-01T00:00:00+0100",
+        "2024-01-01T00:00:00+24:00", "2024-01-01T00:00:00Z ", "2024-01-01T00:00:00ZZ",
+        "x024-01-01T00:00:00Z", "2024-01-01T00:00:00+01:6x",
+    };
+
+    check_time("1970-01-01T00:00:00Z", 0);
+    check_time("1969-12-31T23:59:59Z", -1);
+    check_time("2000-03-01T00:00:00Z", 951868800);
+    check_time("2024-02-29T12:34:56.789Z", 1709210096);
+    check_time("2024-02-29t12:34:56z", 1709210096);
+    check_time("2022-02-03T04:05:06+02:00", 1643853906);
+    check_time("2024-01-01T00:30:00-01:30", 1704074400);
+    check_time("2025-03-04T05:06:07.123456789Z", 1741064767);
+    check_time("1600-02-29T00:00:00Z", -11670998400);
+    check_time("9999-12-31T23:59:60Z", 253402300799);
+    check_time("0001-01-01T00:00:00Z", TS_TIME_NONE);
+    check_time("0001-01-01T00:00:00+01:00", TS_TIME_NONE);
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        bool ok = ts_time_parse_rfc3339(invalid[i], &t);
+        if (ok)
+            fprintf(stderr, "accepted invalid time: \"%s\"\n", invalid[i]);
+        CHECK(!ok);
+    }
+}
+
+static void check_bytes(int64_t n, const char *want)
+{
+    char text[32];
+
+    ts_format_bytes(n, text, sizeof text);
+    CHECK_STR(text, want);
+}
+
+static void check_ago(ts_time then, ts_time now, const char *want)
+{
+    char text[64];
+
+    ts_format_ago(then, now, text, sizeof text);
+    CHECK_STR(text, want);
+}
+
+static void test_format(void)
+{
+    check_bytes(-5, "0 B");
+    check_bytes(0, "0 B");
+    check_bytes(999, "999 B");
+    check_bytes(1000, "1.0 kB");
+    check_bytes(1049, "1.0 kB");
+    check_bytes(1050, "1.1 kB");
+    check_bytes(1500, "1.5 kB");
+    check_bytes(999949, "999.9 kB");
+    check_bytes(999950, "1.0 MB");
+    check_bytes(123456789, "123.5 MB");
+    check_bytes(5000000000LL, "5.0 GB");
+    check_bytes(INT64_MAX, "9.2 EB");
+
+    check_ago(TS_TIME_NONE, 1000, "Never");
+    check_ago(1000, 1000, "Just now");
+    check_ago(2000, 1000, "Just now");
+    check_ago(1000, 1059, "Just now");
+    check_ago(1000, 1060, "1 minute ago");
+    check_ago(1000, 1119, "1 minute ago");
+    check_ago(1000, 1120, "2 minutes ago");
+    check_ago(0, 3599, "59 minutes ago");
+    check_ago(0, 3600, "1 hour ago");
+    check_ago(0, 86399, "23 hours ago");
+    check_ago(0, 86400, "1 day ago");
+    check_ago(0, 3 * 86400 + 5, "3 days ago");
+    check_ago(INT64_MIN + 1, INT64_MAX, "106751991167300 days ago");
+}
+
+static const ts_peer *peer(const ts_status *s, const char *id)
+{
+    const ts_peer *p = ts_status_find_peer(s, id);
+
+    if (p == NULL) {
+        fprintf(stderr, "no peer %s in the fixture\n", id);
+        exit(1);
+    }
+    return p;
+}
+
+static void test_status_fixture(void)
+{
+    size_t len;
+    char *json = read_fixture("status.json", &len);
+    ts_status s;
+    const ts_peer *p;
+
+    CHECK(ts_status_parse(json, len, &s));
+    CHECK(s.backend_state == TS_BACKEND_RUNNING);
+    CHECK_STR(s.version, "1.90.6-tdeadbeef-gcafef00d");
+    CHECK_STR(s.auth_url, "");
+    CHECK_STR(s.tailnet, "example-tailnet.ts.net");
+    CHECK_STR(s.magic_dns_suffix, "example-tailnet.ts.net");
+    CHECK(s.n_health == 0 && s.health == NULL);
+    CHECK(s.have_self);
+    CHECK_STR(s.self.id, "nSelf1CNTRL");
+    CHECK_STR(s.self.name, "workstation");
+    CHECK_STR(s.self.dns_name, "workstation.example-tailnet.ts.net");
+    CHECK_STR(s.self.owner, "alex@example.com");
+    CHECK(s.self.n_ips == 2);
+    CHECK_STR(s.self.ips[0], "100.100.1.1");
+    CHECK_STR(s.self.ips[1], "fd7a:115c:a1e0::1");
+    CHECK(s.self.created == 1741064767);
+    CHECK(s.self.last_seen == TS_TIME_NONE);
+    CHECK(s.n_peers == 6);
+
+    p = peer(&s, "nLaptop2CNTRL");
+    CHECK_STR(p->name, "laptop");
+    CHECK_STR(p->host_name, "Laptop");
+    CHECK_STR(p->os, "macOS");
+    CHECK_STR(p->cur_addr, "198.51.100.7:41641");
+    CHECK(p->rx_bytes == 123456789 && p->tx_bytes == 9876543);
+    CHECK(p->online && p->active && !p->exit_node && !p->exit_node_option);
+    CHECK(p->created == 1731417255 && p->last_handshake == 1794736680);
+    CHECK(p->n_routes == 0 && p->routes == NULL);
+
+    p = peer(&s, "nExit3CNTRL");
+    CHECK(p->exit_node && p->exit_node_option && p->online);
+    CHECK_STR(p->relay, "ams");
+    CHECK(ts_status_exit_node(&s) == p);
+
+    p = peer(&s, "nBackup4CNTRL");
+    CHECK(!p->online && p->exit_node_option && !p->exit_node);
+    CHECK(p->last_seen == 1794477600);
+    CHECK(p->n_ips == 1);
+
+    p = peer(&s, "nRouter5CNTRL");
+    CHECK_STR(p->owner, "tagged-devices");
+    CHECK(p->n_routes == 2);
+    CHECK_STR(p->routes[0], "192.168.1.0/24");
+    CHECK_STR(p->routes[1], "10.20.0.0/16");
+    CHECK(p->created == 1643853906);
+
+    p = peer(&s, "nCafe7CNTRL");
+    CHECK_STR(p->name, "Caf\xc3\xa9 <b>&amp; \"quoted\"");
+    CHECK_STR(p->dns_name, "");
+    CHECK_STR(p->owner, "");
+
+    CHECK(ts_status_find_peer(&s, "nSelf1CNTRL") == NULL);
+    CHECK(ts_status_find_peer(&s, "") == NULL);
+    CHECK(ts_status_find_peer(&s, NULL) == NULL);
+    ts_status_clear(&s);
+    CHECK(s.peers == NULL && s.n_peers == 0 && s.version == NULL);
+    free(json);
+}
+
+static void test_status_variants(void)
+{
+    ts_status s;
+    const char *login = "{\"BackendState\":\"NeedsLogin\",\"AuthURL\":\"https://login.example.invalid/a/1\","
+                        "\"Self\":null,\"Peer\":null,\"User\":null,\"CurrentTailnet\":null,"
+                        "\"Health\":[\"not logged in\",7,\"\\u0000x\",\"second\"]}";
+    const char *odd = "{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"n1\"},"
+                      "\"Peer\":{\"a\":1,\"b\":{\"ID\":\"n2\",\"HostName\":\"bee\",\"DNSName\":\"\"},"
+                      "\"c\":{}},\"User\":{\"0\":{\"LoginName\":\"zero@example.com\"}}}";
+
+    CHECK(ts_status_parse("{}", 2, &s));
+    CHECK(s.backend_state == TS_BACKEND_UNKNOWN && !s.have_self && s.n_peers == 0);
+    CHECK_STR(s.version, "");
+    CHECK_STR(s.tailnet, "");
+    ts_status_clear(&s);
+
+    CHECK(ts_status_parse(login, strlen(login), &s));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN);
+    CHECK_STR(s.auth_url, "https://login.example.invalid/a/1");
+    CHECK(!s.have_self && s.n_peers == 0);
+    CHECK(s.n_health == 2);
+    CHECK_STR(s.health[0], "not logged in");
+    CHECK_STR(s.health[1], "second");
+    ts_status_clear(&s);
+
+    CHECK(ts_status_parse(odd, strlen(odd), &s));
+    CHECK(s.have_self);
+    CHECK_STR(s.self.name, "n1");
+    CHECK_STR(s.self.owner, "zero@example.com");
+    CHECK(s.n_peers == 2);
+    CHECK_STR(s.peers[0].name, "bee");
+    CHECK_STR(s.peers[1].name, "");
+    CHECK(s.peers[1].created == TS_TIME_NONE);
+    ts_status_clear(&s);
+
+    CHECK(!ts_status_parse("[]", 2, &s));
+    CHECK(!ts_status_parse("{", 1, &s));
+    CHECK(!ts_status_parse("", 0, &s));
+    CHECK(s.version == NULL && s.peers == NULL);
+
+    CHECK(ts_backend_state_from_string("Running") == TS_BACKEND_RUNNING);
+    CHECK(ts_backend_state_from_string("Stopped") == TS_BACKEND_STOPPED);
+    CHECK(ts_backend_state_from_string("Starting") == TS_BACKEND_STARTING);
+    CHECK(ts_backend_state_from_string("NeedsLogin") == TS_BACKEND_NEEDS_LOGIN);
+    CHECK(ts_backend_state_from_string("NeedsMachineAuth") == TS_BACKEND_NEEDS_MACHINE_AUTH);
+    CHECK(ts_backend_state_from_string("NoState") == TS_BACKEND_NO_STATE);
+    CHECK(ts_backend_state_from_string("running") == TS_BACKEND_UNKNOWN);
+    CHECK(ts_backend_state_from_string("") == TS_BACKEND_UNKNOWN);
+}
+
+static void check_valid_json(const char *s)
+{
+    size_t n;
+
+    CHECK(s != NULL && ts_json_tokenize(s, strlen(s), NULL, 0, &n) == TS_JSON_OK);
+}
+
+static void check_edit(char *body, const char *want)
+{
+    CHECK_STR(body, want);
+    check_valid_json(body);
+    free(body);
+}
+
+static void test_prefs(void)
+{
+    size_t len;
+    char *json = read_fixture("prefs.json", &len);
+    ts_prefs p;
+    char *routes[3];
+
+    CHECK(ts_prefs_parse(json, len, &p));
+    CHECK(p.want_running && !p.route_all && p.corp_dns && !p.exit_node_allow_lan_access);
+    CHECK(!p.logged_out);
+    CHECK_STR(p.exit_node_id, "nExit3CNTRL");
+    CHECK_STR(p.exit_node_ip, "");
+    CHECK_STR(p.operator_user, "alex");
+    CHECK(p.n_advertise_routes == 1);
+    CHECK_STR(p.advertise_routes[0], "192.168.50.0/24");
+    CHECK(!ts_prefs_advertises_exit_node(&p));
+
+    check_edit(ts_prefs_edit_advertise_exit_node(&p, true),
+               "{\"AdvertiseRoutes\":[\"192.168.50.0/24\",\"0.0.0.0/0\",\"::/0\"],"
+               "\"AdvertiseRoutesSet\":true}");
+    check_edit(ts_prefs_edit_advertise_exit_node(&p, false),
+               "{\"AdvertiseRoutes\":[\"192.168.50.0/24\"],\"AdvertiseRoutesSet\":true}");
+    ts_prefs_clear(&p);
+    free(json);
+
+    routes[0] = "0.0.0.0/0";
+    routes[1] = "10.0.0.0/8";
+    routes[2] = "::/0";
+    memset(&p, 0, sizeof p);
+    p.advertise_routes = routes;
+    p.n_advertise_routes = 3;
+    CHECK(ts_prefs_advertises_exit_node(&p));
+    check_edit(ts_prefs_edit_advertise_exit_node(&p, false),
+               "{\"AdvertiseRoutes\":[\"10.0.0.0/8\"],\"AdvertiseRoutesSet\":true}");
+    check_edit(ts_prefs_edit_advertise_exit_node(&p, true),
+               "{\"AdvertiseRoutes\":[\"10.0.0.0/8\",\"0.0.0.0/0\",\"::/0\"],"
+               "\"AdvertiseRoutesSet\":true}");
+    p.n_advertise_routes = 2;
+    CHECK(!ts_prefs_advertises_exit_node(&p));
+    p.n_advertise_routes = 0;
+    check_edit(ts_prefs_edit_advertise_exit_node(&p, false),
+               "{\"AdvertiseRoutes\":[],\"AdvertiseRoutesSet\":true}");
+    check_edit(ts_prefs_edit_advertise_exit_node(&p, true),
+               "{\"AdvertiseRoutes\":[\"0.0.0.0/0\",\"::/0\"],\"AdvertiseRoutesSet\":true}");
+    CHECK(ts_route_is_exit("0.0.0.0/0") && ts_route_is_exit("::/0"));
+    CHECK(!ts_route_is_exit("0.0.0.0/1") && !ts_route_is_exit(""));
+
+    check_edit(ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, true),
+               "{\"WantRunning\":true,\"WantRunningSet\":true}");
+    check_edit(ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, false),
+               "{\"WantRunning\":false,\"WantRunningSet\":true}");
+    check_edit(ts_prefs_edit_flag(TS_PREF_ROUTE_ALL, true),
+               "{\"RouteAll\":true,\"RouteAllSet\":true}");
+    check_edit(ts_prefs_edit_flag(TS_PREF_CORP_DNS, false),
+               "{\"CorpDNS\":false,\"CorpDNSSet\":true}");
+    check_edit(ts_prefs_edit_flag(TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS, true),
+               "{\"ExitNodeAllowLANAccess\":true,\"ExitNodeAllowLANAccessSet\":true}");
+    CHECK(ts_prefs_edit_flag((ts_pref_flag)99, true) == NULL);
+
+    check_edit(ts_prefs_edit_exit_node("nExit3CNTRL"),
+               "{\"ExitNodeID\":\"nExit3CNTRL\",\"ExitNodeIDSet\":true,\"ExitNodeIP\":\"\","
+               "\"ExitNodeIPSet\":true}");
+    check_edit(ts_prefs_edit_exit_node(NULL),
+               "{\"ExitNodeID\":\"\",\"ExitNodeIDSet\":true,\"ExitNodeIP\":\"\","
+               "\"ExitNodeIPSet\":true}");
+    check_edit(ts_prefs_edit_exit_node("a\"b\\c\n"),
+               "{\"ExitNodeID\":\"a\\\"b\\\\c\\u000a\",\"ExitNodeIDSet\":true,"
+               "\"ExitNodeIP\":\"\",\"ExitNodeIPSet\":true}");
+
+    CHECK(ts_prefs_parse("{}", 2, &p));
+    CHECK(!p.want_running);
+    CHECK_STR(p.exit_node_id, "");
+    CHECK(p.n_advertise_routes == 0);
+    ts_prefs_clear(&p);
+    CHECK(!ts_prefs_parse("null", 4, &p));
+    CHECK(p.exit_node_id == NULL);
+}
+
+static void test_sidebar(void)
+{
+    size_t len;
+    char *json = read_fixture("status.json", &len);
+    static const char *const order[] = {
+        NULL, "backup-exit", "exit-amsterdam", "Caf\xc3\xa9 <b>&amp; \"quoted\"",
+        "home-router", "laptop", "pixel",
+    };
+    static const ts_section sections[] = {
+        TS_SECTION_SELF, TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES, TS_SECTION_ONLINE,
+        TS_SECTION_ONLINE, TS_SECTION_ONLINE, TS_SECTION_OFFLINE,
+    };
+    ts_status s;
+    ts_sidebar_entry rows[8];
+    ts_peer twins[2];
+    size_t n;
+
+    CHECK(ts_status_parse(json, len, &s));
+    n = ts_sidebar_build(&s, rows, 8);
+    CHECK(n == 7);
+    for (size_t i = 0; i < n && i < 7; i++) {
+        CHECK(rows[i].section == sections[i]);
+        if (i == 0)
+            CHECK(rows[i].peer == TS_SIDEBAR_SELF);
+        else
+            CHECK_STR(s.peers[rows[i].peer].name, order[i]);
+    }
+    CHECK(ts_sidebar_build(&s, rows, 3) == 3);
+    CHECK(rows[0].peer == TS_SIDEBAR_SELF);
+    CHECK(ts_sidebar_build(&s, rows, 0) == 0);
+
+    s.have_self = false;
+    n = ts_sidebar_build(&s, rows, 8);
+    CHECK(n == 6 && rows[0].section == TS_SECTION_EXIT_NODES);
+    s.have_self = true;
+    ts_status_clear(&s);
+    free(json);
+
+    /* Equal names are ordered by stable ID. */
+    memset(&s, 0, sizeof s);
+    memset(twins, 0, sizeof twins);
+    twins[0].name = "Twin";
+    twins[0].id = "n2";
+    twins[0].online = true;
+    twins[1].name = "twin";
+    twins[1].id = "n1";
+    twins[1].online = true;
+    s.peers = twins;
+    s.n_peers = 2;
+    n = ts_sidebar_build(&s, rows, 8);
+    CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
+
+    CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
+    CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
+    CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online");
+    CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline");
+}
+
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s FIXTURES_DIR\n", argv[0]);
+        return 2;
+    }
+    fixtures = argv[1];
+    test_json_valid();
+    test_json_invalid();
+    test_json_depth();
+    test_json_tokens();
+    test_json_access();
+    test_json_strings();
+    test_strbuf();
+    test_http_build();
+    test_http_parse();
+    test_addr();
+    test_describe_failure();
+    test_time();
+    test_format();
+    test_status_fixture();
+    test_status_variants();
+    test_prefs();
+    test_sidebar();
+    return check_report("unit");
+}

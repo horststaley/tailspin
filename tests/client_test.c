@@ -1,0 +1,189 @@
+/* The GLib client against the fake LocalAPI: run as `client PYTHON FAKE_SCRIPT`. */
+#include <arpa/inet.h>
+#include <gio/gio.h>
+#include <netinet/in.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "fake.h"
+#include "ui/client.h"
+
+typedef struct {
+    GMainLoop *loop;
+    gboolean done;
+    TsSnapshot *snapshot;
+    ts_localapi_response *resp;
+} Waiter;
+
+static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Waiter *w = data;
+
+    (void)source;
+    w->snapshot = ts_client_fetch_finish(result);
+    w->done = TRUE;
+    g_main_loop_quit(w->loop);
+}
+
+static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Waiter *w = data;
+
+    (void)source;
+    w->resp = ts_client_send_finish(result);
+    w->done = TRUE;
+    g_main_loop_quit(w->loop);
+}
+
+static gboolean on_timeout(gpointer data)
+{
+    Waiter *w = data;
+
+    g_main_loop_quit(w->loop);
+    return G_SOURCE_REMOVE;
+}
+
+static void wait_for(Waiter *w)
+{
+    guint timeout = g_timeout_add_seconds(20, on_timeout, w);
+
+    g_main_loop_run(w->loop);
+    CHECK(w->done);
+    if (w->done)
+        g_source_remove(timeout);
+}
+
+static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable, gboolean cancel)
+{
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+
+    ts_client_fetch_async(addr, NULL, cancellable, on_fetched, &w);
+    if (cancel)
+        g_cancellable_cancel(cancellable);
+    wait_for(&w);
+    g_main_loop_unref(w.loop);
+    return w.snapshot;
+}
+
+static ts_localapi_response *send_request(const ts_localapi_addr *addr, const char *method,
+                                          const char *path, const char *body)
+{
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+
+    ts_client_send_async(addr, method, path, body, NULL, NULL, on_sent, &w);
+    wait_for(&w);
+    g_main_loop_unref(w.loop);
+    return w.resp;
+}
+
+static void test_fetch(const fake_daemon *fake)
+{
+    TsSnapshot *s;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->ok && s->error == NULL);
+    if (s == NULL)
+        return;
+    CHECK(s->status.backend_state == TS_BACKEND_RUNNING && s->status.n_peers == 6);
+    CHECK(s->prefs.want_running);
+    CHECK_STR(s->prefs.exit_node_id, "nExit3CNTRL");
+    ts_snapshot_free(s);
+}
+
+static void test_send(const fake_daemon *fake)
+{
+    ts_localapi_response *r;
+    TsSnapshot *s;
+    char *body = ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, false);
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    r = send_request(&fake->addr, "PATCH", "/localapi/v0/prefs", body);
+    free(body);
+    CHECK(r != NULL && ts_localapi_succeeded(r));
+    if (r != NULL)
+        ts_client_response_free(r);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->ok && s->status.backend_state == TS_BACKEND_STOPPED);
+    CHECK(s != NULL && !s->prefs.want_running);
+    if (s != NULL)
+        ts_snapshot_free(s);
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"deny_writes\":true}") == 200);
+    r = send_request(&fake->addr, "POST", "/localapi/v0/login-interactive", NULL);
+    CHECK(r != NULL && r->error == TS_LOCALAPI_OK && r->status == 403);
+    if (r != NULL)
+        ts_client_response_free(r);
+}
+
+static void test_unreadable_status(const fake_daemon *fake)
+{
+    TsSnapshot *s;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"broken_status\":true}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && !s->ok);
+    if (s == NULL)
+        return;
+    CHECK_STR(s->error, "tailscaled's answer couldn't be read.");
+    CHECK(s->status.version == NULL && s->prefs.exit_node_id == NULL);
+    ts_snapshot_free(s);
+}
+
+static void test_unreachable(void)
+{
+    struct sockaddr_in sin;
+    socklen_t len = sizeof sin;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    char spec[64], want[128];
+    ts_localapi_addr addr;
+    TsSnapshot *s;
+
+    memset(&sin, 0, sizeof sin);
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&sin, sizeof sin) == 0 &&
+          getsockname(fd, (struct sockaddr *)&sin, &len) == 0);
+    close(fd);
+    snprintf(spec, sizeof spec, "tcp:127.0.0.1:%u", (unsigned)ntohs(sin.sin_port));
+    CHECK(ts_localapi_addr_parse(spec, &addr));
+    s = fetch(&addr, NULL, FALSE);
+    CHECK(s != NULL && !s->ok);
+    if (s == NULL)
+        return;
+    snprintf(want, sizeof want, "Nothing is listening at %s. Is tailscaled running?", spec + 4);
+    CHECK_STR(s->error, want);
+    ts_snapshot_free(s);
+}
+
+static void test_cancelled(const fake_daemon *fake)
+{
+    GCancellable *cancellable = g_cancellable_new();
+
+    CHECK(fetch(&fake->addr, cancellable, TRUE) == NULL);
+    g_object_unref(cancellable);
+}
+
+int main(int argc, char **argv)
+{
+    fake_daemon fake;
+
+    setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
+    if (argc != 3) {
+        fprintf(stderr, "usage: %s PYTHON FAKE_SCRIPT\n", argv[0]);
+        return 2;
+    }
+    if (fake_start(&fake, argv[1], argv[2], "tcp:127.0.0.1:0") != 1) {
+        fprintf(stderr, "client: couldn't start the fake tailscaled\n");
+        return 1;
+    }
+    test_fetch(&fake);
+    test_send(&fake);
+    test_unreadable_status(&fake);
+    test_cancelled(&fake);
+    fake_stop(&fake);
+    test_unreachable();
+    return check_report("client");
+}

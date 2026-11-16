@@ -1,0 +1,25 @@
+/* The page showing this device or one peer. */
+#ifndef TAILSPIN_PEER_PAGE_H
+#define TAILSPIN_PEER_PAGE_H
+
+#include <gtk/gtk.h>
+
+#include "core/prefs.h"
+#include "core/status.h"
+#include "ui/window.h"
+
+typedef struct _TsPeerPage TsPeerPage;
+
+TsPeerPage *ts_peer_page_new(TsWindow *window);
+void ts_peer_page_free(TsPeerPage *page);
+
+GtkWidget *ts_peer_page_get_widget(TsPeerPage *page);
+
+/*
+ * Shows a peer, or this device when is_self. Values are updated in place;
+ * lists are rebuilt only when their contents change. now is the Unix time.
+ */
+void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs,
+                         const ts_peer *peer, gboolean is_self, gint64 now);
+
+#endif

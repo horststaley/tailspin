@@ -1,0 +1,73 @@
+/* tailscaled's status (GET /localapi/v0/status), reduced to what Tailspin shows. */
+#ifndef TAILSPIN_STATUS_H
+#define TAILSPIN_STATUS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "format.h"
+
+typedef enum {
+    TS_BACKEND_UNKNOWN,
+    TS_BACKEND_NO_STATE,
+    TS_BACKEND_NEEDS_LOGIN,
+    TS_BACKEND_NEEDS_MACHINE_AUTH,
+    TS_BACKEND_STOPPED,
+    TS_BACKEND_STARTING,
+    TS_BACKEND_RUNNING,
+} ts_backend_state;
+
+/* A node of the tailnet. Strings are never NULL. */
+typedef struct {
+    char *id;        /* stable node ID */
+    char *name;      /* the MagicDNS name's first label, else the hostname, else the ID */
+    char *host_name;
+    char *dns_name;  /* MagicDNS name without the trailing dot */
+    char *os;
+    char *owner;     /* login name of the node's user, or "" */
+    char *cur_addr;  /* the direct endpoint in use, or "" */
+    char *relay;     /* the DERP region that relays its traffic, or "" */
+    char **ips;      /* Tailscale addresses */
+    size_t n_ips;
+    char **routes;   /* subnet routes the node serves */
+    size_t n_routes;
+    int64_t rx_bytes;
+    int64_t tx_bytes;
+    ts_time created;
+    ts_time last_seen;
+    ts_time last_handshake;
+    bool online;
+    bool active;
+    bool exit_node;        /* this node is the exit node in use */
+    bool exit_node_option; /* this node offers to be an exit node */
+} ts_peer;
+
+/* Strings are never NULL; self is all zeros unless have_self. */
+typedef struct {
+    ts_backend_state backend_state;
+    char *version;
+    char *auth_url; /* where to log in, while a login waits for the user */
+    char *tailnet;  /* the tailnet's name */
+    char *magic_dns_suffix;
+    char **health;  /* problems tailscaled reports */
+    size_t n_health;
+    bool have_self;
+    ts_peer self;
+    ts_peer *peers;
+    size_t n_peers;
+} ts_status;
+
+/* Parses a status response. On failure returns false and leaves *out empty. */
+bool ts_status_parse(const char *json, size_t len, ts_status *out);
+void ts_status_clear(ts_status *status);
+
+ts_backend_state ts_backend_state_from_string(const char *s);
+
+/* The peer with this stable ID (never self), or NULL. */
+const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
+
+/* The exit node in use, or NULL. */
+const ts_peer *ts_status_exit_node(const ts_status *status);
+
+#endif
