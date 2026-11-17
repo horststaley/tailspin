@@ -14,6 +14,10 @@
 #define LOGIN_WAIT_SECONDS 30
 /* A login URL tailscaled hasn't replaced within this long is one it still trusts. */
 #define LOGIN_REUSE_SECONDS 3
+/* tailscaled waits for the control server as it logs out, and a logout cut
+ * short can't be tried again until tailscaled restarts, so this is long;
+ * tailscale's own command waits as long as it takes. */
+#define LOGOUT_TIMEOUT_MS (2 * 60 * 1000)
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -94,10 +98,21 @@ static void on_permission_dialog_closed(AdwDialog *dialog, gpointer data)
     self->permission_dialog = NULL;
 }
 
+/* A command for the user to run, which they can select and copy. */
+static GtkWidget *command_label(const char *text)
+{
+    GtkWidget *label = gtk_label_new(text);
+
+    gtk_label_set_selectable(GTK_LABEL(label), TRUE);
+    gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
+    gtk_widget_add_css_class(label, "monospace");
+    return label;
+}
+
 /* tailscaled lets only root and its operator change settings. */
 static void show_permission_dialog(TsWindow *self)
 {
-    GtkWidget *command;
     char *text;
 
     if (self->permission_dialog != NULL)
@@ -107,12 +122,8 @@ static void show_permission_dialog(TsWindow *self)
                               "Only root and Tailscale's operator can change its settings. To make "
                               "your user the operator, run this command once in a terminal:");
     text = g_strdup_printf("sudo tailscale set --operator=%s", g_get_user_name());
-    command = gtk_label_new(text);
-    gtk_label_set_selectable(GTK_LABEL(command), TRUE);
-    gtk_label_set_wrap(GTK_LABEL(command), TRUE);
-    gtk_label_set_wrap_mode(GTK_LABEL(command), PANGO_WRAP_WORD_CHAR);
-    gtk_widget_add_css_class(command, "monospace");
-    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog), command);
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog),
+                                     command_label(text));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(self->permission_dialog), "close", "_Close");
     g_signal_connect(self->permission_dialog, "closed", G_CALLBACK(on_permission_dialog_closed),
                      self);
@@ -136,36 +147,79 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
     g_free(text);
 }
 
+/*
+ * Once tailscaled has begun logging out, a failure leaves this device stopped
+ * but still logged in at the control server, and tailscaled's control client
+ * without the login: trying again fails until tailscaled restarts.
+ */
+static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp)
+{
+    AdwDialog *dialog = adw_alert_dialog_new("Couldn't Log Out", NULL);
+    char reason[512];
+    char *body;
+
+    ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
+    body = g_strdup_printf("%s\n\nTailscale may have disconnected this device without logging "
+                           "it out of your tailnet. If so, it can only try again once tailscaled "
+                           "has restarted, for example with this command:",
+                           reason);
+    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog),
+                                     command_label("sudo systemctl restart tailscaled"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
+    adw_dialog_present(dialog, GTK_WIDGET(self));
+    g_free(body);
+}
+
+/* Counts a change as answered, and fetches again: see send_change. */
+static void change_answered(TsWindow *self)
+{
+    self->edits_pending--;
+    self->edit_changes++;
+    ts_window_refresh(self);
+}
+
 static void on_change_sent(GObject *source, GAsyncResult *result, gpointer data)
 {
     char *what = data;
     ts_localapi_response *resp = ts_client_send_finish(result);
-    TsWindow *self;
 
-    if (resp == NULL) { /* cancelled: the window is closing */
-        g_free(what);
-        return;
+    if (resp != NULL) { /* NULL: cancelled, as the window is closing */
+        if (!ts_localapi_succeeded(resp))
+            report_failure(TS_WINDOW(source), resp, what);
+        ts_client_response_free(resp);
+        change_answered(TS_WINDOW(source));
     }
-    self = TS_WINDOW(source);
-    self->edits_pending--;
-    self->edit_changes++;
-    if (!ts_localapi_succeeded(resp))
-        report_failure(self, resp, what);
-    ts_client_response_free(resp);
     g_free(what);
-    ts_window_refresh(self);
 }
 
-/* Sends a change; what says what failed if it does. Fetches begun before the
- * answer may not show the change, so they are dropped until the answer brings
- * a new one. */
+static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ts_localapi_response *resp = ts_client_send_finish(result);
+    TsWindow *self;
+
+    (void)data;
+    if (resp == NULL)
+        return;
+    self = TS_WINDOW(source);
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
+        show_permission_dialog(self);
+    else if (!ts_localapi_succeeded(resp))
+        show_logout_failure(self, resp);
+    ts_client_response_free(resp);
+    change_answered(self);
+}
+
+/* Sends a change, waiting up to timeout_ms for its answer, which goes to
+ * callback, which calls change_answered. Fetches begun before the answer may
+ * not show the change, so they are dropped until the answer brings a new one. */
 static void send_change(TsWindow *self, const char *method, const char *path, const char *body,
-                        const char *what)
+                        int timeout_ms, GAsyncReadyCallback callback, gpointer data)
 {
     self->edits_pending++;
     self->edit_changes++;
-    ts_client_send_async(&self->addr, method, path, body, self, self->cancellable, on_change_sent,
-                         g_strdup(what));
+    ts_client_send_async(&self->addr, method, path, body, timeout_ms, self, self->cancellable,
+                         callback, data);
 }
 
 /* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
@@ -175,7 +229,8 @@ static void send_edit(TsWindow *self, char *body, const char *what)
         ts_window_toast(self, "Out of memory.");
         return;
     }
-    send_change(self, "PATCH", "/localapi/v0/prefs", body, what);
+    send_change(self, "PATCH", "/localapi/v0/prefs", body, TS_LOCALAPI_TIMEOUT_MS, on_change_sent,
+                g_strdup(what));
     free(body);
 }
 
@@ -309,8 +364,8 @@ static void on_login_clicked(GtkButton *button, gpointer data)
     self->login_url = g_strdup(self->snapshot != NULL ? self->snapshot->status.auth_url : "");
     self->login_pending = TRUE;
     self->login_started = g_get_monotonic_time();
-    ts_client_send_async(&self->addr, "POST", "/localapi/v0/login-interactive", NULL, self,
-                         self->cancellable, on_login_sent, NULL);
+    ts_client_send_async(&self->addr, "POST", "/localapi/v0/login-interactive", NULL,
+                         TS_LOCALAPI_TIMEOUT_MS, self, self->cancellable, on_login_sent, NULL);
     show_login(self);
 }
 
@@ -832,7 +887,8 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
         return;
     self->logout_pending = TRUE;
     update_actions(self);
-    send_change(self, "POST", "/localapi/v0/logout", NULL, "Couldn't log out");
+    ts_window_toast(self, "Logging out…");
+    send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }
 
 /*

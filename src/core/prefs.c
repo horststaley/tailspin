@@ -24,7 +24,7 @@ bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out)
          ts_field_string(&doc, 0, "ExitNodeIP", &out->exit_node_ip) &&
          ts_field_string(&doc, 0, "OperatorUser", &out->operator_user) &&
          ts_field_string(&doc, 0, "ControlURL", &out->control_url) &&
-         /* "Config" is the login tailscaled keeps, its keys left out; null without one. */
+         /* "Config" is the login tailscaled keeps, its keys zeroed; null without one. */
          ts_field_string(&doc, ts_json_object_get(&doc, 0, "Config"), "NodeID", &out->node_id) &&
          ts_field_strings(&doc, 0, "AdvertiseRoutes", &out->advertise_routes,
                           &out->n_advertise_routes);

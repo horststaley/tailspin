@@ -7,6 +7,7 @@ typedef struct {
     char *method;
     char *path;
     char *body;
+    int timeout_ms;
 } Request;
 
 /* Built on the worker thread; the message is written on the main thread,
@@ -103,6 +104,7 @@ static Request *request_new(const ts_localapi_addr *addr, const char *method, co
     request->method = g_strdup(method);
     request->path = g_strdup(path);
     request->body = g_strdup(body);
+    request->timeout_ms = TS_LOCALAPI_TIMEOUT_MS;
     return request;
 }
 
@@ -147,18 +149,21 @@ static void send_thread(GTask *task, gpointer source, gpointer task_data, GCance
     (void)source;
     (void)cancellable;
     ts_localapi_request(&request->addr, request->method, request->path, request->body,
-                        request->body != NULL ? strlen(request->body) : 0, TS_LOCALAPI_TIMEOUT_MS,
+                        request->body != NULL ? strlen(request->body) : 0, request->timeout_ms,
                         TS_LOCALAPI_MAX_RESPONSE, resp);
     g_task_return_pointer(task, resp, response_free);
 }
 
 void ts_client_send_async(const ts_localapi_addr *addr, const char *method, const char *path,
-                          const char *body, gpointer source, GCancellable *cancellable,
-                          GAsyncReadyCallback callback, gpointer user_data)
+                          const char *body, int timeout_ms, gpointer source,
+                          GCancellable *cancellable, GAsyncReadyCallback callback,
+                          gpointer user_data)
 {
     GTask *task = g_task_new(source, cancellable, callback, user_data);
+    Request *request = request_new(addr, method, path, body);
 
-    g_task_set_task_data(task, request_new(addr, method, path, body), request_free);
+    request->timeout_ms = timeout_ms;
+    g_task_set_task_data(task, request, request_free);
     g_task_run_in_thread(task, send_thread);
     g_object_unref(task);
 }

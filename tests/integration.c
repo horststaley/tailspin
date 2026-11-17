@@ -374,11 +374,26 @@ static void test_logout(const fake_daemon *fake)
     CHECK_STR(p.node_id, "nSelf1CNTRL");
     ts_status_clear(&s);
     ts_prefs_clear(&p);
-    /* Restarted, it waits for a login, though it still holds one. */
+    /* Trying again fails, though the control server can now be reached: tailscaled's
+     * control client dropped the login. */
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 500: no nodekey to log out");
+    ts_localapi_response_free(&r);
+    /* Restarted, it waits for a login, though it still holds one, and can log out again. */
     CHECK(fake_control(fake, "POST", "/fake/restart", NULL) == 200);
     CHECK(fetch_status(fake, &s));
     CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && !ts_logged_in(s.backend_state, &p));
     ts_status_clear(&s);
     ts_prefs_clear(&p);
 }

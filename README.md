@@ -79,9 +79,10 @@ GitHub Actions runs all three on pull requests and pushes to `main`, with a thro
 ./tailspin
 ```
 
-Any user can see the status. Connecting, disconnecting, logging out and changing settings
-need root or Tailscale's operator. To make your user the operator, run this once, and again
-after logging out, since `tailscaled` then resets its settings, the operator among them:
+Any user can see the status. Connecting, disconnecting, logging in and out, and changing
+settings need root or Tailscale's operator. To make your user the operator, run this once,
+and again after logging out, since `tailscaled` then resets its settings, the operator among
+them:
 
 ```sh
 sudo tailscale set --operator=$USER

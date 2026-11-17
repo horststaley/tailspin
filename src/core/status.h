@@ -76,9 +76,10 @@ ts_backend_state ts_backend_state_from_string(const char *s);
 /*
  * Whether tailscaled has a login that logging out would end: in each state
  * from Stopped on and while it waits for an admin's approval, and whenever
- * its prefs keep the node's ID. A logout that couldn't reach the control
- * server keeps the login, so the user can try again: tailscaled shows
- * Stopped then, and NeedsLogin once it has restarted.
+ * its prefs keep the node's ID. A logout that fails once tailscaled has begun
+ * it, such as one that can't reach the control server, keeps the login:
+ * tailscaled shows Stopped, and NeedsLogin once restarted. Only after that
+ * restart can it try to log out again.
  */
 bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
 

@@ -102,7 +102,10 @@ class Daemon:
         self.chunked = bool(options.get("chunked", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
+        # The next logout can't reach the control server.
         self.logout_fails = bool(options.get("logout_fails", False))
+        # A failed logout left tailscaled's control client without the login.
+        self.control_client_keyless = False
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -161,17 +164,21 @@ class Daemon:
         self.prefs = new_profile_prefs(self.base_prefs)
 
     def log_out_halfway(self):
-        """What tailscaled is left with when it can't reach the control server
-        as it logs out: logged out in its prefs and stopped, but still holding
-        its login ("Config"), so logging out can be tried again."""
+        """What tailscaled is left with when a logout fails after it began:
+        logged out in its prefs and stopped, its prefs still holding the login
+        ("Config"), but its control client without it, so that logging out
+        again fails until tailscaled restarts."""
         self.prefs["LoggedOut"] = True
         self.prefs["WantRunning"] = False
+        self.control_client_keyless = True
         self.sync()
 
     def restart(self):
         """Restarts as tailscaled does, without a network map until the control
         server sends one: when its prefs say it logged out, it waits for a login
-        instead, even if it still holds one."""
+        instead, even if it still holds one. Its new control client has the
+        login its prefs hold."""
+        self.control_client_keyless = False
         if self.prefs.get("LoggedOut"):
             self.state = "needs-login"
             self.status["BackendState"] = BACKEND_STATES[self.state]
@@ -278,7 +285,12 @@ class Handler(BaseHTTPRequestHandler):
             if d.deny_writes:
                 self.send_text(403, "logout access denied\n")
                 return
+            if d.control_client_keyless:
+                d.log_out_halfway()
+                self.send_text(500, "no nodekey to log out\n")
+                return
             if d.logout_fails:
+                d.logout_fails = False
                 d.log_out_halfway()
                 self.send_text(500, "the control server didn't answer\n")
                 return

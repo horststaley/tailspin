@@ -68,11 +68,11 @@ static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable
 }
 
 static ts_localapi_response *send_request(const ts_localapi_addr *addr, const char *method,
-                                          const char *path, const char *body)
+                                          const char *path, const char *body, int timeout_ms)
 {
     Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
 
-    ts_client_send_async(addr, method, path, body, NULL, NULL, on_sent, &w);
+    ts_client_send_async(addr, method, path, body, timeout_ms, NULL, NULL, on_sent, &w);
     wait_for(&w);
     g_main_loop_unref(w.loop);
     return w.resp;
@@ -100,7 +100,7 @@ static void test_send(const fake_daemon *fake)
     char *body = ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, false);
 
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
-    r = send_request(&fake->addr, "PATCH", "/localapi/v0/prefs", body);
+    r = send_request(&fake->addr, "PATCH", "/localapi/v0/prefs", body, TS_LOCALAPI_TIMEOUT_MS);
     free(body);
     CHECK(r != NULL && ts_localapi_succeeded(r));
     if (r != NULL)
@@ -112,8 +112,19 @@ static void test_send(const fake_daemon *fake)
         ts_snapshot_free(s);
 
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"deny_writes\":true}") == 200);
-    r = send_request(&fake->addr, "POST", "/localapi/v0/login-interactive", NULL);
+    r = send_request(&fake->addr, "POST", "/localapi/v0/login-interactive", NULL,
+                     TS_LOCALAPI_TIMEOUT_MS);
     CHECK(r != NULL && r->error == TS_LOCALAPI_OK && r->status == 403);
+    if (r != NULL)
+        ts_client_response_free(r);
+
+    /* Each request waits as long as it's told to. */
+    r = send_request(&fake->addr, "GET", "/fake/slow?ms=2000", NULL, 300);
+    CHECK(r != NULL && r->error == TS_LOCALAPI_ERR_TIMEOUT);
+    if (r != NULL)
+        ts_client_response_free(r);
+    r = send_request(&fake->addr, "GET", "/fake/slow?ms=300", NULL, 5000);
+    CHECK(r != NULL && r->error == TS_LOCALAPI_OK && r->status == 200);
     if (r != NULL)
         ts_client_response_free(r);
 }
