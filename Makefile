@@ -56,13 +56,13 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client and the search are tested with GLib alone, without GTK.
+# The client, the search and the accounts' labels are tested with GLib alone, without GTK.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
-	$(BUILD)/test/tests/search_test.o
+	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -84,16 +84,20 @@ $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+$(BUILD)/test/accounts: $(BUILD)/test/tests/accounts_test.o $(BUILD)/test/ui/accounts.o
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
-		$(BUILD)/test/search $(BUILD)/test/daemon
+		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
+	$(BUILD)/test/accounts
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)

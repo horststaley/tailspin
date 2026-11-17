@@ -508,7 +508,7 @@ static void test_profiles(const fake_daemon *fake)
         CHECK_STR(profiles[0].id, "a1b2");
         CHECK_STR(profiles[0].tailnet, "example-tailnet.ts.net"); /* no display name: the domain */
         CHECK_STR(profiles[1].id, "c3d4");
-        CHECK_STR(profiles[1].name, "alex@work.example");
+        CHECK_STR(profiles[1].name, "alex_w@work.example");
         CHECK_STR(profiles[1].tailnet, "Work");
     }
     ts_profile_clear(&current);
@@ -559,6 +559,19 @@ static void test_profiles(const fake_daemon *fake)
     ts_localapi_response_free(&r);
     CHECK(switch_profile(fake, "c3d4", NULL, 0) == 403);
     CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+
+    /* Each account names its own operator: switched to one that doesn't name
+     * the client, it may neither see the accounts nor switch back. */
+    scenario(fake, "{\"work_operator\":false}");
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK_STR(p.operator_user, "");
+    ts_prefs_clear(&p);
+    request(fake, "GET", "/localapi/v0/profiles/current", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_response_free(&r);
+    CHECK(switch_profile(fake, "a1b2", NULL, 0) == 403);
+    CHECK(backend_state(fake) == TS_BACKEND_STOPPED);
 
     /* Logging in to another account begins with a new profile: unsaved, with the
      * default prefs, so the client that was the operator may no longer write. */

@@ -87,7 +87,7 @@ MAIN_PROFILE = login_profile(
     "example-tailnet.ts.net", "", "nSelf1CNTRL", "2025-01-01T00:00:00Z",
 )
 WORK_PROFILE = login_profile(
-    "c3d4", "alex@work.example", 2001, "Alex Work", "work-tailnet.ts.net", "work.example",
+    "c3d4", "alex_w@work.example", 2001, "Alex Work", "work-tailnet.ts.net", "work.example",
     "Work", "nWork1CNTRL", "2025-06-01T00:00:00Z",
 )
 
@@ -144,6 +144,8 @@ class Daemon:
         self.deny_writes = bool(options.get("deny_writes", False))
         # The client is root, which may write whatever the prefs say.
         self.root = bool(options.get("root", False))
+        # The second account's settings name the client its operator too.
+        self.work_operator = bool(options.get("work_operator", True))
         self.chunked = bool(options.get("chunked", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
@@ -197,7 +199,9 @@ class Daemon:
         status["Self"]["TailscaleIPs"] = ["100.70.1.2", "fd7a:115c:a1e0::7001:102"]
         status["Peer"] = {}
         status["User"] = {str(WORK_PROFILE["UserProfile"]["ID"]): dict(WORK_PROFILE["UserProfile"])}
-        return {"state": "stopped", "status": status, "prefs": prefs, "deny_writes": False}
+        if not self.work_operator:  # as after a plain `sudo tailscale login`
+            prefs["OperatorUser"] = ""
+        return {"state": "stopped", "status": status, "prefs": prefs, "deny_writes": not self.work_operator}
 
     def capture(self):
         """The current profile's state, to save as tailscaled switches away from it."""

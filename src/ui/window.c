@@ -5,6 +5,7 @@
 
 #include "core/sidebar.h"
 #include "core/status.h"
+#include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/peer-page.h"
 #include "ui/search.h"
@@ -37,6 +38,7 @@ struct _TsWindow {
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
     gboolean switch_pending; /* until a fetch after an account switch's answer shows its result */
+    gboolean switched;       /* tailscaled switched accounts, and no fetch has shown it yet */
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
@@ -119,17 +121,16 @@ static GtkWidget *command_label(const char *text)
     return label;
 }
 
-/* tailscaled lets only root and its operator change settings. */
-static void show_permission_dialog(TsWindow *self)
+/* tailscaled lets only root and the operator the current account's settings
+ * name change them: says so, and gives the command that makes the user it. */
+static void show_operator_dialog(TsWindow *self, const char *heading, const char *body)
 {
     char *text;
 
     if (self->permission_dialog != NULL)
         return;
-    self->permission_dialog = adw_alert_dialog_new("Permission Needed", NULL);
-    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(self->permission_dialog),
-                              "Only root and Tailscale's operator can change its settings. To make "
-                              "your user the operator, run this command once in a terminal:");
+    self->permission_dialog = adw_alert_dialog_new(heading, NULL);
+    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(self->permission_dialog), body);
     text = g_strdup_printf("sudo tailscale set --operator=%s", g_get_user_name());
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog),
                                      command_label(text));
@@ -138,6 +139,14 @@ static void show_permission_dialog(TsWindow *self)
                      self);
     adw_dialog_present(self->permission_dialog, GTK_WIDGET(self));
     g_free(text);
+}
+
+static void show_permission_dialog(TsWindow *self)
+{
+    show_operator_dialog(self, "Permission Needed",
+                         "Only root and Tailscale's operator can change its settings, and each "
+                         "account on this device names its own operator. To make your user the "
+                         "operator of the account in use, run this command in a terminal:");
 }
 
 /* Tells the user why a change didn't happen. */
@@ -754,35 +763,22 @@ static void update_actions(TsWindow *self)
                        snapshot != NULL && ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
 }
 
-/* A profile's label in the menu: its account and tailnet, with underscores
- * doubled, as a menu takes one for a mnemonic. */
-static char *account_label(const ts_profile *profile)
-{
-    const char *name = profile->name[0] != '\0' ? profile->name : profile->id;
-    char *label = profile->tailnet[0] != '\0' && strcmp(profile->tailnet, name) != 0
-                      ? g_strdup_printf("%s (%s)", name, profile->tailnet)
-                      : g_strdup(name);
-    char **parts = g_strsplit(label, "_", -1);
-    char *escaped = g_strjoinv("__", parts);
-
-    g_strfreev(parts);
-    g_free(label);
-    return escaped;
-}
-
 /*
  * Lists the accounts in the main menu, the current one checked, while
- * tailscaled shows them, which it does only to root and its operator. The
- * section is rebuilt only when what it lists changes, as an open menu redraws
- * its items then.
+ * tailscaled shows them, which it does only to root and its operator, and
+ * offers to add one while a saved one is current: on a new one, the login
+ * page adds it. The section is rebuilt only when what it lists changes, as an
+ * open menu redraws its items then.
  */
 static void update_accounts(TsWindow *self)
 {
     const TsSnapshot *snapshot = self->snapshot;
     GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), "account");
+    gboolean add = snapshot != NULL && snapshot->have_profiles &&
+                   ts_accounts_offer_add(&snapshot->profile);
     GString *shown;
 
-    if (snapshot == NULL || !snapshot->have_profiles) {
+    if (snapshot == NULL || !snapshot->have_profiles || (snapshot->n_profiles == 0 && !add)) {
         if (self->accounts_shown != NULL) {
             g_menu_remove(self->menu, ACCOUNTS_SECTION);
             g_clear_pointer(&self->accounts_shown, g_free);
@@ -790,7 +786,7 @@ static void update_accounts(TsWindow *self)
         return;
     }
     g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(snapshot->profile.id));
-    shown = g_string_new(NULL);
+    shown = g_string_new(add ? "+" : "-");
     for (size_t i = 0; i < snapshot->n_profiles; i++) {
         const ts_profile *p = &snapshot->profiles[i];
         /* Each string after its length, so no two lists read the same. */
@@ -803,7 +799,7 @@ static void update_accounts(TsWindow *self)
     }
     g_menu_remove_all(self->accounts);
     for (size_t i = 0; i < snapshot->n_profiles; i++) {
-        char *label = account_label(&snapshot->profiles[i]);
+        char *label = ts_account_label(&snapshot->profiles[i]);
         GMenuItem *item = g_menu_item_new(label, NULL);
 
         g_menu_item_set_action_and_target_value(item, "win.account",
@@ -812,7 +808,8 @@ static void update_accounts(TsWindow *self)
         g_object_unref(item);
         g_free(label);
     }
-    g_menu_append(self->accounts, "_Add an Account…", "win.add-account");
+    if (add)
+        g_menu_append(self->accounts, TS_ADD_ACCOUNT_LABEL, "win.add-account");
     if (self->accounts_shown == NULL)
         g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts", G_MENU_MODEL(self->accounts));
     g_free(self->accounts_shown);
@@ -823,12 +820,14 @@ static void update_accounts(TsWindow *self)
 static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 {
     const ts_status *status;
+    gboolean switched = self->switched; /* this is the first fetch shown since a switch */
 
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     /* Fetches are only shown once every change is answered, so this one shows
      * what a logout or an account switch did. */
     self->logout_pending = FALSE;
     self->switch_pending = FALSE;
+    self->switched = FALSE;
     if (!snapshot->ok) {
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
@@ -877,6 +876,14 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
                      "Waiting for tailscaled to start.", TRUE, FALSE);
         break;
     }
+    /* A switch loads the other account's settings, its operator among them. If
+     * they don't name the user, tailscaled now hides the accounts, and the
+     * menu with them, so say why, and how to switch from Tailspin again. */
+    if (switched && snapshot->profiles_refused)
+        show_operator_dialog(self, "Not This Account's Operator",
+                             "This account's settings don't name you Tailscale's operator, so "
+                             "Tailspin can't change them or switch accounts while it's in use. To "
+                             "make your user its operator, run this command in a terminal:");
 }
 
 static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
@@ -1074,7 +1081,29 @@ static gboolean has_account(const TsSnapshot *snapshot, const char *id)
     return FALSE;
 }
 
-/* Switches to the account picked in the menu; the next fetch checks it. */
+/* A switch that worked is shown by the next fetch: see apply_snapshot. */
+static void on_switch_sent(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ts_localapi_response *resp = ts_client_send_finish(result);
+    TsWindow *self;
+
+    (void)data;
+    if (resp == NULL) /* cancelled, as the window is closing */
+        return;
+    self = TS_WINDOW(source);
+    if (ts_localapi_succeeded(resp))
+        self->switched = TRUE;
+    else
+        report_failure(self, resp, "Couldn't switch accounts");
+    ts_client_response_free(resp);
+    change_answered(self);
+}
+
+/*
+ * Switches to the account picked in the menu. The action's state also changes
+ * from elsewhere, such as over D-Bus, where GTK exports the window's actions,
+ * and not only while it's enabled, so the account must be one tailscaled showed.
+ */
 static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
     TsWindow *self = data;
@@ -1083,7 +1112,7 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
 
     (void)action;
     if (self->snapshot == NULL || self->logout_pending || self->switch_pending ||
-        strcmp(id, self->snapshot->profile.id) == 0 || !has_account(self->snapshot, id))
+        !has_account(self->snapshot, id) || strcmp(id, self->snapshot->profile.id) == 0)
         return;
     path = ts_profile_switch_path(id);
     if (path == NULL) {
@@ -1094,8 +1123,12 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
     /* A login asked for before can't finish under another account. */
     self->login_pending = FALSE;
     update_actions(self);
-    send_change(self, "POST", path, NULL, TS_LOCALAPI_TIMEOUT_MS, on_change_sent,
-                g_strdup("Couldn't switch accounts"));
+    /* Fetches are dropped until the answer, which a fetch then shows. Meanwhile
+     * the device pages are hidden, as their settings would apply to whichever
+     * account is current by the time a change arrives. */
+    show_message(self, "system-switch-user-symbolic", "Switching Accounts",
+                 "Waiting for tailscaled to switch accounts.", TRUE, FALSE);
+    send_change(self, "POST", path, NULL, TS_LOCALAPI_TIMEOUT_MS, on_switch_sent, NULL);
     g_free(path);
 }
 

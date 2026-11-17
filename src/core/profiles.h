@@ -13,7 +13,7 @@
 /* Strings are never NULL. */
 typedef struct {
     char *id;      /* "" for the new profile tailscaled keeps until a login on it finishes */
-    char *name;    /* the account's login name */
+    char *name;    /* the account's name: the nickname it was given, else its login name */
     char *tailnet; /* the tailnet's display name, else its domain name, or "" */
 } ts_profile;
 

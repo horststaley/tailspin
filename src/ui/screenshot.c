@@ -2,7 +2,10 @@
 
 #include <stdlib.h>
 
+#include <string.h>
+
 #include "core/sidebar.h"
+#include "ui/accounts.h"
 #include "ui/client.h"
 
 /* How long tailscaled's state and then every page may take to appear. */
@@ -112,6 +115,59 @@ static gboolean save_png(GtkWidget *widget, const char *path, GError **error)
     return saved;
 }
 
+/* Whether a menu item has this label and, if want_target isn't NULL, this string target. */
+static gboolean item_is(GMenuModel *menu, int i, const char *want_label, const char *want_target)
+{
+    char *label = NULL;
+    GVariant *target = g_menu_model_get_item_attribute_value(menu, i, G_MENU_ATTRIBUTE_TARGET,
+                                                             G_VARIANT_TYPE_STRING);
+    gboolean is;
+
+    g_menu_model_get_item_attribute(menu, i, G_MENU_ATTRIBUTE_LABEL, "s", &label);
+    is = g_strcmp0(label, want_label) == 0 &&
+         (want_target == NULL ||
+          (target != NULL && strcmp(g_variant_get_string(target, NULL), want_target) == 0));
+    g_free(label);
+    if (target != NULL)
+        g_variant_unref(target);
+    return is;
+}
+
+/*
+ * Whether the main menu lists the accounts as the window read them: after its
+ * first section, an "Accounts" one with an item for each saved profile, then
+ * the offer to add one while a saved one is current, or no such section while
+ * there's nothing to list.
+ */
+static gboolean menu_lists_accounts(GtkWidget *popover, const TsSnapshot *snapshot)
+{
+    GMenuModel *menu = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
+    gboolean add, listed, ok;
+    GMenuModel *section;
+
+    if (menu == NULL || g_menu_model_get_n_items(menu) < 2 || snapshot == NULL)
+        return FALSE;
+    listed = item_is(menu, 1, "Accounts", NULL);
+    add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
+    if (!snapshot->have_profiles || (snapshot->n_profiles == 0 && !add))
+        return !listed;
+    if (!listed)
+        return FALSE;
+    section = g_menu_model_get_item_link(menu, 1, G_MENU_LINK_SECTION);
+    ok = section != NULL &&
+         g_menu_model_get_n_items(section) == (int)snapshot->n_profiles + (add ? 1 : 0);
+    for (size_t i = 0; ok && i < snapshot->n_profiles; i++) {
+        char *label = ts_account_label(&snapshot->profiles[i]);
+
+        ok = item_is(section, (int)i, label, snapshot->profiles[i].id);
+        g_free(label);
+    }
+    if (ok && add)
+        ok = item_is(section, (int)snapshot->n_profiles, TS_ADD_ACCOUNT_LABEL, NULL);
+    g_clear_object(&section);
+    return ok;
+}
+
 static void show_next(Screenshots *s);
 
 static void on_after_paint(GdkFrameClock *clock, gpointer data)
@@ -158,6 +214,10 @@ static void show_next(Screenshots *s)
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
     s->target = page->menu ? ts_window_popup_menu(s->window) : GTK_WIDGET(s->window);
+    if (page->menu && !menu_lists_accounts(s->target, ts_window_get_snapshot(s->window))) {
+        fail(s, "the main menu doesn't list the accounts tailscaled showed");
+        return;
+    }
     /* A popover draws on its own surface, whose frame clock may not be the window's. */
     clock = gtk_widget_get_frame_clock(s->target);
     if (clock == NULL) {

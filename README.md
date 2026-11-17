@@ -48,9 +48,9 @@ This builds `./tailspin`.
 make check
 ```
 
-This builds everything, then runs unit tests of the core and of the device search, and tests
-that drive the core and its GLib client against `tests/fake_tailscaled.py`, a fake of
-`tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
+This builds everything, then runs unit tests of the core, of the device search and of the
+accounts' menu labels, and tests that drive the core and its GLib client against
+`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
 AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh

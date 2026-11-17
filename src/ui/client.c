@@ -77,6 +77,7 @@ static void fetch_profiles(const ts_localapi_addr *addr, TsSnapshot *snapshot)
 
     ok = get(addr, "/localapi/v0/profiles/current", &resp) &&
          ts_profile_parse(resp.body, resp.body_len, &snapshot->profile);
+    snapshot->profiles_refused = resp.error == TS_LOCALAPI_OK && resp.status == 403;
     ts_localapi_response_free(&resp);
     if (!ok)
         return;

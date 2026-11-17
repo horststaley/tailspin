@@ -90,10 +90,10 @@ static void test_fetch(const fake_daemon *fake)
     CHECK(s->status.backend_state == TS_BACKEND_RUNNING && s->status.n_peers == 6);
     CHECK(s->prefs.want_running);
     CHECK_STR(s->prefs.exit_node_id, "nExit3CNTRL");
-    CHECK(s->have_profiles && s->n_profiles == 2);
+    CHECK(s->have_profiles && !s->profiles_refused && s->n_profiles == 2);
     CHECK_STR(s->profile.id, "a1b2");
     if (s->n_profiles == 2)
-        CHECK_STR(s->profiles[1].name, "alex@work.example");
+        CHECK_STR(s->profiles[1].name, "alex_w@work.example");
     ts_snapshot_free(s);
 
     /* tailscaled shows the accounts to root and its operator alone; the rest
@@ -105,6 +105,30 @@ static void test_fetch(const fake_daemon *fake)
         return;
     CHECK(s->status.backend_state == TS_BACKEND_RUNNING);
     CHECK(!s->have_profiles && s->n_profiles == 0 && s->profiles == NULL && s->profile.id == NULL);
+    CHECK(s->profiles_refused);
+    ts_snapshot_free(s);
+}
+
+/* After a switch to an account whose settings don't name the user its operator,
+ * tailscaled refuses the accounts, which the window says after a switch. */
+static void test_switch_to_other_operator(const fake_daemon *fake)
+{
+    ts_localapi_response *r;
+    TsSnapshot *s;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"work_operator\":false}") == 200);
+    r = send_request(&fake->addr, "POST", "/localapi/v0/profiles/c3d4", NULL,
+                     TS_LOCALAPI_TIMEOUT_MS);
+    CHECK(r != NULL && r->error == TS_LOCALAPI_OK && r->status == 204);
+    if (r != NULL)
+        ts_client_response_free(r);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->ok);
+    if (s == NULL)
+        return;
+    CHECK(s->status.backend_state == TS_BACKEND_STOPPED);
+    CHECK(!s->have_profiles && s->profiles_refused);
+    CHECK_STR(s->prefs.operator_user, "");
     ts_snapshot_free(s);
 }
 
@@ -220,6 +244,7 @@ int main(int argc, char **argv)
         return 1;
     }
     test_fetch(&fake);
+    test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);

@@ -18,6 +18,7 @@ typedef struct {
     /* Whether tailscaled showed its profiles, which it shows only to root and
      * its operator: then the current one, and those it saved. */
     gboolean have_profiles;
+    gboolean profiles_refused; /* it answered 403: the user isn't root nor this account's operator */
     ts_profile profile;
     ts_profile *profiles;
     size_t n_profiles;
