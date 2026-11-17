@@ -36,13 +36,15 @@ typedef struct {
     guint timeout;
 } Screenshots;
 
+/* Destroys the window, which quits the application, as its close button does;
+ * closing it while a dialog is open would only close the dialog. */
 static void close_window(gpointer window)
 {
-    gtk_window_close(GTK_WINDOW(window));
+    gtk_window_destroy(GTK_WINDOW(window));
     g_object_unref(window);
 }
 
-/* Closes the window, which quits the application, as its close button does. */
+/* Ends with the window, and so the application. */
 static void finish(Screenshots *s, gboolean saved_all)
 {
     g_clear_handle_id(&s->timeout, g_source_remove);
@@ -177,19 +179,45 @@ static gboolean menu_lists_accounts(TsWindow *window, GtkWidget *popover)
     return ok;
 }
 
+/*
+ * Whether the window's last frame drew its page in full. A dialog the window
+ * presents opens a frame or two after it's mapped, in libadwaita 1.5 on the
+ * second tick, as it takes the focus.
+ */
+static gboolean page_drawn(Screenshots *s)
+{
+    AdwDialog *dialog;
+    GtkWidget *focus;
+
+    if (s->target != GTK_WIDGET(s->window))
+        return TRUE;
+    dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
+    if (dialog == NULL)
+        return TRUE;
+    focus = gtk_root_get_focus(GTK_ROOT(s->window));
+    return focus != NULL &&
+           (focus == GTK_WIDGET(dialog) || gtk_widget_is_ancestor(focus, GTK_WIDGET(dialog)));
+}
+
 static void show_next(Screenshots *s);
 
 static void on_after_paint(GdkFrameClock *clock, gpointer data)
 {
     Screenshots *s = data;
+    gint64 frame = gdk_frame_clock_get_frame_counter(clock);
     char *file, *path;
     GError *error = NULL;
     gboolean saved;
 
     /* A frame begun before the page was shown may not have laid it out: where the
      * compositor paces frames, its after-paint can come after the page changed. */
-    if (gdk_frame_clock_get_frame_counter(clock) <= s->shown_in_frame)
+    if (frame <= s->shown_in_frame)
         return;
+    if (!page_drawn(s)) {
+        s->shown_in_frame = frame;
+        gtk_widget_queue_draw(s->target);
+        return;
+    }
     g_clear_signal_handler(&s->paint_handler, clock);
     file = g_strconcat(s->pages[s->next].name, ".png", NULL);
     path = g_build_filename(s->folder, file, NULL);
