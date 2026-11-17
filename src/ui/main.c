@@ -1,0 +1,71 @@
+/* Tailspin: an unofficial graphical interface for the Tailscale daemon. */
+#include <adwaita.h>
+#include <stdlib.h>
+
+#include "core/localapi.h"
+#include "ui/window.h"
+
+#define APP_ID "io.github.horststaley.Tailspin"
+
+static ts_localapi_addr daemon_addr;
+
+static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
+{
+    const char *spec = NULL;
+
+    (void)data;
+    if (!g_variant_dict_lookup(options, "socket", "&s", &spec))
+        spec = g_getenv("TAILSPIN_SOCKET");
+    if (!ts_localapi_addr_parse(spec, &daemon_addr)) {
+        g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);
+        return EXIT_FAILURE;
+    }
+    /* An instance already running may talk to another daemon, so don't hand over to it. */
+    if (spec != NULL && spec[0] != '\0')
+        g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
+    return -1;
+}
+
+static void on_activate(GApplication *app, gpointer data)
+{
+    GtkWindow *window = gtk_application_get_active_window(GTK_APPLICATION(app));
+
+    (void)data;
+    if (window == NULL)
+        window = GTK_WINDOW(ts_window_new(ADW_APPLICATION(app), &daemon_addr));
+    gtk_window_present(window);
+}
+
+static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
+{
+    (void)action;
+    (void)parameter;
+    g_application_quit(G_APPLICATION(app));
+}
+
+int main(int argc, char **argv)
+{
+    static const GActionEntry actions[] = {
+        {"quit", on_quit, NULL, NULL, NULL, {0}},
+    };
+    static const char *const quit_accels[] = {"<Control>q", NULL};
+    static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
+    AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS);
+    int status;
+
+    g_application_add_main_option(
+        G_APPLICATION(app), "socket", 's', G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
+        "Where tailscaled listens: an absolute socket path, unix:PATH, or tcp:IP:PORT with a numeric IP "
+        "([::1] for IPv6). Default: $TAILSPIN_SOCKET, else " TS_LOCALAPI_DEFAULT_SOCKET,
+        "ADDRESS");
+    g_application_set_option_context_summary(
+        G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
+    g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
+    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit", quit_accels);
+    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.refresh", refresh_accels);
+    g_signal_connect(app, "handle-local-options", G_CALLBACK(on_handle_local_options), NULL);
+    g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
+    status = g_application_run(G_APPLICATION(app), argc, argv);
+    g_object_unref(app);
+    return status;
+}

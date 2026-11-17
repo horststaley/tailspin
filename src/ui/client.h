@@ -1,0 +1,38 @@
+/* LocalAPI requests run on a worker thread; results come back on the main loop. */
+#ifndef TAILSPIN_CLIENT_H
+#define TAILSPIN_CLIENT_H
+
+#include <gio/gio.h>
+
+#include "core/localapi.h"
+#include "core/prefs.h"
+#include "core/status.h"
+
+/* tailscaled's status and prefs, or why they couldn't be read. */
+typedef struct {
+    gboolean ok;
+    char *error; /* for people, when !ok */
+    ts_status status;
+    ts_prefs prefs;
+} TsSnapshot;
+
+void ts_snapshot_free(TsSnapshot *snapshot);
+
+/* Reads status and prefs. source is the GTask's source object. */
+void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
+                           GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if the fetch was cancelled. */
+TsSnapshot *ts_client_fetch_finish(GAsyncResult *result);
+
+/* Sends one request; body may be NULL and is copied. */
+void ts_client_send_async(const ts_localapi_addr *addr, const char *method, const char *path,
+                          const char *body, gpointer source, GCancellable *cancellable,
+                          GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if the request was cancelled. Free with ts_client_response_free. */
+ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
+
+void ts_client_response_free(ts_localapi_response *resp);
+
+#endif

@@ -1,0 +1,242 @@
+#include "status.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "fields.h"
+#include "json.h"
+
+ts_backend_state ts_backend_state_from_string(const char *s)
+{
+    static const struct {
+        const char *name;
+        ts_backend_state state;
+    } states[] = {
+        {"NoState", TS_BACKEND_NO_STATE},
+        {"NeedsLogin", TS_BACKEND_NEEDS_LOGIN},
+        {"NeedsMachineAuth", TS_BACKEND_NEEDS_MACHINE_AUTH},
+        {"Stopped", TS_BACKEND_STOPPED},
+        {"Starting", TS_BACKEND_STARTING},
+        {"Running", TS_BACKEND_RUNNING},
+    };
+
+    for (size_t i = 0; i < sizeof states / sizeof states[0]; i++) {
+        if (strcmp(s, states[i].name) == 0)
+            return states[i].state;
+    }
+    return TS_BACKEND_UNKNOWN;
+}
+
+static void peer_clear(ts_peer *p)
+{
+    free(p->id);
+    free(p->name);
+    free(p->host_name);
+    free(p->dns_name);
+    free(p->os);
+    free(p->owner);
+    free(p->cur_addr);
+    free(p->relay);
+    free(p->peer_relay);
+    ts_strings_free(p->ips, p->n_ips);
+    ts_strings_free(p->routes, p->n_routes);
+    ts_strings_free(p->allowed_ips, p->n_allowed_ips);
+    memset(p, 0, sizeof *p);
+}
+
+/* The login name of user `id` in the status's User map, or "". */
+static char *owner_login(const ts_json_doc *doc, size_t users, int64_t id)
+{
+    char key[24];
+    char *login = NULL;
+
+    snprintf(key, sizeof key, "%" PRId64, id);
+    if (!ts_field_string(doc, ts_json_object_get(doc, users, key), "LoginName", &login))
+        return NULL;
+    return login;
+}
+
+static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer *p)
+{
+    size_t dns_len;
+
+    memset(p, 0, sizeof *p);
+    if (!ts_field_string(doc, obj, "ID", &p->id) ||
+        !ts_field_string(doc, obj, "HostName", &p->host_name) ||
+        !ts_field_string(doc, obj, "DNSName", &p->dns_name) ||
+        !ts_field_string(doc, obj, "OS", &p->os) ||
+        !ts_field_string(doc, obj, "CurAddr", &p->cur_addr) ||
+        !ts_field_string(doc, obj, "Relay", &p->relay) ||
+        !ts_field_string(doc, obj, "PeerRelay", &p->peer_relay) ||
+        !ts_field_strings(doc, obj, "TailscaleIPs", &p->ips, &p->n_ips) ||
+        !ts_field_strings(doc, obj, "PrimaryRoutes", &p->routes, &p->n_routes) ||
+        !ts_field_strings(doc, obj, "AllowedIPs", &p->allowed_ips, &p->n_allowed_ips))
+        goto fail;
+
+    dns_len = strlen(p->dns_name);
+    if (dns_len > 0 && p->dns_name[dns_len - 1] == '.')
+        p->dns_name[dns_len - 1] = '\0';
+    if (p->dns_name[0] != '\0')
+        p->name = strndup(p->dns_name, strcspn(p->dns_name, "."));
+    else
+        p->name = strdup(p->host_name[0] != '\0' ? p->host_name : p->id);
+    p->owner = owner_login(doc, users, ts_field_int64(doc, obj, "UserID"));
+    if (p->name == NULL || p->owner == NULL)
+        goto fail;
+
+    p->rx_bytes = ts_field_int64(doc, obj, "RxBytes");
+    p->tx_bytes = ts_field_int64(doc, obj, "TxBytes");
+    p->created = ts_field_time(doc, obj, "Created");
+    p->last_seen = ts_field_time(doc, obj, "LastSeen");
+    p->last_handshake = ts_field_time(doc, obj, "LastHandshake");
+    p->online = ts_field_bool(doc, obj, "Online");
+    p->active = ts_field_bool(doc, obj, "Active");
+    p->exit_node = ts_field_bool(doc, obj, "ExitNode");
+    p->exit_node_option = ts_field_bool(doc, obj, "ExitNodeOption");
+    return true;
+
+fail:
+    peer_clear(p);
+    return false;
+}
+
+static bool ends_with(const char *s, const char *suffix)
+{
+    size_t n = strlen(s), m = strlen(suffix);
+
+    return n >= m && strcmp(s + n - m, suffix) == 0;
+}
+
+/* tailscaled lists every Mullvad exit node; `tailscale status` shows only the one in use. */
+static bool is_idle_mullvad_exit(const ts_peer *p)
+{
+    return p->exit_node_option && !p->exit_node && ends_with(p->dns_name, "mullvad.ts.net");
+}
+
+static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
+{
+    size_t map = ts_json_object_get(doc, 0, "Peer");
+    size_t count = ts_json_type_at(doc, map) == TS_JSON_OBJECT ? ts_json_count(doc, map) : 0;
+    size_t key = ts_json_first(doc, map);
+
+    if (count == 0)
+        return true;
+    out->peers = calloc(count, sizeof *out->peers);
+    if (out->peers == NULL)
+        return false;
+    for (size_t m = 0; m < count && key != TS_JSON_NONE; m++) {
+        size_t value = key + 1;
+        /* Nodes of users this tailnet shares a device with; tailscaled hides them. */
+        if (ts_json_type_at(doc, value) == TS_JSON_OBJECT &&
+            !ts_field_bool(doc, value, "ShareeNode")) {
+            ts_peer *p = &out->peers[out->n_peers];
+            if (!parse_peer(doc, value, users, p))
+                return false;
+            /* Without a stable ID it has left the network map; nothing to show. */
+            if (p->id[0] == '\0' || is_idle_mullvad_exit(p))
+                peer_clear(p);
+            else
+                out->n_peers++;
+        }
+        key = ts_json_skip(doc, value);
+    }
+    return true;
+}
+
+bool ts_status_parse(const char *json, size_t len, ts_status *out)
+{
+    ts_json_doc doc;
+    char *state = NULL;
+    size_t users, self, tailnet;
+    bool ok;
+
+    memset(out, 0, sizeof *out);
+    if (ts_json_parse(&doc, json, len) != TS_JSON_OK)
+        return false;
+    if (ts_json_type_at(&doc, 0) != TS_JSON_OBJECT) {
+        ts_json_free(&doc);
+        return false;
+    }
+    users = ts_json_object_get(&doc, 0, "User");
+    self = ts_json_object_get(&doc, 0, "Self");
+    tailnet = ts_json_object_get(&doc, 0, "CurrentTailnet");
+
+    ok = ts_field_string(&doc, 0, "BackendState", &state) &&
+         ts_field_string(&doc, 0, "Version", &out->version) &&
+         ts_field_string(&doc, 0, "AuthURL", &out->auth_url) &&
+         ts_field_string(&doc, 0, "MagicDNSSuffix", &out->magic_dns_suffix) &&
+         ts_field_string(&doc, tailnet, "Name", &out->tailnet) &&
+         ts_field_strings(&doc, 0, "Health", &out->health, &out->n_health);
+    if (ok)
+        out->backend_state = ts_backend_state_from_string(state);
+    if (ok && ts_json_type_at(&doc, self) == TS_JSON_OBJECT) {
+        ok = parse_peer(&doc, self, users, &out->self);
+        out->have_self = ok;
+    }
+    if (ok)
+        ok = parse_peers(&doc, users, out);
+
+    free(state);
+    ts_json_free(&doc);
+    if (!ok)
+        ts_status_clear(out);
+    return ok;
+}
+
+void ts_status_clear(ts_status *status)
+{
+    free(status->version);
+    free(status->auth_url);
+    free(status->tailnet);
+    free(status->magic_dns_suffix);
+    ts_strings_free(status->health, status->n_health);
+    peer_clear(&status->self);
+    for (size_t i = 0; i < status->n_peers; i++)
+        peer_clear(&status->peers[i]);
+    free(status->peers);
+    memset(status, 0, sizeof *status);
+}
+
+const ts_peer *ts_status_find_peer(const ts_status *status, const char *id)
+{
+    if (id == NULL || id[0] == '\0')
+        return NULL;
+    for (size_t i = 0; i < status->n_peers; i++) {
+        if (strcmp(status->peers[i].id, id) == 0)
+            return &status->peers[i];
+    }
+    return NULL;
+}
+
+static bool contains(char *const *items, size_t n, const char *item)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(items[i], item) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool ts_peer_route_approved(const ts_peer *peer, const char *route)
+{
+    return contains(peer->routes, peer->n_routes, route) ||
+           contains(peer->allowed_ips, peer->n_allowed_ips, route);
+}
+
+void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)
+{
+    if (size == 0)
+        return;
+    if (!peer->active)
+        snprintf(buf, size, "Idle");
+    else if (peer->cur_addr[0] != '\0')
+        snprintf(buf, size, "Direct, %s", peer->cur_addr);
+    else if (peer->peer_relay[0] != '\0')
+        snprintf(buf, size, "Through peer relay %s", peer->peer_relay);
+    else if (peer->relay[0] != '\0')
+        snprintf(buf, size, "Relayed through DERP %s", peer->relay);
+    else
+        snprintf(buf, size, "Active");
+}

@@ -1,0 +1,83 @@
+# Tailspin: an unofficial graphical interface for the Tailscale daemon.
+#
+#   make        builds ./tailspin
+#   make check  builds everything and runs the tests against a fake tailscaled
+#   make clean  removes what the build made
+
+CC ?= cc
+PKG_CONFIG ?= pkg-config
+PYTHON ?= python3
+CFLAGS ?= -O2 -g
+
+BUILD := build
+
+WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes
+CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
+COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -Isrc -MMD -MP
+SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+TEST_CFLAGS := -O1 -g $(SANITIZE)
+
+# -isystem: warnings in the libraries' headers aren't ours to fix.
+GTK_CFLAGS = $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags gtk4 libadwaita-1))
+GTK_LIBS = $(shell $(PKG_CONFIG) --libs gtk4 libadwaita-1)
+GIO_CFLAGS = $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags gio-2.0))
+GIO_LIBS = $(shell $(PKG_CONFIG) --libs gio-2.0)
+
+CORE_SRC := $(wildcard src/core/*.c)
+UI_SRC := $(wildcard src/ui/*.c)
+APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) $(UI_SRC:src/%.c=$(BUILD)/app/%.o)
+TEST_CORE_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/test/%.o)
+FAKE := tests/fake_tailscaled.py
+
+.PHONY: all check clean
+
+all: tailspin
+
+tailspin: $(APP_OBJ)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS)
+
+$(BUILD)/app/core/%.o: src/core/%.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/app/ui/%.o: src/ui/%.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+# The tests build the core again with sanitizers.
+$(BUILD)/test/core/%.o: src/core/%.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/ui/client.o: src/ui/client.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/tests/client_test.o: tests/client_test.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/tests/%.o: tests/%.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/unit: $(BUILD)/test/tests/unit.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^
+
+$(BUILD)/test/integration: $(BUILD)/test/tests/integration.o $(BUILD)/test/tests/fake.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^
+
+$(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client
+	$(BUILD)/test/unit tests/fixtures
+	$(BUILD)/test/integration $(PYTHON) $(FAKE)
+	$(BUILD)/test/client $(PYTHON) $(FAKE)
+
+clean:
+	rm -rf $(BUILD) tailspin
+
+-include $(APP_OBJ:.o=.d) $(TEST_CORE_OBJ:.o=.d) $(wildcard $(BUILD)/test/tests/*.d) \
+	$(wildcard $(BUILD)/test/ui/*.d)
