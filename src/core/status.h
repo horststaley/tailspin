@@ -83,6 +83,16 @@ ts_backend_state ts_backend_state_from_string(const char *s);
  */
 bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
 
+/*
+ * Whether a logout can begin now: tailscaled has a login (ts_logged_in), and
+ * no logout has begun since tailscaled last started. A logout sets LoggedOut
+ * in the prefs as it begins, and nothing else sets it on a login; while that
+ * logout runs, whichever client sent it, and after it failed, tailscaled shows
+ * Stopped, and another logout would fail. Once restarted, it shows NeedsLogin
+ * and can log out again.
+ */
+bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs);
+
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 

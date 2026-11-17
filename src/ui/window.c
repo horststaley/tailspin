@@ -736,7 +736,7 @@ static void update_actions(TsWindow *self)
 
     set_action_enabled(self, "logout",
                        snapshot != NULL && !self->logout_pending &&
-                           ts_logged_in(snapshot->status.backend_state, &snapshot->prefs));
+                           ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs));
     set_action_enabled(self, "admin-console",
                        snapshot != NULL && ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
 }
@@ -906,7 +906,9 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     /* tailscaled takes a closed connection as cancelling the logout, which it
      * can't try again until it restarts. So closing the window only hides it
      * until the answer, which keeps Tailspin running, as quitting only closes
-     * windows; starting Tailspin meanwhile shows this window again. */
+     * windows. Starting Tailspin meanwhile shows this window again, unless it's
+     * given an address and so runs apart; ts_can_log_out then keeps the other
+     * window from logging out too. */
     gtk_window_set_hide_on_close(GTK_WINDOW(self), TRUE);
     send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }

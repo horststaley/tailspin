@@ -350,6 +350,11 @@ static void test_logout(const fake_daemon *fake)
     CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
 
     scenario(fake, "{}");
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
     request(fake, "POST", "/localapi/v0/logout", NULL, &r);
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 204 && r.body_len == 0);
     ts_localapi_response_free(&r);
@@ -379,6 +384,7 @@ static void test_logout(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_logged_in(s.backend_state, &p));
+    CHECK(!ts_can_log_out(s.backend_state, &p)); /* not until tailscaled restarts */
     CHECK(p.logged_out && !p.want_running);
     CHECK_STR(p.node_id, "nSelf1CNTRL");
     ts_status_clear(&s);
@@ -395,6 +401,7 @@ static void test_logout(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
+    CHECK(ts_can_log_out(s.backend_state, &p));
     ts_status_clear(&s);
     ts_prefs_clear(&p);
     request(fake, "POST", "/localapi/v0/logout", NULL, &r);

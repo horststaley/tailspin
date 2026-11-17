@@ -960,6 +960,18 @@ static void test_logged_in(void)
         CHECK(ts_logged_in(states[i], &p));
     p.node_id = NULL;
     CHECK(!ts_logged_in(TS_BACKEND_NEEDS_LOGIN, &p));
+
+    p.node_id = "nSelf1CNTRL";
+    CHECK(ts_can_log_out(TS_BACKEND_RUNNING, &p));
+    CHECK(ts_can_log_out(TS_BACKEND_STOPPED, &p));
+    p.logged_out = true; /* a logout under way, or one that failed */
+    CHECK(!ts_can_log_out(TS_BACKEND_STOPPED, &p));
+    CHECK(!ts_can_log_out(TS_BACKEND_RUNNING, &p));
+    CHECK(ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p)); /* tailscaled has restarted since */
+    p.node_id = ""; /* logged out */
+    CHECK(!ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p));
+    p.logged_out = false;
+    CHECK(!ts_can_log_out(TS_BACKEND_NO_STATE, &p));
 }
 
 static void check_valid_json(const char *s)

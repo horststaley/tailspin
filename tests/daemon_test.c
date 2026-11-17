@@ -149,6 +149,7 @@ static void test_client_fetch(void)
         CHECK(!w.snapshot->prefs.want_running);
         /* so the window has nothing to log out of */
         CHECK(!ts_logged_in(w.snapshot->status.backend_state, &w.snapshot->prefs));
+        CHECK(!ts_can_log_out(w.snapshot->status.backend_state, &w.snapshot->prefs));
     }
     ts_snapshot_free(w.snapshot);
 }

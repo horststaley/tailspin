@@ -47,6 +47,11 @@ bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs)
     }
 }
 
+bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs)
+{
+    return ts_logged_in(state, prefs) && (!prefs->logged_out || state == TS_BACKEND_NEEDS_LOGIN);
+}
+
 static void peer_clear(ts_peer *p)
 {
     free(p->id);
