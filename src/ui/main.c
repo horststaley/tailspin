@@ -16,19 +16,28 @@ static int screenshot_status = EXIT_SUCCESS;
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
     const char *spec = NULL;
+    gboolean socket_given;
 
     (void)data;
-    if (!g_variant_dict_lookup(options, "socket", "&s", &spec))
+    socket_given = g_variant_dict_lookup(options, "socket", "&s", &spec);
+    if (!socket_given)
         spec = g_getenv("TAILSPIN_SOCKET");
     if (!ts_localapi_addr_parse(spec, &daemon_addr)) {
         g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);
         return EXIT_FAILURE;
     }
-    if (g_variant_dict_lookup(options, "screenshot", "^ay", &screenshot_folder) &&
-        g_mkdir_with_parents(screenshot_folder, 0777) != 0) {
-        g_printerr("tailspin: can't make the folder \"%s\": %s\n", screenshot_folder,
-                   g_strerror(errno));
-        return EXIT_FAILURE;
+    if (g_variant_dict_lookup(options, "screenshot", "^ay", &screenshot_folder)) {
+        /* So that it never saves the pages of this computer's tailnet by mistake. */
+        if (!socket_given || spec[0] == '\0') {
+            g_printerr("tailspin: --screenshot needs --socket, the address of the tailscaled "
+                       "to show\n");
+            return EXIT_FAILURE;
+        }
+        if (g_mkdir_with_parents(screenshot_folder, 0777) != 0) {
+            g_printerr("tailspin: can't make the folder \"%s\": %s\n", screenshot_folder,
+                       g_strerror(errno));
+            return EXIT_FAILURE;
+        }
     }
     /* Don't hand over to an instance already running: it may talk to another daemon, and it
      * wouldn't save the screenshots. */
@@ -74,7 +83,8 @@ int main(int argc, char **argv)
         "ADDRESS");
     g_application_add_main_option(G_APPLICATION(app), "screenshot", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_FILENAME,
-                                  "Save the pages the window shows as PNG files in FOLDER, then quit",
+                                  "With --socket, save the pages the window shows as PNG files in "
+                                  "FOLDER, then quit",
                                   "FOLDER");
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");

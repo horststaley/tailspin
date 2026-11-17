@@ -1,11 +1,12 @@
 /*
  * The core and the GLib client against a real tailscaled over its Unix socket:
  * run as `daemon unix:PATH`. Run it only against a throwaway tailscaled that
- * has never logged in, as CI starts one. It only reads, and prints nothing
- * tailscaled reports.
+ * has never logged in, as CI starts one. It only reads, and of what tailscaled
+ * answers it prints at most an HTTP status.
  */
 #include <gio/gio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #include "check.h"
 #include "core/localapi.h"
@@ -45,7 +46,10 @@ static bool wait_for_start(ts_status *status)
             ts_status_clear(status);
             snprintf(reason, sizeof reason, "tailscaled stayed in NoState.");
         } else {
-            ts_localapi_describe_failure(tailscaled, &r, reason, sizeof reason);
+            if (r.error == TS_LOCALAPI_OK)
+                snprintf(reason, sizeof reason, "tailscaled answered with status %d.", r.status);
+            else
+                ts_localapi_describe_failure(tailscaled, &r, reason, sizeof reason);
             ts_localapi_response_free(&r);
         }
         g_usleep(G_USEC_PER_SEC / 10);
@@ -54,14 +58,35 @@ static bool wait_for_start(ts_status *status)
     return false;
 }
 
-/* tailscaled's state before anyone logs in: no tailnet, no addresses, no login link. */
+/* Whether tailscaled has never logged in: it has no tailnet, no addresses and no peers. */
+static bool never_logged_in(const ts_status *status)
+{
+    return status->backend_state == TS_BACKEND_NEEDS_LOGIN && status->tailnet[0] == '\0' &&
+           (!status->have_self || status->self.n_ips == 0) && status->n_peers == 0;
+}
+
 static void test_logged_out(const ts_status *status)
 {
+    CHECK(never_logged_in(status));
     CHECK(status->version[0] != '\0');
-    CHECK(status->auth_url[0] == '\0');
-    CHECK(status->tailnet[0] == '\0');
-    CHECK(status->n_peers == 0);
-    CHECK(!status->have_self || status->self.n_ips == 0);
+    CHECK(status->auth_url[0] == '\0'); /* nobody asked it for a login link */
+}
+
+/* Whether path names this machine's own tailscaled's socket, however it's spelled. */
+static bool is_default_socket(const char *path)
+{
+    static const char *const defaults[] = {TS_LOCALAPI_DEFAULT_SOCKET,
+                                           "/run/tailscale/tailscaled.sock"};
+    struct stat given, own;
+
+    for (size_t i = 0; i < sizeof defaults / sizeof defaults[0]; i++) {
+        if (strcmp(path, defaults[i]) == 0)
+            return true;
+        if (stat(path, &given) == 0 && stat(defaults[i], &own) == 0 &&
+            given.st_dev == own.st_dev && given.st_ino == own.st_ino)
+            return true;
+    }
+    return false;
 }
 
 static void test_prefs(void)
@@ -117,7 +142,6 @@ static void test_client_fetch(void)
     if (w.snapshot == NULL)
         return;
     if (w.snapshot->ok) {
-        CHECK(w.snapshot->status.backend_state == TS_BACKEND_NEEDS_LOGIN);
         test_logged_out(&w.snapshot->status);
         CHECK(!w.snapshot->prefs.want_running);
     }
@@ -135,18 +159,17 @@ int main(int argc, char **argv)
                 argv[0]);
         return 2;
     }
-    if (strcmp(addr.path, TS_LOCALAPI_DEFAULT_SOCKET) == 0 ||
-        strcmp(addr.path, "/run/tailscale/tailscaled.sock") == 0) {
+    if (is_default_socket(addr.path)) {
         fprintf(stderr, "daemon: that is this machine's own tailscaled; start a throwaway one\n");
         return 2;
     }
     tailscaled = &addr;
     if (!wait_for_start(&status))
         return 1;
-    /* Any other state means it has logged in to a tailnet: not a throwaway. */
-    if (status.backend_state != TS_BACKEND_NEEDS_LOGIN) {
+    /* Otherwise it isn't a throwaway, and holds a tailnet's data: read no more. */
+    if (!never_logged_in(&status)) {
         ts_status_clear(&status);
-        fprintf(stderr, "daemon: this tailscaled isn't logged out; use a throwaway one\n");
+        fprintf(stderr, "daemon: this tailscaled has logged in to a tailnet; use a throwaway one\n");
         return 1;
     }
     test_logged_out(&status);

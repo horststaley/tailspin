@@ -8,6 +8,8 @@
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
 #define MAX_PAGES 3
+/* Tall enough for the longest page, so that each picture shows a whole page. */
+#define WINDOW_HEIGHT 1100
 
 typedef struct {
     const char *name; /* the file's name, without .png */
@@ -23,10 +25,18 @@ typedef struct {
     guint next; /* the page being drawn */
     gulong updated_handler;
     GdkFrameClock *clock;
+    gint64 shown_in_frame; /* the frame counter when the page was shown */
     gulong paint_handler;
     guint timeout;
 } Screenshots;
 
+static void close_window(gpointer window)
+{
+    gtk_window_close(GTK_WINDOW(window));
+    g_object_unref(window);
+}
+
+/* Closes the window, which quits the application, as its close button does. */
 static void finish(Screenshots *s, gboolean saved_all)
 {
     g_clear_handle_id(&s->timeout, g_source_remove);
@@ -39,9 +49,9 @@ static void finish(Screenshots *s, gboolean saved_all)
     for (guint i = 0; i < s->n_pages; i++)
         g_free(s->pages[i].peer_id);
     g_free(s->folder);
-    g_object_unref(s->window);
+    /* From an idle, as the window may be in the middle of a fetch or a frame. */
+    g_idle_add_once(close_window, s->window);
     g_free(s);
-    g_application_quit(g_application_get_default());
 }
 
 static void fail(Screenshots *s, const char *message)
@@ -59,13 +69,15 @@ static gboolean on_timeout(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/* Renders the widget as it is now into a PNG file. */
+/* Renders the widget as its last frame drew it into a PNG file. */
 static gboolean save_png(GtkWidget *widget, const char *path, GError **error)
 {
-    int width = gtk_widget_get_width(widget), height = gtk_widget_get_height(widget);
     GskRenderer *renderer = gtk_native_get_renderer(gtk_widget_get_native(widget));
+    GdkPaintable *paintable = gtk_widget_paintable_new(widget);
+    /* The frame drawn around a window counts too: at any other size, it would be scaled. */
+    int width = gdk_paintable_get_intrinsic_width(paintable);
+    int height = gdk_paintable_get_intrinsic_height(paintable);
     graphene_rect_t viewport = GRAPHENE_RECT_INIT(0, 0, (float)width, (float)height);
-    GdkPaintable *paintable;
     GtkSnapshot *snapshot;
     GskRenderNode *node;
     GdkTexture *texture;
@@ -73,10 +85,10 @@ static gboolean save_png(GtkWidget *widget, const char *path, GError **error)
     gboolean saved;
 
     if (width <= 0 || height <= 0 || renderer == NULL) {
+        g_object_unref(paintable);
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "The window isn't drawn.");
         return FALSE;
     }
-    paintable = gtk_widget_paintable_new(widget);
     snapshot = gtk_snapshot_new();
     gdk_paintable_snapshot(paintable, snapshot, width, height);
     g_object_unref(paintable);
@@ -100,12 +112,17 @@ static void show_next(Screenshots *s);
 static void on_after_paint(GdkFrameClock *clock, gpointer data)
 {
     Screenshots *s = data;
-    char *file = g_strconcat(s->pages[s->next].name, ".png", NULL);
-    char *path = g_build_filename(s->folder, file, NULL);
+    char *file, *path;
     GError *error = NULL;
     gboolean saved;
 
+    /* A frame begun before the page was shown may not have laid it out: where the
+     * compositor paces frames, its after-paint can come after the page changed. */
+    if (gdk_frame_clock_get_frame_counter(clock) <= s->shown_in_frame)
+        return;
     g_clear_signal_handler(&s->paint_handler, clock);
+    file = g_strconcat(s->pages[s->next].name, ".png", NULL);
+    path = g_build_filename(s->folder, file, NULL);
     saved = save_png(GTK_WIDGET(s->window), path, &error);
     if (saved) {
         g_print("%s\n", path);
@@ -140,6 +157,7 @@ static void show_next(Screenshots *s)
         }
         s->clock = g_object_ref(clock);
     }
+    s->shown_in_frame = gdk_frame_clock_get_frame_counter(s->clock);
     s->paint_handler = g_signal_connect(s->clock, "after-paint", G_CALLBACK(on_after_paint), s);
     gtk_widget_queue_draw(GTK_WIDGET(s->window));
 }
@@ -169,7 +187,7 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  */
 static void plan_pages(Screenshots *s, const ts_status *status)
 {
-    const ts_peer *exit = NULL, *peer;
+    const ts_peer *exit_node = NULL, *peer;
     ts_sidebar_entry *rows;
     size_t n;
 
@@ -181,18 +199,18 @@ static void plan_pages(Screenshots *s, const ts_status *status)
         return;
     rows = g_new(ts_sidebar_entry, status->n_peers + 1);
     n = ts_sidebar_build(status, rows, status->n_peers + 1);
-    for (size_t i = 0; i < status->n_peers && exit == NULL; i++) {
+    for (size_t i = 0; i < status->n_peers && exit_node == NULL; i++) {
         if (status->peers[i].exit_node)
-            exit = &status->peers[i];
+            exit_node = &status->peers[i];
     }
-    if (exit == NULL)
-        exit = first_in_section(status, rows, n, TS_SECTION_EXIT_NODES);
+    if (exit_node == NULL)
+        exit_node = first_in_section(status, rows, n, TS_SECTION_EXIT_NODES);
     peer = first_in_section(status, rows, n, TS_SECTION_ONLINE);
     if (peer == NULL)
         peer = first_in_section(status, rows, n, TS_SECTION_OFFLINE);
     add_page(s, "connected", "");
-    if (exit != NULL)
-        add_page(s, "exit-nodes", exit->id);
+    if (exit_node != NULL)
+        add_page(s, "exit-nodes", exit_node->id);
     if (peer != NULL)
         add_page(s, "peer", peer->id);
     g_free(rows);
@@ -219,11 +237,14 @@ static void on_updated(TsWindow *window, gpointer data)
 void ts_screenshot_start(TsWindow *window, const char *folder, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
+    int width;
 
     *status = EXIT_FAILURE;
     s->window = g_object_ref(window);
     s->folder = g_strdup(folder);
     s->status = status;
+    gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);
     /* A page is saved as soon as a frame draws it, so nothing may still be animating. */
     g_object_set(gtk_widget_get_settings(GTK_WIDGET(window)), "gtk-enable-animations", FALSE, NULL);
     s->updated_handler = g_signal_connect(window, "updated", G_CALLBACK(on_updated), s);

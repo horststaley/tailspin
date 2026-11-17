@@ -5,29 +5,33 @@ Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
 shows: connected, exit nodes and a peer; logged out; needs login. It fails if
-Tailspin fails, logs a GLib warning or critical, or leaves out a page.
+Tailspin fails, logs a GLib warning or critical, leaves out a page, or asks
+tailscaled for anything but reads.
 """
 
 import hashlib
 import http.client
+import json
 import os
+import re
 import signal
 import subprocess
 import sys
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_tailscaled.py")
 
+# Logged out, as tailscaled leaves a device: not wanting to run.
+LOGGED_OUT = [
+    ("POST", "/fake/scenario", '{"state": "needs-login"}'),
+    ("PATCH", "/localapi/v0/prefs", '{"WantRunning": false, "WantRunningSet": true}'),
+]
+
 # The requests that put the fake in a state, and the pages Tailspin then saves.
 STATES = [
     ([("POST", "/fake/scenario", "{}")], ["connected", "exit-nodes", "peer"]),
-    ([("POST", "/fake/scenario", '{"state": "needs-login"}')], ["logged-out"]),
-    (
-        [
-            ("POST", "/fake/scenario", '{"state": "needs-login"}'),
-            ("POST", "/localapi/v0/login-interactive", None),
-        ],
-        ["needs-login"],
-    ),
+    (LOGGED_OUT, ["logged-out"]),
+    # Then logging in, as Tailspin's Log In button asks.
+    (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], ["needs-login"]),
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
@@ -45,20 +49,29 @@ ENVIRONMENT = {
 
 TIMEOUT_SECONDS = 60
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# GLib's warnings and criticals, with a log domain ("Gtk-WARNING **") or without ("WARNING **").
+GLIB_PROBLEM = re.compile(r"\b(WARNING|CRITICAL) \*\*")
 
 
-def request(address, method, path, body):
-    """Sends a request to the fake; returns the HTTP status."""
+def request(address, method, path, body=None):
+    """Sends a request to the fake; returns the HTTP status and body."""
     host, _, port = address[len("tcp:") :].rpartition(":")
     conn = http.client.HTTPConnection(host, int(port), timeout=10)
     try:
         # The fake, like tailscaled, refuses LocalAPI requests without this Host.
         conn.request(method, path, body=body, headers={"Host": "local-tailscaled.sock"})
         response = conn.getresponse()
-        response.read()
-        return response.status
+        return response.status, response.read()
     finally:
         conn.close()
+
+
+def requests_made(address):
+    """The LocalAPI requests the fake has had since its state was last set."""
+    status, body = request(address, "GET", "/fake/requests")
+    if status != 200:
+        sys.exit("the fake tailscaled answered GET /fake/requests with status %d" % status)
+    return json.loads(body)
 
 
 def png_size(path):
@@ -102,7 +115,7 @@ def screenshot(tailspin, address, folder, pages):
     elif result.returncode != 0:
         problems.append("Tailspin exited with status %d" % result.returncode)
     for line in result.stderr.splitlines():
-        if "-WARNING **" in line or "-CRITICAL **" in line:
+        if GLIB_PROBLEM.search(line):
             problems.append("Tailspin logged: " + line)
     for page in pages:
         size = png_size(os.path.join(folder, page + ".png"))
@@ -132,10 +145,14 @@ def main():
         address = line[len("LISTENING ") :]
         for setup, pages in STATES:
             for method, path, body in setup:
-                status = request(address, method, path, body)
+                status, _ = request(address, method, path, body)
                 if status not in (200, 204):
                     sys.exit("the fake tailscaled answered %s %s with status %d" % (method, path, status))
+            setup_requests = len(requests_made(address))
             problems += screenshot(tailspin, address, folder, pages)
+            for made in requests_made(address)[setup_requests:]:
+                if made["method"] != "GET":
+                    problems.append("Tailspin sent tailscaled %s %s" % (made["method"], made["path"]))
     finally:
         fake.stdin.close()
         try:

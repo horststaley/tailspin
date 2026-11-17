@@ -93,11 +93,12 @@ jobs:
       - name: Build
         run: make
 
-      # Xvfb starts the pointer at the screen's centre, right of the 900-pixel-wide window,
-      # so nothing in the window shows as hovered.
+      # The screen fits the window, 1100 pixels high for the pictures. Xvfb starts the
+      # pointer at the screen's centre, right of the 900-pixel-wide window, so nothing in
+      # the window shows as hovered.
       - name: Save the window's pages
         run: |
-          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" \
             make screenshots SCREENSHOTS="$RUNNER_TEMP/screenshots"
 
       - name: Upload the pages
