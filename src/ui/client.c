@@ -104,7 +104,6 @@ static Request *request_new(const ts_localapi_addr *addr, const char *method, co
     request->method = g_strdup(method);
     request->path = g_strdup(path);
     request->body = g_strdup(body);
-    request->timeout_ms = TS_LOCALAPI_TIMEOUT_MS;
     return request;
 }
 

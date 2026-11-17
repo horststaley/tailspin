@@ -165,13 +165,14 @@ class Daemon:
 
     def log_out_halfway(self):
         """What tailscaled is left with when a logout fails after it began:
-        logged out in its prefs and stopped, its prefs still holding the login
-        ("Config"), but its control client without it, so that logging out
-        again fails until tailscaled restarts."""
+        logged out in its prefs, so stopped, or waiting for a login without a
+        network map; its prefs still holding the login ("Config"), but its
+        control client without it, so that logging out again fails until
+        tailscaled restarts."""
         self.prefs["LoggedOut"] = True
         self.prefs["WantRunning"] = False
         self.control_client_keyless = True
-        if self.state not in ("running", "stopped"):
+        if self.state == "no-state":
             # Without a network map, as before tailscaled first reaches the
             # control server, a logout shows NeedsLogin as soon as it begins.
             self.state = "needs-login"

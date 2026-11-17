@@ -66,9 +66,9 @@ make screenshots
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: connected, exit nodes, a peer, a search, logged out and needs login. It needs
-an X display. It runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the
-window can show in `FOLDER`, then quits. `--screenshot` needs `--socket`, so that it never
-saves your own tailnet's pages by mistake.
+an X display. It runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the
+pages the window can show in `FOLDER`, then quits. `--screenshot` needs `--socket`, so that
+it never saves your own tailnet's pages by mistake.
 
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.

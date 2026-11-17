@@ -148,9 +148,10 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
 }
 
 /*
- * Once tailscaled has begun logging out, a failure leaves this device stopped
- * but still logged in at the control server, and tailscaled's control client
- * without the login: trying again fails until tailscaled restarts.
+ * Once tailscaled has begun logging out, a failure leaves this device
+ * disconnected but still logged in at the control server, and tailscaled's
+ * control client without the login: trying again fails until tailscaled
+ * restarts.
  */
 static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp)
 {
