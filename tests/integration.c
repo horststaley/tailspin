@@ -415,6 +415,19 @@ static void test_logout(const fake_daemon *fake)
     ts_status_clear(&s);
     ts_prefs_clear(&p);
 
+    /* With a network map, as while waiting for an admin's approval, a failed logout
+     * leaves tailscaled stopped. */
+    scenario(fake, "{\"state\":\"needs-machine-auth\",\"logout_fails\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_logged_in(s.backend_state, &p));
+    CHECK(!ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+
     /* Without a network map, a logout shows NeedsLogin as soon as it begins. */
     scenario(fake, "{\"state\":\"no-state\",\"logout_fails\":true}");
     CHECK(fetch_status(fake, &s));
