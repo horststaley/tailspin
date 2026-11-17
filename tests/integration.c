@@ -371,7 +371,7 @@ static void test_logout(const fake_daemon *fake)
     ts_localapi_response_free(&r);
 
     /* A logout that can't reach the control server leaves tailscaled stopped and still
-     * logged in, so the user can try again. */
+     * logged in. */
     scenario(fake, "{\"logout_fails\":true}");
     request(fake, "POST", "/localapi/v0/logout", NULL, &r);
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
