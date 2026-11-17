@@ -25,6 +25,10 @@ static void test_fold(void)
     check_fold("\xef\xbc\xac\xef\xbc\xa1\xef\xbc\xb0", "lap");
     check_fold("a\xc2\xa0" "b\xe3\x80\x80" "c", "a b c");
     check_fold("a\xff" "b", "a\xef\xbf\xbd" "b");
+    /* characters that decompose to capitals: ™, ℌ and № */
+    check_fold("Office\xe2\x84\xa2", "officetm");
+    check_fold("\xe2\x84\x8c" "ost", "host");
+    check_fold("\xe2\x84\x96" "5", "no5");
 }
 
 static void test_text(void)
@@ -89,6 +93,8 @@ static void test_matches(void)
     CHECK(matches("Cafe\xcc\x81", "caf\xc3\xa9"));
     CHECK(matches("Caf\xc3\xa9", "cafe"));
     CHECK(matches("Stra\xc3\x9f" "e", "STRASSE"));
+    CHECK(matches("Office\xe2\x84\xa2", "office tm"));
+    CHECK(matches("Office\xe2\x84\xa2", "\xe2\x84\xa2"));
 }
 
 int main(void)

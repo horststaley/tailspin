@@ -72,6 +72,14 @@ void ts_status_clear(ts_status *status);
 
 ts_backend_state ts_backend_state_from_string(const char *s);
 
+/*
+ * Whether tailscaled is logged in to a tailnet in this state, so that it can
+ * log out: from Stopped on, and while it waits for an admin's approval. A
+ * logout that couldn't reach the control server leaves tailscaled Stopped,
+ * still logged in, so the user can try again.
+ */
+bool ts_backend_logged_in(ts_backend_state state);
+
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 

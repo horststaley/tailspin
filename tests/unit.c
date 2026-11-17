@@ -933,6 +933,14 @@ static void test_status_variants(void)
     CHECK(ts_backend_state_from_string("NoState") == TS_BACKEND_NO_STATE);
     CHECK(ts_backend_state_from_string("running") == TS_BACKEND_UNKNOWN);
     CHECK(ts_backend_state_from_string("") == TS_BACKEND_UNKNOWN);
+
+    CHECK(ts_backend_logged_in(TS_BACKEND_RUNNING));
+    CHECK(ts_backend_logged_in(TS_BACKEND_STARTING));
+    CHECK(ts_backend_logged_in(TS_BACKEND_STOPPED));
+    CHECK(ts_backend_logged_in(TS_BACKEND_NEEDS_MACHINE_AUTH));
+    CHECK(!ts_backend_logged_in(TS_BACKEND_NEEDS_LOGIN));
+    CHECK(!ts_backend_logged_in(TS_BACKEND_NO_STATE));
+    CHECK(!ts_backend_logged_in(TS_BACKEND_UNKNOWN));
 }
 
 static void check_valid_json(const char *s)

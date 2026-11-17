@@ -30,6 +30,9 @@ void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
 /* Selects a peer in the sidebar and shows its page. */
 void ts_window_show_peer(TsWindow *self, const char *id);
 
+/* Opens the search and searches for text at once, as if it was typed. */
+void ts_window_search(TsWindow *self, const char *text);
+
 void ts_window_toast(TsWindow *self, const char *text);
 
 #endif

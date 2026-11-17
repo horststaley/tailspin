@@ -9,12 +9,12 @@
 char *ts_search_fold(const char *text)
 {
     char *valid = g_utf8_make_valid(text, -1);
-    char *folded = g_utf8_casefold(valid, -1);
-    char *normal = g_utf8_normalize(folded, -1, G_NORMALIZE_ALL);
+    char *normal = g_utf8_normalize(valid, -1, G_NORMALIZE_ALL);
+    char *folded = g_utf8_casefold(normal, -1);
 
-    g_free(folded);
+    g_free(normal);
     g_free(valid);
-    return normal;
+    return folded;
 }
 
 char *ts_search_text(const ts_peer *peer)

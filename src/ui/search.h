@@ -8,8 +8,10 @@
 
 /*
  * Text folded for matching without regard to case or to how characters are
- * composed: case folded, then decomposed for compatibility (NFKD), as GTK's
- * own string filter does. Bytes that aren't UTF-8 are replaced first.
+ * composed: decomposed for compatibility (NFKD), then case folded, as GTK's
+ * own string filter does. Decomposing first also folds the capitals that
+ * some characters decompose to, such as the TM of ™. Bytes that aren't UTF-8
+ * are replaced first.
  */
 char *ts_search_fold(const char *text);
 

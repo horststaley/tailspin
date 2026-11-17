@@ -342,6 +342,28 @@ static void test_logout(const fake_daemon *fake)
     ts_localapi_response_free(&r);
     CHECK(fetch_status(fake, &s));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && s.n_peers == 0);
+    CHECK(!ts_backend_logged_in(s.backend_state));
+    ts_status_clear(&s);
+    /* tailscaled resets every pref as it logs out, the operator and the control server too,
+     * so the user who was the operator may no longer log in. */
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(p.logged_out && !p.want_running);
+    CHECK_STR(p.operator_user, "");
+    CHECK_STR(p.control_url, "");
+    CHECK(p.n_advertise_routes == 0 && strcmp(p.exit_node_id, "") == 0);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_response_free(&r);
+
+    /* A logout that can't reach the control server leaves tailscaled stopped and still
+     * logged in, so the user can try again. */
+    scenario(fake, "{\"logout_fails\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_backend_logged_in(s.backend_state));
     ts_status_clear(&s);
     CHECK(fetch_prefs(fake, &p));
     CHECK(p.logged_out && !p.want_running);

@@ -44,6 +44,22 @@ def zero_like(value):
     return type(value)()
 
 
+def new_profile_prefs(prefs):
+    """The prefs of the empty profile tailscaled switches to as it logs out:
+    ipn.NewPrefs() for Linux, logged out, with the fields it leaves unset zero."""
+    fresh = {key: zero_like(value) for key, value in prefs.items()}
+    fresh.update(
+        {
+            "CorpDNS": True,
+            "NetfilterMode": 2,
+            "NoStatefulFiltering": "true",
+            "AutoUpdate": {"Check": True, "Apply": None},
+            "LoggedOut": True,
+        }
+    )
+    return fresh
+
+
 def synthetic_peer(i):
     return {
         "ID": "nSynth%dCNTRL" % i,
@@ -84,6 +100,7 @@ class Daemon:
         self.chunked = bool(options.get("chunked", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
+        self.logout_fails = bool(options.get("logout_fails", False))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -131,11 +148,22 @@ class Daemon:
         self.reset({"state": "running", "deny_writes": self.deny_writes, "chunked": self.chunked})
 
     def log_out(self):
-        """Forgets the login and stops, as tailscaled does; the request log stays."""
+        """Logs out as tailscaled does: it deletes the profile and switches to an
+        empty one, so every pref, the operator too, goes back to its default.
+        The client, as the operator, then may no longer write. The request log
+        stays."""
         requests = self.requests
-        self.reset({"state": "needs-login", "deny_writes": self.deny_writes, "chunked": self.chunked})
+        self.reset({"state": "needs-login", "deny_writes": True, "chunked": self.chunked})
         self.requests = requests
+        self.prefs = new_profile_prefs(self.base_prefs)
+
+    def log_out_halfway(self):
+        """What tailscaled is left with when it can't reach the control server
+        as it logs out: logged out in its prefs and stopped, but still holding
+        its node key, so logging out can be tried again."""
+        self.prefs["LoggedOut"] = True
         self.prefs["WantRunning"] = False
+        self.sync()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -236,6 +264,10 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST" and path == "/localapi/v0/logout":
             if d.deny_writes:
                 self.send_text(403, "logout access denied\n")
+                return
+            if d.logout_fails:
+                d.log_out_halfway()
+                self.send_text(500, "the control server didn't answer\n")
                 return
             d.log_out()
             self.send_no_content()

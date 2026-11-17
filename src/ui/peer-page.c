@@ -306,6 +306,9 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     gtk_label_set_selectable(GTK_LABEL(page->dns_name), TRUE);
     gtk_label_set_wrap(GTK_LABEL(page->dns_name), TRUE);
     gtk_label_set_wrap_mode(GTK_LABEL(page->dns_name), PANGO_WRAP_WORD_CHAR);
+    /* One line where there's room: beside the button, a wrapping label would
+     * otherwise ask for little width, and wrap where it needn't. */
+    gtk_label_set_natural_wrap_mode(GTK_LABEL(page->dns_name), GTK_NATURAL_WRAP_NONE);
     gtk_widget_add_css_class(page->dns_name, "dim-label");
     g_signal_connect(copy_dns_name, "clicked", G_CALLBACK(on_copy_dns_name_clicked), page);
     page->dns_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
