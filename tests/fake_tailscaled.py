@@ -180,10 +180,10 @@ class Daemon:
         self.sync()
 
     def restart(self):
-        """Restarts as tailscaled does, without a network map until the control
-        server sends one: when its prefs say it logged out, it waits for a login
-        instead, even if it still holds one. Its new control client has the
-        login its prefs hold."""
+        """Restarts as tailscaled does when it kept no network map on disk:
+        without one until the control server sends one, so when its prefs say
+        it logged out, it waits for a login instead, even if it still holds
+        one. Its new control client has the login its prefs hold."""
         self.control_client_keyless = False
         if self.prefs.get("LoggedOut"):
             self.state = "needs-login"

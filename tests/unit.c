@@ -933,7 +933,6 @@ static void test_status_variants(void)
     CHECK(ts_backend_state_from_string("NoState") == TS_BACKEND_NO_STATE);
     CHECK(ts_backend_state_from_string("running") == TS_BACKEND_UNKNOWN);
     CHECK(ts_backend_state_from_string("") == TS_BACKEND_UNKNOWN);
-
 }
 
 static void test_logged_in(void)
