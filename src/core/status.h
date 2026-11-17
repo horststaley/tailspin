@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "format.h"
+#include "prefs.h"
 
 typedef enum {
     TS_BACKEND_UNKNOWN,
@@ -73,12 +74,13 @@ void ts_status_clear(ts_status *status);
 ts_backend_state ts_backend_state_from_string(const char *s);
 
 /*
- * Whether tailscaled is logged in to a tailnet in this state, so that it can
- * log out: from Stopped on, and while it waits for an admin's approval. A
- * logout that couldn't reach the control server leaves tailscaled Stopped,
- * still logged in, so the user can try again.
+ * Whether tailscaled has a login that logging out would end: in each state
+ * from Stopped on and while it waits for an admin's approval, and whenever
+ * its prefs keep the node's ID. A logout that couldn't reach the control
+ * server keeps the login, so the user can try again: tailscaled shows
+ * Stopped then, and NeedsLogin once it has restarted.
  */
-bool ts_backend_logged_in(ts_backend_state state);
+bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
 
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);

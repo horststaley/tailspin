@@ -16,6 +16,7 @@ typedef struct {
     char *exit_node_ip;
     char *operator_user;
     char *control_url; /* the control server, "" for tailscaled's default */
+    char *node_id;     /* the stable ID of the node logged in as, kept with the login, or "" */
     char **advertise_routes;
     size_t n_advertise_routes;
 } ts_prefs;

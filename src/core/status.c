@@ -29,8 +29,10 @@ ts_backend_state ts_backend_state_from_string(const char *s)
     return TS_BACKEND_UNKNOWN;
 }
 
-bool ts_backend_logged_in(ts_backend_state state)
+bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs)
 {
+    if (prefs->node_id != NULL && prefs->node_id[0] != '\0')
+        return true;
     switch (state) {
     case TS_BACKEND_NEEDS_MACHINE_AUTH:
     case TS_BACKEND_STOPPED:

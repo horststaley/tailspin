@@ -46,7 +46,8 @@ def zero_like(value):
 
 def new_profile_prefs(prefs):
     """The prefs of the empty profile tailscaled switches to as it logs out:
-    ipn.NewPrefs() for Linux, logged out, with the fields it leaves unset zero."""
+    ipn.NewPrefs() for Linux, logged out and without a login ("Config"), with
+    the fields it leaves unset zero."""
     fresh = {key: zero_like(value) for key, value in prefs.items()}
     fresh.update(
         {
@@ -55,6 +56,7 @@ def new_profile_prefs(prefs):
             "NoStatefulFiltering": "true",
             "AutoUpdate": {"Check": True, "Apply": None},
             "LoggedOut": True,
+            "Config": None,
         }
     )
     return fresh
@@ -109,8 +111,9 @@ class Daemon:
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
         if state == "stopped":
             self.prefs["WantRunning"] = False
-        if state == "needs-login":
+        if state == "needs-login":  # never logged in: no login kept
             self.prefs["LoggedOut"] = True
+            self.prefs["Config"] = None
             self.status["Self"]["TailscaleIPs"] = None
             self.status["Peer"] = None
             self.status["User"] = None
@@ -160,10 +163,20 @@ class Daemon:
     def log_out_halfway(self):
         """What tailscaled is left with when it can't reach the control server
         as it logs out: logged out in its prefs and stopped, but still holding
-        its node key, so logging out can be tried again."""
+        its login ("Config"), so logging out can be tried again."""
         self.prefs["LoggedOut"] = True
         self.prefs["WantRunning"] = False
         self.sync()
+
+    def restart(self):
+        """Restarts as tailscaled does, without a network map until the control
+        server sends one: when its prefs say it logged out, it waits for a login
+        instead, even if it still holds one."""
+        if self.prefs.get("LoggedOut"):
+            self.state = "needs-login"
+            self.status["BackendState"] = BACKEND_STATES[self.state]
+            self.status["Self"]["TailscaleIPs"] = None
+            self.status["Peer"] = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -291,6 +304,10 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST" and url.path == "/fake/complete-login":
             with d.lock:
                 d.complete_login()
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/restart":
+            with d.lock:
+                d.restart()
             self.send_json(200, {})
         elif url.path == "/fake/slow":
             time.sleep(int(query.get("ms", ["1000"])[0]) / 1000)

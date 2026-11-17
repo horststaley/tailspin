@@ -28,7 +28,7 @@ struct _TsWindow {
     guint edit_changes;  /* bumped as each change is sent and answered */
     gboolean updating;
     gboolean login_pending;
-    gboolean logout_pending;
+    gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
@@ -63,7 +63,6 @@ G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 static guint updated_signal;
 
 static void ts_window_refresh(TsWindow *self);
-static void update_actions(TsWindow *self);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -137,51 +136,36 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
     g_free(text);
 }
 
-/* Takes tailscaled's answer to a change, says what failed if it did, and
- * fetches again. */
-static void change_answered(TsWindow *self, ts_localapi_response *resp, const char *what)
+static void on_change_sent(GObject *source, GAsyncResult *result, gpointer data)
 {
+    char *what = data;
+    ts_localapi_response *resp = ts_client_send_finish(result);
+    TsWindow *self;
+
+    if (resp == NULL) { /* cancelled: the window is closing */
+        g_free(what);
+        return;
+    }
+    self = TS_WINDOW(source);
     self->edits_pending--;
     self->edit_changes++;
     if (!ts_localapi_succeeded(resp))
         report_failure(self, resp, what);
     ts_client_response_free(resp);
+    g_free(what);
     ts_window_refresh(self);
 }
 
-static void on_change_sent(GObject *source, GAsyncResult *result, gpointer data)
-{
-    char *what = data;
-    ts_localapi_response *resp = ts_client_send_finish(result);
-
-    if (resp != NULL) /* NULL: cancelled, as the window is closing */
-        change_answered(TS_WINDOW(source), resp, what);
-    g_free(what);
-}
-
-static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
-{
-    ts_localapi_response *resp = ts_client_send_finish(result);
-    TsWindow *self;
-
-    (void)data;
-    if (resp == NULL)
-        return;
-    self = TS_WINDOW(source);
-    self->logout_pending = FALSE;
-    change_answered(self, resp, "Couldn't log out");
-    update_actions(self);
-}
-
-/* Sends a change, whose answer goes to callback, which calls change_answered.
- * Fetches begun before the answer may not show the change, so they are dropped
- * until the answer brings a new one. */
+/* Sends a change; what says what failed if it does. Fetches begun before the
+ * answer may not show the change, so they are dropped until the answer brings
+ * a new one. */
 static void send_change(TsWindow *self, const char *method, const char *path, const char *body,
-                        GAsyncReadyCallback callback, gpointer data)
+                        const char *what)
 {
     self->edits_pending++;
     self->edit_changes++;
-    ts_client_send_async(&self->addr, method, path, body, self, self->cancellable, callback, data);
+    ts_client_send_async(&self->addr, method, path, body, self, self->cancellable, on_change_sent,
+                         g_strdup(what));
 }
 
 /* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
@@ -191,7 +175,7 @@ static void send_edit(TsWindow *self, char *body, const char *what)
         ts_window_toast(self, "Out of memory.");
         return;
     }
-    send_change(self, "PATCH", "/localapi/v0/prefs", body, on_change_sent, g_strdup(what));
+    send_change(self, "PATCH", "/localapi/v0/prefs", body, what);
     free(body);
 }
 
@@ -511,23 +495,38 @@ static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer d
 }
 
 /*
- * Selects the row of the device shown, or no row while the filter hides that
- * one: GtkListBox would still give a hidden selected row the keyboard focus.
+ * Brings the rows in line with the filter: the row of the device shown is
+ * selected only while the filter shows it, and rows the filter hides can't be
+ * selected, activated or focused. GtkListBox would otherwise still reach a
+ * hidden row: a selected one with Tab, and the one that last had the focus
+ * with Enter or Space. The device shown stays the same.
  */
-static void sync_selection(TsWindow *self)
+static void sync_rows(TsWindow *self)
 {
     GtkListBoxRow *row = g_hash_table_lookup(self->rows, self->selected_id);
+    GtkListBoxRow *selected = gtk_list_box_get_selected_row(self->sidebar);
     gboolean was_updating = self->updating;
+    GHashTableIter iter;
+    gpointer value;
 
     if (row != NULL && !gtk_widget_get_child_visible(GTK_WIDGET(row)))
         row = NULL;
-    if (gtk_list_box_get_selected_row(self->sidebar) == row)
-        return;
-    self->updating = TRUE; /* the device shown stays the same */
-    if (row != NULL)
-        gtk_list_box_select_row(self->sidebar, row);
-    else
+    self->updating = TRUE;
+    if (row == NULL && selected != NULL)
         gtk_list_box_unselect_all(self->sidebar);
+    g_hash_table_iter_init(&iter, self->rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        GtkListBoxRow *r = value;
+        gboolean shown = gtk_widget_get_child_visible(GTK_WIDGET(r));
+
+        if (gtk_list_box_row_get_selectable(r) != shown) {
+            gtk_list_box_row_set_selectable(r, shown);
+            gtk_list_box_row_set_activatable(r, shown);
+            gtk_widget_set_focusable(GTK_WIDGET(r), shown);
+        }
+    }
+    if (row != NULL && selected != row)
+        gtk_list_box_select_row(self->sidebar, row);
     self->updating = was_updating;
 }
 
@@ -611,7 +610,7 @@ static void update_sidebar(TsWindow *self)
         g_free(self->selected_id);
         self->selected_id = g_strdup("");
     }
-    sync_selection(self);
+    sync_rows(self);
     self->updating = FALSE;
     g_hash_table_unref(seen);
     g_free(entries);
@@ -645,7 +644,7 @@ void ts_window_show_peer(TsWindow *self, const char *id)
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
     update_content(self);
-    sync_selection(self);
+    sync_rows(self);
     adw_navigation_split_view_set_show_content(self->split, TRUE);
 }
 
@@ -669,7 +668,7 @@ static void update_actions(TsWindow *self)
 
     set_action_enabled(self, "logout",
                        snapshot != NULL && !self->logout_pending &&
-                           ts_backend_logged_in(snapshot->status.backend_state));
+                           ts_logged_in(snapshot->status.backend_state, &snapshot->prefs));
     set_action_enabled(self, "admin-console",
                        snapshot != NULL && ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
 }
@@ -680,6 +679,9 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     const ts_status *status;
 
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
+    /* Fetches are only shown once every change is answered, so this one shows
+     * what a logout did. */
+    self->logout_pending = FALSE;
     if (!snapshot->ok) {
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
@@ -806,7 +808,7 @@ static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpoi
                        self->show_offline ? "No matching devices"
                                           : "No matching devices. Offline devices are hidden.");
     gtk_list_box_invalidate_filter(self->sidebar);
-    sync_selection(self);
+    sync_rows(self);
 }
 
 static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -830,7 +832,7 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
         return;
     self->logout_pending = TRUE;
     update_actions(self);
-    send_change(self, "POST", "/localapi/v0/logout", NULL, on_logout_sent, NULL);
+    send_change(self, "POST", "/localapi/v0/logout", NULL, "Couldn't log out");
 }
 
 /*
@@ -969,7 +971,7 @@ static void on_search_changed(GtkSearchEntry *entry, gpointer data)
     g_free(self->query);
     self->query = query;
     gtk_list_box_invalidate_filter(self->sidebar);
-    sync_selection(self);
+    sync_rows(self);
 }
 
 void ts_window_search(TsWindow *self, const char *text)

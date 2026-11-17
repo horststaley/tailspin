@@ -302,13 +302,17 @@ static void test_login(const fake_daemon *fake)
 {
     ts_localapi_response r;
     ts_status s;
+    ts_prefs p;
 
     scenario(fake, "{\"state\":\"needs-login\"}");
     CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN);
+    CHECK(!ts_logged_in(s.backend_state, &p)); /* there's nothing to log out of */
     CHECK_STR(s.auth_url, "");
     CHECK(s.n_peers == 0);
     ts_status_clear(&s);
+    ts_prefs_clear(&p);
 
     request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 204 && r.body_len == 0);
@@ -342,15 +346,16 @@ static void test_logout(const fake_daemon *fake)
     ts_localapi_response_free(&r);
     CHECK(fetch_status(fake, &s));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && s.n_peers == 0);
-    CHECK(!ts_backend_logged_in(s.backend_state));
-    ts_status_clear(&s);
-    /* tailscaled resets every pref as it logs out, the operator and the control server too,
-     * so the user who was the operator may no longer log in. */
+    /* tailscaled resets every pref as it logs out, the login, the operator and the control
+     * server too, so the user who was the operator may no longer log in. */
     CHECK(fetch_prefs(fake, &p));
     CHECK(p.logged_out && !p.want_running);
+    CHECK(!ts_logged_in(s.backend_state, &p));
+    CHECK_STR(p.node_id, "");
     CHECK_STR(p.operator_user, "");
     CHECK_STR(p.control_url, "");
     CHECK(p.n_advertise_routes == 0 && strcmp(p.exit_node_id, "") == 0);
+    ts_status_clear(&s);
     ts_prefs_clear(&p);
     request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
@@ -363,10 +368,18 @@ static void test_logout(const fake_daemon *fake)
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
     ts_localapi_response_free(&r);
     CHECK(fetch_status(fake, &s));
-    CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_backend_logged_in(s.backend_state));
-    ts_status_clear(&s);
     CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_logged_in(s.backend_state, &p));
     CHECK(p.logged_out && !p.want_running);
+    CHECK_STR(p.node_id, "nSelf1CNTRL");
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    /* Restarted, it waits for a login, though it still holds one. */
+    CHECK(fake_control(fake, "POST", "/fake/restart", NULL) == 200);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
+    ts_status_clear(&s);
     ts_prefs_clear(&p);
 }
 

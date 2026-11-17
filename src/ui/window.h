@@ -27,7 +27,8 @@ void ts_window_use_exit_node(TsWindow *self, const char *id);
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
 
-/* Selects a peer in the sidebar and shows its page. */
+/* Shows a peer's page, and selects its row unless the search or the hidden
+ * offline devices leave it out of the sidebar. */
 void ts_window_show_peer(TsWindow *self, const char *id);
 
 /* Opens the search and searches for text at once, as if it was typed. */
