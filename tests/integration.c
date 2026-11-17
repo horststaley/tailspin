@@ -401,7 +401,9 @@ static void test_logout(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
-    CHECK(ts_can_log_out(s.backend_state, &p));
+    /* That looks the same as a logout begun without a network map (below), so Tailspin
+     * leaves finishing it to the tailscale command, which this request stands for. */
+    CHECK(!ts_can_log_out(s.backend_state, &p));
     ts_status_clear(&s);
     ts_prefs_clear(&p);
     request(fake, "POST", "/localapi/v0/logout", NULL, &r);
@@ -410,6 +412,23 @@ static void test_logout(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && !ts_logged_in(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+
+    /* Without a network map, a logout shows NeedsLogin as soon as it begins. */
+    scenario(fake, "{\"state\":\"no-state\",\"logout_fails\":true}");
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NO_STATE && ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
+    CHECK(!ts_can_log_out(s.backend_state, &p));
     ts_status_clear(&s);
     ts_prefs_clear(&p);
 }

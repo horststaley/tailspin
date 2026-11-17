@@ -967,11 +967,13 @@ static void test_logged_in(void)
     p.logged_out = true; /* a logout under way, or one that failed */
     CHECK(!ts_can_log_out(TS_BACKEND_STOPPED, &p));
     CHECK(!ts_can_log_out(TS_BACKEND_RUNNING, &p));
-    CHECK(ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p)); /* tailscaled has restarted since */
-    p.node_id = ""; /* logged out */
+    /* restarted since, or a logout begun without a network map: they look alike */
     CHECK(!ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p));
     p.logged_out = false;
+    CHECK(ts_can_log_out(TS_BACKEND_NO_STATE, &p)); /* not yet in touch with the control server */
+    p.node_id = ""; /* never logged in */
     CHECK(!ts_can_log_out(TS_BACKEND_NO_STATE, &p));
+    CHECK(!ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p));
 }
 
 static void check_valid_json(const char *s)

@@ -160,12 +160,13 @@ static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp
 
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
     body = g_strdup_printf("%s\n\nTailscale may have disconnected this device without logging "
-                           "it out of your tailnet. If so, it can only try again once tailscaled "
-                           "has restarted, for example with this command:",
+                           "it out of your tailnet. If so, tailscaled has to restart before it "
+                           "can try again; then log out with the tailscale command, for example:",
                            reason);
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
-    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog),
-                                     command_label("sudo systemctl restart tailscaled"));
+    adw_alert_dialog_set_extra_child(
+        ADW_ALERT_DIALOG(dialog),
+        command_label("sudo systemctl restart tailscaled && sudo tailscale logout"));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
     adw_dialog_present(dialog, GTK_WIDGET(self));
     g_free(body);
@@ -898,6 +899,12 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     (void)dialog;
     if (strcmp(response, "logout") != 0 || self->logout_pending)
         return;
+    /* Another client may have begun a logout while the dialog was open. */
+    if (self->snapshot == NULL ||
+        !ts_can_log_out(self->snapshot->status.backend_state, &self->snapshot->prefs)) {
+        ts_window_toast(self, "Didn't log out: Tailscale's state changed meanwhile.");
+        return;
+    }
     self->logout_pending = TRUE;
     update_actions(self);
     /* Fetches are dropped until the answer, which a fetch then shows. */

@@ -171,6 +171,11 @@ class Daemon:
         self.prefs["LoggedOut"] = True
         self.prefs["WantRunning"] = False
         self.control_client_keyless = True
+        if self.state not in ("running", "stopped"):
+            # Without a network map, as before tailscaled first reaches the
+            # control server, a logout shows NeedsLogin as soon as it begins.
+            self.state = "needs-login"
+            self.status["BackendState"] = BACKEND_STATES[self.state]
         self.sync()
 
     def restart(self):

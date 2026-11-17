@@ -85,11 +85,11 @@ bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
 
 /*
  * Whether a logout can begin now: tailscaled has a login (ts_logged_in), and
- * no logout has begun since tailscaled last started. A logout sets LoggedOut
- * in the prefs as it begins, and nothing else sets it on a login; while that
- * logout runs, whichever client sent it, and after it failed, tailscaled shows
- * Stopped, and another logout would fail. Once restarted, it shows NeedsLogin
- * and can log out again.
+ * no logout has begun on it. A logout sets LoggedOut in the prefs as it
+ * begins, whichever client sends it, and only a finished login clears it. So
+ * none is offered while one runs, or after one failed: that can't be tried
+ * again before tailscaled restarts, and a restarted tailscaled looks the same
+ * as one whose logout began before it had a network map.
  */
 bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs);
 
