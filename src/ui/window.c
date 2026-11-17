@@ -33,6 +33,7 @@ struct _TsWindow {
     gboolean updating;
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
+    AdwToast *logout_toast;  /* shown until the logout's answer */
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
@@ -195,19 +196,25 @@ static void on_change_sent(GObject *source, GAsyncResult *result, gpointer data)
 
 static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
 {
+    GApplication *app = data;
     ts_localapi_response *resp = ts_client_send_finish(result);
-    TsWindow *self;
 
-    (void)data;
-    if (resp == NULL)
-        return;
-    self = TS_WINDOW(source);
-    if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
-        show_permission_dialog(self);
-    else if (!ts_localapi_succeeded(resp))
-        show_logout_failure(self, resp);
-    ts_client_response_free(resp);
-    change_answered(self);
+    if (resp != NULL) { /* NULL: the window closed while the logout waited */
+        TsWindow *self = TS_WINDOW(source);
+
+        if (self->logout_toast != NULL) {
+            adw_toast_dismiss(self->logout_toast);
+            g_clear_object(&self->logout_toast);
+        }
+        if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
+            show_permission_dialog(self);
+        else if (!ts_localapi_succeeded(resp))
+            show_logout_failure(self, resp);
+        ts_client_response_free(resp);
+        change_answered(self);
+    }
+    g_application_release(app); /* see on_logout_response */
+    g_object_unref(app);
 }
 
 /* Sends a change, waiting up to timeout_ms for its answer, which goes to
@@ -882,13 +889,25 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
 {
     TsWindow *self = data;
 
+    GApplication *app = G_APPLICATION(gtk_window_get_application(GTK_WINDOW(self)));
+
     (void)dialog;
     if (strcmp(response, "logout") != 0 || self->logout_pending)
         return;
     self->logout_pending = TRUE;
     update_actions(self);
-    ts_window_toast(self, "Logging out…");
-    send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
+    /* Fetches are dropped until the answer, so the window still shows what it
+     * did before: the toast stays until then. */
+    self->logout_toast = adw_toast_new("Logging out…");
+    adw_toast_set_use_markup(self->logout_toast, FALSE);
+    adw_toast_set_timeout(self->logout_toast, 0);
+    adw_toast_overlay_add_toast(self->toasts, g_object_ref(self->logout_toast));
+    /* tailscaled takes a closed connection as cancelling the logout, which it
+     * can't try again until it restarts, so Tailspin keeps running until the
+     * answer even if the window closes; quitting only closes windows. */
+    g_application_hold(app);
+    send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent,
+                g_object_ref(app));
 }
 
 /*
@@ -1142,6 +1161,7 @@ static void ts_window_dispose(GObject *object)
     if (self->cancellable != NULL)
         g_cancellable_cancel(self->cancellable);
     g_clear_handle_id(&self->poll_id, g_source_remove);
+    g_clear_object(&self->logout_toast);
     if (self->page != NULL) {
         adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), NULL);
         self->toasts = NULL;

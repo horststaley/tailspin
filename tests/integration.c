@@ -332,6 +332,15 @@ static void test_logout(const fake_daemon *fake)
     ts_prefs p;
     char text[256];
 
+    /* Without a login, tailscaled answers 204 and changes nothing. */
+    scenario(fake, "{\"state\":\"needs-login\"}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+
     scenario(fake, "{\"deny_writes\":true}");
     request(fake, "POST", "/localapi/v0/logout", NULL, &r);
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);

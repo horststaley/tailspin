@@ -59,11 +59,19 @@ static void on_activate(GApplication *app, gpointer data)
     gtk_window_present(window);
 }
 
+/* Closes the windows, so the application quits once nothing holds it: unlike
+ * g_application_quit, this lets a logout under way finish. */
 static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
 {
+    GList *windows = g_list_copy(gtk_application_get_windows(GTK_APPLICATION(app)));
+
     (void)action;
     (void)parameter;
-    g_application_quit(G_APPLICATION(app));
+    for (GList *l = windows; l != NULL; l = l->next) /* closing takes a window off the list */
+        g_object_ref(l->data);
+    for (GList *l = windows; l != NULL; l = l->next)
+        gtk_window_close(GTK_WINDOW(l->data));
+    g_list_free_full(windows, g_object_unref);
 }
 
 int main(int argc, char **argv)

@@ -285,6 +285,9 @@ class Handler(BaseHTTPRequestHandler):
             if d.deny_writes:
                 self.send_text(403, "logout access denied\n")
                 return
+            if not d.prefs.get("Config"):  # no login: nothing to do
+                self.send_no_content()
+                return
             if d.control_client_keyless:
                 d.log_out_halfway()
                 self.send_text(500, "no nodekey to log out\n")
