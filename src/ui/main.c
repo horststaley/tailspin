@@ -59,11 +59,20 @@ static void on_activate(GApplication *app, gpointer data)
     gtk_window_present(window);
 }
 
+/* Closes the windows, which quits once the last is gone: unlike
+ * g_application_quit, this lets a logout under way finish, as the window
+ * then only hides until the answer. */
 static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
 {
+    GList *windows = g_list_copy(gtk_application_get_windows(GTK_APPLICATION(app)));
+
     (void)action;
     (void)parameter;
-    g_application_quit(G_APPLICATION(app));
+    for (GList *l = windows; l != NULL; l = l->next) /* closing takes a window off the list */
+        g_object_ref(l->data);
+    for (GList *l = windows; l != NULL; l = l->next)
+        gtk_window_close(GTK_WINDOW(l->data));
+    g_list_free_full(windows, g_object_unref);
 }
 
 int main(int argc, char **argv)
@@ -73,6 +82,7 @@ int main(int argc, char **argv)
     };
     static const char *const quit_accels[] = {"<Control>q", NULL};
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
+    static const char *const search_accels[] = {"<Control>f", NULL};
     AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS);
     int status;
 
@@ -91,6 +101,7 @@ int main(int argc, char **argv)
     g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit", quit_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.refresh", refresh_accels);
+    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.search", search_accels);
     g_signal_connect(app, "handle-local-options", G_CALLBACK(on_handle_local_options), NULL);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     status = g_application_run(G_APPLICATION(app), argc, argv);

@@ -7,13 +7,14 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 3
+#define MAX_PAGES 4
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
 typedef struct {
     const char *name; /* the file's name, without .png */
     char *peer_id;    /* the device to show: "" for this device, NULL to keep the page shown */
+    char *search;     /* what to search the sidebar for, or NULL */
 } Page;
 
 typedef struct {
@@ -46,8 +47,10 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_clear_object(&s->clock);
     if (saved_all)
         *s->status = EXIT_SUCCESS;
-    for (guint i = 0; i < s->n_pages; i++)
+    for (guint i = 0; i < s->n_pages; i++) {
         g_free(s->pages[i].peer_id);
+        g_free(s->pages[i].search);
+    }
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
     g_idle_add_once(close_window, s->window);
@@ -149,6 +152,8 @@ static void show_next(Screenshots *s)
 
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
+    if (page->search != NULL)
+        ts_window_search(s->window, page->search);
     if (s->clock == NULL) {
         GdkFrameClock *clock = gtk_widget_get_frame_clock(GTK_WIDGET(s->window));
         if (clock == NULL) {
@@ -162,10 +167,11 @@ static void show_next(Screenshots *s)
     gtk_widget_queue_draw(GTK_WIDGET(s->window));
 }
 
-static void add_page(Screenshots *s, const char *name, const char *peer_id)
+static void add_page(Screenshots *s, const char *name, const char *peer_id, const char *search)
 {
     s->pages[s->n_pages].name = name;
     s->pages[s->n_pages].peer_id = g_strdup(peer_id);
+    s->pages[s->n_pages].search = g_strdup(search);
     s->n_pages++;
 }
 
@@ -183,7 +189,8 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
 /*
  * The pages tailscaled's state lets the window show: the login page; or this
  * device, the exit node in use or else the first one listed, and the first
- * device listed online or else offline.
+ * device listed online or else offline, then the search for that device's
+ * name.
  */
 static void plan_pages(Screenshots *s, const ts_status *status)
 {
@@ -192,7 +199,7 @@ static void plan_pages(Screenshots *s, const ts_status *status)
     size_t n;
 
     if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
-        add_page(s, status->auth_url[0] != '\0' ? "needs-login" : "logged-out", NULL);
+        add_page(s, status->auth_url[0] != '\0' ? "needs-login" : "logged-out", NULL, NULL);
         return;
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
@@ -208,11 +215,13 @@ static void plan_pages(Screenshots *s, const ts_status *status)
     peer = first_in_section(status, rows, n, TS_SECTION_ONLINE);
     if (peer == NULL)
         peer = first_in_section(status, rows, n, TS_SECTION_OFFLINE);
-    add_page(s, "connected", "");
+    add_page(s, "connected", "", NULL);
     if (exit_node != NULL)
-        add_page(s, "exit-nodes", exit_node->id);
-    if (peer != NULL)
-        add_page(s, "peer", peer->id);
+        add_page(s, "exit-nodes", exit_node->id, NULL);
+    if (peer != NULL) {
+        add_page(s, "peer", peer->id, NULL);
+        add_page(s, "search", NULL, peer->name);
+    }
     g_free(rows);
 }
 

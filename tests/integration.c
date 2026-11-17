@@ -302,13 +302,17 @@ static void test_login(const fake_daemon *fake)
 {
     ts_localapi_response r;
     ts_status s;
+    ts_prefs p;
 
     scenario(fake, "{\"state\":\"needs-login\"}");
     CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
     CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN);
+    CHECK(!ts_logged_in(s.backend_state, &p)); /* there's nothing to log out of */
     CHECK_STR(s.auth_url, "");
     CHECK(s.n_peers == 0);
     ts_status_clear(&s);
+    ts_prefs_clear(&p);
 
     request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
     CHECK(r.error == TS_LOCALAPI_OK && r.status == 204 && r.body_len == 0);
@@ -319,6 +323,127 @@ static void test_login(const fake_daemon *fake)
 
     CHECK(fake_control(fake, "POST", "/fake/complete-login", NULL) == 200);
     CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+}
+
+static void test_logout(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_status s;
+    ts_prefs p;
+    char text[256];
+
+    /* Without a login, tailscaled answers 204 and changes nothing. */
+    scenario(fake, "{\"state\":\"needs-login\"}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+
+    scenario(fake, "{\"deny_writes\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 403: logout access denied");
+    ts_localapi_response_free(&r);
+    CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+
+    scenario(fake, "{}");
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204 && r.body_len == 0);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && s.n_peers == 0);
+    /* tailscaled resets every pref as it logs out, the login, the operator and the control
+     * server too, so the user who was the operator may no longer log in. */
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(p.logged_out && !p.want_running);
+    CHECK(!ts_logged_in(s.backend_state, &p));
+    CHECK_STR(p.node_id, "");
+    CHECK_STR(p.operator_user, "");
+    CHECK_STR(p.control_url, "");
+    CHECK(p.n_advertise_routes == 0 && strcmp(p.exit_node_id, "") == 0);
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/login-interactive", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_response_free(&r);
+
+    /* A logout that can't reach the control server leaves tailscaled stopped and still
+     * logged in. */
+    scenario(fake, "{\"logout_fails\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_logged_in(s.backend_state, &p));
+    CHECK(!ts_can_log_out(s.backend_state, &p));
+    CHECK(p.logged_out && !p.want_running);
+    CHECK_STR(p.node_id, "nSelf1CNTRL");
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    /* Trying again fails, though the control server can now be reached: tailscaled's
+     * control client dropped the login. */
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 500: no nodekey to log out");
+    ts_localapi_response_free(&r);
+    /* Restarted, it waits for a login, though it still holds one, and can log out again. */
+    CHECK(fake_control(fake, "POST", "/fake/restart", NULL) == 200);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
+    /* That looks the same as a logout begun without a network map (below), so Tailspin
+     * leaves finishing it to the tailscale command, which this request stands for. */
+    CHECK(!ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && !ts_logged_in(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+
+    /* With a network map, as while waiting for an admin's approval, a failed logout
+     * leaves tailscaled stopped. */
+    scenario(fake, "{\"state\":\"needs-machine-auth\",\"logout_fails\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_STOPPED && ts_logged_in(s.backend_state, &p));
+    CHECK(!ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+
+    /* Without a network map, a logout shows NeedsLogin as soon as it begins. */
+    scenario(fake, "{\"state\":\"no-state\",\"logout_fails\":true}");
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NO_STATE && ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && ts_logged_in(s.backend_state, &p));
+    CHECK(!ts_can_log_out(s.backend_state, &p));
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
 }
 
 static int64_t now_ms(void)
@@ -510,6 +635,7 @@ int main(int argc, char **argv)
     test_exit_node_conflict(&fake);
     test_permission_denied(&fake);
     test_login(&fake);
+    test_logout(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
     fake_stop(&fake);

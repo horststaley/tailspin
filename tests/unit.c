@@ -935,6 +935,46 @@ static void test_status_variants(void)
     CHECK(ts_backend_state_from_string("") == TS_BACKEND_UNKNOWN);
 }
 
+static void test_logged_in(void)
+{
+    static const ts_backend_state states[] = {
+        TS_BACKEND_UNKNOWN, TS_BACKEND_NO_STATE, TS_BACKEND_NEEDS_LOGIN,
+        TS_BACKEND_NEEDS_MACHINE_AUTH, TS_BACKEND_STOPPED, TS_BACKEND_STARTING,
+        TS_BACKEND_RUNNING,
+    };
+    ts_prefs p;
+
+    memset(&p, 0, sizeof p);
+    p.node_id = "";
+    CHECK(ts_logged_in(TS_BACKEND_RUNNING, &p));
+    CHECK(ts_logged_in(TS_BACKEND_STARTING, &p));
+    CHECK(ts_logged_in(TS_BACKEND_STOPPED, &p));
+    CHECK(ts_logged_in(TS_BACKEND_NEEDS_MACHINE_AUTH, &p));
+    CHECK(!ts_logged_in(TS_BACKEND_NEEDS_LOGIN, &p));
+    CHECK(!ts_logged_in(TS_BACKEND_NO_STATE, &p));
+    CHECK(!ts_logged_in(TS_BACKEND_UNKNOWN, &p));
+    /* A login the prefs keep counts in every state, NeedsLogin too. */
+    p.node_id = "nSelf1CNTRL";
+    for (size_t i = 0; i < sizeof states / sizeof states[0]; i++)
+        CHECK(ts_logged_in(states[i], &p));
+    p.node_id = NULL;
+    CHECK(!ts_logged_in(TS_BACKEND_NEEDS_LOGIN, &p));
+
+    p.node_id = "nSelf1CNTRL";
+    CHECK(ts_can_log_out(TS_BACKEND_RUNNING, &p));
+    CHECK(ts_can_log_out(TS_BACKEND_STOPPED, &p));
+    p.logged_out = true; /* a logout under way, or one that failed */
+    CHECK(!ts_can_log_out(TS_BACKEND_STOPPED, &p));
+    CHECK(!ts_can_log_out(TS_BACKEND_RUNNING, &p));
+    /* restarted since, or a logout begun without a network map: they look alike */
+    CHECK(!ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p));
+    p.logged_out = false;
+    CHECK(ts_can_log_out(TS_BACKEND_NO_STATE, &p)); /* not yet in touch with the control server */
+    p.node_id = ""; /* never logged in */
+    CHECK(!ts_can_log_out(TS_BACKEND_NO_STATE, &p));
+    CHECK(!ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p));
+}
+
 static void check_valid_json(const char *s)
 {
     size_t n;
@@ -953,6 +993,7 @@ static void test_prefs(void)
 {
     size_t len;
     char *json = read_fixture("prefs.json", &len);
+    const char *text;
     ts_prefs p;
     char *routes[3];
 
@@ -962,6 +1003,9 @@ static void test_prefs(void)
     CHECK_STR(p.exit_node_id, "nExit3CNTRL");
     CHECK_STR(p.exit_node_ip, "");
     CHECK_STR(p.operator_user, "alex");
+    CHECK_STR(p.control_url, "https://controlplane.tailscale.com");
+    CHECK_STR(ts_prefs_admin_console_url(&p), "https://login.tailscale.com/admin/machines");
+    CHECK_STR(p.node_id, "nSelf1CNTRL");
     CHECK(p.n_advertise_routes == 1);
     if (p.n_advertise_routes == 1)
         CHECK_STR(p.advertise_routes[0], "192.168.50.0/24");
@@ -1022,10 +1066,62 @@ static void test_prefs(void)
     CHECK(ts_prefs_parse("{}", 2, &p));
     CHECK(!p.want_running);
     CHECK_STR(p.exit_node_id, "");
+    CHECK_STR(p.control_url, "");
+    CHECK_STR(p.node_id, "");
     CHECK(p.n_advertise_routes == 0);
     ts_prefs_clear(&p);
     CHECK(!ts_prefs_parse("null", 4, &p));
-    CHECK(p.exit_node_id == NULL);
+    CHECK(p.exit_node_id == NULL && p.control_url == NULL && p.node_id == NULL);
+    text = "{\"Config\":null}"; /* a new profile, never logged in or logged out */
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.node_id, "");
+    ts_prefs_clear(&p);
+    text = "{\"Config\":{\"NodeID\":\"n1\"},\"NodeID\":\"n2\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.node_id, "n1");
+    ts_prefs_clear(&p);
+    text = "{\"ControlURL\":\"https://hs.example.com\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.control_url, "https://hs.example.com");
+    CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    ts_prefs_clear(&p);
+    text = "{\"ControlURL\":1}"; /* a field of another type reads as missing */
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.control_url, "");
+    ts_prefs_clear(&p);
+}
+
+static void test_admin_console(void)
+{
+    static const char *const tailscale[] = {
+        "",
+        "https://controlplane.tailscale.com",
+        "https://controlplane.tailscale.com/",
+        "https://login.tailscale.com",
+        "https://login.tailscale.com/",
+    };
+    static const char *const others[] = {
+        "https://hs.example.com",
+        "https://controlplane.tailscale.com//",
+        "https://controlplane.tailscale.com.example.com",
+        "https://controlplane.tailscale.co",
+        "http://controlplane.tailscale.com",
+        "https://login.tailscale.com/admin",
+        "HTTPS://LOGIN.TAILSCALE.COM",
+        "/",
+    };
+    ts_prefs p;
+
+    memset(&p, 0, sizeof p);
+    CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    for (size_t i = 0; i < sizeof tailscale / sizeof tailscale[0]; i++) {
+        p.control_url = (char *)tailscale[i];
+        CHECK_STR(ts_prefs_admin_console_url(&p), "https://login.tailscale.com/admin/machines");
+    }
+    for (size_t i = 0; i < sizeof others / sizeof others[0]; i++) {
+        p.control_url = (char *)others[i];
+        CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    }
 }
 
 static void test_sidebar(void)
@@ -1111,6 +1207,8 @@ int main(int argc, char **argv)
     test_route_approval();
     test_status_variants();
     test_prefs();
+    test_admin_console();
+    test_logged_in();
     test_sidebar();
     return check_report("unit");
 }

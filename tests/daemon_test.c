@@ -103,6 +103,9 @@ static void test_prefs(void)
         return;
     CHECK(!prefs.want_running);
     CHECK(prefs.exit_node_id[0] == '\0');
+    /* Never logged in, it holds no login, and uses Tailscale's control server. */
+    CHECK(prefs.node_id[0] == '\0');
+    CHECK(ts_prefs_admin_console_url(&prefs) != NULL);
     ts_prefs_clear(&prefs);
 }
 
@@ -144,6 +147,9 @@ static void test_client_fetch(void)
     if (w.snapshot->ok) {
         test_logged_out(&w.snapshot->status);
         CHECK(!w.snapshot->prefs.want_running);
+        /* so the window has nothing to log out of */
+        CHECK(!ts_logged_in(w.snapshot->status.backend_state, &w.snapshot->prefs));
+        CHECK(!ts_can_log_out(w.snapshot->status.backend_state, &w.snapshot->prefs));
     }
     ts_snapshot_free(w.snapshot);
 }

@@ -10,15 +10,19 @@ Tailspin is not made by or affiliated with Tailscale.
 
 - Shows whether Tailscale is connected, and connects or disconnects it with a switch.
 - Lists this device and the other devices of the tailnet, grouped into exit nodes, online
-  devices and offline devices.
-- Shows each device's Tailscale addresses, with buttons to copy them. For the other devices
-  it also shows their operating system, owner, connection, traffic, when they were last seen,
-  and the subnet routes they serve; for this device, the subnet routes it offers and whether
-  they are approved.
+  devices and offline devices. A search finds devices by name, host name, DNS name or
+  Tailscale address, and the Offline Devices section can be hidden.
+- Shows each device's DNS name and Tailscale addresses, with buttons to copy them. For the
+  other devices it also shows their operating system, owner, connection, traffic, when they
+  were last seen, and the subnet routes they serve; for this device, the subnet routes it
+  offers and whether they are approved.
 - Chooses an exit node or stops using one, and offers this device as an exit node.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
-- Opens the login page in your browser when this device needs to log in.
+- Opens the login page in your browser when this device needs to log in, and logs this
+  device out after asking.
+- Opens Tailscale's admin console in your browser, when the tailnet uses Tailscale's own
+  control server.
 - Shows the warnings `tailscaled` reports.
 
 ## Requirements
@@ -42,10 +46,10 @@ This builds `./tailspin`.
 make check
 ```
 
-This builds everything, then runs unit tests of the core and tests that drive the core and
-its GLib client against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The
-tests never talk to a real `tailscaled`. They are built with AddressSanitizer and
-UndefinedBehaviorSanitizer.
+This builds everything, then runs unit tests of the core and of the device search, and tests
+that drive the core and its GLib client against `tests/fake_tailscaled.py`, a fake of
+`tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
+AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -61,10 +65,10 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: connected, exit nodes, a peer, logged out and needs login. It needs an X
-display. It runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the
-window can show in `FOLDER`, then quits. `--screenshot` needs `--socket`, so that it never
-saves your own tailnet's pages by mistake.
+`tailscaled`: connected, exit nodes, a peer, a search, logged out and needs login. It needs
+an X display. It runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the
+pages the window can show in `FOLDER`, then quits. `--screenshot` needs `--socket`, so that
+it never saves your own tailnet's pages by mistake.
 
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
@@ -75,8 +79,10 @@ GitHub Actions runs all three on pull requests and pushes to `main`, with a thro
 ./tailspin
 ```
 
-Any user can see the status. Connecting, disconnecting and changing settings need root or
-Tailscale's operator. To make your user the operator, run this once:
+Any user can see the status. Connecting, disconnecting, logging in and out, and changing
+settings need root or Tailscale's operator. To make your user the operator, run this once,
+and again after logging out, since `tailscaled` then resets its settings, the operator among
+them:
 
 ```sh
 sudo tailscale set --operator=$USER

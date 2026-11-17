@@ -9,6 +9,7 @@
 
 #define EXIT_ROUTE_V4 "0.0.0.0/0"
 #define EXIT_ROUTE_V6 "::/0"
+#define TAILSCALE_ADMIN_CONSOLE "https://login.tailscale.com/admin/machines"
 
 bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out)
 {
@@ -22,6 +23,9 @@ bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out)
          ts_field_string(&doc, 0, "ExitNodeID", &out->exit_node_id) &&
          ts_field_string(&doc, 0, "ExitNodeIP", &out->exit_node_ip) &&
          ts_field_string(&doc, 0, "OperatorUser", &out->operator_user) &&
+         ts_field_string(&doc, 0, "ControlURL", &out->control_url) &&
+         /* "Config" is the login tailscaled keeps, its keys zeroed; null without one. */
+         ts_field_string(&doc, ts_json_object_get(&doc, 0, "Config"), "NodeID", &out->node_id) &&
          ts_field_strings(&doc, 0, "AdvertiseRoutes", &out->advertise_routes,
                           &out->n_advertise_routes);
     if (ok) {
@@ -42,8 +46,37 @@ void ts_prefs_clear(ts_prefs *prefs)
     free(prefs->exit_node_id);
     free(prefs->exit_node_ip);
     free(prefs->operator_user);
+    free(prefs->control_url);
+    free(prefs->node_id);
     ts_strings_free(prefs->advertise_routes, prefs->n_advertise_routes);
     memset(prefs, 0, sizeof *prefs);
+}
+
+/* tailscaled's default control server, by either of the addresses it has had. */
+static bool is_tailscale_control(const char *url)
+{
+    static const char *const known[] = {
+        "https://controlplane.tailscale.com",
+        "https://login.tailscale.com",
+    };
+    size_t n = strlen(url);
+
+    if (n == 0)
+        return true; /* tailscaled's default */
+    if (url[n - 1] == '/')
+        n--;
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) {
+        if (strlen(known[i]) == n && strncmp(url, known[i], n) == 0)
+            return true;
+    }
+    return false;
+}
+
+const char *ts_prefs_admin_console_url(const ts_prefs *prefs)
+{
+    if (prefs->control_url == NULL || !is_tailscale_control(prefs->control_url))
+        return NULL;
+    return TAILSCALE_ADMIN_CONSOLE;
 }
 
 bool ts_route_is_exit(const char *route)

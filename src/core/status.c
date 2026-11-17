@@ -29,6 +29,29 @@ ts_backend_state ts_backend_state_from_string(const char *s)
     return TS_BACKEND_UNKNOWN;
 }
 
+bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs)
+{
+    if (prefs->node_id != NULL && prefs->node_id[0] != '\0')
+        return true;
+    switch (state) {
+    case TS_BACKEND_NEEDS_MACHINE_AUTH:
+    case TS_BACKEND_STOPPED:
+    case TS_BACKEND_STARTING:
+    case TS_BACKEND_RUNNING:
+        return true;
+    case TS_BACKEND_UNKNOWN:
+    case TS_BACKEND_NO_STATE:
+    case TS_BACKEND_NEEDS_LOGIN:
+    default:
+        return false;
+    }
+}
+
+bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs)
+{
+    return ts_logged_in(state, prefs) && !prefs->logged_out;
+}
+
 static void peer_clear(ts_peer *p)
 {
     free(p->id);

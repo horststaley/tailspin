@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "format.h"
+#include "prefs.h"
 
 typedef enum {
     TS_BACKEND_UNKNOWN,
@@ -71,6 +72,27 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out);
 void ts_status_clear(ts_status *status);
 
 ts_backend_state ts_backend_state_from_string(const char *s);
+
+/*
+ * Whether tailscaled has a login that logging out would end: in each state
+ * from Stopped on and while it waits for an admin's approval, and whenever
+ * its prefs keep the node's ID, as they do after a logout that failed once
+ * tailscaled had begun it, such as one that couldn't reach the control server.
+ */
+bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
+
+/*
+ * Whether a logout can begin now: tailscaled has a login (ts_logged_in), and
+ * no logout has begun on it. A logout sets LoggedOut in the prefs as it
+ * begins, whichever client sends it, and a failed one leaves it set. A
+ * finished login clears it, as does tailscaled starting with a network map it
+ * kept on disk, which the control server lets some devices do. So none is
+ * offered while one runs, or after one failed: that can't be tried again
+ * before tailscaled restarts, and a restarted tailscaled that still has
+ * LoggedOut set looks the same as one whose logout began before it had a
+ * network map.
+ */
+bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs);
 
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);

@@ -25,10 +25,12 @@ void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCance
 /* NULL if the fetch was cancelled. */
 TsSnapshot *ts_client_fetch_finish(GAsyncResult *result);
 
-/* Sends one request; body may be NULL and is copied. */
+/* Sends one request, waiting up to timeout_ms for the answer, such as
+ * TS_LOCALAPI_TIMEOUT_MS; body may be NULL and is copied. */
 void ts_client_send_async(const ts_localapi_addr *addr, const char *method, const char *path,
-                          const char *body, gpointer source, GCancellable *cancellable,
-                          GAsyncReadyCallback callback, gpointer user_data);
+                          const char *body, int timeout_ms, gpointer source,
+                          GCancellable *cancellable, GAsyncReadyCallback callback,
+                          gpointer user_data);
 
 /* NULL if the request was cancelled. Free with ts_client_response_free. */
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result);

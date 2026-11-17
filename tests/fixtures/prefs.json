@@ -30,5 +30,17 @@
   "PostureChecking": false,
   "NetfilterKind": "",
   "DriveShares": null,
-  "AllowSingleHosts": true
+  "AllowSingleHosts": true,
+  "Config": {
+    "PrivateNodeKey": "privkey:0000000000000000000000000000000000000000000000000000000000000000",
+    "OldPrivateNodeKey": "privkey:0000000000000000000000000000000000000000000000000000000000000000",
+    "UserProfile": {
+      "ID": 1001,
+      "LoginName": "alex@example.com",
+      "DisplayName": "Alex",
+      "ProfilePicURL": ""
+    },
+    "NetworkLockKey": "nlpriv:0000000000000000000000000000000000000000000000000000000000000000",
+    "NodeID": "nSelf1CNTRL"
+  }
 }

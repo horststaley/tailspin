@@ -7,12 +7,17 @@
 #include "core/status.h"
 #include "ui/client.h"
 #include "ui/peer-page.h"
+#include "ui/search.h"
 
 #define POLL_SECONDS 5
 #define LOGIN_POLL_SECONDS 1
 #define LOGIN_WAIT_SECONDS 30
 /* A login URL tailscaled hasn't replaced within this long is one it still trusts. */
 #define LOGIN_REUSE_SECONDS 3
+/* tailscaled waits for the control server as it logs out, and a logout cut
+ * short can't be tried again until tailscaled restarts, so this is long;
+ * tailscale's own command waits as long as it takes. */
+#define LOGOUT_TIMEOUT_MS (2 * 60 * 1000)
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -23,10 +28,11 @@ struct _TsWindow {
     guint poll_seconds;
     gboolean fetching;
     gboolean fetch_again;
-    guint edits_pending; /* prefs edits sent and not yet answered */
-    guint edit_changes;  /* bumped as each edit is sent and answered */
+    guint edits_pending; /* changes sent to tailscaled and not yet answered */
+    guint edit_changes;  /* bumped as each change is sent and answered */
     gboolean updating;
     gboolean login_pending;
+    gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
@@ -44,7 +50,12 @@ struct _TsWindow {
     AdwNavigationSplitView *split;
     GtkWidget *peers_switch;
     AdwWindowTitle *sidebar_title;
+    GtkSearchBar *search_bar;
+    GtkWidget *search_entry;
+    char *query;            /* the search entry's text, folded */
+    gboolean show_offline;  /* the Offline Devices section is shown */
     GtkListBox *sidebar;
+    GtkWidget *placeholder; /* says that no device matches the search */
     AdwNavigationPage *content;
     TsPeerPage *page;
     char *selected_id; /* "" for this device */
@@ -87,10 +98,21 @@ static void on_permission_dialog_closed(AdwDialog *dialog, gpointer data)
     self->permission_dialog = NULL;
 }
 
+/* A command for the user to run, which they can select and copy. */
+static GtkWidget *command_label(const char *text)
+{
+    GtkWidget *label = gtk_label_new(text);
+
+    gtk_label_set_selectable(GTK_LABEL(label), TRUE);
+    gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
+    gtk_widget_add_css_class(label, "monospace");
+    return label;
+}
+
 /* tailscaled lets only root and its operator change settings. */
 static void show_permission_dialog(TsWindow *self)
 {
-    GtkWidget *command;
     char *text;
 
     if (self->permission_dialog != NULL)
@@ -100,12 +122,8 @@ static void show_permission_dialog(TsWindow *self)
                               "Only root and Tailscale's operator can change its settings. To make "
                               "your user the operator, run this command once in a terminal:");
     text = g_strdup_printf("sudo tailscale set --operator=%s", g_get_user_name());
-    command = gtk_label_new(text);
-    gtk_label_set_selectable(GTK_LABEL(command), TRUE);
-    gtk_label_set_wrap(GTK_LABEL(command), TRUE);
-    gtk_label_set_wrap_mode(GTK_LABEL(command), PANGO_WRAP_WORD_CHAR);
-    gtk_widget_add_css_class(command, "monospace");
-    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog), command);
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog),
+                                     command_label(text));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(self->permission_dialog), "close", "_Close");
     g_signal_connect(self->permission_dialog, "closed", G_CALLBACK(on_permission_dialog_closed),
                      self);
@@ -129,24 +147,94 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
     g_free(text);
 }
 
-static void on_edit_sent(GObject *source, GAsyncResult *result, gpointer data)
+/*
+ * Once tailscaled has begun logging out, a failure leaves this device
+ * disconnected but still logged in at the control server, and tailscaled's
+ * control client without the login: trying again fails until tailscaled
+ * restarts.
+ */
+static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp)
+{
+    AdwDialog *dialog = adw_alert_dialog_new("Couldn't Log Out", NULL);
+    char reason[512];
+    char *body;
+
+    ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
+    body = g_strdup_printf("%s\n\nTailscale may have disconnected this device without logging "
+                           "it out of your tailnet. If so, tailscaled has to restart before it "
+                           "can try again; then log out with the tailscale command, for example:",
+                           reason);
+    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
+    adw_alert_dialog_set_extra_child(
+        ADW_ALERT_DIALOG(dialog),
+        command_label("sudo systemctl restart tailscaled && sudo tailscale logout"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
+    adw_dialog_present(dialog, GTK_WIDGET(self));
+    g_free(body);
+}
+
+/* Counts a change as answered, and fetches again: see send_change. */
+static void change_answered(TsWindow *self)
+{
+    self->edits_pending--;
+    self->edit_changes++;
+    ts_window_refresh(self);
+}
+
+static void on_change_sent(GObject *source, GAsyncResult *result, gpointer data)
 {
     char *what = data;
     ts_localapi_response *resp = ts_client_send_finish(result);
-    TsWindow *self;
 
-    if (resp == NULL) { /* cancelled: the window is closing */
-        g_free(what);
+    if (resp != NULL) { /* NULL: cancelled, as the window is closing */
+        if (!ts_localapi_succeeded(resp))
+            report_failure(TS_WINDOW(source), resp, what);
+        ts_client_response_free(resp);
+        change_answered(TS_WINDOW(source));
+    }
+    g_free(what);
+}
+
+static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ts_localapi_response *resp = ts_client_send_finish(result);
+    TsWindow *self;
+    gboolean closed;
+
+    (void)data;
+    if (resp == NULL)
+        return;
+    self = TS_WINDOW(source);
+    /* Closed while the logout waited, the window was only hidden: see
+     * on_logout_response. It finishes closing now, unless there's a failure
+     * to show. */
+    gtk_window_set_hide_on_close(GTK_WINDOW(self), FALSE);
+    closed = !gtk_widget_get_visible(GTK_WIDGET(self));
+    if (closed && ts_localapi_succeeded(resp)) {
+        ts_client_response_free(resp);
+        gtk_window_destroy(GTK_WINDOW(self));
         return;
     }
-    self = TS_WINDOW(source);
-    self->edits_pending--;
-    self->edit_changes++;
-    if (!ts_localapi_succeeded(resp))
-        report_failure(self, resp, what);
+    if (closed)
+        gtk_window_present(GTK_WINDOW(self));
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
+        show_permission_dialog(self);
+    else if (!ts_localapi_succeeded(resp))
+        show_logout_failure(self, resp);
     ts_client_response_free(resp);
-    g_free(what);
-    ts_window_refresh(self);
+    change_answered(self);
+}
+
+/* Sends a change, waiting up to timeout_ms for its answer, which goes to
+ * callback, which calls change_answered. Fetches begun before the answer may
+ * not show the change, so they are dropped until the answer brings a new one. */
+static void send_change(TsWindow *self, const char *method, const char *path, const char *body,
+                        int timeout_ms, GAsyncReadyCallback callback, gpointer data)
+{
+    self->edits_pending++;
+    self->edit_changes++;
+    ts_client_send_async(&self->addr, method, path, body, timeout_ms, self, self->cancellable,
+                         callback, data);
 }
 
 /* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
@@ -156,10 +244,8 @@ static void send_edit(TsWindow *self, char *body, const char *what)
         ts_window_toast(self, "Out of memory.");
         return;
     }
-    self->edits_pending++;
-    self->edit_changes++;
-    ts_client_send_async(&self->addr, "PATCH", "/localapi/v0/prefs", body, self, self->cancellable,
-                         on_edit_sent, g_strdup(what));
+    send_change(self, "PATCH", "/localapi/v0/prefs", body, TS_LOCALAPI_TIMEOUT_MS, on_change_sent,
+                g_strdup(what));
     free(body);
 }
 
@@ -193,7 +279,8 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
 
     if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error)) {
         if (!g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
-            char *text = g_strdup_printf("Couldn't open the login page: %s", error->message);
+            char *text = g_strdup_printf("%s: %s", (const char *)g_object_get_data(source, "what"),
+                                         error->message);
             ts_window_toast(self, text);
             g_free(text);
         }
@@ -202,17 +289,30 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
     g_object_unref(self);
 }
 
+/* Opens a web page in the user's browser; what says what failed if it can't. */
+static void open_web_page(TsWindow *self, const char *url, const char *what)
+{
+    GtkUriLauncher *launcher = gtk_uri_launcher_new(url);
+
+    g_object_set_data_full(G_OBJECT(launcher), "what", g_strdup(what), g_free);
+    gtk_uri_launcher_launch(launcher, GTK_WINDOW(self), NULL, on_uri_launched, g_object_ref(self));
+    g_object_unref(launcher);
+}
+
 static void open_login_page(TsWindow *self, const char *url)
 {
-    GtkUriLauncher *launcher;
-
     if (!g_str_has_prefix(url, "https://") && !g_str_has_prefix(url, "http://")) {
         ts_window_toast(self, "tailscaled sent a login link that isn't a web address.");
         return;
     }
-    launcher = gtk_uri_launcher_new(url);
-    gtk_uri_launcher_launch(launcher, GTK_WINDOW(self), NULL, on_uri_launched, g_object_ref(self));
-    g_object_unref(launcher);
+    open_web_page(self, url, "Couldn't open the login page");
+}
+
+static void set_action_enabled(TsWindow *self, const char *name, gboolean enabled)
+{
+    GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), name);
+
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(action), enabled);
 }
 
 /* login shows the login controls. They are never hidden and shown again in
@@ -228,6 +328,7 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
     gtk_widget_set_visible(self->spinner, busy);
     gtk_widget_set_visible(self->login_box, login);
     gtk_stack_set_visible_child_name(self->stack, "message");
+    set_action_enabled(self, "search", FALSE);
     g_free(markup);
 }
 
@@ -278,8 +379,8 @@ static void on_login_clicked(GtkButton *button, gpointer data)
     self->login_url = g_strdup(self->snapshot != NULL ? self->snapshot->status.auth_url : "");
     self->login_pending = TRUE;
     self->login_started = g_get_monotonic_time();
-    ts_client_send_async(&self->addr, "POST", "/localapi/v0/login-interactive", NULL, self,
-                         self->cancellable, on_login_sent, NULL);
+    ts_client_send_async(&self->addr, "POST", "/localapi/v0/login-interactive", NULL,
+                         TS_LOCALAPI_TIMEOUT_MS, self, self->cancellable, on_login_sent, NULL);
     show_login(self);
 }
 
@@ -349,6 +450,7 @@ typedef struct {
     GtkWidget *icon;
     GtkWidget *label;
     GtkWidget *check; /* marks the exit node in use */
+    char *search_text; /* what a search finds the device by: see ts_search_text */
 } SidebarRow;
 
 static void sidebar_row_free(gpointer data)
@@ -356,6 +458,7 @@ static void sidebar_row_free(gpointer data)
     SidebarRow *row = data;
 
     g_free(row->id);
+    g_free(row->search_text);
     g_free(row);
 }
 
@@ -385,10 +488,13 @@ static GtkListBoxRow *sidebar_row_new(const char *id)
     return GTK_LIST_BOX_ROW(row);
 }
 
-static void sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean is_self)
+/* Returns whether what a search finds the device by changed. */
+static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean is_self)
 {
     SidebarRow *data = sidebar_row_data(row);
     const char *icon, *tooltip;
+    char *search_text = ts_search_text(peer);
+    gboolean search_changed = g_strcmp0(data->search_text, search_text) != 0;
 
     if (is_self) {
         icon = "computer-symbolic";
@@ -410,6 +516,19 @@ static void sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean i
     gtk_widget_set_visible(data->check, !is_self && peer->exit_node);
     if (g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), tooltip) != 0)
         gtk_widget_set_tooltip_text(GTK_WIDGET(row), tooltip);
+    g_free(data->search_text);
+    data->search_text = search_text;
+    return search_changed;
+}
+
+static gboolean filter_sidebar_row(GtkListBoxRow *row, gpointer data)
+{
+    TsWindow *self = data;
+    const SidebarRow *r = sidebar_row_data(row);
+
+    if (!self->show_offline && r->section == TS_SECTION_OFFLINE)
+        return FALSE;
+    return ts_search_matches(r->search_text, self->query);
 }
 
 static int compare_sidebar_rows(GtkListBoxRow *a, GtkListBoxRow *b, gpointer data)
@@ -445,6 +564,42 @@ static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer d
     gtk_widget_set_margin_top(label, before != NULL ? 18 : 6);
 }
 
+/*
+ * Brings the rows in line with the filter: the row of the device shown is
+ * selected only while the filter shows it, and rows the filter hides can't be
+ * selected, activated or focused. GtkListBox would otherwise still reach a
+ * hidden row: a selected one with Tab, and the one that last had the focus
+ * with Enter or Space. The device shown stays the same.
+ */
+static void sync_rows(TsWindow *self)
+{
+    GtkListBoxRow *row = g_hash_table_lookup(self->rows, self->selected_id);
+    GtkListBoxRow *selected = gtk_list_box_get_selected_row(self->sidebar);
+    gboolean was_updating = self->updating;
+    GHashTableIter iter;
+    gpointer value;
+
+    if (row != NULL && !gtk_widget_get_child_visible(GTK_WIDGET(row)))
+        row = NULL;
+    self->updating = TRUE;
+    if (row == NULL && selected != NULL)
+        gtk_list_box_unselect_all(self->sidebar);
+    g_hash_table_iter_init(&iter, self->rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        GtkListBoxRow *r = value;
+        gboolean shown = gtk_widget_get_child_visible(GTK_WIDGET(r));
+
+        if (gtk_list_box_row_get_selectable(r) != shown) {
+            gtk_list_box_row_set_selectable(r, shown);
+            gtk_list_box_row_set_activatable(r, shown);
+            gtk_widget_set_focusable(GTK_WIDGET(r), shown);
+        }
+    }
+    if (row != NULL && selected != row)
+        gtk_list_box_select_row(self->sidebar, row);
+    self->updating = was_updating;
+}
+
 static void update_content(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
@@ -474,7 +629,7 @@ static void update_sidebar(TsWindow *self)
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t n = ts_sidebar_build(status, entries, cap);
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
-    gboolean reorder = FALSE;
+    gboolean reorder = FALSE, refilter = FALSE;
     GHashTableIter iter;
     gpointer key, value;
     GtkListBoxRow *row;
@@ -496,10 +651,13 @@ static void update_sidebar(TsWindow *self)
         data = sidebar_row_data(row);
         if (added || data->position != i || data->section != entries[i].section)
             reorder = TRUE;
+        if (!added && data->section != entries[i].section)
+            refilter = TRUE;
         data->position = i;
         data->section = entries[i].section;
-        sidebar_row_fill(row, peer, is_self);
-        if (added)
+        if (sidebar_row_fill(row, peer, is_self) && !added)
+            refilter = TRUE;
+        if (added) /* the list box filters a row as it is added */
             gtk_list_box_append(self->sidebar, GTK_WIDGET(row));
         g_hash_table_add(seen, data->id);
     }
@@ -515,15 +673,14 @@ static void update_sidebar(TsWindow *self)
         gtk_list_box_invalidate_sort(self->sidebar);
         gtk_list_box_invalidate_headers(self->sidebar);
     }
+    if (refilter) /* this also brings the headers up to date */
+        gtk_list_box_invalidate_filter(self->sidebar);
 
-    row = g_hash_table_lookup(self->rows, self->selected_id);
-    if (row == NULL) {
+    if (!g_hash_table_contains(self->rows, self->selected_id)) {
         g_free(self->selected_id);
         self->selected_id = g_strdup("");
-        row = g_hash_table_lookup(self->rows, "");
     }
-    if (row != NULL && gtk_list_box_get_selected_row(self->sidebar) != row)
-        gtk_list_box_select_row(self->sidebar, row);
+    sync_rows(self);
     self->updating = FALSE;
     g_hash_table_unref(seen);
     g_free(entries);
@@ -552,11 +709,12 @@ static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 
 void ts_window_show_peer(TsWindow *self, const char *id)
 {
-    GtkListBoxRow *row = g_hash_table_lookup(self->rows, id);
-
-    if (row == NULL)
+    if (self->snapshot == NULL || !g_hash_table_contains(self->rows, id))
         return;
-    gtk_list_box_select_row(self->sidebar, row);
+    g_free(self->selected_id);
+    self->selected_id = g_strdup(id);
+    update_content(self);
+    sync_rows(self);
     adw_navigation_split_view_set_show_content(self->split, TRUE);
 }
 
@@ -568,9 +726,22 @@ static void show_peers(TsWindow *self)
     update_sidebar(self);
     update_content(self);
     gtk_stack_set_visible_child_name(self->stack, "peers");
+    set_action_enabled(self, "search", TRUE);
 }
 
 static void schedule_poll(TsWindow *self, guint seconds);
+
+/* Enables the menu's actions that apply to what the last fetch found. */
+static void update_actions(TsWindow *self)
+{
+    const TsSnapshot *snapshot = self->snapshot;
+
+    set_action_enabled(self, "logout",
+                       snapshot != NULL && !self->logout_pending &&
+                           ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs));
+    set_action_enabled(self, "admin-console",
+                       snapshot != NULL && ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
+}
 
 /* Shows what a fetch found; takes the snapshot. */
 static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
@@ -578,16 +749,21 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     const ts_status *status;
 
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
+    /* Fetches are only shown once every change is answered, so this one shows
+     * what a logout did. */
+    self->logout_pending = FALSE;
     if (!snapshot->ok) {
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
         set_switches(self, FALSE, FALSE);
+        update_actions(self);
         ts_snapshot_free(snapshot);
         return;
     }
     self->snapshot = snapshot;
     status = &snapshot->status;
     set_switches(self, snapshot->prefs.want_running, TRUE);
+    update_actions(self);
     check_login(self);
 
     switch (status->backend_state) {
@@ -681,17 +857,141 @@ static void on_refresh_action(GSimpleAction *action, GVariant *parameter, gpoint
     ts_window_refresh(TS_WINDOW(data));
 }
 
+static void on_search_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)action;
+    (void)parameter;
+    adw_navigation_split_view_set_show_content(self->split, FALSE);
+    gtk_search_bar_set_search_mode(self->search_bar, TRUE);
+    gtk_widget_grab_focus(self->search_entry);
+}
+
+static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpointer data)
+{
+    TsWindow *self = data;
+
+    g_simple_action_set_state(action, value);
+    self->show_offline = g_variant_get_boolean(value);
+    gtk_label_set_text(GTK_LABEL(self->placeholder),
+                       self->show_offline ? "No matching devices"
+                                          : "No matching devices. Offline devices are hidden.");
+    gtk_list_box_invalidate_filter(self->sidebar);
+    sync_rows(self);
+}
+
+static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+    const char *url = self->snapshot != NULL ? ts_prefs_admin_console_url(&self->snapshot->prefs)
+                                             : NULL;
+
+    (void)action;
+    (void)parameter;
+    if (url != NULL)
+        open_web_page(self, url, "Couldn't open the admin console");
+}
+
+static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)dialog;
+    if (strcmp(response, "logout") != 0 || self->logout_pending)
+        return;
+    /* Another client may have begun a logout while the dialog was open. */
+    if (self->snapshot == NULL ||
+        !ts_can_log_out(self->snapshot->status.backend_state, &self->snapshot->prefs)) {
+        ts_window_toast(self, "Didn't log out: Tailscale's state changed meanwhile.");
+        return;
+    }
+    self->logout_pending = TRUE;
+    update_actions(self);
+    /* Fetches are dropped until the answer, which a fetch then shows. */
+    show_message(self, "system-log-out-symbolic", "Logging Out",
+                 "Waiting for tailscaled to log this device out.", TRUE, FALSE);
+    /* tailscaled takes a closed connection as cancelling the logout, which it
+     * can't try again until it restarts. So closing the window only hides it
+     * until the answer, which keeps Tailspin running, as quitting only closes
+     * windows. Starting Tailspin meanwhile shows this window again, unless it's
+     * given an address and so runs apart; ts_can_log_out then keeps the other
+     * window from logging out too. */
+    gtk_window_set_hide_on_close(GTK_WINDOW(self), TRUE);
+    send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
+}
+
+/*
+ * What logging out does. tailscaled deletes this device's profile as it logs
+ * out, so every setting goes back to its default, the operator and the
+ * control server too.
+ */
+static char *logout_body(const ts_prefs *prefs)
+{
+    GString *body = g_string_new("This device will leave your tailnet, and Tailscale will reset "
+                                 "its settings on this device.");
+
+    if (strcmp(prefs->operator_user, g_get_user_name()) == 0)
+        g_string_append_printf(body,
+                               " That makes you no longer Tailscale's operator, so before logging "
+                               "in again from Tailspin, run sudo tailscale set --operator=%s "
+                               "again.",
+                               prefs->operator_user);
+    if (ts_prefs_admin_console_url(prefs) == NULL)
+        g_string_append_printf(body,
+                               " Logging in again from Tailspin will use Tailscale's control "
+                               "server, not %s.",
+                               prefs->control_url);
+    return g_string_free(body, FALSE);
+}
+
+static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+    AdwDialog *dialog;
+    char *body;
+
+    (void)action;
+    (void)parameter;
+    if (self->snapshot == NULL)
+        return;
+    dialog = adw_alert_dialog_new("Log Out?", NULL);
+    body = logout_body(&self->snapshot->prefs);
+    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
+    g_free(body);
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "logout",
+                                   "_Log Out", NULL);
+    adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "logout",
+                                             ADW_RESPONSE_DESTRUCTIVE);
+    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
+    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
+    g_signal_connect_object(dialog, "response", G_CALLBACK(on_logout_response), self, 0);
+    adw_dialog_present(dialog, GTK_WIDGET(self));
+}
+
 static GtkWidget *menu_button(void)
 {
     GMenu *menu = g_menu_new();
+    GMenu *view = g_menu_new();
+    GMenu *account = g_menu_new();
+    GMenu *app = g_menu_new();
     GtkWidget *button = gtk_menu_button_new();
 
-    g_menu_append(menu, "_Refresh", "win.refresh");
-    g_menu_append(menu, "_Quit", "app.quit");
+    g_menu_append(view, "Show _Offline Devices", "win.show-offline");
+    g_menu_append(account, "Open the _Admin Console", "win.admin-console");
+    g_menu_append(account, "_Log Out…", "win.logout");
+    g_menu_append(app, "_Refresh", "win.refresh");
+    g_menu_append(app, "_Quit", "app.quit");
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(view));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(account));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(app));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), G_MENU_MODEL(menu));
     gtk_menu_button_set_primary(GTK_MENU_BUTTON(button), TRUE);
     gtk_widget_set_tooltip_text(button, "Main Menu");
+    g_object_unref(app);
+    g_object_unref(account);
+    g_object_unref(view);
     g_object_unref(menu);
     return button;
 }
@@ -745,6 +1045,70 @@ static GtkWidget *build_message_view(TsWindow *self)
     return view;
 }
 
+static void on_search_changed(GtkSearchEntry *entry, gpointer data)
+{
+    TsWindow *self = data;
+    char *query = ts_search_fold(gtk_editable_get_text(GTK_EDITABLE(entry)));
+
+    if (strcmp(query, self->query) == 0) {
+        g_free(query);
+        return;
+    }
+    g_free(self->query);
+    self->query = query;
+    gtk_list_box_invalidate_filter(self->sidebar);
+    sync_rows(self);
+}
+
+void ts_window_search(TsWindow *self, const char *text)
+{
+    gtk_search_bar_set_search_mode(self->search_bar, TRUE);
+    gtk_editable_set_text(GTK_EDITABLE(self->search_entry), text);
+    on_search_changed(GTK_SEARCH_ENTRY(self->search_entry), self); /* now, not after a pause */
+}
+
+/* Enter in the search entry shows the first device found. */
+static void on_search_activate(GtkSearchEntry *entry, gpointer data)
+{
+    TsWindow *self = data;
+    GtkListBoxRow *row;
+
+    on_search_changed(entry, self); /* the entry reports a change after a pause in typing */
+    for (int i = 0; (row = gtk_list_box_get_row_at_index(self->sidebar, i)) != NULL; i++) {
+        if (gtk_widget_get_child_visible(GTK_WIDGET(row))) { /* not filtered out */
+            gtk_list_box_select_row(self->sidebar, row);
+            adw_navigation_split_view_set_show_content(self->split, TRUE);
+            return;
+        }
+    }
+}
+
+static GtkWidget *build_search(TsWindow *self)
+{
+    self->search_entry = gtk_search_entry_new();
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(self->search_entry), "Search devices");
+    gtk_widget_set_hexpand(self->search_entry, TRUE);
+    g_signal_connect(self->search_entry, "search-changed", G_CALLBACK(on_search_changed), self);
+    g_signal_connect(self->search_entry, "activate", G_CALLBACK(on_search_activate), self);
+    self->search_bar = GTK_SEARCH_BAR(gtk_search_bar_new());
+    gtk_search_bar_set_child(self->search_bar, self->search_entry);
+    gtk_search_bar_connect_entry(self->search_bar, GTK_EDITABLE(self->search_entry));
+    return GTK_WIDGET(self->search_bar);
+}
+
+static GtkWidget *search_button(TsWindow *self)
+{
+    GtkWidget *button = gtk_toggle_button_new();
+
+    gtk_button_set_icon_name(GTK_BUTTON(button), "system-search-symbolic");
+    gtk_widget_set_tooltip_text(button, "Search Devices");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   "Search devices", -1);
+    g_object_bind_property(button, "active", self->search_bar, "search-mode-enabled",
+                           G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
+    return button;
+}
+
 static GtkWidget *build_peers_view(TsWindow *self)
 {
     GtkWidget *split = adw_navigation_split_view_new();
@@ -755,17 +1119,35 @@ static GtkWidget *build_peers_view(TsWindow *self)
     GtkWidget *sidebar_page;
 
     self->split = ADW_NAVIGATION_SPLIT_VIEW(split);
+    /* Room for the header's title beside the switch and two buttons. */
+    adw_navigation_split_view_set_min_sidebar_width(self->split, 220);
+    adw_navigation_split_view_set_max_sidebar_width(self->split, 320);
+    adw_navigation_split_view_set_sidebar_width_fraction(self->split, 0.3);
     self->peers_switch = connect_switch(self);
     self->sidebar_title = ADW_WINDOW_TITLE(adw_window_title_new("Tailspin", ""));
     adw_header_bar_pack_start(ADW_HEADER_BAR(sidebar_header), self->peers_switch);
     adw_header_bar_set_title_widget(ADW_HEADER_BAR(sidebar_header), GTK_WIDGET(self->sidebar_title));
     adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), menu_button());
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), sidebar_header);
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), build_search(self));
+    adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), search_button(self));
 
     self->sidebar = GTK_LIST_BOX(gtk_list_box_new());
     gtk_widget_add_css_class(GTK_WIDGET(self->sidebar), "navigation-sidebar");
     gtk_list_box_set_sort_func(self->sidebar, compare_sidebar_rows, NULL, NULL);
     gtk_list_box_set_header_func(self->sidebar, section_header, NULL, NULL);
+    gtk_list_box_set_filter_func(self->sidebar, filter_sidebar_row, self, NULL);
+    self->placeholder = gtk_label_new("No matching devices");
+    gtk_widget_add_css_class(self->placeholder, "dim-label");
+    gtk_label_set_wrap(GTK_LABEL(self->placeholder), TRUE);
+    gtk_label_set_justify(GTK_LABEL(self->placeholder), GTK_JUSTIFY_CENTER);
+    gtk_widget_set_margin_top(self->placeholder, 24);
+    gtk_widget_set_margin_bottom(self->placeholder, 24);
+    gtk_widget_set_margin_start(self->placeholder, 12);
+    gtk_widget_set_margin_end(self->placeholder, 12);
+    gtk_list_box_set_placeholder(self->sidebar, self->placeholder);
+    /* Typing while the list has the focus starts a search. */
+    gtk_search_bar_set_key_capture_widget(self->search_bar, GTK_WIDGET(self->sidebar));
     g_signal_connect(self->sidebar, "row-selected", G_CALLBACK(on_row_selected), self);
     g_signal_connect(self->sidebar, "row-activated", G_CALLBACK(on_row_activated), self);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER,
@@ -806,6 +1188,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     g_free(self->selected_id);
     g_free(self->login_url);
+    g_free(self->query);
     g_clear_pointer(&self->rows, g_hash_table_unref);
     G_OBJECT_CLASS(ts_window_parent_class)->finalize(object);
 }
@@ -824,12 +1207,18 @@ static void ts_window_init(TsWindow *self)
 {
     static const GActionEntry actions[] = {
         {"refresh", on_refresh_action, NULL, NULL, NULL, {0}},
+        {"search", on_search_action, NULL, NULL, NULL, {0}},
+        {"show-offline", NULL, NULL, "true", on_show_offline_changed, {0}},
+        {"admin-console", on_admin_console_action, NULL, NULL, NULL, {0}},
+        {"logout", on_logout_action, NULL, NULL, NULL, {0}},
     };
     AdwBreakpoint *breakpoint;
     GValue collapsed = G_VALUE_INIT;
 
     self->cancellable = g_cancellable_new();
     self->selected_id = g_strdup("");
+    self->query = g_strdup("");
+    self->show_offline = TRUE;
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
@@ -854,6 +1243,7 @@ static void ts_window_init(TsWindow *self)
     show_message(self, "network-vpn-acquiring-symbolic", "Starting",
                  "Connecting to tailscaled…", TRUE, FALSE);
     set_switches(self, FALSE, FALSE);
+    update_actions(self);
 }
 
 TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr)
