@@ -7,7 +7,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 4
+#define MAX_PAGES 5
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -15,6 +15,7 @@ typedef struct {
     const char *name; /* the file's name, without .png */
     char *peer_id;    /* the device to show: "" for this device, NULL to keep the page shown */
     char *search;     /* what to search the sidebar for, or NULL */
+    gboolean menu;    /* the main menu, open, rather than the window */
 } Page;
 
 typedef struct {
@@ -25,7 +26,8 @@ typedef struct {
     guint n_pages;
     guint next; /* the page being drawn */
     gulong updated_handler;
-    GdkFrameClock *clock;
+    GtkWidget *target;     /* what the page saves: the window, or the main menu's popover */
+    GdkFrameClock *clock;  /* the target's */
     gint64 shown_in_frame; /* the frame counter when the page was shown */
     gulong paint_handler;
     guint timeout;
@@ -126,7 +128,7 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
     g_clear_signal_handler(&s->paint_handler, clock);
     file = g_strconcat(s->pages[s->next].name, ".png", NULL);
     path = g_build_filename(s->folder, file, NULL);
-    saved = save_png(GTK_WIDGET(s->window), path, &error);
+    saved = save_png(s->target, path, &error);
     if (saved) {
         g_print("%s\n", path);
     } else {
@@ -149,22 +151,26 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
 static void show_next(Screenshots *s)
 {
     const Page *page = &s->pages[s->next];
+    GdkFrameClock *clock;
 
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
-    if (s->clock == NULL) {
-        GdkFrameClock *clock = gtk_widget_get_frame_clock(GTK_WIDGET(s->window));
-        if (clock == NULL) {
-            fail(s, "the window isn't shown");
-            return;
-        }
+    s->target = page->menu ? ts_window_popup_menu(s->window) : GTK_WIDGET(s->window);
+    /* A popover draws on its own surface, whose frame clock may not be the window's. */
+    clock = gtk_widget_get_frame_clock(s->target);
+    if (clock == NULL) {
+        fail(s, page->menu ? "the main menu didn't open" : "the window isn't shown");
+        return;
+    }
+    if (clock != s->clock) {
+        g_clear_object(&s->clock);
         s->clock = g_object_ref(clock);
     }
     s->shown_in_frame = gdk_frame_clock_get_frame_counter(s->clock);
     s->paint_handler = g_signal_connect(s->clock, "after-paint", G_CALLBACK(on_after_paint), s);
-    gtk_widget_queue_draw(GTK_WIDGET(s->window));
+    gtk_widget_queue_draw(s->target);
 }
 
 static void add_page(Screenshots *s, const char *name, const char *peer_id, const char *search)
@@ -172,6 +178,13 @@ static void add_page(Screenshots *s, const char *name, const char *peer_id, cons
     s->pages[s->n_pages].name = name;
     s->pages[s->n_pages].peer_id = g_strdup(peer_id);
     s->pages[s->n_pages].search = g_strdup(search);
+    s->n_pages++;
+}
+
+static void add_menu_page(Screenshots *s, const char *name)
+{
+    s->pages[s->n_pages].name = name;
+    s->pages[s->n_pages].menu = TRUE;
     s->n_pages++;
 }
 
@@ -190,7 +203,7 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  * The pages tailscaled's state lets the window show: the login page; or this
  * device, the exit node in use or else the first one listed, and the first
  * device listed online or else offline, then the search for that device's
- * name.
+ * name, and the main menu open over it.
  */
 static void plan_pages(Screenshots *s, const ts_status *status)
 {
@@ -222,6 +235,7 @@ static void plan_pages(Screenshots *s, const ts_status *status)
         add_page(s, "peer", peer->id, NULL);
         add_page(s, "search", NULL, peer->name);
     }
+    add_menu_page(s, "menu");
     g_free(rows);
 }
 

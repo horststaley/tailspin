@@ -9,6 +9,7 @@
 #include "core/json.h"
 #include "core/localapi.h"
 #include "core/prefs.h"
+#include "core/profiles.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/strbuf.h"
@@ -975,6 +976,91 @@ static void test_logged_in(void)
     CHECK(!ts_can_log_out(TS_BACKEND_NEEDS_LOGIN, &p));
 }
 
+static void check_switch_path(const char *id, const char *want)
+{
+    char *path = ts_profile_switch_path(id);
+
+    CHECK_STR(path, want);
+    free(path);
+}
+
+static void test_profiles(void)
+{
+    size_t len, n;
+    char *json = read_fixture("profiles.json", &len);
+    const char *text;
+    ts_profile *profiles;
+    ts_profile p;
+
+    CHECK(ts_profiles_parse(json, len, &profiles, &n));
+    CHECK(n == 2);
+    if (n == 2) {
+        CHECK_STR(profiles[0].id, "a1b2");
+        CHECK_STR(profiles[0].name, "alex@example.com");
+        CHECK_STR(profiles[0].tailnet, "Example Tailnet");
+        CHECK_STR(profiles[1].id, "c3d4");
+        CHECK_STR(profiles[1].name, "alex_w@work.example");
+        CHECK_STR(profiles[1].tailnet, "work.example"); /* no display name: the domain */
+    }
+    ts_profiles_free(profiles, n);
+    free(json);
+
+    text = "[]";
+    CHECK(ts_profiles_parse(text, strlen(text), &profiles, &n) && profiles == NULL && n == 0);
+    text = "null";
+    CHECK(ts_profiles_parse(text, strlen(text), &profiles, &n) && profiles == NULL && n == 0);
+    /* Elements that aren't objects, and profiles without an ID, are left out. */
+    text = "[1, \"x\", null, {\"Name\": \"no-id@example.com\"}, {\"ID\": \"e5\"}, []]";
+    CHECK(ts_profiles_parse(text, strlen(text), &profiles, &n) && n == 1);
+    if (n == 1) {
+        CHECK_STR(profiles[0].id, "e5");
+        CHECK_STR(profiles[0].name, "");
+        CHECK_STR(profiles[0].tailnet, "");
+    }
+    ts_profiles_free(profiles, n);
+    text = "{\"ID\": \"a1b2\"}";
+    CHECK(!ts_profiles_parse(text, strlen(text), &profiles, &n) && profiles == NULL && n == 0);
+    text = "[{\"ID\": \"a1b2\"";
+    CHECK(!ts_profiles_parse(text, strlen(text), &profiles, &n) && profiles == NULL && n == 0);
+
+    text = "{\"ID\": \"a1b2\", \"Name\": \"alex@example.com\", \"NetworkProfile\": "
+           "{\"DomainName\": \"example.com\", \"DisplayName\": \"Example Tailnet\"}}";
+    CHECK(ts_profile_parse(text, strlen(text), &p));
+    CHECK_STR(p.id, "a1b2");
+    CHECK_STR(p.name, "alex@example.com");
+    CHECK_STR(p.tailnet, "Example Tailnet");
+    ts_profile_clear(&p);
+    /* The new profile tailscaled keeps until a login finishes, as it encodes it. */
+    text = "{\"ID\": \"\", \"Name\": \"\", \"NetworkProfile\": {\"MagicDNSName\": \"\", "
+           "\"DomainName\": \"\", \"DisplayName\": \"\"}, \"Key\": \"\", \"UserProfile\": "
+           "{\"ID\": 0, \"LoginName\": \"\", \"DisplayName\": \"\", \"ProfilePicURL\": \"\"}, "
+           "\"NodeID\": \"\", \"LocalUserID\": \"\", \"ControlURL\": \"\"}";
+    CHECK(ts_profile_parse(text, strlen(text), &p));
+    CHECK_STR(p.id, "");
+    CHECK_STR(p.tailnet, "");
+    ts_profile_clear(&p);
+    text = "null";
+    CHECK(ts_profile_parse(text, strlen(text), &p));
+    CHECK_STR(p.id, "");
+    ts_profile_clear(&p);
+    text = "{\"ID\": 7, \"NetworkProfile\": null}"; /* fields of other types read as missing */
+    CHECK(ts_profile_parse(text, strlen(text), &p));
+    CHECK_STR(p.id, "");
+    CHECK_STR(p.tailnet, "");
+    ts_profile_clear(&p);
+    text = "[]";
+    CHECK(!ts_profile_parse(text, strlen(text), &p) && p.id == NULL);
+    text = "{\"ID\": ";
+    CHECK(!ts_profile_parse(text, strlen(text), &p) && p.id == NULL);
+
+    check_switch_path("a1b2", "/localapi/v0/profiles/a1b2");
+    check_switch_path("A-z_9", "/localapi/v0/profiles/A%2Dz%5F9");
+    check_switch_path("a/b c", "/localapi/v0/profiles/a%2Fb%20c");
+    check_switch_path("..", "/localapi/v0/profiles/%2E%2E");
+    check_switch_path("caf\xc3\xa9", "/localapi/v0/profiles/caf%C3%A9");
+    check_switch_path("", "/localapi/v0/profiles/");
+}
+
 static void check_valid_json(const char *s)
 {
     size_t n;
@@ -1209,6 +1295,7 @@ int main(int argc, char **argv)
     test_prefs();
     test_admin_console();
     test_logged_in();
+    test_profiles();
     test_sidebar();
     return check_report("unit");
 }

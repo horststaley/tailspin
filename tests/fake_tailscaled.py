@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 LOCALAPI_HOST = "local-tailscaled.sock"
 AUTH_URL = "https://login.example.invalid/a/0123456789abcdef"
@@ -35,6 +35,10 @@ BACKEND_STATES = {
 
 class Refused(Exception):
     """An edit tailscaled turns down."""
+
+
+class ProfileNotFound(Exception):
+    """A profile ID tailscaled doesn't know."""
 
 
 def zero_like(value):
@@ -60,6 +64,44 @@ def new_profile_prefs(prefs):
         }
     )
     return fresh
+
+
+def login_profile(pid, name, user_id, display_name, magic_dns, domain, tailnet, node_id, created):
+    """A profile tailscaled saved, as it encodes an ipn.LoginProfile."""
+    return {
+        "ID": pid,
+        "Name": name,
+        "NetworkProfile": {"MagicDNSName": magic_dns, "DomainName": domain, "DisplayName": tailnet},
+        "Key": "profile-" + pid,
+        "UserProfile": {"ID": user_id, "LoginName": name, "DisplayName": display_name, "ProfilePicURL": ""},
+        "NodeID": node_id,
+        "LocalUserID": "",
+        "ControlURL": "https://controlplane.tailscale.com",
+        "Created": created,
+    }
+
+
+# This device's two accounts: the fixtures' and another, oldest first, as tailscaled lists them.
+MAIN_PROFILE = login_profile(
+    "a1b2", "alex@example.com", 1001, "Alex Example", "example-tailnet.ts.net",
+    "example-tailnet.ts.net", "", "nSelf1CNTRL", "2025-01-01T00:00:00Z",
+)
+WORK_PROFILE = login_profile(
+    "c3d4", "alex@work.example", 2001, "Alex Work", "work-tailnet.ts.net", "work.example",
+    "Work", "nWork1CNTRL", "2025-06-01T00:00:00Z",
+)
+
+# The new profile tailscaled keeps, unsaved, until a login on it finishes.
+NEW_PROFILE = {
+    "ID": "",
+    "Name": "",
+    "NetworkProfile": {"MagicDNSName": "", "DomainName": "", "DisplayName": ""},
+    "Key": "",
+    "UserProfile": {"ID": 0, "LoginName": "", "DisplayName": "", "ProfilePicURL": ""},
+    "NodeID": "",
+    "LocalUserID": "",
+    "ControlURL": "",
+}
 
 
 def synthetic_peer(i):
@@ -98,7 +140,10 @@ class Daemon:
         if state not in BACKEND_STATES:
             raise ValueError("unknown state %r" % state)
         self.state = state
+        # The client isn't root, nor the operator the current profile's prefs name.
         self.deny_writes = bool(options.get("deny_writes", False))
+        # The client is root, which may write whatever the prefs say.
+        self.root = bool(options.get("root", False))
         self.chunked = bool(options.get("chunked", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
@@ -120,8 +165,72 @@ class Daemon:
             self.status["Self"]["TailscaleIPs"] = None
             self.status["Peer"] = None
             self.status["User"] = None
+            self.profiles = []
+            self.profile = copy.deepcopy(NEW_PROFILE)
+        else:
+            self.profiles = [copy.deepcopy(MAIN_PROFILE), copy.deepcopy(WORK_PROFILE)]
+            self.profile = self.profiles[0]
+        # What tailscaled keeps for each saved profile but the current one.
+        self.saved = {WORK_PROFILE["ID"]: self.saved_work_profile()} if self.profiles else {}
         self.status["BackendState"] = BACKEND_STATES[state]
         self.sync()
+
+    def denied(self):
+        """Whether tailscaled refuses the client a write."""
+        return self.deny_writes and not self.root
+
+    def saved_work_profile(self):
+        """The second account as tailscaled saved it: logged in, not wanting to run."""
+        status = copy.deepcopy(self.base_status)
+        prefs = copy.deepcopy(self.base_prefs)
+        prefs["WantRunning"] = False
+        prefs["ExitNodeID"] = ""
+        prefs["AdvertiseRoutes"] = []
+        prefs["Config"]["NodeID"] = WORK_PROFILE["NodeID"]
+        prefs["Config"]["UserProfile"] = dict(WORK_PROFILE["UserProfile"])
+        status["BackendState"] = BACKEND_STATES["stopped"]
+        status["CurrentTailnet"] = {"Name": "work.example", "MagicDNSSuffix": "work-tailnet.ts.net", "MagicDNSEnabled": True}
+        status["MagicDNSSuffix"] = "work-tailnet.ts.net"
+        status["Self"]["ID"] = WORK_PROFILE["NodeID"]
+        status["Self"]["DNSName"] = "workstation.work-tailnet.ts.net."
+        status["Self"]["UserID"] = WORK_PROFILE["UserProfile"]["ID"]
+        status["Self"]["TailscaleIPs"] = ["100.70.1.2", "fd7a:115c:a1e0::7001:102"]
+        status["Peer"] = {}
+        status["User"] = {str(WORK_PROFILE["UserProfile"]["ID"]): dict(WORK_PROFILE["UserProfile"])}
+        return {"state": "stopped", "status": status, "prefs": prefs, "deny_writes": False}
+
+    def capture(self):
+        """The current profile's state, to save as tailscaled switches away from it."""
+        return {"state": self.state, "status": self.status, "prefs": self.prefs, "deny_writes": self.deny_writes}
+
+    def switch_profile(self, pid):
+        """Switches to a saved profile, as tailscaled does: with its own prefs, the
+        operator among them, and a new control client, which holds its login."""
+        if pid == self.profile["ID"]:
+            return
+        target = next((p for p in self.profiles if p["ID"] == pid), None)
+        if target is None:
+            raise ProfileNotFound(pid)
+        if self.profile["ID"]:
+            self.saved[self.profile["ID"]] = self.capture()
+        loaded = self.saved.pop(pid)
+        self.state = loaded["state"]
+        self.status = loaded["status"]
+        self.prefs = loaded["prefs"]
+        self.deny_writes = loaded["deny_writes"]
+        self.profile = target
+        self.control_client_keyless = False
+        self.sync()
+
+    def new_profile(self):
+        """Switches to a new profile, as tailscaled does for a login to another
+        account: unsaved, with the default prefs, without an operator."""
+        if self.profile["ID"]:
+            self.saved[self.profile["ID"]] = self.capture()
+        profiles, saved, requests = self.profiles, self.saved, self.requests
+        self.reset({"state": "needs-login", "deny_writes": True, "root": self.root, "chunked": self.chunked})
+        self.prefs = new_profile_prefs(self.base_prefs)
+        self.profiles, self.saved, self.requests = profiles, saved, requests
 
     def sync(self):
         """Makes the status follow the prefs, as tailscaled does."""
@@ -151,17 +260,19 @@ class Daemon:
         self.sync()
 
     def complete_login(self):
-        self.reset({"state": "running", "deny_writes": self.deny_writes, "chunked": self.chunked})
+        self.reset({"state": "running", "deny_writes": self.deny_writes, "root": self.root, "chunked": self.chunked})
 
     def log_out(self):
-        """Logs out as tailscaled does: it deletes the profile and switches to an
-        empty one, so every pref, the operator too, goes back to its default.
-        The client, as the operator, then may no longer write. The request log
-        stays."""
-        requests = self.requests
-        self.reset({"state": "needs-login", "deny_writes": True, "chunked": self.chunked})
-        self.requests = requests
+        """Logs out as tailscaled does: it deletes the profile and switches to a
+        new one, not to another account, so every pref, the operator too, goes
+        back to its default. The client, as the operator, then may no longer
+        write. The other profiles and the request log stay."""
+        gone = self.profile["ID"]
+        profiles = [p for p in self.profiles if p["ID"] != gone]
+        saved, requests = self.saved, self.requests
+        self.reset({"state": "needs-login", "deny_writes": True, "root": self.root, "chunked": self.chunked})
         self.prefs = new_profile_prefs(self.base_prefs)
+        self.profiles, self.saved, self.requests = profiles, saved, requests
 
     def log_out_halfway(self):
         """What tailscaled is left with when a logout fails after it began:
@@ -263,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, d.prefs)
         elif method == "PATCH" and path == "/localapi/v0/prefs":
-            if d.deny_writes:
+            if d.denied():
                 self.send_text(403, "prefs write access denied\n")
                 return
             try:
@@ -281,14 +392,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, d.prefs)
         elif method == "POST" and path == "/localapi/v0/login-interactive":
-            if d.deny_writes:
+            if d.denied():
                 self.send_text(403, "login access denied\n")
                 return
             if d.state == "needs-login":
                 d.status["AuthURL"] = AUTH_URL
             self.send_no_content()
         elif method == "POST" and path == "/localapi/v0/logout":
-            if d.deny_writes:
+            if d.denied():
                 self.send_text(403, "logout access denied\n")
                 return
             if not d.prefs.get("Config"):  # no login: nothing to do
@@ -304,6 +415,36 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(500, "the control server didn't answer\n")
                 return
             d.log_out()
+            self.send_no_content()
+        elif path.startswith("/localapi/v0/profiles/"):
+            self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
+        else:
+            self.send_text(404, "not found\n")
+
+    def profiles_api(self, method, suffix):
+        """The accounts, as tailscaled serves them: only to root and its operator."""
+        d = self.daemon
+        if d.denied():
+            self.send_text(403, "profiles access denied\n")
+        elif suffix == "":
+            if method == "GET":
+                self.send_json(200, d.profiles)
+            elif method == "PUT":
+                d.new_profile()
+                self.send_empty(201)
+            else:
+                self.send_text(405, "use GET or PUT\n")
+        elif unquote(suffix) == "current":
+            if method == "GET":
+                self.send_json(200, d.profile)
+            else:
+                self.send_text(405, "use GET\n")
+        elif method == "POST":
+            try:
+                d.switch_profile(unquote(suffix))
+            except ProfileNotFound:
+                self.send_text(500, "profile not found\n")
+                return
             self.send_no_content()
         else:
             self.send_text(404, "not found\n")
@@ -363,6 +504,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_no_content(self):
         self.send_response(204)
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    def send_empty(self, code):
+        self.send_response(code)
+        self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
         self.end_headers()
 

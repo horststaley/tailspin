@@ -1,0 +1,42 @@
+[
+ {
+  "ID": "a1b2",
+  "Name": "alex@example.com",
+  "NetworkProfile": {
+   "MagicDNSName": "example-tailnet.ts.net",
+   "DomainName": "example.com",
+   "DisplayName": "Example Tailnet"
+  },
+  "Key": "profile-a1b2",
+  "UserProfile": {
+   "ID": 1001,
+   "LoginName": "alex@example.com",
+   "DisplayName": "Alex Example",
+   "ProfilePicURL": ""
+  },
+  "NodeID": "nSelf1CNTRL",
+  "LocalUserID": "",
+  "ControlURL": "https://controlplane.tailscale.com",
+  "Created": "2025-01-01T00:00:00Z"
+ },
+ {
+  "ID": "c3d4",
+  "Name": "alex_w@work.example",
+  "NetworkProfile": {
+   "MagicDNSName": "work-tailnet.ts.net",
+   "DomainName": "work.example",
+   "DisplayName": ""
+  },
+  "Key": "profile-c3d4",
+  "UserProfile": {
+   "ID": 2001,
+   "LoginName": "alex_w@work.example",
+   "DisplayName": "Alex W",
+   "ProfilePicURL": ""
+  },
+  "NodeID": "nWork1CNTRL",
+  "LocalUserID": "",
+  "ControlURL": "https://controlplane.tailscale.com",
+  "Created": "2025-06-01T00:00:00Z"
+ }
+]

@@ -4,9 +4,9 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: connected, exit nodes, a peer and a search; logged out; needs login.
-It fails if Tailspin fails, logs a GLib warning or critical, leaves out a
-page, or asks tailscaled for anything but reads.
+shows: connected, exit nodes, a peer, a search and the main menu; logged out;
+needs login. It fails if Tailspin fails, logs a GLib warning or critical,
+leaves out a page, or asks tailscaled for anything but reads.
 """
 
 import hashlib
@@ -28,7 +28,7 @@ LOGGED_OUT = [
 
 # The requests that put the fake in a state, and the pages Tailspin then saves.
 STATES = [
-    ([("POST", "/fake/scenario", "{}")], ["connected", "exit-nodes", "peer", "search"]),
+    ([("POST", "/fake/scenario", "{}")], ["connected", "exit-nodes", "peer", "search", "menu"]),
     (LOGGED_OUT, ["logged-out"]),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], ["needs-login"]),

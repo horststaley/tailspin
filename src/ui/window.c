@@ -18,6 +18,9 @@
  * short can't be tried again until tailscaled restarts, so this is long;
  * tailscale's own command waits as long as it takes. */
 #define LOGOUT_TIMEOUT_MS (2 * 60 * 1000)
+/* The main menu's sections, in order: the view, the accounts while tailscaled
+ * shows them, then this device's tailnet and the application. */
+#define ACCOUNTS_SECTION 1
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -33,13 +36,18 @@ struct _TsWindow {
     gboolean updating;
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
+    gboolean switch_pending; /* until a fetch after an account switch's answer shows its result */
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
     AdwDialog *permission_dialog;
 
     AdwToastOverlay *toasts;
+    GMenu *menu;          /* the main menu, which both menu buttons show */
+    GMenu *accounts;      /* its accounts section, in it while tailscaled shows the accounts */
+    char *accounts_shown; /* what that section lists, or NULL while it's out of the menu */
     GtkStack *stack;
+    GtkWidget *message_menu_button;
     GtkWidget *message_switch;
     AdwStatusPage *message;
     GtkWidget *spinner;
@@ -48,6 +56,7 @@ struct _TsWindow {
     GtkWidget *auth_url; /* the login page's address, for copying into a browser */
 
     AdwNavigationSplitView *split;
+    GtkWidget *peers_menu_button;
     GtkWidget *peers_switch;
     AdwWindowTitle *sidebar_title;
     GtkSearchBar *search_bar;
@@ -735,12 +744,79 @@ static void schedule_poll(TsWindow *self, guint seconds);
 static void update_actions(TsWindow *self)
 {
     const TsSnapshot *snapshot = self->snapshot;
+    gboolean changing = self->logout_pending || self->switch_pending;
 
     set_action_enabled(self, "logout",
-                       snapshot != NULL && !self->logout_pending &&
+                       snapshot != NULL && !changing &&
                            ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs));
+    set_action_enabled(self, "account", snapshot != NULL && snapshot->have_profiles && !changing);
     set_action_enabled(self, "admin-console",
                        snapshot != NULL && ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
+}
+
+/* A profile's label in the menu: its account and tailnet, with underscores
+ * doubled, as a menu takes one for a mnemonic. */
+static char *account_label(const ts_profile *profile)
+{
+    const char *name = profile->name[0] != '\0' ? profile->name : profile->id;
+    char *label = profile->tailnet[0] != '\0' && strcmp(profile->tailnet, name) != 0
+                      ? g_strdup_printf("%s (%s)", name, profile->tailnet)
+                      : g_strdup(name);
+    char **parts = g_strsplit(label, "_", -1);
+    char *escaped = g_strjoinv("__", parts);
+
+    g_strfreev(parts);
+    g_free(label);
+    return escaped;
+}
+
+/*
+ * Lists the accounts in the main menu, the current one checked, while
+ * tailscaled shows them, which it does only to root and its operator. The
+ * section is rebuilt only when what it lists changes, as an open menu redraws
+ * its items then.
+ */
+static void update_accounts(TsWindow *self)
+{
+    const TsSnapshot *snapshot = self->snapshot;
+    GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), "account");
+    GString *shown;
+
+    if (snapshot == NULL || !snapshot->have_profiles) {
+        if (self->accounts_shown != NULL) {
+            g_menu_remove(self->menu, ACCOUNTS_SECTION);
+            g_clear_pointer(&self->accounts_shown, g_free);
+        }
+        return;
+    }
+    g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(snapshot->profile.id));
+    shown = g_string_new(NULL);
+    for (size_t i = 0; i < snapshot->n_profiles; i++) {
+        const ts_profile *p = &snapshot->profiles[i];
+        /* Each string after its length, so no two lists read the same. */
+        g_string_append_printf(shown, "%zu:%s%zu:%s%zu:%s", strlen(p->id), p->id, strlen(p->name),
+                               p->name, strlen(p->tailnet), p->tailnet);
+    }
+    if (self->accounts_shown != NULL && strcmp(shown->str, self->accounts_shown) == 0) {
+        g_string_free(shown, TRUE);
+        return;
+    }
+    g_menu_remove_all(self->accounts);
+    for (size_t i = 0; i < snapshot->n_profiles; i++) {
+        char *label = account_label(&snapshot->profiles[i]);
+        GMenuItem *item = g_menu_item_new(label, NULL);
+
+        g_menu_item_set_action_and_target_value(item, "win.account",
+                                                g_variant_new_string(snapshot->profiles[i].id));
+        g_menu_append_item(self->accounts, item);
+        g_object_unref(item);
+        g_free(label);
+    }
+    g_menu_append(self->accounts, "_Add an Account…", "win.add-account");
+    if (self->accounts_shown == NULL)
+        g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts", G_MENU_MODEL(self->accounts));
+    g_free(self->accounts_shown);
+    self->accounts_shown = g_string_free(shown, FALSE);
 }
 
 /* Shows what a fetch found; takes the snapshot. */
@@ -750,13 +826,15 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     /* Fetches are only shown once every change is answered, so this one shows
-     * what a logout did. */
+     * what a logout or an account switch did. */
     self->logout_pending = FALSE;
+    self->switch_pending = FALSE;
     if (!snapshot->ok) {
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
         set_switches(self, FALSE, FALSE);
         update_actions(self);
+        update_accounts(self);
         ts_snapshot_free(snapshot);
         return;
     }
@@ -764,6 +842,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     status = &snapshot->status;
     set_switches(self, snapshot->prefs.want_running, TRUE);
     update_actions(self);
+    update_accounts(self);
     check_login(self);
 
     switch (status->backend_state) {
@@ -898,7 +977,7 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     TsWindow *self = data;
 
     (void)dialog;
-    if (strcmp(response, "logout") != 0 || self->logout_pending)
+    if (strcmp(response, "logout") != 0 || self->logout_pending || self->switch_pending)
         return;
     /* Another client may have begun a logout while the dialog was open. */
     if (self->snapshot == NULL ||
@@ -907,6 +986,8 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
         return;
     }
     self->logout_pending = TRUE;
+    /* A login asked for before can't finish once tailscaled has logged out. */
+    self->login_pending = FALSE;
     update_actions(self);
     /* Fetches are dropped until the answer, which a fetch then shows. */
     show_message(self, "system-log-out-symbolic", "Logging Out",
@@ -921,27 +1002,41 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }
 
+/* Whether tailscaled showed a saved profile other than the current one. */
+static gboolean has_other_accounts(const TsSnapshot *snapshot)
+{
+    for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
+        if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /*
  * What logging out does. tailscaled deletes this device's profile as it logs
  * out, so every setting goes back to its default, the operator and the
- * control server too.
+ * control server too, and switches to a new profile, not to another account.
  */
-static char *logout_body(const ts_prefs *prefs)
+static char *logout_body(const TsSnapshot *snapshot)
 {
+    const ts_prefs *prefs = &snapshot->prefs;
+    gboolean others = has_other_accounts(snapshot);
     GString *body = g_string_new("This device will leave your tailnet, and Tailscale will reset "
                                  "its settings on this device.");
 
     if (strcmp(prefs->operator_user, g_get_user_name()) == 0)
         g_string_append_printf(body,
                                " That makes you no longer Tailscale's operator, so before logging "
-                               "in again from Tailspin, run sudo tailscale set --operator=%s "
+                               "in again%s from Tailspin, run sudo tailscale set --operator=%s "
                                "again.",
-                               prefs->operator_user);
+                               others ? " or switching accounts" : "", prefs->operator_user);
     if (ts_prefs_admin_console_url(prefs) == NULL)
         g_string_append_printf(body,
                                " Logging in again from Tailspin will use Tailscale's control "
                                "server, not %s.",
                                prefs->control_url);
+    if (others)
+        g_string_append(body, " Your other accounts stay on this device.");
     return g_string_free(body, FALSE);
 }
 
@@ -956,7 +1051,7 @@ static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointe
     if (self->snapshot == NULL)
         return;
     dialog = adw_alert_dialog_new("Log Out?", NULL);
-    body = logout_body(&self->snapshot->prefs);
+    body = logout_body(self->snapshot);
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
     g_free(body);
     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "logout",
@@ -969,30 +1064,95 @@ static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointe
     adw_dialog_present(dialog, GTK_WIDGET(self));
 }
 
-static GtkWidget *menu_button(void)
+/* Whether tailscaled showed a saved profile with this ID. */
+static gboolean has_account(const TsSnapshot *snapshot, const char *id)
 {
-    GMenu *menu = g_menu_new();
-    GMenu *view = g_menu_new();
-    GMenu *account = g_menu_new();
-    GMenu *app = g_menu_new();
-    GtkWidget *button = gtk_menu_button_new();
+    for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
+        if (strcmp(snapshot->profiles[i].id, id) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
 
+/* Switches to the account picked in the menu; the next fetch checks it. */
+static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer data)
+{
+    TsWindow *self = data;
+    const char *id = g_variant_get_string(value, NULL);
+    char *path;
+
+    (void)action;
+    if (self->snapshot == NULL || self->logout_pending || self->switch_pending ||
+        strcmp(id, self->snapshot->profile.id) == 0 || !has_account(self->snapshot, id))
+        return;
+    path = ts_profile_switch_path(id);
+    if (path == NULL) {
+        ts_window_toast(self, "Out of memory.");
+        return;
+    }
+    self->switch_pending = TRUE;
+    /* A login asked for before can't finish under another account. */
+    self->login_pending = FALSE;
+    update_actions(self);
+    send_change(self, "POST", path, NULL, TS_LOCALAPI_TIMEOUT_MS, on_change_sent,
+                g_strdup("Couldn't switch accounts"));
+    g_free(path);
+}
+
+/*
+ * tailscaled starts a new account with the default settings, which name no
+ * operator, so only root may log in to it, and Tailspin can't add one. The
+ * tailscale command, run as root, can, and make the user its operator.
+ */
+static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+    AdwDialog *dialog = adw_alert_dialog_new("Add an Account", NULL);
+    char *command = g_strdup_printf("sudo tailscale login --operator=%s", g_get_user_name());
+
+    (void)action;
+    (void)parameter;
+    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog),
+                              "Tailscale starts a new account with the default settings, which "
+                              "name no operator, so Tailspin can't log in to one. To add an "
+                              "account and stay its operator, log in to it with this command in a "
+                              "terminal; this device then switches to it:");
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), command_label(command));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
+    adw_dialog_present(dialog, GTK_WIDGET(self));
+    g_free(command);
+}
+
+/* Builds the main menu, without its accounts section: see update_accounts. */
+static void build_menu(TsWindow *self)
+{
+    GMenu *view = g_menu_new();
+    GMenu *tailnet = g_menu_new();
+    GMenu *app = g_menu_new();
+
+    self->menu = g_menu_new();
+    self->accounts = g_menu_new();
     g_menu_append(view, "Show _Offline Devices", "win.show-offline");
-    g_menu_append(account, "Open the _Admin Console", "win.admin-console");
-    g_menu_append(account, "_Log Out…", "win.logout");
+    g_menu_append(tailnet, "Open the _Admin Console", "win.admin-console");
+    g_menu_append(tailnet, "_Log Out…", "win.logout");
     g_menu_append(app, "_Refresh", "win.refresh");
     g_menu_append(app, "_Quit", "app.quit");
-    g_menu_append_section(menu, NULL, G_MENU_MODEL(view));
-    g_menu_append_section(menu, NULL, G_MENU_MODEL(account));
-    g_menu_append_section(menu, NULL, G_MENU_MODEL(app));
+    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(view));
+    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(tailnet));
+    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(app));
+    g_object_unref(app);
+    g_object_unref(tailnet);
+    g_object_unref(view);
+}
+
+static GtkWidget *menu_button(TsWindow *self)
+{
+    GtkWidget *button = gtk_menu_button_new();
+
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
-    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), G_MENU_MODEL(menu));
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), G_MENU_MODEL(self->menu));
     gtk_menu_button_set_primary(GTK_MENU_BUTTON(button), TRUE);
     gtk_widget_set_tooltip_text(button, "Main Menu");
-    g_object_unref(app);
-    g_object_unref(account);
-    g_object_unref(view);
-    g_object_unref(menu);
     return button;
 }
 
@@ -1016,7 +1176,8 @@ static GtkWidget *build_message_view(TsWindow *self)
 
     self->message_switch = connect_switch(self);
     adw_header_bar_pack_start(ADW_HEADER_BAR(header), self->message_switch);
-    adw_header_bar_pack_end(ADW_HEADER_BAR(header), menu_button());
+    self->message_menu_button = menu_button(self);
+    adw_header_bar_pack_end(ADW_HEADER_BAR(header), self->message_menu_button);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), header);
 
     self->spinner = gtk_spinner_new();
@@ -1065,6 +1226,16 @@ void ts_window_search(TsWindow *self, const char *text)
     gtk_search_bar_set_search_mode(self->search_bar, TRUE);
     gtk_editable_set_text(GTK_EDITABLE(self->search_entry), text);
     on_search_changed(GTK_SEARCH_ENTRY(self->search_entry), self); /* now, not after a pause */
+}
+
+GtkWidget *ts_window_popup_menu(TsWindow *self)
+{
+    gboolean peers = g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") == 0;
+    GtkMenuButton *button = GTK_MENU_BUTTON(peers ? self->peers_menu_button
+                                                  : self->message_menu_button);
+
+    gtk_menu_button_popup(button);
+    return GTK_WIDGET(gtk_menu_button_get_popover(button));
 }
 
 /* Enter in the search entry shows the first device found. */
@@ -1127,7 +1298,8 @@ static GtkWidget *build_peers_view(TsWindow *self)
     self->sidebar_title = ADW_WINDOW_TITLE(adw_window_title_new("Tailspin", ""));
     adw_header_bar_pack_start(ADW_HEADER_BAR(sidebar_header), self->peers_switch);
     adw_header_bar_set_title_widget(ADW_HEADER_BAR(sidebar_header), GTK_WIDGET(self->sidebar_title));
-    adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), menu_button());
+    self->peers_menu_button = menu_button(self);
+    adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), self->peers_menu_button);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), sidebar_header);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), build_search(self));
     adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), search_button(self));
@@ -1189,6 +1361,9 @@ static void ts_window_finalize(GObject *object)
     g_free(self->selected_id);
     g_free(self->login_url);
     g_free(self->query);
+    g_free(self->accounts_shown);
+    g_clear_object(&self->accounts);
+    g_clear_object(&self->menu);
     g_clear_pointer(&self->rows, g_hash_table_unref);
     G_OBJECT_CLASS(ts_window_parent_class)->finalize(object);
 }
@@ -1211,6 +1386,9 @@ static void ts_window_init(TsWindow *self)
         {"show-offline", NULL, NULL, "true", on_show_offline_changed, {0}},
         {"admin-console", on_admin_console_action, NULL, NULL, NULL, {0}},
         {"logout", on_logout_action, NULL, NULL, NULL, {0}},
+        /* Its state is the current profile's ID; a menu item's target picks another. */
+        {"account", NULL, "s", "''", on_account_changed, {0}},
+        {"add-account", on_add_account_action, NULL, NULL, NULL, {0}},
     };
     AdwBreakpoint *breakpoint;
     GValue collapsed = G_VALUE_INIT;
@@ -1224,6 +1402,7 @@ static void ts_window_init(TsWindow *self)
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);
     g_action_map_add_action_entries(G_ACTION_MAP(self), actions, G_N_ELEMENTS(actions), self);
+    build_menu(self);
 
     self->stack = GTK_STACK(gtk_stack_new());
     gtk_stack_set_transition_type(self->stack, GTK_STACK_TRANSITION_TYPE_CROSSFADE);

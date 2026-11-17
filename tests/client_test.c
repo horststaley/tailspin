@@ -90,6 +90,21 @@ static void test_fetch(const fake_daemon *fake)
     CHECK(s->status.backend_state == TS_BACKEND_RUNNING && s->status.n_peers == 6);
     CHECK(s->prefs.want_running);
     CHECK_STR(s->prefs.exit_node_id, "nExit3CNTRL");
+    CHECK(s->have_profiles && s->n_profiles == 2);
+    CHECK_STR(s->profile.id, "a1b2");
+    if (s->n_profiles == 2)
+        CHECK_STR(s->profiles[1].name, "alex@work.example");
+    ts_snapshot_free(s);
+
+    /* tailscaled shows the accounts to root and its operator alone; the rest
+     * of what it shows still makes a snapshot. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"deny_writes\":true}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->ok);
+    if (s == NULL)
+        return;
+    CHECK(s->status.backend_state == TS_BACKEND_RUNNING);
+    CHECK(!s->have_profiles && s->n_profiles == 0 && s->profiles == NULL && s->profile.id == NULL);
     ts_snapshot_free(s);
 }
 
