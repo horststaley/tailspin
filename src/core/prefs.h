@@ -15,6 +15,7 @@ typedef struct {
     char *exit_node_id; /* stable ID of the chosen exit node, or "" */
     char *exit_node_ip;
     char *operator_user;
+    char *control_url; /* the control server, "" for tailscaled's default */
     char **advertise_routes;
     size_t n_advertise_routes;
 } ts_prefs;
@@ -22,6 +23,13 @@ typedef struct {
 /* Parses a prefs response. On failure returns false and leaves *out empty. */
 bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out);
 void ts_prefs_clear(ts_prefs *prefs);
+
+/*
+ * The web address of the admin console for the node's control server, when
+ * that is Tailscale's own; NULL for other control servers, such as Headscale,
+ * which have no such console.
+ */
+const char *ts_prefs_admin_console_url(const ts_prefs *prefs);
 
 /* Whether a route is one of the two default routes that make a node an exit node. */
 bool ts_route_is_exit(const char *route);

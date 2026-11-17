@@ -16,7 +16,8 @@ struct _TsPeerPage {
     TsWindow *window;
     GtkWidget *scroller;
     GtkWidget *title;
-    GtkWidget *subtitle;
+    GtkWidget *dns_box;
+    GtkWidget *dns_name;
     RowList addresses;
 
     AdwPreferencesGroup *settings;
@@ -139,27 +140,45 @@ static GtkWidget *switch_row(TsPeerPage *page, AdwPreferencesGroup *group, const
     return row;
 }
 
-static void on_copy_clicked(GtkButton *button, gpointer data)
+static void copy_text(TsPeerPage *page, GtkWidget *widget, const char *text)
 {
-    TsPeerPage *page = data;
-    const char *text = g_object_get_data(G_OBJECT(button), "text");
     char *message = g_strdup_printf("Copied %s", text);
 
-    gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(button)), text);
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(widget), text);
     ts_window_toast(page->window, message);
     g_free(message);
 }
 
-static GtkWidget *address_row(TsPeerPage *page, const char *address)
+static void on_copy_clicked(GtkButton *button, gpointer data)
 {
-    GtkWidget *row = text_row(address, TRUE);
+    copy_text(data, GTK_WIDGET(button), g_object_get_data(G_OBJECT(button), "text"));
+}
+
+static void on_copy_dns_name_clicked(GtkButton *button, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    copy_text(page, GTK_WIDGET(button), gtk_label_get_text(GTK_LABEL(page->dns_name)));
+}
+
+/* A flat button with a copy icon; label says what it copies, for screen readers. */
+static GtkWidget *copy_button(const char *label)
+{
     GtkWidget *copy = gtk_button_new_from_icon_name("edit-copy-symbolic");
-    char *label = g_strdup_printf("Copy %s", address);
 
     gtk_widget_set_valign(copy, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(copy, "flat");
     gtk_widget_set_tooltip_text(copy, "Copy");
     gtk_accessible_update_property(GTK_ACCESSIBLE(copy), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    return copy;
+}
+
+static GtkWidget *address_row(TsPeerPage *page, const char *address)
+{
+    GtkWidget *row = text_row(address, TRUE);
+    char *label = g_strdup_printf("Copy %s", address);
+    GtkWidget *copy = copy_button(label);
+
     g_object_set_data_full(G_OBJECT(copy), "text", g_strdup(address), g_free);
     g_signal_connect(copy, "clicked", G_CALLBACK(on_copy_clicked), page);
     adw_action_row_add_suffix(ADW_ACTION_ROW(row), copy);
@@ -271,6 +290,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     GtkWidget *clamp = adw_clamp_new();
+    GtkWidget *copy_dns_name = copy_button("Copy DNS name");
 
     page->window = window;
     gtk_widget_set_margin_top(box, 24);
@@ -282,13 +302,18 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     gtk_label_set_wrap(GTK_LABEL(page->title), TRUE);
     gtk_label_set_wrap_mode(GTK_LABEL(page->title), PANGO_WRAP_WORD_CHAR);
     gtk_widget_add_css_class(page->title, "title-1");
-    page->subtitle = gtk_label_new(NULL);
-    gtk_label_set_selectable(GTK_LABEL(page->subtitle), TRUE);
-    gtk_label_set_wrap(GTK_LABEL(page->subtitle), TRUE);
-    gtk_label_set_wrap_mode(GTK_LABEL(page->subtitle), PANGO_WRAP_WORD_CHAR);
-    gtk_widget_add_css_class(page->subtitle, "dim-label");
+    page->dns_name = gtk_label_new(NULL);
+    gtk_label_set_selectable(GTK_LABEL(page->dns_name), TRUE);
+    gtk_label_set_wrap(GTK_LABEL(page->dns_name), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(page->dns_name), PANGO_WRAP_WORD_CHAR);
+    gtk_widget_add_css_class(page->dns_name, "dim-label");
+    g_signal_connect(copy_dns_name, "clicked", G_CALLBACK(on_copy_dns_name_clicked), page);
+    page->dns_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_halign(page->dns_box, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(page->dns_box), page->dns_name);
+    gtk_box_append(GTK_BOX(page->dns_box), copy_dns_name);
     gtk_box_append(GTK_BOX(header), page->title);
-    gtk_box_append(GTK_BOX(header), page->subtitle);
+    gtk_box_append(GTK_BOX(header), page->dns_box);
     gtk_box_append(GTK_BOX(box), header);
 
     row_list_init(&page->addresses, add_group(box, "Tailscale Addresses"));
@@ -466,8 +491,8 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
             gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(page->scroller)), 0);
     }
     gtk_label_set_text(GTK_LABEL(page->title), peer->name);
-    gtk_label_set_text(GTK_LABEL(page->subtitle), peer->dns_name);
-    gtk_widget_set_visible(page->subtitle, peer->dns_name[0] != '\0');
+    gtk_label_set_text(GTK_LABEL(page->dns_name), peer->dns_name);
+    gtk_widget_set_visible(page->dns_box, peer->dns_name[0] != '\0');
     update_addresses(page, peer);
 
     gtk_widget_set_visible(GTK_WIDGET(page->settings), is_self);

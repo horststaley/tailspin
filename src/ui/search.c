@@ -1,0 +1,49 @@
+#include "ui/search.h"
+
+#include <string.h>
+
+/* Words are split at ASCII spaces; folding turns most others, such as no-break
+ * and ideographic spaces, into U+0020. */
+#define SPACES " \t\n\r\f\v"
+
+char *ts_search_fold(const char *text)
+{
+    char *valid = g_utf8_make_valid(text, -1);
+    char *folded = g_utf8_casefold(valid, -1);
+    char *normal = g_utf8_normalize(folded, -1, G_NORMALIZE_ALL);
+
+    g_free(folded);
+    g_free(valid);
+    return normal;
+}
+
+char *ts_search_text(const ts_peer *peer)
+{
+    GString *text = g_string_new(NULL);
+    char *folded;
+
+    g_string_append_printf(text, "%s\n%s\n%s", peer->name, peer->host_name, peer->dns_name);
+    for (size_t i = 0; i < peer->n_ips; i++)
+        g_string_append_printf(text, "\n%s", peer->ips[i]);
+    folded = ts_search_fold(text->str);
+    g_string_free(text, TRUE);
+    return folded;
+}
+
+gboolean ts_search_matches(const char *text, const char *query)
+{
+    const char *p = query + strspn(query, SPACES);
+
+    while (*p != '\0') {
+        size_t n = strcspn(p, SPACES);
+        char *word = g_strndup(p, n);
+        gboolean found = strstr(text, word) != NULL;
+
+        g_free(word);
+        if (!found)
+            return FALSE;
+        p += n;
+        p += strspn(p, SPACES);
+    }
+    return TRUE;
+}

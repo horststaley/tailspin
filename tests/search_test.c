@@ -1,0 +1,101 @@
+/* Finding devices by the search entry's text. */
+#include <glib.h>
+#include <string.h>
+
+#include "check.h"
+#include "ui/search.h"
+
+static void check_fold(const char *text, const char *want)
+{
+    char *folded = ts_search_fold(text);
+
+    CHECK_STR(folded, want);
+    g_free(folded);
+}
+
+static void test_fold(void)
+{
+    check_fold("", "");
+    check_fold("Laptop", "laptop");
+    /* é composed, or as e and a combining accent, folds the same */
+    check_fold("Caf\xc3\xa9", "cafe\xcc\x81");
+    check_fold("Cafe\xcc\x81", "cafe\xcc\x81");
+    check_fold("Stra\xc3\x9f" "e", "strasse");
+    /* full-width letters, and a no-break and an ideographic space */
+    check_fold("\xef\xbc\xac\xef\xbc\xa1\xef\xbc\xb0", "lap");
+    check_fold("a\xc2\xa0" "b\xe3\x80\x80" "c", "a b c");
+    check_fold("a\xff" "b", "a\xef\xbf\xbd" "b");
+}
+
+static void test_text(void)
+{
+    char *ips[] = {"100.64.0.1", "fd7a:115c:a1e0::1"};
+    ts_peer peer;
+    char *text;
+
+    memset(&peer, 0, sizeof peer);
+    peer.name = "Laptop";
+    peer.host_name = "Alex\xe2\x80\x99s Laptop";
+    peer.dns_name = "laptop.example.ts.net";
+    peer.ips = ips;
+    peer.n_ips = 2;
+    text = ts_search_text(&peer);
+    CHECK_STR(text, "laptop\nalex\xe2\x80\x99s laptop\nlaptop.example.ts.net\n100.64.0.1\n"
+                    "fd7a:115c:a1e0::1");
+    g_free(text);
+
+    peer.host_name = "";
+    peer.dns_name = "";
+    peer.n_ips = 0;
+    text = ts_search_text(&peer);
+    CHECK_STR(text, "laptop\n\n");
+    g_free(text);
+}
+
+static gboolean matches(const char *text, const char *query)
+{
+    char *folded_text = ts_search_fold(text);
+    char *folded_query = ts_search_fold(query);
+    gboolean found = ts_search_matches(folded_text, folded_query);
+
+    g_free(folded_query);
+    g_free(folded_text);
+    return found;
+}
+
+static void test_matches(void)
+{
+    const char *text = "Laptop\nAlex\xe2\x80\x99s Laptop\nlaptop.example.ts.net\n100.64.0.1";
+
+    CHECK(matches(text, ""));
+    CHECK(matches(text, " \t "));
+    CHECK(matches("", ""));
+    CHECK(!matches("", "a"));
+    CHECK(matches(text, "lap"));
+    CHECK(matches(text, "LAPTOP"));
+    CHECK(matches(text, "  example  "));
+    CHECK(matches(text, "100.64"));
+    /* every word, wherever it is */
+    CHECK(matches(text, "laptop 100.64.0.1"));
+    CHECK(matches(text, "100.64.0.1 laptop"));
+    CHECK(matches(text, "alex laptop"));
+    CHECK(!matches(text, "laptop 100.65"));
+    CHECK(!matches(text, "desktop"));
+    /* a word doesn't run on from one line to the next */
+    CHECK(!matches(text, "net100"));
+    CHECK(matches(text, "ts.net 100"));
+    CHECK(matches(text, "laptop\xc2\xa0" "100.64"));
+    CHECK(matches("Caf\xc3\xa9", "CAFE\xcc\x81"));
+    CHECK(matches("Cafe\xcc\x81", "caf\xc3\xa9"));
+    CHECK(matches("Caf\xc3\xa9", "cafe"));
+    CHECK(matches("Stra\xc3\x9f" "e", "STRASSE"));
+}
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
+    test_fold();
+    test_text();
+    test_matches();
+    return check_report("search");
+}

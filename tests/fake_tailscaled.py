@@ -130,6 +130,13 @@ class Daemon:
     def complete_login(self):
         self.reset({"state": "running", "deny_writes": self.deny_writes, "chunked": self.chunked})
 
+    def log_out(self):
+        """Forgets the login and stops, as tailscaled does; the request log stays."""
+        requests = self.requests
+        self.reset({"state": "needs-login", "deny_writes": self.deny_writes, "chunked": self.chunked})
+        self.requests = requests
+        self.prefs["WantRunning"] = False
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -225,9 +232,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if d.state == "needs-login":
                 d.status["AuthURL"] = AUTH_URL
-            self.send_response(204)
-            self.send_header("Connection", "close")
-            self.end_headers()
+            self.send_no_content()
+        elif method == "POST" and path == "/localapi/v0/logout":
+            if d.deny_writes:
+                self.send_text(403, "logout access denied\n")
+                return
+            d.log_out()
+            self.send_no_content()
         else:
             self.send_text(404, "not found\n")
 
@@ -279,6 +290,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+    def send_no_content(self):
+        self.send_response(204)
+        self.send_header("Connection", "close")
+        self.end_headers()
 
     def send_json(self, code, value, chunked=False):
         # Raw UTF-8, as tailscaled's Go encoder writes it, not \u escapes.

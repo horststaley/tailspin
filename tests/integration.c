@@ -321,6 +321,33 @@ static void test_login(const fake_daemon *fake)
     CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
 }
 
+static void test_logout(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_status s;
+    ts_prefs p;
+    char text[256];
+
+    scenario(fake, "{\"deny_writes\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 403: logout access denied");
+    ts_localapi_response_free(&r);
+    CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+
+    scenario(fake, "{}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204 && r.body_len == 0);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && s.n_peers == 0);
+    ts_status_clear(&s);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(p.logged_out && !p.want_running);
+    ts_prefs_clear(&p);
+}
+
 static int64_t now_ms(void)
 {
     struct timespec ts;
@@ -510,6 +537,7 @@ int main(int argc, char **argv)
     test_exit_node_conflict(&fake);
     test_permission_denied(&fake);
     test_login(&fake);
+    test_logout(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
     fake_stop(&fake);

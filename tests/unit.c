@@ -953,6 +953,7 @@ static void test_prefs(void)
 {
     size_t len;
     char *json = read_fixture("prefs.json", &len);
+    const char *text;
     ts_prefs p;
     char *routes[3];
 
@@ -962,6 +963,8 @@ static void test_prefs(void)
     CHECK_STR(p.exit_node_id, "nExit3CNTRL");
     CHECK_STR(p.exit_node_ip, "");
     CHECK_STR(p.operator_user, "alex");
+    CHECK_STR(p.control_url, "https://controlplane.tailscale.com");
+    CHECK_STR(ts_prefs_admin_console_url(&p), "https://login.tailscale.com/admin/machines");
     CHECK(p.n_advertise_routes == 1);
     if (p.n_advertise_routes == 1)
         CHECK_STR(p.advertise_routes[0], "192.168.50.0/24");
@@ -1022,10 +1025,53 @@ static void test_prefs(void)
     CHECK(ts_prefs_parse("{}", 2, &p));
     CHECK(!p.want_running);
     CHECK_STR(p.exit_node_id, "");
+    CHECK_STR(p.control_url, "");
     CHECK(p.n_advertise_routes == 0);
     ts_prefs_clear(&p);
     CHECK(!ts_prefs_parse("null", 4, &p));
-    CHECK(p.exit_node_id == NULL);
+    CHECK(p.exit_node_id == NULL && p.control_url == NULL);
+    text = "{\"ControlURL\":\"https://hs.example.com\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.control_url, "https://hs.example.com");
+    CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    ts_prefs_clear(&p);
+    text = "{\"ControlURL\":1}"; /* a field of another type reads as missing */
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.control_url, "");
+    ts_prefs_clear(&p);
+}
+
+static void test_admin_console(void)
+{
+    static const char *const tailscale[] = {
+        "",
+        "https://controlplane.tailscale.com",
+        "https://controlplane.tailscale.com/",
+        "https://login.tailscale.com",
+        "https://login.tailscale.com/",
+    };
+    static const char *const others[] = {
+        "https://hs.example.com",
+        "https://controlplane.tailscale.com//",
+        "https://controlplane.tailscale.com.example.com",
+        "https://controlplane.tailscale.co",
+        "http://controlplane.tailscale.com",
+        "https://login.tailscale.com/admin",
+        "HTTPS://LOGIN.TAILSCALE.COM",
+        "/",
+    };
+    ts_prefs p;
+
+    memset(&p, 0, sizeof p);
+    CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    for (size_t i = 0; i < sizeof tailscale / sizeof tailscale[0]; i++) {
+        p.control_url = (char *)tailscale[i];
+        CHECK_STR(ts_prefs_admin_console_url(&p), "https://login.tailscale.com/admin/machines");
+    }
+    for (size_t i = 0; i < sizeof others / sizeof others[0]; i++) {
+        p.control_url = (char *)others[i];
+        CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    }
 }
 
 static void test_sidebar(void)
@@ -1111,6 +1157,7 @@ int main(int argc, char **argv)
     test_route_approval();
     test_status_variants();
     test_prefs();
+    test_admin_console();
     test_sidebar();
     return check_report("unit");
 }
