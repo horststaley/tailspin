@@ -1,8 +1,14 @@
 # Tailspin: an unofficial graphical interface for the Tailscale daemon.
 #
-#   make        builds ./tailspin
-#   make check  builds everything and runs the tests against a fake tailscaled
-#   make clean  removes what the build made
+#   make              builds ./tailspin
+#   make check        builds everything and runs the tests against a fake tailscaled
+#   make check-daemon TAILSCALED=unix:PATH
+#                     runs the tests against a real tailscaled that has never logged in:
+#                     a throwaway one, as CI starts, never this machine's own
+#   make screenshots  saves the window's pages as PNG files in build/screenshots, or in
+#                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
+#                     such as Xvfb's
+#   make clean        removes what the build made
 
 CC ?= cc
 PKG_CONFIG ?= pkg-config
@@ -10,6 +16,7 @@ PYTHON ?= python3
 CFLAGS ?= -O2 -g
 
 BUILD := build
+SCREENSHOTS ?= $(BUILD)/screenshots
 
 WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes
 CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
@@ -29,7 +36,7 @@ APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) $(UI_SRC:src/%.c=$(BUILD)/app/%.
 TEST_CORE_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/test/%.o)
 FAKE := tests/fake_tailscaled.py
 
-.PHONY: all check clean
+.PHONY: all check check-daemon screenshots clean
 
 all: tailspin
 
@@ -53,7 +60,7 @@ $(BUILD)/test/ui/client.o: src/ui/client.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-$(BUILD)/test/tests/client_test.o: tests/client_test.c
+$(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o: $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
@@ -71,10 +78,21 @@ $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake
 		$(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
-check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client
+$(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+# check builds the test against a real tailscaled too, but only check-daemon runs it.
+check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
+		$(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
+
+check-daemon: $(BUILD)/test/daemon
+	$(BUILD)/test/daemon $(TAILSCALED)
+
+screenshots: tailspin
+	$(PYTHON) tests/screenshots.py ./tailspin "$(SCREENSHOTS)"
 
 clean:
 	rm -rf $(BUILD) tailspin
