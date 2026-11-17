@@ -92,7 +92,7 @@ check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)
 
 screenshots: tailspin
-	$(PYTHON) tests/screenshots.py ./tailspin $(SCREENSHOTS)
+	$(PYTHON) tests/screenshots.py ./tailspin "$(SCREENSHOTS)"
 
 clean:
 	rm -rf $(BUILD) tailspin

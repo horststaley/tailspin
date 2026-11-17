@@ -30,9 +30,11 @@ STATES = [
     ),
 ]
 
-# The same pictures wherever it runs; a GLib warning or critical stops Tailspin.
+# The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
+# critical stops Tailspin.
 ENVIRONMENT = {
     "GDK_BACKEND": "x11",
+    "GDK_DEBUG": "gl-disable",
     "GSK_RENDERER": "cairo",
     "GTK_A11Y": "none",
     "GSETTINGS_BACKEND": "memory",
