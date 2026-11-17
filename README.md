@@ -99,6 +99,10 @@ command while it's the current one.
 sudo tailscale login --operator=$USER
 ```
 
+That logs in to Tailscale's control server. For an account on another one, such as Headscale,
+add `--login-server=URL`; the menu's Add an Account dialog does so when the account in use is
+on one.
+
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
 with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over TCP; the tests

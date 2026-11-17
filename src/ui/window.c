@@ -880,7 +880,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
      * they don't name the user, tailscaled now hides the accounts, and the
      * menu with them, so say why, and how to switch from Tailspin again. */
     if (switched && snapshot->profiles_refused)
-        show_operator_dialog(self, "Not This Account's Operator",
+        show_operator_dialog(self, TS_NOT_OPERATOR_HEADING,
                              "This account's settings don't name you Tailscale's operator, so "
                              "Tailspin can't change them or switch accounts while it's in use. To "
                              "make your user its operator, run this command in a terminal:");
@@ -982,13 +982,16 @@ static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, 
 static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpointer data)
 {
     TsWindow *self = data;
+    const char *account = g_object_get_data(G_OBJECT(dialog), "account");
+    const TsSnapshot *snapshot = self->snapshot;
 
-    (void)dialog;
     if (strcmp(response, "logout") != 0 || self->logout_pending || self->switch_pending)
         return;
-    /* Another client may have begun a logout while the dialog was open. */
-    if (self->snapshot == NULL ||
-        !ts_can_log_out(self->snapshot->status.backend_state, &self->snapshot->prefs)) {
+    /* Another client may have begun a logout, or switched accounts, while the
+     * dialog was open; it spoke of the account current when it opened, and a
+     * logout ends whichever is current. */
+    if (snapshot == NULL || !ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs) ||
+        (account != NULL && (!snapshot->have_profiles || strcmp(account, snapshot->profile.id) != 0))) {
         ts_window_toast(self, "Didn't log out: Tailscale's state changed meanwhile.");
         return;
     }
@@ -1067,6 +1070,9 @@ static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointe
                                              ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
     adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
+    if (self->snapshot->have_profiles)
+        g_object_set_data_full(G_OBJECT(dialog), "account", g_strdup(self->snapshot->profile.id),
+                               g_free);
     g_signal_connect_object(dialog, "response", G_CALLBACK(on_logout_response), self, 0);
     adw_dialog_present(dialog, GTK_WIDGET(self));
 }
@@ -1081,7 +1087,9 @@ static gboolean has_account(const TsSnapshot *snapshot, const char *id)
     return FALSE;
 }
 
-/* A switch that worked is shown by the next fetch: see apply_snapshot. */
+/* The next fetch shows where the switch left tailscaled: see apply_snapshot. A
+ * failure may come after the switch, as tailscaled answers 500 when starting
+ * the other account fails, or when the answer itself times out. */
 static void on_switch_sent(GObject *source, GAsyncResult *result, gpointer data)
 {
     ts_localapi_response *resp = ts_client_send_finish(result);
@@ -1091,9 +1099,8 @@ static void on_switch_sent(GObject *source, GAsyncResult *result, gpointer data)
     if (resp == NULL) /* cancelled, as the window is closing */
         return;
     self = TS_WINDOW(source);
-    if (ts_localapi_succeeded(resp))
-        self->switched = TRUE;
-    else
+    self->switched = TRUE;
+    if (!ts_localapi_succeeded(resp))
         report_failure(self, resp, "Couldn't switch accounts");
     ts_client_response_free(resp);
     change_answered(self);
@@ -1124,10 +1131,11 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
     self->login_pending = FALSE;
     update_actions(self);
     /* Fetches are dropped until the answer, which a fetch then shows. Meanwhile
-     * the device pages are hidden, as their settings would apply to whichever
-     * account is current by the time a change arrives. */
+     * the device pages are hidden, and the connect switches are off limits, as
+     * a change would apply to whichever account is current when it arrives. */
     show_message(self, "system-switch-user-symbolic", "Switching Accounts",
                  "Waiting for tailscaled to switch accounts.", TRUE, FALSE);
+    set_switches(self, self->snapshot->prefs.want_running, FALSE);
     send_change(self, "POST", path, NULL, TS_LOCALAPI_TIMEOUT_MS, on_switch_sent, NULL);
     g_free(path);
 }
@@ -1135,21 +1143,33 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
 /*
  * tailscaled starts a new account with the default settings, which name no
  * operator, so only root may log in to it, and Tailspin can't add one. The
- * tailscale command, run as root, can, and make the user its operator.
+ * tailscale command, run as root, can, and make the user its operator. It
+ * logs in to Tailscale's control server unless told another, so it's told the
+ * account in use's when that isn't Tailscale's.
  */
 static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
     TsWindow *self = data;
+    const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : NULL;
+    const char *server =
+        prefs != NULL && ts_prefs_admin_console_url(prefs) == NULL ? prefs->control_url : NULL;
     AdwDialog *dialog = adw_alert_dialog_new("Add an Account", NULL);
-    char *command = g_strdup_printf("sudo tailscale login --operator=%s", g_get_user_name());
+    char *command = ts_add_account_command(g_get_user_name(), server);
 
     (void)action;
     (void)parameter;
-    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog),
-                              "Tailscale starts a new account with the default settings, which "
-                              "name no operator, so Tailspin can't log in to one. To add an "
-                              "account and stay its operator, log in to it with this command in a "
-                              "terminal; this device then switches to it:");
+    adw_alert_dialog_set_body(
+        ADW_ALERT_DIALOG(dialog),
+        server == NULL
+            ? "Tailscale starts a new account with the default settings, which name no "
+              "operator, so Tailspin can't log in to one. To add an account and stay its "
+              "operator, log in to it with this command in a terminal; this device then "
+              "switches to it:"
+            : "Tailscale starts a new account with the default settings, which name no "
+              "operator, so Tailspin can't log in to one. To add an account on the control "
+              "server this one uses and stay its operator, log in to it with this command in "
+              "a terminal, or leave out --login-server for Tailscale's; this device then "
+              "switches to it:");
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), command_label(command));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
     adw_dialog_present(dialog, GTK_WIDGET(self));

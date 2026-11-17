@@ -4,9 +4,10 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: connected, exit nodes, a peer, a search and the main menu; logged out;
-needs login. It fails if Tailspin fails, logs a GLib warning or critical,
-leaves out a page, or asks tailscaled for anything but reads.
+shows: connected, exit nodes, a peer, a search, the main menu and the switch to
+another account; logged out; needs login. It fails if Tailspin fails, logs a
+GLib warning or critical, leaves out a page, or asks tailscaled for anything
+but reads and the changes its state allows.
 """
 
 import hashlib
@@ -26,12 +27,19 @@ LOGGED_OUT = [
     ("PATCH", "/localapi/v0/prefs", '{"WantRunning": false, "WantRunningSet": true}'),
 ]
 
-# The requests that put the fake in a state, and the pages Tailspin then saves.
+# The requests that put the fake in a state, the pages Tailspin then saves, and
+# the changes it may ask tailscaled for meanwhile. Connected, it switches to the
+# other account, whose settings don't name the client its operator, so its
+# picture shows the window saying so.
 STATES = [
-    ([("POST", "/fake/scenario", "{}")], ["connected", "exit-nodes", "peer", "search", "menu"]),
-    (LOGGED_OUT, ["logged-out"]),
+    (
+        [("POST", "/fake/scenario", '{"work_operator": false}')],
+        ["connected", "exit-nodes", "peer", "search", "menu", "switched"],
+        {("POST", "/localapi/v0/profiles/c3d4")},
+    ),
+    (LOGGED_OUT, ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
-    (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], ["needs-login"]),
+    (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], ["needs-login"], set()),
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
@@ -143,7 +151,7 @@ def main():
         if not line.startswith("LISTENING tcp:"):
             sys.exit("the fake tailscaled didn't start: %r" % line)
         address = line[len("LISTENING ") :]
-        for setup, pages in STATES:
+        for setup, pages, allowed in STATES:
             for method, path, body in setup:
                 status, _ = request(address, method, path, body)
                 if status not in (200, 204):
@@ -151,7 +159,7 @@ def main():
             setup_requests = len(requests_made(address))
             problems += screenshot(tailspin, address, folder, pages)
             for made in requests_made(address)[setup_requests:]:
-                if made["method"] != "GET":
+                if made["method"] != "GET" and (made["method"], made["path"]) not in allowed:
                     problems.append("Tailspin sent tailscaled %s %s" % (made["method"], made["path"]))
     finally:
         fake.stdin.close()
@@ -162,7 +170,7 @@ def main():
 
     # Pages that came out the same would mean one was saved before the window showed it.
     seen = {}
-    for _, pages in STATES:
+    for _, pages, _ in STATES:
         for page in pages:
             path = os.path.join(folder, page + ".png")
             if not os.path.exists(path):

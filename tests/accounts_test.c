@@ -37,10 +37,30 @@ static void test_offer_add(void)
     CHECK(!ts_accounts_offer_add(&fresh));
 }
 
+static void check_command(const char *control_url, const char *want)
+{
+    char *command = ts_add_account_command("alex", control_url);
+
+    CHECK_STR(command, want);
+    g_free(command);
+}
+
+static void test_add_command(void)
+{
+    check_command(NULL, "sudo tailscale login --operator=alex");
+    check_command("https://hs.example.com",
+                  "sudo tailscale login --operator=alex --login-server='https://hs.example.com'");
+    /* The control server's address comes from tailscaled; quoted, no shell reads into it. */
+    check_command("https://hs.example.com/$(id)'; rm",
+                  "sudo tailscale login --operator=alex "
+                  "--login-server='https://hs.example.com/$(id)'\\''; rm'");
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
     test_label();
     test_offer_add();
+    test_add_command();
     return check_report("accounts");
 }

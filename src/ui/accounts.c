@@ -20,3 +20,15 @@ gboolean ts_accounts_offer_add(const ts_profile *current)
 {
     return current->id[0] != '\0';
 }
+
+char *ts_add_account_command(const char *user, const char *control_url)
+{
+    char *quoted, *command;
+
+    if (control_url == NULL)
+        return g_strdup_printf("sudo tailscale login --operator=%s", user);
+    quoted = g_shell_quote(control_url);
+    command = g_strdup_printf("sudo tailscale login --operator=%s --login-server=%s", user, quoted);
+    g_free(quoted);
+    return command;
+}

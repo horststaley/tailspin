@@ -1,7 +1,6 @@
 #include "ui/screenshot.h"
 
 #include <stdlib.h>
-
 #include <string.h>
 
 #include "core/sidebar.h"
@@ -10,7 +9,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 5
+#define MAX_PAGES 6
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -19,6 +18,7 @@ typedef struct {
     char *peer_id;    /* the device to show: "" for this device, NULL to keep the page shown */
     char *search;     /* what to search the sidebar for, or NULL */
     gboolean menu;    /* the main menu, open, rather than the window */
+    char *switch_to;  /* the account to switch to first, through the window's action, or NULL */
 } Page;
 
 typedef struct {
@@ -55,6 +55,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     for (guint i = 0; i < s->n_pages; i++) {
         g_free(s->pages[i].peer_id);
         g_free(s->pages[i].search);
+        g_free(s->pages[i].switch_to);
     }
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
@@ -135,15 +136,18 @@ static gboolean item_is(GMenuModel *menu, int i, const char *want_label, const c
 
 /*
  * Whether the main menu lists the accounts as the window read them: after its
- * first section, an "Accounts" one with an item for each saved profile, then
- * the offer to add one while a saved one is current, or no such section while
- * there's nothing to list.
+ * first section, an "Accounts" one with an item for each saved profile, the
+ * current one checked by the account action's state, then the offer to add
+ * one while a saved one is current; or no such section while there's nothing
+ * to list.
  */
-static gboolean menu_lists_accounts(GtkWidget *popover, const TsSnapshot *snapshot)
+static gboolean menu_lists_accounts(TsWindow *window, GtkWidget *popover)
 {
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GMenuModel *menu = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
     gboolean add, listed, ok;
     GMenuModel *section;
+    GVariant *state;
 
     if (menu == NULL || g_menu_model_get_n_items(menu) < 2 || snapshot == NULL)
         return FALSE;
@@ -151,10 +155,15 @@ static gboolean menu_lists_accounts(GtkWidget *popover, const TsSnapshot *snapsh
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
     if (!snapshot->have_profiles || (snapshot->n_profiles == 0 && !add))
         return !listed;
-    if (!listed)
+    if (!listed || !g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account"))
         return FALSE;
+    state = g_action_group_get_action_state(G_ACTION_GROUP(window), "account");
+    ok = state != NULL && g_variant_is_of_type(state, G_VARIANT_TYPE_STRING) &&
+         strcmp(g_variant_get_string(state, NULL), snapshot->profile.id) == 0;
+    if (state != NULL)
+        g_variant_unref(state);
     section = g_menu_model_get_item_link(menu, 1, G_MENU_LINK_SECTION);
-    ok = section != NULL &&
+    ok = ok && section != NULL &&
          g_menu_model_get_n_items(section) == (int)snapshot->n_profiles + (add ? 1 : 0);
     for (size_t i = 0; ok && i < snapshot->n_profiles; i++) {
         char *label = ts_account_label(&snapshot->profiles[i]);
@@ -203,22 +212,19 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
         finish(s, TRUE);
 }
 
-/* Shows the next page, to be saved once a frame has drawn it. */
-static void show_next(Screenshots *s)
+/* Draws the page shown, to be saved once a frame has drawn it. */
+static void draw_page(Screenshots *s)
 {
     const Page *page = &s->pages[s->next];
     GdkFrameClock *clock;
 
-    if (page->peer_id != NULL)
-        ts_window_show_peer(s->window, page->peer_id);
-    if (page->search != NULL)
-        ts_window_search(s->window, page->search);
     s->target = page->menu ? ts_window_popup_menu(s->window) : GTK_WIDGET(s->window);
-    if (page->menu && !menu_lists_accounts(s->target, ts_window_get_snapshot(s->window))) {
+    if (page->menu && !menu_lists_accounts(s->window, s->target)) {
         fail(s, "the main menu doesn't list the accounts tailscaled showed");
         return;
     }
-    /* A popover draws on its own surface, whose frame clock may not be the window's. */
+    /* A popover draws on a surface of its own; GDK's X11 backend gives it the
+     * window's frame clock, but the target's is the one to wait on anyway. */
     clock = gtk_widget_get_frame_clock(s->target);
     if (clock == NULL) {
         fail(s, page->menu ? "the main menu didn't open" : "the window isn't shown");
@@ -233,6 +239,57 @@ static void show_next(Screenshots *s)
     gtk_widget_queue_draw(s->target);
 }
 
+/*
+ * After a switch, the first fetch the window shows: the other account is
+ * current, or tailscaled refused this user the accounts, as their settings
+ * don't name them its operator, and the window says so.
+ */
+static void on_switched(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
+    gboolean shown;
+
+    g_clear_signal_handler(&s->updated_handler, window);
+    if (snapshot == NULL)
+        shown = FALSE;
+    else if (snapshot->have_profiles)
+        shown = strcmp(snapshot->profile.id, s->pages[s->next].switch_to) == 0;
+    else
+        shown = snapshot->profiles_refused && ADW_IS_ALERT_DIALOG(dialog) &&
+                g_strcmp0(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)),
+                          TS_NOT_OPERATOR_HEADING) == 0;
+    if (!shown) {
+        fail(s, "the window didn't show the switch to another account");
+        return;
+    }
+    draw_page(s);
+}
+
+/* Shows the next page, to be saved once a frame has drawn it. */
+static void show_next(Screenshots *s)
+{
+    const Page *page = &s->pages[s->next];
+
+    if (page->peer_id != NULL)
+        ts_window_show_peer(s->window, page->peer_id);
+    if (page->search != NULL)
+        ts_window_search(s->window, page->search);
+    if (page->switch_to != NULL) {
+        /* Switches as picking the account in the menu does, once the menu the
+         * page before opened is closed; the window drops fetches until the
+         * switch's answer, so the next it shows comes after the switch. */
+        if (GTK_IS_POPOVER(s->target))
+            gtk_popover_popdown(GTK_POPOVER(s->target));
+        s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_switched), s);
+        g_action_group_activate_action(G_ACTION_GROUP(s->window), "account",
+                                       g_variant_new_string(page->switch_to));
+        return;
+    }
+    draw_page(s);
+}
+
 static void add_page(Screenshots *s, const char *name, const char *peer_id, const char *search)
 {
     s->pages[s->n_pages].name = name;
@@ -245,6 +302,13 @@ static void add_menu_page(Screenshots *s, const char *name)
 {
     s->pages[s->n_pages].name = name;
     s->pages[s->n_pages].menu = TRUE;
+    s->n_pages++;
+}
+
+static void add_switch_page(Screenshots *s, const char *name, const char *id)
+{
+    s->pages[s->n_pages].name = name;
+    s->pages[s->n_pages].switch_to = g_strdup(id);
     s->n_pages++;
 }
 
@@ -263,10 +327,12 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  * The pages tailscaled's state lets the window show: the login page; or this
  * device, the exit node in use or else the first one listed, and the first
  * device listed online or else offline, then the search for that device's
- * name, and the main menu open over it.
+ * name, the main menu open over it, and then, if another account is saved,
+ * the window switched to it.
  */
-static void plan_pages(Screenshots *s, const ts_status *status)
+static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
+    const ts_status *status = &snapshot->status;
     const ts_peer *exit_node = NULL, *peer;
     ts_sidebar_entry *rows;
     size_t n;
@@ -296,6 +362,12 @@ static void plan_pages(Screenshots *s, const ts_status *status)
         add_page(s, "search", NULL, peer->name);
     }
     add_menu_page(s, "menu");
+    for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
+        if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0) {
+            add_switch_page(s, "switched", snapshot->profiles[i].id);
+            break;
+        }
+    }
     g_free(rows);
 }
 
@@ -309,7 +381,7 @@ static void on_updated(TsWindow *window, gpointer data)
         fail(s, "tailscaled's state couldn't be read, so there are no pages to save");
         return;
     }
-    plan_pages(s, &snapshot->status);
+    plan_pages(s, snapshot);
     if (s->n_pages == 0) {
         fail(s, "the window has no pages to save while tailscaled is in this state");
         return;
