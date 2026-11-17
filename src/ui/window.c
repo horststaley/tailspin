@@ -53,11 +53,18 @@ struct _TsWindow {
 
 G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 
+static guint updated_signal;
+
 static void ts_window_refresh(TsWindow *self);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
     return self->updating;
+}
+
+const TsSnapshot *ts_window_get_snapshot(TsWindow *self)
+{
+    return self->snapshot;
 }
 
 void ts_window_toast(TsWindow *self, const char *text)
@@ -628,10 +635,12 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     self->fetching = FALSE;
     /* A fetch begun before an edit was sent or answered may predate the edit.
      * The refresh each edit's answer asks for shows the result instead. */
-    if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes)
+    if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes) {
         ts_snapshot_free(snapshot);
-    else
+    } else {
         apply_snapshot(self, snapshot);
+        g_signal_emit(self, updated_signal, 0);
+    }
     schedule_poll(self, self->login_pending ? LOGIN_POLL_SECONDS : POLL_SECONDS);
     if (self->fetch_again) {
         self->fetch_again = FALSE;
@@ -807,6 +816,8 @@ static void ts_window_class_init(TsWindowClass *klass)
 
     object_class->dispose = ts_window_dispose;
     object_class->finalize = ts_window_finalize;
+    updated_signal = g_signal_new("updated", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
+                                  NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void ts_window_init(TsWindow *self)

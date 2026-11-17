@@ -6,11 +6,16 @@
 
 #include "core/localapi.h"
 #include "core/prefs.h"
+#include "ui/client.h"
 
 #define TS_TYPE_WINDOW (ts_window_get_type())
 G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
 
 TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr);
+
+/* What the window last read from tailscaled; NULL if that failed or nothing was read yet.
+ * The window emits "updated" each time it has shown what it read. */
+const TsSnapshot *ts_window_get_snapshot(TsWindow *self);
 
 /* Whether widgets are being set from tailscaled's state, not by the user. */
 gboolean ts_window_is_updating(TsWindow *self);

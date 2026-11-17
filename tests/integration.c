@@ -446,6 +446,13 @@ static void test_big_tailnet(const fake_daemon *fake)
     ts_status_clear(&s);
 }
 
+/* CI sets TAILSPIN_REQUIRE_UNIX_SOCKETS, where they work, so these tests can't skip there. */
+static void skip_unix_tests(const char *why)
+{
+    printf("integration: skipped the Unix socket tests: %s\n", why);
+    CHECK(getenv("TAILSPIN_REQUIRE_UNIX_SOCKETS") == NULL);
+}
+
 static void test_unix_transport(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -456,12 +463,12 @@ static void test_unix_transport(void)
 
     snprintf(dir, sizeof dir, "%s/tailspin-test-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
     if (mkdtemp(dir) == NULL) {
-        printf("integration: skipped the Unix socket tests: no temporary folder\n");
+        skip_unix_tests("no temporary folder");
         return;
     }
     snprintf(spec, sizeof spec, "unix:%s/tailscaled.sock", dir);
     if (strlen(spec) - 5 >= sizeof(((ts_localapi_addr *)0)->path)) {
-        printf("integration: skipped the Unix socket tests: the temporary folder's path is too long\n");
+        skip_unix_tests("the temporary folder's path is too long");
         rmdir(dir);
         return;
     }
@@ -473,7 +480,7 @@ static void test_unix_transport(void)
         ts_status_clear(&s);
         fake_stop(&fake);
     } else if (started == 0) {
-        printf("integration: skipped the Unix socket tests: Unix sockets aren't available here\n");
+        skip_unix_tests("Unix sockets aren't available here");
     }
     rmdir(dir);
 }

@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BUILD_DEPENDENCIES: make gcc pkg-config python3 libgtk-4-dev libadwaita-1-dev
+  # The throwaway tailscaled's release, and the SHA-256 that pkgs.tailscale.com gives for it.
+  TAILSCALE_VERSION: 1.104.7
+  TAILSCALE_SHA256: e56693ff74a64f2591b7e819c280635a100aae1ddfb0ef058fcd052b7cd8d16c
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES
+
+      - name: Build
+        run: make
+
+      - name: Test against the fake tailscaled
+        run: make check
+        env:
+          TAILSPIN_REQUIRE_UNIX_SOCKETS: 1
+
+      - name: Start a throwaway tailscaled
+        run: |
+          dir="$RUNNER_TEMP/tailscaled"
+          tarball="tailscale_${TAILSCALE_VERSION}_amd64.tgz"
+          mkdir -p "$dir/state"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$dir/$tarball" "https://pkgs.tailscale.com/stable/$tarball"
+          echo "$TAILSCALE_SHA256  $dir/$tarball" | sha256sum --check --strict
+          tar --extract --gzip --file "$dir/$tarball" --directory "$dir" --strip-components 1 \
+            "tailscale_${TAILSCALE_VERSION}_amd64/tailscaled"
+          # Userspace networking needs no root and leaves the runner's network alone.
+          # It is never logged in, and uploads no logs.
+          "$dir/tailscaled" --tun=userspace-networking --socket="$dir/tailscaled.sock" \
+            --statedir="$dir/state" --port=0 --no-logs-no-support >"$dir/tailscaled.log" 2>&1 &
+          echo "$!" >"$dir/tailscaled.pid"
+
+      - name: Test against the throwaway tailscaled
+        run: make check-daemon TAILSCALED="unix:$RUNNER_TEMP/tailscaled/tailscaled.sock"
+
+      - name: Show the throwaway tailscaled's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/tailscaled/tailscaled.log" || true
+
+      - name: Stop the throwaway tailscaled
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/tailscaled/tailscaled.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/tailscaled/tailscaled.pid")" || true
+          fi
+
+  window:
+    name: Window screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the build dependencies, Xvfb and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES \
+            xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji
+
+      - name: Build
+        run: make
+
+      # Xvfb starts the pointer at the screen's centre, right of the 900-pixel-wide window,
+      # so nothing in the window shows as hovered.
+      - name: Save the window's pages
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            make screenshots SCREENSHOTS="$RUNNER_TEMP/screenshots"
+
+      - name: Upload the pages
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error

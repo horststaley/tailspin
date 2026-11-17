@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Saves Tailspin's pages as PNG files, against the fake tailscaled.
+
+Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
+Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
+`TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
+shows: connected, exit nodes and a peer; logged out; needs login. It fails if
+Tailspin fails, logs a GLib warning or critical, or leaves out a page.
+"""
+
+import hashlib
+import http.client
+import os
+import signal
+import subprocess
+import sys
+
+FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_tailscaled.py")
+
+# The requests that put the fake in a state, and the pages Tailspin then saves.
+STATES = [
+    ([("POST", "/fake/scenario", "{}")], ["connected", "exit-nodes", "peer"]),
+    ([("POST", "/fake/scenario", '{"state": "needs-login"}')], ["logged-out"]),
+    (
+        [
+            ("POST", "/fake/scenario", '{"state": "needs-login"}'),
+            ("POST", "/localapi/v0/login-interactive", None),
+        ],
+        ["needs-login"],
+    ),
+]
+
+# The same pictures wherever it runs; a GLib warning or critical stops Tailspin.
+ENVIRONMENT = {
+    "GDK_BACKEND": "x11",
+    "GSK_RENDERER": "cairo",
+    "GTK_A11Y": "none",
+    "GSETTINGS_BACKEND": "memory",
+    "G_DEBUG": "fatal-warnings",
+    "LC_ALL": "C.UTF-8",
+    "TZ": "UTC",
+}
+
+TIMEOUT_SECONDS = 60
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def request(address, method, path, body):
+    """Sends a request to the fake; returns the HTTP status."""
+    host, _, port = address[len("tcp:") :].rpartition(":")
+    conn = http.client.HTTPConnection(host, int(port), timeout=10)
+    try:
+        # The fake, like tailscaled, refuses LocalAPI requests without this Host.
+        conn.request(method, path, body=body, headers={"Host": "local-tailscaled.sock"})
+        response = conn.getresponse()
+        response.read()
+        return response.status
+    finally:
+        conn.close()
+
+
+def png_size(path):
+    """The PNG file's width and height, or None if there's no such PNG file."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != PNG_SIGNATURE or head[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def screenshot(tailspin, address, folder, pages):
+    """Runs Tailspin once; returns the problems found."""
+    for page in pages:
+        path = os.path.join(folder, page + ".png")
+        if os.path.exists(path):
+            os.remove(path)
+    command = [tailspin, "--socket", address, "--screenshot", folder]
+    try:
+        result = subprocess.run(
+            command,
+            env=dict(os.environ, **ENVIRONMENT),
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as e:
+        for output, stream in ((e.stdout, sys.stdout), (e.stderr, sys.stderr)):
+            if output:
+                stream.write(output if isinstance(output, str) else output.decode("utf-8", "replace"))
+        return ["Tailspin didn't finish within %d seconds" % TIMEOUT_SECONDS]
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+
+    problems = []
+    if result.returncode < 0:
+        problems.append("Tailspin was killed by %s" % signal.Signals(-result.returncode).name)
+    elif result.returncode != 0:
+        problems.append("Tailspin exited with status %d" % result.returncode)
+    for line in result.stderr.splitlines():
+        if "-WARNING **" in line or "-CRITICAL **" in line:
+            problems.append("Tailspin logged: " + line)
+    for page in pages:
+        size = png_size(os.path.join(folder, page + ".png"))
+        if size is None or size[0] == 0 or size[1] == 0:
+            problems.append("Tailspin didn't save %s.png" % page)
+    return problems
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit("usage: screenshots.py TAILSPIN FOLDER")
+    tailspin, folder = sys.argv[1], sys.argv[2]
+    sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
+    os.makedirs(folder, exist_ok=True)
+
+    problems = []
+    fake = subprocess.Popen(
+        [sys.executable, FAKE, "--listen", "tcp:127.0.0.1:0"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        line = fake.stdout.readline().strip()
+        if not line.startswith("LISTENING tcp:"):
+            sys.exit("the fake tailscaled didn't start: %r" % line)
+        address = line[len("LISTENING ") :]
+        for setup, pages in STATES:
+            for method, path, body in setup:
+                status = request(address, method, path, body)
+                if status not in (200, 204):
+                    sys.exit("the fake tailscaled answered %s %s with status %d" % (method, path, status))
+            problems += screenshot(tailspin, address, folder, pages)
+    finally:
+        fake.stdin.close()
+        try:
+            fake.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            fake.kill()
+
+    # Pages that came out the same would mean one was saved before the window showed it.
+    seen = {}
+    for _, pages in STATES:
+        for page in pages:
+            path = os.path.join(folder, page + ".png")
+            if not os.path.exists(path):
+                continue
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+            if digest in seen:
+                problems.append("%s.png is the same picture as %s.png" % (page, seen[digest]))
+            seen.setdefault(digest, page)
+
+    for problem in problems:
+        print("screenshots: " + problem, file=sys.stderr)
+    if problems:
+        return 1
+    print("screenshots: saved %d pages in %s" % (len(seen), folder))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,13 +1,17 @@
 /* Tailspin: an unofficial graphical interface for the Tailscale daemon. */
 #include <adwaita.h>
+#include <errno.h>
 #include <stdlib.h>
 
 #include "core/localapi.h"
+#include "ui/screenshot.h"
 #include "ui/window.h"
 
 #define APP_ID "io.github.horststaley.Tailspin"
 
 static ts_localapi_addr daemon_addr;
+static char *screenshot_folder; /* --screenshot, or NULL */
+static int screenshot_status = EXIT_SUCCESS;
 
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
@@ -20,8 +24,15 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);
         return EXIT_FAILURE;
     }
-    /* An instance already running may talk to another daemon, so don't hand over to it. */
-    if (spec != NULL && spec[0] != '\0')
+    if (g_variant_dict_lookup(options, "screenshot", "^ay", &screenshot_folder) &&
+        g_mkdir_with_parents(screenshot_folder, 0777) != 0) {
+        g_printerr("tailspin: can't make the folder \"%s\": %s\n", screenshot_folder,
+                   g_strerror(errno));
+        return EXIT_FAILURE;
+    }
+    /* Don't hand over to an instance already running: it may talk to another daemon, and it
+     * wouldn't save the screenshots. */
+    if ((spec != NULL && spec[0] != '\0') || screenshot_folder != NULL)
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
     return -1;
 }
@@ -31,8 +42,11 @@ static void on_activate(GApplication *app, gpointer data)
     GtkWindow *window = gtk_application_get_active_window(GTK_APPLICATION(app));
 
     (void)data;
-    if (window == NULL)
+    if (window == NULL) {
         window = GTK_WINDOW(ts_window_new(ADW_APPLICATION(app), &daemon_addr));
+        if (screenshot_folder != NULL)
+            ts_screenshot_start(TS_WINDOW(window), screenshot_folder, &screenshot_status);
+    }
     gtk_window_present(window);
 }
 
@@ -58,6 +72,10 @@ int main(int argc, char **argv)
         "Where tailscaled listens: an absolute socket path, unix:PATH, or tcp:IP:PORT with a numeric IP "
         "([::1] for IPv6). Default: $TAILSPIN_SOCKET, else " TS_LOCALAPI_DEFAULT_SOCKET,
         "ADDRESS");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_FILENAME,
+                                  "Save the pages the window shows as PNG files in FOLDER, then quit",
+                                  "FOLDER");
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
     g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
@@ -67,5 +85,6 @@ int main(int argc, char **argv)
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
-    return status;
+    g_free(screenshot_folder);
+    return status != EXIT_SUCCESS ? status : screenshot_status;
 }
