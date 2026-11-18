@@ -76,11 +76,14 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
 
 - GLib's and GDBus's functions behave as their documentation says, and allocating memory never
   fails: GLib ends the program instead. Where the menu relies on more than the documentation
-  promises, the run assumes what GLib 2.80 does, the version CI and this machine run: GDBus drops
-  calls still queued for an object it has unregistered; a string borrowed from an item of a
-  GVariant dictionary stays valid while the dictionary lives, though the item's own reference is
-  gone; `g_action_group_query_action` leaves its out-arguments alone for an action the group
-  hasn't; and the application's and the window's action groups run an action's handler at once.
+  promises, the run assumes what GLib 2.80 and GTK 4.14 do, as on Ubuntu 24.04, which CI runs:
+  GDBus drops calls still queued for an object it has unregistered; a string borrowed through
+  `g_variant_iter_next` from an item of a GVariant container that isn't serialized, such as a
+  menu item's properties as built or the events `EventGroup` gets, stays valid while the
+  container lives and isn't serialized, and one borrowed through `g_variant_lookup`, which
+  serializes the dictionary first, while the dictionary lives; `g_action_group_query_action`
+  leaves its out-arguments alone for an action the group hasn't; and the application's action
+  group and the window's, which is GTK's, run an action's handler at once.
 - GDBus calls the menu's method handler only for the methods it declares, with arguments of their
   declared types, and its property handler only for the properties it declares; it answers any
   other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
@@ -88,8 +91,11 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
 - Everything happens on one thread: D-Bus calls, the change signals of the menu and its actions,
   the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`. Once
   `ts_dbus_menu_free` has run, nothing reaches the menu.
-- Tailspin calls `ts_dbus_menu_new` with a menu model, `ts_dbus_menu_export` at most once and
-  `ts_dbus_menu_free` once, and passes `NULL` or a valid pointer wherever a function takes one.
+- Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new` with a menu
+  model and, for the application's and the window's actions, an action group or `NULL`;
+  `ts_dbus_menu_export` at most once, with a connection and an object path GDBus accepts, and an
+  error that is `NULL` or points to `NULL`; `ts_dbus_menu_get_layout` with a revision that is
+  `NULL` or writable; and `ts_dbus_menu_free` once.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
@@ -98,7 +104,8 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
   only grows, and one more would overflow it, which is undefined behaviour; a session would need
   billions of changes to its menu to get there. CDT-40 is fixing that in
   [#7](https://github.com/horststaley/tailspin/pull/7), where new IDs start again from 1, past
-  those items still have; a later run, on the fixed code, drops this assumption.
+  those items still have; a later run, on the fixed code, drops this assumption, and with it
+  property 3's last sentence, as an ID can then be given again.
 
 For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`:
 
@@ -113,9 +120,10 @@ For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `t
    separator, a submenu or the root, and any other event, activates nothing.
 3. **Every item has its own ID, and keeps it.** In every layout the root's ID is 0 and every other
    item's is a distinct positive number. Across a rebuild an item keeps its ID while the menu
-   still has an item with its key. An item's key is its action's name and its target as GLib
-   prints it, joined by a space, which for action names GLib accepts, as Tailspin's are, means
-   the same action and the same printed target; a submenu's key is its label, and a separator's
-   the word `separator`. Like keys are counted in the order a rebuild gives out IDs: a submenu
-   after its items, and a separator that opens a section after that section's items. An ID whose
-   key is gone from the menu is never given to an item again.
+   still has an item with its key. An item's key is the word `action`, its action attribute (such
+   as `app.quit`) and its target as GLib prints it, joined by spaces, which for action names GLib
+   accepts, as Tailspin's are, means the same action and the same printed target; a submenu's is
+   the word `submenu` and its label; a separator's is the word `separator`. Keys of different
+   kinds never match. Each key also counts the earlier items with the same key, in the order a
+   rebuild gives out IDs: a submenu after its items, and a separator that opens a section after
+   that section's items. An ID whose key is gone from the menu is never given to an item again.
