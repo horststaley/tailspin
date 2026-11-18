@@ -101,7 +101,10 @@ Tailspin, which the run doesn't get, so the run assumes:
 - The menu never holds the last reference to the menu model, a section or submenu that is or has
   been in it, an action group or the connection, so letting go of one, in a rebuild or in
   `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
-  icon hold the application, the window and the connection, until the menu is freed.
+  icon hold the application, the window and the connection, until the menu is freed. CDT-40 is
+  changing `ts_dbus_menu_free` in [#7](https://github.com/horststaley/tailspin/pull/7) to stop
+  following everything before it lets go of anything; a later run, on that code, narrows this
+  assumption to code that calls back into the menu.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
