@@ -149,8 +149,8 @@ int main(int argc, char **argv)
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
                                   "Start with the window hidden, as the desktop's tray shows "
-                                  "Tailspin's icon, which shows the window; without a tray, it "
-                                  "shows after 10 seconds",
+                                  "Tailspin's icon, which shows the window; if no tray shows the "
+                                  "icon within 10 seconds, the window shows",
                                   NULL);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");

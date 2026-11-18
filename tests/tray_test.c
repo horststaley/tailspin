@@ -1529,9 +1529,12 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
         check_children(t, ids.accounts, want, G_N_ELEMENTS(want));
     }
     CHECK(gnome_open(&gnome, ids.accounts));
-    /* KDE's tray may open the submenu before it reads the LayoutUpdated:
-     * AboutToShow says the submenu changed, once, and it reads it then. */
+    /* KDE's tray may open the submenu before it reads the LayoutUpdated, as it
+     * skips the one after a read AboutToShow asked for: AboutToShow says the
+     * submenu changed, once, and it reads it then. Reading the menu one level
+     * deep before, as KDE's tray does, tells it nothing of the submenu. */
     add_account(accounts, "alex@example.com", g_variant_new_string("a1b2"));
+    kde_read(&kde, 0);
     kde_open(&kde, ids.accounts);
     {
         gint32 want[] = {ids.c3d4, ids.wrong, 0};
