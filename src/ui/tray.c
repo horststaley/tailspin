@@ -273,6 +273,8 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
         g_free(tray->token);
         g_variant_get(parameters, "(s)", &tray->token);
         tray->token_time = g_get_monotonic_time();
+        if (tray->token[0] == '\0') /* as KDE's sends on X11, where it has none */
+            g_clear_pointer(&tray->token, g_free);
     } else if (strcmp(method_name, "Activate") == 0) {
         char *token = ts_tray_take_token(tray);
 

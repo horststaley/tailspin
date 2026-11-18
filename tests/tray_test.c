@@ -1003,6 +1003,12 @@ static void check_activation(Events *e, GDBusConnection *desktop, const char *se
         g_free(token);
         CHECK(ts_tray_take_token(e->tray) == NULL);
     }
+    /* An empty token, as KDE's tray gives on X11, is none. */
+    reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
+                 "ProvideXdgActivationToken", g_variant_new("(s)", ""), "()", NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    CHECK(ts_tray_take_token(e->tray) == NULL);
 }
 
 /* ---- How trays read the menu ---- */

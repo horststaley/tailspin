@@ -20,8 +20,12 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr);
  */
 void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id);
 
-/* Leaves the window hidden while a tray shows the icon, or until it's known
- * that none does; else shows it. */
+/*
+ * Leaves the window hidden, in the tray: without a session bus, it shows it at
+ * once; else it shows it after 10 seconds if no tray has shown the icon by then,
+ * as one may come up after Tailspin. A tray that goes away later leaves it
+ * hidden; starting Tailspin again shows it.
+ */
 void ts_window_start_hidden(TsWindow *self);
 
 void ts_window_present(TsWindow *self);

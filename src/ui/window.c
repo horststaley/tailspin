@@ -131,6 +131,7 @@ static void present(TsWindow *self, const char *token)
 {
     self->quitting = FALSE;
     self->in_tray = FALSE;
+    g_clear_handle_id(&self->start_timeout, g_source_remove); /* shown: no more hidden start */
     if (token != NULL)
         gtk_window_set_startup_id(GTK_WINDOW(self), token);
     gtk_window_present(GTK_WINDOW(self));
@@ -146,11 +147,12 @@ static void present_from_tray(TsWindow *self)
     g_free(token);
 }
 
-/* Shows the window, if it's hidden in the tray, to show something a change made
- * from the tray's menu came to: a failure, or a dialog. */
+/* Brings the window forward, as hidden in the tray, minimized or behind
+ * another, to show something a change made from the tray's menu came to: a
+ * failure, or a dialog. */
 static void reveal(TsWindow *self)
 {
-    if (!gtk_widget_get_visible(GTK_WIDGET(self)) && !self->quitting)
+    if (!gtk_window_is_active(GTK_WINDOW(self)) && !self->quitting)
         present_from_tray(self);
 }
 
@@ -1367,8 +1369,8 @@ static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer data)
 }
 
 /*
- * The tray menu's This Device: shows this device's page, and copies its
- * address. A Wayland desktop lets only the app that has the focus set the
+ * The tray menu's This Device: shows the window, on this device's page while
+ * it shows the devices, and copies this device's address. A Wayland desktop lets only the app that has the focus set the
  * clipboard, which an app picked from the tray hasn't yet, so the address is
  * copied once the window has it, if that comes soon; else the page's own copy
  * buttons are there.
@@ -1458,8 +1460,10 @@ static gboolean on_start_timeout(gpointer data)
 
 /*
  * gtk_window_destroy takes the window out of the application, but in GTK 4.14
- * doesn't dispose of it, and the icon's menu holds the window, as its actions:
- * so the icon goes with the window then, which lets the window go too.
+ * doesn't dispose of it, and a request in flight, or the icon's menu, which
+ * holds the window as its actions, would keep it going. So the requests and
+ * the icon end with the window then: an answer has no window left to show
+ * itself in, and the window can go.
  */
 static void on_window_removed(GtkApplication *app, GtkWindow *window, gpointer data)
 {
@@ -1468,8 +1472,11 @@ static void on_window_removed(GtkApplication *app, GtkWindow *window, gpointer d
     (void)app;
     if (window != GTK_WINDOW(self))
         return;
-    g_clear_pointer(&self->tray, ts_tray_free);
+    g_cancellable_cancel(self->cancellable);
+    g_clear_handle_id(&self->poll_id, g_source_remove);
+    g_clear_handle_id(&self->copy_timeout, g_source_remove);
     g_clear_handle_id(&self->start_timeout, g_source_remove);
+    g_clear_pointer(&self->tray, ts_tray_free);
 }
 
 void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id)
@@ -1480,7 +1487,6 @@ void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char 
     g_return_if_fail(self->tray == NULL && app != NULL);
     self->tray = ts_tray_new(connection, id, "Tailspin", G_MENU_MODEL(self->tray_menu),
                              G_ACTION_GROUP(app), G_ACTION_GROUP(self), &callbacks, self);
-    g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     update_tray(self, self->snapshot);
 }
 
@@ -1849,6 +1855,7 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr)
     TsWindow *self = g_object_new(TS_TYPE_WINDOW, "application", app, NULL);
 
     self->addr = *addr;
+    g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
     schedule_poll(self, POLL_SECONDS);
     return self;

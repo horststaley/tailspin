@@ -123,10 +123,10 @@ menu, shows the window again, and Quit, in the main menu or the icon's menu, end
 seconds, the window shows. A tray that goes away, as GNOME's does while the screen is locked,
 leaves a hidden window hidden: starting Tailspin again shows it. The icon is a
 StatusNotifierItem, which KDE's tray shows, and GNOME's with the AppIndicator extension, which
-Ubuntu turns on. Picked in the icon's menu, This Device shows this device's page and copies its
-address once the window has the focus, as a Wayland desktop lets only the window with the focus
-set the clipboard; if it doesn't get the focus within a few seconds, the page's copy buttons
-are there instead.
+Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on this device's page
+while connected, and copies this device's address once the window has the focus, as a Wayland
+desktop lets only the window with the focus set the clipboard; if it doesn't get the focus
+within a few seconds, the page's copy buttons are there instead.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as
