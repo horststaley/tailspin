@@ -422,6 +422,40 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(toasted_prefix("Couldn't save “g.txt”: tailscaled answered with status 500"));
     CHECK(g_str_has_prefix(ts_files_get_save_failure(the_files, "g.txt"),
                            "Not saved: tailscaled answered with status 500"));
+
+    /* Choosing the folder again tries again a save that failed, but not one
+     * cancelled, nor one saved whose copy tailscaled kept. */
+    scenario("{\"fail_deletes\":true,\"waiting\":[{\"name\":\"g.txt\",\"data\":\"g\"},"
+             "{\"name\":\"kept.txt\",\"data\":\"k\"}]}");
+    reread();
+    run_transfers();
+    CHECK(waiting("kept.txt") && ts_files_get_save_failure(the_files, "kept.txt") != NULL);
+    scenario("{\"waiting\":[{\"name\":\"g.txt\",\"data\":\"g\"},{\"name\":\"kept.txt\",\"data\":\"k\"},"
+             "{\"name\":\"c1.txt\",\"data\":\"1\"},{\"name\":\"c2.txt\",\"data\":\"2\"},"
+             "{\"name\":\"c3.txt\",\"data\":\"3\"}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL && !transfer(2)->started &&
+          strcmp(transfer(2)->name, "c3.txt") == 0);
+    if (transfer(2) != NULL)
+        ts_files_cancel(the_files, transfer(2)->id);
+    run_transfers();
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    CHECK(ts_files_set_receive_folder(the_files, inbox));
+    CHECK(ts_files_get_transfers(the_files)->len == 1 && transfer(0) != NULL &&
+          strcmp(transfer(0)->name, "g.txt") == 0);
+    run_transfers();
+    CHECK(!waiting("g.txt") && waiting("kept.txt") && waiting("c3.txt"));
+    text = contents(inbox, "g.txt");
+    CHECK_STR(text, "g");
+    g_free(text);
+    text = contents(inbox, "kept (2).txt");
+    CHECK(text == NULL);
+    g_free(text);
+    text = contents(inbox, "c3.txt");
+    CHECK(text == NULL);
+    g_free(text);
+
     CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
     g_free(inbox);
 }

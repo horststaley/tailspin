@@ -153,10 +153,11 @@ or delete them; saving never replaces a file, as one with the same name gets a n
 `tailscaled` deletes its copy once the file is on the disk. A save cut short leaves nothing in
 the folder where its file system can hold a file without a name till it's whole, as ext4, XFS,
 Btrfs and tmpfs can. Save Them as They Come saves them into a folder you choose as they arrive;
-Tailspin keeps that folder in `~/.config/tailspin/settings.ini`, and leaves a file there it
-can't read as it is. A file it couldn't save that way isn't saved that way again while it waits
-on the page, which says why, nor one whose save you cancelled; turning it off drops the saves
-that haven't started.
+Tailspin keeps that folder in `~/.config/tailspin/settings.ini`, as a `file:` URI if its name
+isn't UTF-8, and leaves a file there it can't read as it is. A file it couldn't save that way
+isn't saved that way again while it waits on the page, which says why, till you choose the
+folder again; nor is one whose save you cancelled, nor one it saved but whose copy `tailscaled`
+kept; turning it off drops the saves that haven't started.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

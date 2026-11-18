@@ -877,6 +877,22 @@ static void test_settings(void)
     CHECK(ts_settings_get_receive_folder(s) == NULL);
     ts_settings_free(s);
 
+    /* A folder whose name isn't UTF-8 is kept as a file: URI, as a key file
+     * holds UTF-8 alone, and read back; a relative one isn't taken. */
+    s = ts_settings_new(path);
+    CHECK(ts_settings_set_receive_folder(s, "/home/alex/caf\xE9", NULL));
+    CHECK(!ts_settings_set_receive_folder(s, "Downloads", &error) && error != NULL);
+    g_clear_error(&error);
+    CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/caf\xE9");
+    ts_settings_free(s);
+    CHECK(g_file_get_contents(path, &text, NULL, NULL));
+    CHECK(text != NULL && g_utf8_validate(text, -1, NULL) &&
+          strstr(text, "ReceiveFolder=file:///home/alex/caf%E9") != NULL);
+    g_free(text);
+    s = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/caf\xE9");
+    ts_settings_free(s);
+
     /* A relative folder isn't taken; a comment the user wrote stays. */
     CHECK(g_file_set_contents(path, "# mine\n[Taildrop]\nReceiveFolder=Downloads\n", -1, NULL));
     s = ts_settings_new(path);

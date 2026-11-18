@@ -21,6 +21,23 @@ typedef struct {
     GApplication *app; /* held while it runs: quitting waits for it to clean up */
 } Transfer;
 
+/* Why a file isn't saved as it came again while it waits: what happened, for
+ * its row, NULL for a cancel; and whether choosing a folder tries it again, as
+ * it does one whose save failed, but not a cancelled one, nor one saved whose
+ * copy tailscaled kept, which saving again would save twice. */
+typedef struct {
+    char *row;
+    gboolean retry;
+} Held;
+
+static void held_free(gpointer data)
+{
+    Held *h = data;
+
+    g_free(h->row);
+    g_free(h);
+}
+
 /* Transfers that went well, told in one toast once the last of theirs ends. */
 typedef struct {
     guint count;
@@ -36,8 +53,7 @@ struct _TsFiles {
     guint next_id;
     GHashTable *done;        /* peer ID, "" for saves -> Done */
     GHashTable *auto_failed; /* names whose save as they came failed, or was cancelled:
-                              * not tried again while their file waits; -> what happened,
-                              * for its row, or NULL */
+                              * not tried again while their file waits; -> Held */
     gboolean choosing;       /* the folder to save files into as they come */
     GPtrArray *opened;       /* GFile *s from the command line, waiting for the devices */
     gboolean asking;         /* which device to send them to */
@@ -62,7 +78,7 @@ TsFiles *ts_files_new(TsWindow *window, const ts_localapi_addr *addr, TsSettings
     files->settings = settings;
     files->transfers = g_ptr_array_new();
     files->done = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, done_free);
-    files->auto_failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    files->auto_failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, held_free);
     files->opened = g_ptr_array_new_with_free_func(g_object_unref);
     files->cancellable = g_cancellable_new();
     return files;
@@ -132,7 +148,19 @@ gboolean ts_files_choosing_receive_folder(TsFiles *files)
 
 const char *ts_files_get_save_failure(TsFiles *files, const char *name)
 {
-    return g_hash_table_lookup(files->auto_failed, name);
+    Held *h = g_hash_table_lookup(files->auto_failed, name);
+
+    return h != NULL ? h->row : NULL;
+}
+
+/* Keeps the file called name from being saved as it came again while it waits. */
+static void hold(TsFiles *files, const char *name, char *row, gboolean retry)
+{
+    Held *h = g_new0(Held, 1);
+
+    h->row = row;
+    h->retry = retry;
+    g_hash_table_replace(files->auto_failed, g_strdup(name), h);
 }
 
 static char *display_name(GFile *file)
@@ -256,8 +284,9 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
         /* Not saved again as it came: failed, cancelled, or saved but kept by
          * tailscaled, which saving it again would save twice, and on. What
          * happened stays on its row, as a toast may come while the window is
-         * hidden; NULL for a cancel. */
-        gboolean not_again = TRUE;
+         * hidden; NULL for a cancel. One that failed is tried again once a
+         * folder is chosen. */
+        gboolean not_again = TRUE, retry = FALSE;
         char *row = NULL;
 
         g_ptr_array_remove(files->transfers, t);
@@ -284,12 +313,14 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             g_free(base);
         } else if (done->local_error != NULL) {
             char *text = g_strdup_printf("%s: %s", what, done->local_error);
+            retry = TRUE;
             row = g_strdup_printf("Not saved: %s", done->local_error);
             ts_window_toast(files->window, text);
             g_free(text);
         } else if (done->path == NULL) {
             char reason[512];
             ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
+            retry = TRUE;
             row = g_strdup_printf("Not saved: %s", reason);
             if (t->automatic && !ts_taildrop_access_denied(done->response.status, done->response.body,
                                                            done->response.body_len)) {
@@ -308,7 +339,7 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             not_again = FALSE;
         }
         if (not_again && t->automatic)
-            g_hash_table_replace(files->auto_failed, g_strdup(t->info.name), g_steal_pointer(&row));
+            hold(files, t->info.name, g_steal_pointer(&row), retry);
         g_free(row);
         g_free(what);
         tell_done(files, t);
@@ -445,7 +476,7 @@ void ts_files_cancel(TsFiles *files, guint id)
         } else {
             g_ptr_array_remove_index(files->transfers, i);
             if (t->automatic)
-                g_hash_table_replace(files->auto_failed, g_strdup(t->info.name), NULL);
+                hold(files, t->info.name, NULL, FALSE);
             tell_done(files, t);
             transfer_free(t);
             ts_window_files_changed(files->window);
@@ -649,26 +680,42 @@ static void on_chosen_receive_folder(GObject *source, GAsyncResult *result, gpoi
     char *path = folder != NULL ? g_file_get_path(folder) : NULL;
 
     if (files != NULL) {
-        GError *error = NULL;
-
         files->choosing = FALSE;
-        if (folder != NULL && path == NULL) {
+        if (folder != NULL && path == NULL)
             ts_window_toast(files->window, "Received files can be saved only on this computer's disks.");
-        } else if (path != NULL && !ts_settings_set_receive_folder(files->settings, path, &error)) {
-            char *text = g_strdup_printf("Couldn't keep the setting: %s", error->message);
-            ts_window_toast(files->window, text);
-            g_free(text);
-            g_error_free(error);
-        } else if (path != NULL) {
-            drop_automatic(files);
-            g_hash_table_remove_all(files->auto_failed);
-            save_waiting(files, ts_window_get_snapshot(files->window), folder, TRUE);
-        }
+        else if (path != NULL)
+            ts_files_set_receive_folder(files, path);
         ts_window_files_changed(files->window); /* the switch, back off if no folder came */
     }
     g_free(path);
     g_clear_object(&folder);
     ask_free(ask);
+}
+
+gboolean ts_files_set_receive_folder(TsFiles *files, const char *path)
+{
+    GError *error = NULL;
+    GHashTableIter iter;
+    gpointer value;
+    GFile *folder;
+
+    if (!ts_settings_set_receive_folder(files->settings, path, &error)) {
+        char *text = g_strdup_printf("Couldn't keep the setting: %s", error->message);
+        ts_window_toast(files->window, text);
+        g_free(text);
+        g_error_free(error);
+        return FALSE;
+    }
+    drop_automatic(files);
+    g_hash_table_iter_init(&iter, files->auto_failed);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        if (((Held *)value)->retry)
+            g_hash_table_iter_remove(&iter);
+    }
+    folder = g_file_new_for_path(path);
+    save_waiting(files, ts_window_get_snapshot(files->window), folder, TRUE);
+    g_object_unref(folder);
+    return TRUE;
 }
 
 void ts_files_set_auto_save(TsFiles *files, gboolean on)

@@ -31,11 +31,19 @@ TsSettings *ts_settings_new(const char *path)
         GError *error = NULL;
 
         if (g_key_file_load_from_file(settings->keys, path, G_KEY_FILE_KEEP_COMMENTS, &error)) {
-            char *folder = g_key_file_get_string(settings->keys, TAILDROP, RECEIVE_FOLDER, NULL);
-            if (folder != NULL && g_path_is_absolute(folder))
-                settings->receive_folder = folder;
+            char *value = g_key_file_get_string(settings->keys, TAILDROP, RECEIVE_FOLDER, NULL);
+            char *folder = NULL, *host = NULL;
+
+            /* A path, or a file: URI for one whose name isn't UTF-8. */
+            if (value != NULL && g_str_has_prefix(value, "file:"))
+                folder = g_filename_from_uri(value, &host, NULL);
             else
-                g_free(folder);
+                folder = g_strdup(value);
+            if (folder != NULL && host == NULL && g_path_is_absolute(folder))
+                settings->receive_folder = g_steal_pointer(&folder);
+            g_free(folder);
+            g_free(host);
+            g_free(value);
         } else if (g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
             g_clear_error(&error);
         } else {
@@ -89,19 +97,33 @@ static gboolean save(TsSettings *settings, GError **error)
     return ok;
 }
 
+/* Sets the folder, absolute or NULL, in memory and in the keys. */
 static void set_receive_folder(TsSettings *settings, char *folder)
 {
     g_free(settings->receive_folder);
     settings->receive_folder = folder;
-    if (folder != NULL)
-        g_key_file_set_string(settings->keys, TAILDROP, RECEIVE_FOLDER, folder);
-    else
+    if (folder != NULL) {
+        /* A key file holds UTF-8 alone: another name goes as a file: URI. */
+        char *value = g_utf8_validate(folder, -1, NULL) ? g_strdup(folder)
+                                                         : g_filename_to_uri(folder, NULL, NULL);
+        g_key_file_set_string(settings->keys, TAILDROP, RECEIVE_FOLDER, value);
+        g_free(value);
+    } else {
         g_key_file_remove_key(settings->keys, TAILDROP, RECEIVE_FOLDER, NULL);
+    }
 }
 
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error)
 {
-    char *before = g_strdup(settings->receive_folder);
+    char *before;
+
+    if (folder != NULL && !g_path_is_absolute(folder)) {
+        char *shown = g_filename_display_name(folder);
+        g_set_error(error, G_FILE_ERROR, G_FILE_ERROR_INVAL, "%s isn't an absolute path", shown);
+        g_free(shown);
+        return FALSE;
+    }
+    before = g_strdup(settings->receive_folder);
 
     set_receive_folder(settings, g_strdup(folder));
     if (save(settings, error)) {

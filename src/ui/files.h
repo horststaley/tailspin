@@ -57,6 +57,14 @@ const char *ts_files_get_save_failure(TsFiles *files, const char *name);
 /* Asks for that folder and turns saving as they come on; or turns it off. */
 void ts_files_set_auto_save(TsFiles *files, gboolean on);
 
+/*
+ * Saves received files into the folder at path as they come, as choosing it
+ * does: those waiting now too, but for one whose save was cancelled, or saved
+ * but kept by tailscaled, while it waits; one whose save failed is tried
+ * again. FALSE, told with a toast, if the setting couldn't be kept.
+ */
+gboolean ts_files_set_receive_folder(TsFiles *files, const char *path);
+
 /* Follows what the window read: saves new files into the folder chosen, and
  * asks where to send files opened before it knew the devices. */
 void ts_files_update(TsFiles *files, const TsSnapshot *snapshot);
