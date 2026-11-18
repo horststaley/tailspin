@@ -168,6 +168,47 @@ static void test_send(const fake_daemon *fake)
         ts_client_response_free(r);
 }
 
+static ts_localapi_response *stop_exit_node(const ts_localapi_addr *addr)
+{
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+
+    ts_client_stop_exit_node_async(addr, TS_LOCALAPI_TIMEOUT_MS, NULL, NULL, on_sent, &w);
+    wait_for(&w);
+    g_main_loop_unref(w.loop);
+    return w.resp;
+}
+
+/* Stopping the exit node: tailscaled remembers it for Use Exit Node, unless
+ * it's from before 1.64 and answers 404, which then gets the edit instead. */
+static void test_stop_exit_node(const fake_daemon *fake)
+{
+    static const struct {
+        const char *scenario;
+        const char *remembered;
+    } cases[] = {
+        {"{}", "nExit3CNTRL"},
+        {"{\"old\":true}", ""},
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        ts_localapi_response *r;
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
+        r = stop_exit_node(&fake->addr);
+        CHECK(r != NULL && ts_localapi_succeeded(r));
+        if (r != NULL)
+            ts_client_response_free(r);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK_STR(s->prefs.exit_node_id, "");
+        CHECK_STR(s->prefs.exit_node_prior, cases[i].remembered);
+        ts_snapshot_free(s);
+    }
+}
+
 static void test_unreadable_status(const fake_daemon *fake)
 {
     TsSnapshot *s;
@@ -246,6 +287,7 @@ int main(int argc, char **argv)
     test_fetch(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
+    test_stop_exit_node(&fake);
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);

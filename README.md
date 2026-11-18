@@ -130,7 +130,8 @@ within a few seconds, the page's copy buttons are there instead.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as
-`tailscale set --exit-node=`.
+`tailscale set --exit-node=`. That needs `tailscaled` 1.64 or newer; with an older one, Tailspin
+still stops using an exit node, but `tailscaled` forgets it.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`

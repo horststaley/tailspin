@@ -152,6 +152,8 @@ class Daemon:
         # The second account's settings name the client its operator too.
         self.work_operator = bool(options.get("work_operator", True))
         self.chunked = bool(options.get("chunked", False))
+        # tailscaled before 1.64, without set-use-exit-node-enabled.
+        self.old = bool(options.get("old", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
         # The next logout can't reach the control server.
@@ -453,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             d.log_out()
             self.send_no_content()
+        elif path == "/localapi/v0/set-use-exit-node-enabled" and d.old:
+            self.send_text(404, "404 page not found\n")
         elif path == "/localapi/v0/set-use-exit-node-enabled":
             if method != "POST":
                 self.send_text(405, "use POST\n")

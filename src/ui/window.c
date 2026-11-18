@@ -314,6 +314,17 @@ static void send_change(TsWindow *self, const char *method, const char *path, co
                          callback, data);
 }
 
+/* Stops using the exit node, as a change: see send_change. tailscaled then
+ * remembers it, for Use Exit Node to turn back on, but one before 1.64, which
+ * can't, gets the edit that forgets it. */
+static void stop_exit_node(TsWindow *self)
+{
+    self->edits_pending++;
+    self->edit_changes++;
+    ts_client_stop_exit_node_async(&self->addr, TS_LOCALAPI_TIMEOUT_MS, self, self->cancellable,
+                                   on_change_sent, g_strdup("Couldn't stop using the exit node"));
+}
+
 /* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
 static void send_edit(TsWindow *self, char *body, const char *what)
 {
@@ -337,15 +348,10 @@ void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value)
 
 void ts_window_use_exit_node(TsWindow *self, const char *id)
 {
-    /* Stopping goes through the request after which tailscaled remembers the
-     * exit node, for Use Exit Node to turn back on; an edit would forget it. */
-    if (id == NULL || id[0] == '\0') {
-        send_change(self, "POST", ts_prefs_use_exit_node_path(false), NULL,
-                    TS_LOCALAPI_TIMEOUT_MS, on_change_sent,
-                    g_strdup("Couldn't stop using the exit node"));
-        return;
-    }
-    send_edit(self, ts_prefs_edit_exit_node(id), "Couldn't change the exit node");
+    if (id == NULL || id[0] == '\0')
+        stop_exit_node(self);
+    else
+        send_edit(self, ts_prefs_edit_exit_node(id), "Couldn't change the exit node");
 }
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
@@ -1331,9 +1337,11 @@ static void on_use_exit_node_changed(GSimpleAction *action, GVariant *value, gpo
     if (!g_action_get_enabled(G_ACTION(action)))
         return;
     g_simple_action_set_state(action, value);
-    send_change(self, "POST", ts_prefs_use_exit_node_path(use), NULL, TS_LOCALAPI_TIMEOUT_MS,
-                on_change_sent,
-                g_strdup(use ? "Couldn't turn on the exit node" : "Couldn't turn off the exit node"));
+    if (use)
+        send_change(self, "POST", ts_prefs_use_exit_node_path(TRUE), NULL, TS_LOCALAPI_TIMEOUT_MS,
+                    on_change_sent, g_strdup("Couldn't turn on the exit node"));
+    else
+        stop_exit_node(self);
 }
 
 static void copy_address(TsWindow *self)

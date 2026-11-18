@@ -1,5 +1,6 @@
 #include "ui/client.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -8,6 +9,7 @@ typedef struct {
     char *path;
     char *body;
     int timeout_ms;
+    char *edit; /* a prefs edit to send instead if tailscaled answers 404, or NULL */
 } Request;
 
 /* Built on the worker thread; the message is written on the main thread,
@@ -26,6 +28,7 @@ static void request_free(gpointer data)
     g_free(request->method);
     g_free(request->path);
     g_free(request->body);
+    free(request->edit);
     g_free(request);
 }
 
@@ -177,6 +180,12 @@ static void send_thread(GTask *task, gpointer source, gpointer task_data, GCance
     ts_localapi_request(&request->addr, request->method, request->path, request->body,
                         request->body != NULL ? strlen(request->body) : 0, request->timeout_ms,
                         TS_LOCALAPI_MAX_RESPONSE, resp);
+    if (request->edit != NULL && resp->error == TS_LOCALAPI_OK && resp->status == 404) {
+        ts_localapi_response_free(resp);
+        ts_localapi_request(&request->addr, "PATCH", "/localapi/v0/prefs", request->edit,
+                            strlen(request->edit), request->timeout_ms, TS_LOCALAPI_MAX_RESPONSE,
+                            resp);
+    }
     g_task_return_pointer(task, resp, response_free);
 }
 
@@ -189,6 +198,20 @@ void ts_client_send_async(const ts_localapi_addr *addr, const char *method, cons
     Request *request = request_new(addr, method, path, body);
 
     request->timeout_ms = timeout_ms;
+    g_task_set_task_data(task, request, request_free);
+    g_task_run_in_thread(task, send_thread);
+    g_object_unref(task);
+}
+
+void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms, gpointer source,
+                                    GCancellable *cancellable, GAsyncReadyCallback callback,
+                                    gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    Request *request = request_new(addr, "POST", ts_prefs_use_exit_node_path(false), NULL);
+
+    request->timeout_ms = timeout_ms;
+    request->edit = ts_prefs_edit_exit_node(NULL); /* NULL if memory ran out: no edit, then */
     g_task_set_task_data(task, request, request_free);
     g_task_run_in_thread(task, send_thread);
     g_object_unref(task);
