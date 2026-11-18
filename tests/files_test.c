@@ -292,6 +292,23 @@ static void test_sends(const char *dir)
         g_object_unref(l);
     }
 
+    /* A folder goes as an archive, which the toast names. */
+    {
+        char *album = g_build_filename(dir, "album", NULL);
+        GFile *folder = g_file_new_for_path(album), *song;
+
+        CHECK(g_mkdir(album, 0755) == 0);
+        song = new_file(album, "song.txt", "la");
+        g_ptr_array_set_size(toasts, 0);
+        ts_files_send(the_files, "nLaptop2CNTRL", &folder, 1);
+        run_transfers();
+        CHECK(sent_at("album.tar") >= 0);
+        CHECK(toasted("Sent “album” to laptop as “album.tar”."));
+        g_object_unref(song);
+        g_object_unref(folder);
+        g_free(album);
+    }
+
     /* tailscaled's own refusal goes to the window, which shows the operator's command. */
     scenario("{\"deny_writes\":true}");
     g_ptr_array_set_size(failures, 0);
@@ -335,6 +352,22 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     g_free(text);
     CHECK(!waiting("x.txt"));
     CHECK(toasted("Saved “x.txt”."));
+
+    /* A name taken in the folder: saved under a number, which the toast names. */
+    {
+        char *old = g_build_filename(inbox, "y.txt", NULL);
+
+        CHECK(g_file_set_contents(old, "old", -1, NULL));
+        g_ptr_array_set_size(toasts, 0);
+        scenario("{\"waiting\":[{\"name\":\"y.txt\",\"data\":\"new\"}]}");
+        reread();
+        run_transfers();
+        CHECK(toasted("Saved “y.txt” as “y (2).txt”."));
+        text = contents(inbox, "y (2).txt");
+        CHECK_STR(text, "new");
+        g_free(text);
+        g_free(old);
+    }
 
     /* Turning it off drops the saves that haven't started. */
     scenario("{\"waiting\":[{\"name\":\"p.txt\",\"data\":\"p\"},{\"name\":\"q.txt\",\"data\":\"q\"},"

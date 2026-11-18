@@ -738,6 +738,8 @@ static char *progress_text(const TsFileTransfer *t)
         return g_strdup("Starting");
     if (t->peer_id != NULL && t->done >= t->total)
         return g_strdup("Sent, waiting for the device to take it");
+    if (t->done >= t->total)
+        return g_strdup("Received, writing it to the disk");
     done = g_format_size(t->done);
     total = g_format_size(t->total);
     text = g_strdup_printf("%s of %s", done, total);

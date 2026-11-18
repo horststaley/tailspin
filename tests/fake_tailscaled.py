@@ -207,6 +207,8 @@ class Daemon:
         # A disk that fails tailscaled: fetching a waiting file, or deleting one.
         self.fail_gets = bool(options.get("fail_gets", False))
         self.fail_deletes = bool(options.get("fail_deletes", False))
+        # How long deleting a waiting file takes, as on a slow disk.
+        self.delete_delay = float(options.get("delete_delay", 0))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -466,6 +468,12 @@ class Handler(BaseHTTPRequestHandler):
                     "body": body.decode("utf-8", "replace"),
                 }
             )
+            deleting = method == "DELETE" and url.path.startswith("/localapi/v0/files/")
+            delay = d.delete_delay if deleting else 0
+        # Deleting a waiting file takes this long, as on a slow disk; the request
+        # is listed first, so that a test sees it begin.
+        time.sleep(delay)
+        with d.lock:
             # tailscaled refuses requests a web page could have made.
             if (
                 self.headers.get("Host", "") not in ("", LOCALAPI_HOST)

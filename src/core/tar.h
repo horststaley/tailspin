@@ -36,6 +36,10 @@ uint64_t ts_tar_size(const ts_tar *tar);
  */
 ssize_t ts_tar_read(void *tar, char *buf, size_t n);
 
+/* Where the file is here that ts_tar_read couldn't read, or that ended the
+ * archive early; NULL while none has. */
+const char *ts_tar_failed(const ts_tar *tar);
+
 void ts_tar_free(ts_tar *tar);
 
 #endif

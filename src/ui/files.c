@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
     guint count;
     char *name; /* the last one's */
+    char *as;   /* and the name it went, or was saved, as, if that's another; else NULL */
 } Done;
 
 struct _TsFiles {
@@ -48,6 +49,7 @@ static void done_free(gpointer data)
     Done *d = data;
 
     g_free(d->name);
+    g_free(d->as);
     g_free(d);
 }
 
@@ -164,8 +166,8 @@ static void on_progress(guint64 done, guint64 total, gpointer data)
         ts_window_files_changed(t->files->window);
 }
 
-/* Counts one that went well, and once the last of its kind ends, tells of them. */
-static void count_done(TsFiles *files, Transfer *t)
+/* Counts one that went well, which went, or was saved, under the name as. */
+static void count_done(TsFiles *files, Transfer *t, const char *as)
 {
     const char *key = t->info.peer_id != NULL ? t->info.peer_id : "";
     Done *d = g_hash_table_lookup(files->done, key);
@@ -177,6 +179,8 @@ static void count_done(TsFiles *files, Transfer *t)
     d->count++;
     g_free(d->name);
     d->name = g_strdup(t->info.name);
+    g_free(d->as);
+    d->as = as != NULL && strcmp(as, t->info.name) != 0 ? g_strdup(as) : NULL;
 }
 
 static void tell_done(TsFiles *files, Transfer *t)
@@ -192,10 +196,14 @@ static void tell_done(TsFiles *files, Transfer *t)
     }
     if (d == NULL)
         return;
-    if (t->info.peer_id != NULL && d->count == 1)
+    if (t->info.peer_id != NULL && d->count == 1 && d->as != NULL)
+        text = g_strdup_printf("Sent “%s” to %s as “%s”.", d->name, t->peer_name, d->as);
+    else if (t->info.peer_id != NULL && d->count == 1)
         text = g_strdup_printf("Sent “%s” to %s.", d->name, t->peer_name);
     else if (t->info.peer_id != NULL)
         text = g_strdup_printf("Sent %u files to %s.", d->count, t->peer_name);
+    else if (d->count == 1 && d->as != NULL)
+        text = g_strdup_printf("Saved “%s” as “%s”.", d->name, d->as);
     else if (d->count == 1)
         text = g_strdup_printf("Saved “%s”.", d->name);
     else
@@ -225,7 +233,7 @@ static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
         } else if (!ts_localapi_succeeded(&done->response)) {
             ts_window_report_failure(files->window, &done->response, what);
         } else {
-            count_done(files, t);
+            count_done(files, t, done->name);
         }
         g_free(what);
         tell_done(files, t);
@@ -263,8 +271,12 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
                 g_strlcpy(reason, done->local_error, sizeof reason);
             else
                 ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
-            text = g_strdup_printf("Saved “%s”, but Tailscale kept its copy: %s", t->info.name,
-                                   reason);
+            if (strcmp(saved, t->info.name) != 0)
+                text = g_strdup_printf("Saved “%s” as “%s”, but Tailscale kept its copy: %s",
+                                       t->info.name, saved, reason);
+            else
+                text = g_strdup_printf("Saved “%s”, but Tailscale kept its copy: %s",
+                                       t->info.name, reason);
             row = g_strdup_printf("Saved as “%s”, but Tailscale kept its copy: %s", saved, reason);
             ts_window_toast(files->window, text);
             g_free(text);
@@ -289,7 +301,10 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
                 ts_window_report_failure(files->window, &done->response, what);
             }
         } else {
-            count_done(files, t);
+            char *base = g_path_get_basename(done->path), *saved = g_filename_display_name(base);
+            count_done(files, t, saved);
+            g_free(saved);
+            g_free(base);
             not_again = FALSE;
         }
         if (not_again && t->automatic)

@@ -57,14 +57,15 @@ make check
 ```
 
 This builds everything, then runs unit tests of the core, of the device search, and of the
-accounts' menu labels and the commands the dialogs give, and tests that drive the core, its GLib
-client (built twice, the second time saving files as on a file system without `O_TMPFILE` or
-hard links) and the window's Taildrop, with a stand-in for the window, against
-`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
-AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon of
-its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
-skips that part if `dbus-daemon` isn't installed. The core's test makes a folder's archive, as
-Taildrop sends one, and unpacks it with `tar`.
+accounts' menu labels and the commands the dialogs give, and tests that drive the core, its
+GLib client (built three times: the second time saving files as on a file system without
+`O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
+either) and the window's Taildrop, with a stand-in for the window, against
+`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real
+`tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer. The tray
+icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and stands
+in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
+core's test makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -80,17 +81,16 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: the tray icon, connected, with two files received, exit nodes, a peer, a
-search, the main menu, the Add an Account dialog, the question of which device to send a file
-named on the command line to, the tray icon's menu as GTK draws it, the switch to another
-account, logged out and needs login. It also checks the tray's menu, as it goes to the tray, in each state. It
-needs an X display, but no tray. It
-runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
-show in `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs
-`--socket`, so that it never saves your own tailnet's pages by mistake. Connected, the tests
-run it again with `--screenshot-switch`, which also switches `tailscaled` to another saved
-account, as the main menu does, saves that page, and leaves `tailscaled` on that account:
-don't use it on your own.
+`tailscaled`: the tray icon, connected, with two files received, exit nodes, a peer, a search,
+the main menu, the Add an Account dialog, the question of which device to send a file named on
+the command line to, the tray icon's menu as GTK draws it, the switch to another account,
+logged out and needs login. It also checks the tray's menu, as it goes to the tray, in each
+state. It needs an X display, but no tray. It runs
+`./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
+`FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs `--socket`, so
+that it never saves your own tailnet's pages by mistake. Connected, the tests run it again with
+`--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
+menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
@@ -101,10 +101,11 @@ GitHub Actions runs all three on pull requests and pushes to `main`, with a thro
 ./tailspin
 ```
 
-Any user can see the status. Connecting, disconnecting, logging in and out, switching
-accounts, changing settings, and sending and receiving files need root or Tailscale's
-operator, and only they see the accounts and the files received. To make your user the operator, run this once, and again after logging out, since
-`tailscaled` then resets its settings, the operator among them:
+Any user can see the status. Connecting, disconnecting, logging in and out, switching accounts,
+changing settings, and sending and receiving files need root or Tailscale's operator, and only
+they see the accounts and the files received. To make your user the operator, run this once,
+and again after logging out, since `tailscaled` then resets its settings, the operator among
+them:
 
 ```sh
 sudo tailscale set --operator=$USER

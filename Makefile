@@ -100,14 +100,22 @@ $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake
 		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
-# The client again, saving as on a file system without O_TMPFILE or hard links, so that the
-# saves' other paths run too.
+# The client again, saving as on a file system without O_TMPFILE or hard links, and as on one
+# that can't refuse a rename's replacing a file either, so that the saves' other paths run too.
 $(BUILD)/test/ui-fallback/client.o: src/ui/client.c
 	@mkdir -p $(@D)
-	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) -DTS_SAVE_FALLBACK $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) -DTS_SAVE_FALLBACK=1 $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/ui-rename/client.o: src/ui/client.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) -DTS_SAVE_FALLBACK=2 $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 $(BUILD)/test/client-fallback: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui-fallback/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+$(BUILD)/test/client-rename: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui-rename/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o \
@@ -131,12 +139,13 @@ $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
-		$(BUILD)/test/client-fallback $(BUILD)/test/files $(BUILD)/test/search \
-		$(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
+		$(BUILD)/test/client-fallback $(BUILD)/test/client-rename $(BUILD)/test/files \
+		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
 	$(BUILD)/test/client-fallback $(PYTHON) $(FAKE)
+	$(BUILD)/test/client-rename $(PYTHON) $(FAKE)
 	$(BUILD)/test/files $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
@@ -152,4 +161,5 @@ clean:
 	rm -rf $(BUILD) tailspin
 
 -include $(APP_OBJ:.o=.d) $(TEST_CORE_OBJ:.o=.d) $(wildcard $(BUILD)/test/tests/*.d) \
-	$(wildcard $(BUILD)/test/ui/*.d) $(wildcard $(BUILD)/test/ui-fallback/*.d)
+	$(wildcard $(BUILD)/test/ui/*.d) $(wildcard $(BUILD)/test/ui-fallback/*.d) \
+	$(wildcard $(BUILD)/test/ui-rename/*.d)

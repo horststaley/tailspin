@@ -131,9 +131,10 @@ static int32_t decode_utf8(const unsigned char *s, size_t n, size_t *len)
 /*
  * Whether tailscaled refuses the character in a name: what Windows forbids, and
  * what isn't graphic, as far as Tailspin can tell without Unicode's tables:
- * controls, Unicode 15's format characters (the tag characters among them),
- * line and paragraph separators, private use, noncharacters. Characters
- * Unicode hasn't assigned it can't tell.
+ * controls, the format characters of Unicode 17 (the tables of Go 1.27, which
+ * tailscale v1.104.7 is built with; the tag characters among them), line and
+ * paragraph separators, private use, noncharacters. Characters Unicode hasn't
+ * assigned it can't tell.
  */
 static bool refused_char(int32_t cp)
 {

@@ -104,7 +104,9 @@ void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, G
                                TsClientProgress progress, gpointer progress_data,
                                GAsyncReadyCallback callback, gpointer user_data);
 
-/* NULL if the transfer was cancelled. Free with ts_transfer_free. */
+/* NULL if the transfer was cancelled before it went: a send the device took,
+ * or a save placed in its folder, is told as it went, though a cancel came
+ * after. Free with ts_transfer_free. */
 TsTransfer *ts_client_transfer_finish(GAsyncResult *result);
 
 /*

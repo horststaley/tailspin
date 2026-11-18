@@ -16,7 +16,9 @@
 #ifdef TS_SAVE_FALLBACK
 /*
  * The tests build the client again as on a file system without O_TMPFILE or
- * hard links, as some USB disks have, to run its saves' other paths.
+ * hard links, as some USB disks have, to run its saves' other paths; and, with
+ * TS_SAVE_FALLBACK 2, as on one that can't refuse a rename's replacing a file
+ * either.
  */
 #undef O_TMPFILE
 static int no_link(const char *from, const char *to)
@@ -27,6 +29,19 @@ static int no_link(const char *from, const char *to)
     return -1;
 }
 #define link no_link
+#if TS_SAVE_FALLBACK > 1
+static int no_renameat2(int from_dir, const char *from, int to_dir, const char *to, unsigned flags)
+{
+    (void)from_dir;
+    (void)from;
+    (void)to_dir;
+    (void)to;
+    (void)flags;
+    errno = EINVAL;
+    return -1;
+}
+#define renameat2 no_renameat2
+#endif
 #endif
 
 /* A transfer gives up when nothing moves for this long; a send waits for the
@@ -394,6 +409,9 @@ static void start_job(Job *job, const ts_localapi_addr *addr, GFile *file, gpoin
 {
     GTask *task = g_task_new(source, cancellable, callback, user_data);
 
+    /* The worker tells whether it was cancelled: a send the device took, or a
+     * save placed in its folder, went, though a cancel came after. */
+    g_task_set_check_cancellable(task, FALSE);
     job->addr = *addr;
     job->file = g_object_ref(file);
     job->progress = g_atomic_rc_box_new0(Progress);
@@ -404,6 +422,17 @@ static void start_job(Job *job, const ts_localapi_addr *addr, GFile *file, gpoin
     g_task_set_task_data(task, job, job_free);
     g_task_run_in_thread(task, thread);
     g_object_unref(task);
+}
+
+/* Returns what a transfer came to, or that it was cancelled. */
+static void return_transfer(GTask *task, TsTransfer *result, gboolean cancelled)
+{
+    if (cancelled) {
+        ts_transfer_free(result);
+        g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Cancelled");
+    } else {
+        g_task_return_pointer(task, result, transfer_free);
+    }
 }
 
 /* A GIO stream to send, and the transfer's cancellable, which its reads heed. */
@@ -524,6 +553,18 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     } else if (s.read != NULL) {
         result->response.error = TS_LOCALAPI_ERR_NOMEM;
     }
+    if (result->response.error == TS_LOCALAPI_ERR_READ && tar != NULL &&
+        ts_tar_failed(tar) != NULL) {
+        /* A file in the folder, named, as the listing names one. */
+        char *shown = g_filename_display_name(ts_tar_failed(tar));
+
+        if (result->response.sys_errno != 0)
+            result->local_error = g_strdup_printf("%s couldn't be read: %s.", shown,
+                                                  g_strerror(result->response.sys_errno));
+        else
+            result->local_error = g_strdup_printf("%s changed while it was being sent.", shown);
+        g_free(shown);
+    }
     free(sent_name);
     ts_tar_free(tar);
     if (in != NULL)
@@ -537,7 +578,10 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     if (cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);
     progress_finish(job->progress);
-    g_task_return_pointer(task, result, transfer_free);
+    /* Sent once the device took it, though a cancel came after. */
+    return_transfer(task, result,
+                    !ts_localapi_succeeded(&result->response) &&
+                        g_cancellable_is_cancelled(cancellable));
 }
 
 void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
@@ -696,11 +740,14 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     ts_localapi_request_stream(&job->addr, "GET", path, &s, TS_LOCALAPI_MAX_RESPONSE,
                                &result->response);
     /* The file, then its name, on the disk before tailscaled deletes its copy,
-     * so that a crash meanwhile loses neither. */
-    if (ts_localapi_succeeded(&result->response) && fsync(fd) != 0)
+     * so that a crash meanwhile loses neither. A cancel stops it till the file
+     * is placed, after which it's saved. */
+    if (ts_localapi_succeeded(&result->response) && !g_cancellable_is_cancelled(cancellable) &&
+        fsync(fd) != 0)
         result->local_error =
             g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
-    if (result->local_error == NULL && ts_localapi_succeeded(&result->response)) {
+    if (result->local_error == NULL && ts_localapi_succeeded(&result->response) &&
+        !g_cancellable_is_cancelled(cancellable)) {
         result->path = place(fd, tmp, dir, job->name);
         if (result->path == NULL)
             result->local_error =
@@ -727,7 +774,7 @@ done:
     if (cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);
     progress_finish(job->progress);
-    g_task_return_pointer(task, result, transfer_free);
+    return_transfer(task, result, result->path == NULL && g_cancellable_is_cancelled(cancellable));
 }
 
 void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, GFile *dir,

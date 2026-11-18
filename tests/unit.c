@@ -1399,7 +1399,7 @@ static void test_taildrop_send_name(void)
     check_send_name("tab\there\x7F", "tab_here_");
     check_send_name("bad\xFF" "byte\xC3", "bad_byte_");
     check_send_name("zero\xE2\x80\x8Bwidth\xEF\xBB\xBF", "zero_width_");
-    /* Unicode 15's other format characters: U+0600, U+110BD, U+13430, U+1D173, and the
+    /* Unicode 17's other format characters: U+0600, U+110BD, U+13430, U+1D173, and the
      * tag characters of a subdivision flag, U+E0067 and U+E007F. */
     check_send_name("a\xD8\x80" "b\xF0\x91\x82\xBD" "c\xF0\x93\x90\xB0" "d\xF0\x9D\x85\xB3" "e",
                     "a_b_c_d_e");
@@ -1694,6 +1694,7 @@ static void test_tar(void)
         total = read_archive(t, other);
         CHECK(total == size);
         CHECK(ts_tar_read(t, data, sizeof data) == 0);
+        CHECK(ts_tar_failed(t) == NULL);
         ts_tar_free(t);
         /* No setuid, setgid or sticky bit, for files that say they're root's. */
         CHECK(archive_mode(other, "Photos/run") == 0755);
@@ -1744,7 +1745,27 @@ static void test_tar(void)
         snprintf(other, sizeof other, "%s/short.tar", root);
         total = read_archive(t, other);
         CHECK(total < size);
+        CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
         ts_tar_free(t);
+    }
+
+    /* A file gone since the listing fails the archive, which names it. */
+    snprintf(path, sizeof path, "%s/Photos", root);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        ssize_t piece;
+
+        snprintf(path, sizeof path, "%s/Photos/a.txt", root);
+        snprintf(other, sizeof other, "%s/a.txt", root);
+        CHECK(rename(path, other) == 0);
+        do
+            piece = ts_tar_read(t, data, sizeof data);
+        while (piece > 0);
+        CHECK(piece == -1 && errno == ENOENT);
+        CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
+        ts_tar_free(t);
+        CHECK(rename(other, path) == 0);
     }
 
     snprintf(path, sizeof path, "%s/missing", root);
@@ -1795,6 +1816,7 @@ static void test_tar(void)
         snprintf(other, sizeof other, "%s/piped.tar", root);
         total = read_archive(t, other);
         CHECK(total < size);
+        CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
         ts_tar_free(t);
         CHECK(unlink(path) == 0);
     }

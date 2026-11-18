@@ -47,6 +47,7 @@ struct ts_tar {
     size_t pad_left;    /* zeros after them, to the block's end */
     size_t end_left;    /* the end's zeros */
     bool shrank;        /* a file ended early: so does the archive */
+    const char *failed; /* the file that ended it early, or couldn't be read, else NULL */
 };
 
 static size_t padding(uint64_t size)
@@ -487,20 +488,26 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
                 struct stat st;
                 /* Without waiting, should a pipe have taken the file's place. */
                 t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-                if (t->fd < 0)
+                if (t->fd < 0) {
+                    t->failed = t->current->source;
                     return done > 0 ? (ssize_t)done : -1;
+                }
                 if (fstat(t->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
                     t->shrank = true; /* not the file listed: the archive ends early */
+                    t->failed = t->current->source;
                     break;
                 }
             }
             got = read(t->fd, buf + done, smaller(n - done, t->data_left));
             if (got < 0 && errno == EINTR)
                 continue;
-            if (got < 0)
+            if (got < 0) {
+                t->failed = t->current->source;
                 return done > 0 ? (ssize_t)done : -1;
+            }
             if (got == 0) {
                 t->shrank = true;
+                t->failed = t->current->source;
                 break;
             }
             done += (size_t)got;
@@ -535,6 +542,11 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
         }
     }
     return (ssize_t)done;
+}
+
+const char *ts_tar_failed(const ts_tar *tar)
+{
+    return tar->failed;
 }
 
 void ts_tar_free(ts_tar *tar)
