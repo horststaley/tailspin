@@ -41,6 +41,11 @@ class ProfileNotFound(Exception):
     """A profile ID tailscaled doesn't know."""
 
 
+# The booleans Go's strconv.ParseBool reads.
+GO_BOOLS = {s: True for s in ("1", "t", "T", "TRUE", "true", "True")}
+GO_BOOLS.update({s: False for s in ("0", "f", "F", "FALSE", "false", "False")})
+
+
 def zero_like(value):
     """The zero value Go would decode a missing MaskedPrefs field to."""
     if value is None:
@@ -255,13 +260,41 @@ class Daemon:
             field = key[: -len("Set")]
             if field not in prefs:
                 raise Refused("unknown field %s" % field)
+            if value is True and field.startswith("Internal"):
+                raise Refused("can't set Internal fields")
             if value is True:
                 prefs[field] = masked.get(field, zero_like(prefs[field]))
+        # An edit that clears the exit node also forgets the one remembered.
+        if masked.get("ExitNodeIDSet") is True and not masked.get("ExitNodeID"):
+            prefs["InternalExitNodePrior"] = ""
+        self.apply_prefs(prefs)
+
+    def apply_prefs(self, prefs):
+        """Takes edited prefs, as tailscaled does once it allows the edit."""
         routes = prefs.get("AdvertiseRoutes") or []
         if (prefs.get("ExitNodeID") or prefs.get("ExitNodeIP")) and "0.0.0.0/0" in routes and "::/0" in routes:
             raise Refused("Cannot advertise an exit node and use an exit node at the same time.")
         self.prefs = prefs
         self.sync()
+
+    def use_exit_node(self, enabled):
+        """Turns using an exit node on or off, as tailscaled's set-use-exit-node-enabled
+        does: off, it remembers the exit node, which on then uses again."""
+        chosen = self.prefs.get("ExitNodeID", "")
+        if enabled == bool(chosen):
+            return
+        prefs = copy.deepcopy(self.prefs)
+        if enabled:
+            prior = prefs.get("InternalExitNodePrior", "")
+            if not prior:
+                if not prefs.get("ExitNodeIP"):
+                    raise Refused("no exit node IP to enable & prior exit node IP was never resolved an a node")
+                raise Refused("no prior exit node to enable")
+            prefs["ExitNodeID"] = prior
+        else:
+            prefs["ExitNodeID"] = ""
+            prefs["InternalExitNodePrior"] = chosen
+        self.apply_prefs(prefs)
 
     def complete_login(self):
         self.reset({"state": "running", "deny_writes": self.deny_writes, "root": self.root, "chunked": self.chunked})
@@ -363,9 +396,9 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 self.send_text(403, "invalid localapi request\n")
                 return
-            self.localapi(method, url.path, body)
+            self.localapi(method, url.path, url.query, body)
 
-    def localapi(self, method, path, body):
+    def localapi(self, method, path, query, body):
         d = self.daemon
         if method == "GET" and path == "/localapi/v0/status":
             if d.broken_status:
@@ -420,6 +453,23 @@ class Handler(BaseHTTPRequestHandler):
                 return
             d.log_out()
             self.send_no_content()
+        elif path == "/localapi/v0/set-use-exit-node-enabled":
+            if method != "POST":
+                self.send_text(405, "use POST\n")
+                return
+            if d.denied():
+                self.send_text(403, "access denied\n")
+                return
+            enabled = GO_BOOLS.get(parse_qs(query).get("enabled", [""])[0])
+            if enabled is None:
+                self.send_text(400, "invalid 'enabled' parameter\n")
+                return
+            try:
+                d.use_exit_node(enabled)
+            except Refused as e:
+                self.send_text(500, "%s\n" % e)
+                return
+            self.send_json(200, d.prefs)
         elif path.startswith("/localapi/v0/profiles/"):
             self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
         else:

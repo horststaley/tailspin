@@ -4,11 +4,12 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: connected, exit nodes, a peer, a search, the main menu and the Add an
-Account dialog; connected again with --screenshot-switch, which also switches
-to another account; logged out; needs login. It fails if Tailspin fails, logs
-a GLib warning or critical, leaves out a page, or asks tailscaled for anything
-but reads and the switch --screenshot-switch makes.
+shows: the tray icon; connected, exit nodes, a peer, a search, the main menu,
+the Add an Account dialog and the tray icon's menu; connected again with
+--screenshot-switch, which also switches to another account; logged out; needs
+login. It fails if Tailspin fails, logs a GLib warning or critical, leaves out
+a page, or asks tailscaled for anything but reads and the switch
+--screenshot-switch makes.
 """
 
 import hashlib
@@ -37,7 +38,12 @@ CONNECTED = [("POST", "/fake/scenario", '{"work_operator": false}')]
 # tailscaled for meanwhile.
 STATES = [
     # --screenshot alone changes nothing, though another account is saved.
-    (CONNECTED, [], ["connected", "exit-nodes", "peer", "search", "menu", "add-account"], set()),
+    (
+        CONNECTED,
+        [],
+        ["tray-icons", "connected", "exit-nodes", "peer", "search", "menu", "add-account", "tray-menu"],
+        set(),
+    ),
     # It saves those pages again, then switches to the other account, whose
     # picture shows the window saying the client isn't its operator.
     (CONNECTED, ["--screenshot-switch"], ["switched"], {("POST", "/localapi/v0/profiles/c3d4")}),

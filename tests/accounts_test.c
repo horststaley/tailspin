@@ -13,8 +13,19 @@ static void check_label(const char *id, const char *name, const char *tailnet, c
     g_free(label);
 }
 
+static void check_escape(const char *text, const char *want)
+{
+    char *escaped = ts_menu_escape(text);
+
+    CHECK_STR(escaped, want);
+    g_free(escaped);
+}
+
 static void test_label(void)
 {
+    check_escape("a_b__c", "a__b____c");
+    check_escape("_", "__");
+    check_escape("", "");
     check_label("a1b2", "alex@example.com", "Example Tailnet",
                 "alex@example.com (Example Tailnet)");
     check_label("a1b2", "alex@example.com", "", "alex@example.com");

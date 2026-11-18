@@ -6,18 +6,28 @@
 #include "core/sidebar.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
+#include "ui/dbusmenu.h"
+#include "ui/tray-icon.h"
+#include "ui/tray-status.h"
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 7
+#define MAX_PAGES 8
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
+
+/* What a page saves. */
+typedef enum {
+    SAVE_WINDOW,
+    SAVE_MAIN_MENU, /* the main menu, open over the window */
+    SAVE_TRAY_MENU, /* the tray icon's menu, as GTK draws it */
+} Saved;
 
 typedef struct {
     const char *name; /* the file's name, without .png */
     char *peer_id;    /* the device to show: "" for this device, NULL to keep the page shown */
     char *search;     /* what to search the sidebar for, or NULL */
-    gboolean menu;    /* the main menu, open, rather than the window */
+    Saved saved;
     char *switch_to;  /* the account to switch to first, through the window's action, or NULL */
     const char *dialog_action;  /* a window action that presents a dialog first, or NULL */
     const char *dialog_heading; /* that dialog's heading */
@@ -32,7 +42,8 @@ typedef struct {
     guint n_pages;
     guint next; /* the page being drawn */
     gulong updated_handler;
-    GtkWidget *target;     /* what the page saves: the window, or the main menu's popover */
+    GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
+    GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
     GdkFrameClock *clock;  /* the target's */
     gint64 shown_in_frame; /* the frame counter when the page was shown */
     gulong paint_handler;
@@ -47,10 +58,26 @@ static void close_window(gpointer window)
     g_object_unref(window);
 }
 
+/* Closes the menu the page before opened, as the user would. */
+static void close_menus(Screenshots *s)
+{
+    if (s->target != NULL && GTK_IS_POPOVER(s->target))
+        gtk_popover_popdown(GTK_POPOVER(s->target));
+    s->target = NULL;
+    if (s->tray_window != NULL) {
+        gtk_window_destroy(GTK_WINDOW(s->tray_window));
+        s->tray_window = NULL;
+        /* It took the focus, which X gives back to no window: else the window
+         * would draw as one in the background. */
+        gtk_window_present(GTK_WINDOW(s->window));
+    }
+}
+
 /* Ends with the window, and so the application. */
 static void finish(Screenshots *s, gboolean saved_all)
 {
     g_clear_handle_id(&s->timeout, g_source_remove);
+    close_menus(s);
     g_clear_signal_handler(&s->updated_handler, s->window);
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
@@ -121,32 +148,56 @@ static gboolean save_png(GtkWidget *widget, const char *path, GError **error)
     return saved;
 }
 
-/* Whether a menu item has this label and, if want_target isn't NULL, this string target. */
-static gboolean item_is(GMenuModel *menu, int i, const char *want_label, const char *want_target)
+/* Whether a menu item has this label, this action (NULL: none) and this string
+ * target (NULL: none). */
+static gboolean item_is(GMenuModel *menu, int i, const char *want_label, const char *want_action,
+                        const char *want_target)
 {
-    char *label = NULL;
+    char *label = NULL, *action = NULL;
     GVariant *target = g_menu_model_get_item_attribute_value(menu, i, G_MENU_ATTRIBUTE_TARGET,
-                                                             G_VARIANT_TYPE_STRING);
+                                                             NULL);
     gboolean is;
 
     g_menu_model_get_item_attribute(menu, i, G_MENU_ATTRIBUTE_LABEL, "s", &label);
-    is = g_strcmp0(label, want_label) == 0 &&
-         (want_target == NULL ||
-          (target != NULL && strcmp(g_variant_get_string(target, NULL), want_target) == 0));
+    g_menu_model_get_item_attribute(menu, i, G_MENU_ATTRIBUTE_ACTION, "s", &action);
+    is = g_strcmp0(label, want_label) == 0 && g_strcmp0(action, want_action) == 0 &&
+         (want_target == NULL
+              ? target == NULL
+              : target != NULL && g_variant_is_of_type(target, G_VARIANT_TYPE_STRING) &&
+                    strcmp(g_variant_get_string(target, NULL), want_target) == 0);
     g_free(label);
+    g_free(action);
     if (target != NULL)
         g_variant_unref(target);
     return is;
 }
 
+/* Whether the accounts' items, a menu section or the tray's submenu, list
+ * each saved profile with its ID as target, then the offer to add one. */
+static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot, gboolean add)
+{
+    gboolean ok = g_menu_model_get_n_items(accounts) == (int)snapshot->n_profiles + (add ? 1 : 0);
+
+    for (size_t i = 0; ok && i < snapshot->n_profiles; i++) {
+        char *label = ts_account_label(&snapshot->profiles[i]);
+
+        ok = item_is(accounts, (int)i, label, "win.account", snapshot->profiles[i].id);
+        g_free(label);
+    }
+    if (ok && add)
+        ok = item_is(accounts, (int)snapshot->n_profiles, TS_ADD_ACCOUNT_LABEL, "win.add-account",
+                     NULL);
+    return ok;
+}
+
 /*
- * Whether the main menu lists the accounts as the window read them: after its
- * first section, an "Accounts" one with an item for each saved profile, the
- * current one checked by the account action's state, then the offer to add
- * one while a saved one is current; or no such section while there's nothing
- * to list.
+ * Whether the main menu shows what the window read: first Use Exit Node and
+ * Show Offline Devices; then an "Accounts" section with an item for each saved
+ * profile, the current one checked by the account action's state, then the
+ * offer to add one while a saved one is current; or no such section while
+ * there's nothing to list.
  */
-static gboolean menu_lists_accounts(TsWindow *window, GtkWidget *popover)
+static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GMenuModel *menu = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
@@ -156,7 +207,14 @@ static gboolean menu_lists_accounts(TsWindow *window, GtkWidget *popover)
 
     if (menu == NULL || g_menu_model_get_n_items(menu) < 2 || snapshot == NULL)
         return FALSE;
-    listed = item_is(menu, 1, "Accounts", NULL);
+    section = g_menu_model_get_item_link(menu, 0, G_MENU_LINK_SECTION);
+    ok = section != NULL && g_menu_model_get_n_items(section) == 2 &&
+         item_is(section, 0, "Use _Exit Node", "win.use-exit-node", NULL) &&
+         item_is(section, 1, "Show _Offline Devices", "win.show-offline", NULL);
+    g_clear_object(&section);
+    if (!ok)
+        return FALSE;
+    listed = item_is(menu, 1, "Accounts", NULL, NULL);
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
     if (!snapshot->have_profiles || (snapshot->n_profiles == 0 && !add))
         return !listed;
@@ -168,18 +226,240 @@ static gboolean menu_lists_accounts(TsWindow *window, GtkWidget *popover)
     if (state != NULL)
         g_variant_unref(state);
     section = g_menu_model_get_item_link(menu, 1, G_MENU_LINK_SECTION);
-    ok = ok && section != NULL &&
-         g_menu_model_get_n_items(section) == (int)snapshot->n_profiles + (add ? 1 : 0);
-    for (size_t i = 0; ok && i < snapshot->n_profiles; i++) {
-        char *label = ts_account_label(&snapshot->profiles[i]);
-
-        ok = item_is(section, (int)i, label, snapshot->profiles[i].id);
-        g_free(label);
-    }
-    if (ok && add)
-        ok = item_is(section, (int)snapshot->n_profiles, TS_ADD_ACCOUNT_LABEL, NULL);
+    ok = ok && section != NULL && accounts_listed(section, snapshot, add);
     g_clear_object(&section);
     return ok;
+}
+
+static gsize layout_n_children(GVariant *item)
+{
+    GVariant *children = g_variant_get_child_value(item, 2);
+    gsize n = g_variant_n_children(children);
+
+    g_variant_unref(children);
+    return n;
+}
+
+/* The i-th child of an item of a dbusmenu layout, (ia{sv}av), or NULL. */
+static GVariant *layout_child(GVariant *item, gsize i)
+{
+    GVariant *children = g_variant_get_child_value(item, 2);
+    GVariant *child = NULL;
+
+    if (i < g_variant_n_children(children)) {
+        GVariant *boxed = g_variant_get_child_value(children, i);
+
+        child = g_variant_get_variant(boxed);
+        g_variant_unref(boxed);
+    }
+    g_variant_unref(children);
+    return child;
+}
+
+/*
+ * Whether an item of a dbusmenu layout reads as given: its label, or a
+ * separator if label is NULL, whether it can be picked, and its checkbox or
+ * radio button ("" for none), with whether that's on.
+ */
+static gboolean layout_item_is(GVariant *item, const char *label, gboolean enabled,
+                               const char *toggle, gboolean on)
+{
+    GVariant *props;
+    const char *s;
+    gboolean b, is;
+    gint32 state;
+
+    if (item == NULL)
+        return FALSE;
+    props = g_variant_get_child_value(item, 1);
+    if (label == NULL)
+        is = g_variant_lookup(props, "type", "&s", &s) && strcmp(s, "separator") == 0;
+    else
+        is = g_variant_lookup(props, "label", "&s", &s) && strcmp(s, label) == 0 &&
+             (g_variant_lookup(props, "enabled", "b", &b) ? b : TRUE) == enabled &&
+             (toggle[0] == '\0'
+                  ? !g_variant_lookup(props, "toggle-type", "&s", &s)
+                  : g_variant_lookup(props, "toggle-type", "&s", &s) && strcmp(s, toggle) == 0 &&
+                        g_variant_lookup(props, "toggle-state", "i", &state) &&
+                        state == (on ? 1 : 0));
+    g_variant_unref(props);
+    return is;
+}
+
+/* Whether the tray's Accounts submenu lists the accounts, the current one picked. */
+static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapshot, gboolean add)
+{
+    gsize n = snapshot->n_profiles + (add ? 1 : 0);
+    gboolean ok = layout_item_is(submenu, "_Accounts", TRUE, "", FALSE) &&
+                  layout_n_children(submenu) == n;
+
+    for (gsize i = 0; ok && i < n; i++) {
+        GVariant *item = layout_child(submenu, i);
+
+        if (i < snapshot->n_profiles) {
+            char *label = ts_account_label(&snapshot->profiles[i]);
+
+            ok = layout_item_is(item, label, TRUE, "radio",
+                                strcmp(snapshot->profiles[i].id, snapshot->profile.id) == 0);
+            g_free(label);
+        } else {
+            ok = layout_item_is(item, TS_ADD_ACCOUNT_LABEL, TRUE, "", FALSE);
+        }
+        if (item != NULL)
+            g_variant_unref(item);
+    }
+    return ok;
+}
+
+/*
+ * Whether the tray's menu, as it goes to the tray over D-Bus, shows what the
+ * window read: Open Tailspin; Connected, on while tailscaled wants to run; Use
+ * Exit Node, on while an exit node is in use, and offered while there's one to
+ * turn on or off; This Device, with its name and address; the accounts in a
+ * submenu, as the main menu lists them; Quit. Prints it, for CI's log.
+ */
+static gboolean tray_menu_matches(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GtkApplication *app = gtk_window_get_application(GTK_WINDOW(window));
+    GVariant *layout, *items[9] = {NULL};
+    gboolean accounts, add, ok;
+    TsDbusMenu *menu;
+    char *device, *printed;
+    gsize n;
+
+    if (snapshot == NULL || app == NULL)
+        return FALSE;
+    menu = ts_dbus_menu_new(ts_window_get_tray_menu(window), G_ACTION_GROUP(app),
+                            G_ACTION_GROUP(window));
+    layout = ts_dbus_menu_get_layout(menu, NULL);
+    ts_dbus_menu_free(menu);
+    printed = g_variant_print(layout, FALSE);
+    g_print("tray menu: %s\n", printed);
+    g_free(printed);
+    add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
+    accounts = snapshot->have_profiles && (snapshot->n_profiles > 0 || add);
+    n = accounts ? 9 : 7;
+    for (gsize i = 0; i < n; i++)
+        items[i] = layout_child(layout, i);
+    device = ts_tray_device_label(snapshot);
+    ok = layout_n_children(layout) == n &&
+         layout_item_is(items[0], "_Open Tailspin", TRUE, "", FALSE) &&
+         layout_item_is(items[1], NULL, TRUE, "", FALSE) &&
+         layout_item_is(items[2], "_Connected", TRUE, "checkmark", snapshot->prefs.want_running) &&
+         layout_item_is(items[3], "Use _Exit Node", ts_prefs_can_toggle_exit_node(&snapshot->prefs),
+                        "checkmark", ts_prefs_uses_exit_node(&snapshot->prefs)) &&
+         layout_item_is(items[4], device, ts_tray_device_address(snapshot) != NULL, "", FALSE) &&
+         layout_item_is(items[5], NULL, TRUE, "", FALSE) &&
+         layout_item_is(items[n - 1], "_Quit", TRUE, "", FALSE) &&
+         (!accounts || (tray_accounts_listed(items[6], snapshot, add) &&
+                        layout_item_is(items[7], NULL, TRUE, "", FALSE)));
+    g_free(device);
+    for (gsize i = 0; i < n; i++) {
+        if (items[i] != NULL)
+            g_variant_unref(items[i]);
+    }
+    g_variant_unref(layout);
+    return ok;
+}
+
+/* Opens the tray's menu as GTK draws it, from a window of its own that has the
+ * window's actions: there's no tray here, and a tray draws it its own way. */
+static GtkWidget *popup_tray_menu(Screenshots *s)
+{
+    GtkWidget *button = gtk_menu_button_new();
+
+    s->tray_window = gtk_window_new();
+    gtk_window_set_application(GTK_WINDOW(s->tray_window),
+                               gtk_window_get_application(GTK_WINDOW(s->window)));
+    gtk_window_set_title(GTK_WINDOW(s->tray_window), "Tailspin's Tray Menu");
+    gtk_widget_insert_action_group(s->tray_window, "win", G_ACTION_GROUP(s->window));
+    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), ts_window_get_tray_menu(s->window));
+    gtk_window_set_child(GTK_WINDOW(s->tray_window), button);
+    gtk_window_present(GTK_WINDOW(s->tray_window));
+    gtk_menu_button_popup(GTK_MENU_BUTTON(button));
+    return GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
+}
+
+/* Paints a StatusNotifierItem pixmap, (iiay), at (x, y), as a tray reads it. */
+static void paint_pixmap(cairo_t *cr, GVariant *pixmap, double x, double y)
+{
+    GVariant *bytes = g_variant_get_child_value(pixmap, 2);
+    cairo_surface_t *surface;
+    const guint8 *argb;
+    unsigned char *data;
+    gint32 width, height;
+    int stride;
+    gsize n;
+
+    g_variant_get_child(pixmap, 0, "i", &width);
+    g_variant_get_child(pixmap, 1, "i", &height);
+    argb = g_variant_get_fixed_array(bytes, &n, 1);
+    surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    cairo_surface_flush(surface);
+    data = cairo_image_surface_get_data(surface);
+    stride = cairo_image_surface_get_stride(surface);
+    for (gint32 y_ = 0; y_ < height; y_++) {
+        for (gint32 x_ = 0; x_ < width && (gsize)(y_ * width + x_ + 1) * 4 <= n; x_++) {
+            const guint8 *p = argb + (gsize)(y_ * width + x_) * 4;
+            guint32 alpha = p[0];
+            guint32 pixel = alpha << 24 | (p[1] * alpha / 255) << 16 | (p[2] * alpha / 255) << 8 |
+                            (p[3] * alpha / 255);
+
+            memcpy(data + (gsize)y_ * (gsize)stride + (gsize)x_ * 4, &pixel, sizeof pixel);
+        }
+    }
+    cairo_surface_mark_dirty(surface);
+    cairo_set_source_surface(cr, surface, x, y);
+    cairo_paint(cr);
+    cairo_surface_destroy(surface);
+    g_variant_unref(bytes);
+}
+
+/* Saves the tray icon's pixmaps, as a tray gets them, at three of their sizes,
+ * off, on and through an exit node, on a dark panel and a light one. */
+static gboolean save_tray_icons(const char *path, GError **error)
+{
+    static const int sizes[] = {16, 24, 48};
+    static const double panels[2][3] = {{0.14, 0.12, 0.19}, {0.96, 0.96, 0.96}};
+    const int gap = 12, row = 72, cell = 16 + 24 + 48 + 2 * gap;
+    int width = gap + TS_TRAY_ICON_COUNT * (cell + 2 * gap), height = 2 * row;
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    cairo_t *cr = cairo_create(surface);
+    cairo_status_t status;
+
+    for (int panel = 0; panel < 2; panel++) {
+        cairo_rectangle(cr, 0, panel * row, width, row);
+        cairo_set_source_rgb(cr, panels[panel][0], panels[panel][1], panels[panel][2]);
+        cairo_fill(cr);
+        for (int icon = 0; icon < TS_TRAY_ICON_COUNT; icon++) {
+            GVariant *pixmaps = g_variant_ref_sink(ts_tray_icon_pixmaps((ts_tray_icon)icon));
+            int x = gap + icon * (cell + 2 * gap);
+
+            for (size_t i = 0; i < G_N_ELEMENTS(sizes); i++) {
+                for (gsize j = 0; j < g_variant_n_children(pixmaps); j++) {
+                    GVariant *pixmap = g_variant_get_child_value(pixmaps, j);
+                    gint32 size;
+
+                    g_variant_get_child(pixmap, 0, "i", &size);
+                    if (size == sizes[i])
+                        paint_pixmap(cr, pixmap, x, panel * row + (row - size) / 2);
+                    g_variant_unref(pixmap);
+                }
+                x += sizes[i] + gap;
+            }
+            g_variant_unref(pixmaps);
+        }
+    }
+    cairo_destroy(cr);
+    status = cairo_surface_write_to_png(surface, path);
+    cairo_surface_destroy(surface);
+    if (status != CAIRO_STATUS_SUCCESS) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s", cairo_status_to_string(status));
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /*
@@ -249,16 +529,27 @@ static void draw_page(Screenshots *s)
     const Page *page = &s->pages[s->next];
     GdkFrameClock *clock;
 
-    s->target = page->menu ? ts_window_popup_menu(s->window) : GTK_WIDGET(s->window);
-    if (page->menu && !menu_lists_accounts(s->window, s->target)) {
-        fail(s, "the main menu doesn't list the accounts tailscaled showed");
-        return;
+    switch (page->saved) {
+    case SAVE_MAIN_MENU:
+        s->target = ts_window_popup_menu(s->window);
+        if (!main_menu_matches(s->window, s->target)) {
+            fail(s, "the main menu doesn't show what tailscaled showed");
+            return;
+        }
+        break;
+    case SAVE_TRAY_MENU:
+        s->target = popup_tray_menu(s);
+        break;
+    case SAVE_WINDOW:
+    default:
+        s->target = GTK_WIDGET(s->window);
+        break;
     }
-    /* A popover draws on a surface of its own; GDK's X11 backend gives it the
+    /* A popover draws on a surface of its own; GDK's X11 backend gives it its
      * window's frame clock, but the target's is the one to wait on anyway. */
     clock = gtk_widget_get_frame_clock(s->target);
     if (clock == NULL) {
-        fail(s, page->menu ? "the main menu didn't open" : "the window isn't shown");
+        fail(s, page->saved != SAVE_WINDOW ? "the menu didn't open" : "the window isn't shown");
         return;
     }
     if (clock != s->clock) {
@@ -309,17 +600,16 @@ static void show_next(Screenshots *s)
 {
     const Page *page = &s->pages[s->next];
 
+    close_menus(s);
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
     if (page->switch_to != NULL || page->dialog_action != NULL) {
-        /* What the page before opened goes, as the user would close it. */
+        /* The dialog the page before opened goes, as the user would close it. */
         AdwDialog *open =
             adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
 
-        if (GTK_IS_POPOVER(s->target))
-            gtk_popover_popdown(GTK_POPOVER(s->target));
         if (open != NULL)
             adw_dialog_force_close(open);
     }
@@ -365,8 +655,8 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  * device, the exit node in use or else the first one listed, and the first
  * device listed online or else offline, then the search for that device's
  * name, the main menu open over it, while the menu offers it the dialog that
- * says how to add an account, and then, if asked to switch accounts and
- * another is saved, the window switched to it.
+ * says how to add an account, the tray icon's menu, and then, if asked to
+ * switch accounts and another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -399,11 +689,13 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "search", .search = g_strdup(peer->name)});
     }
-    add_page(s, (Page){.name = "menu", .menu = TRUE});
+    add_page(s, (Page){.name = "menu", .saved = SAVE_MAIN_MENU});
     if (snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile))
         add_page(s, (Page){.name = "add-account",
                            .dialog_action = "add-account",
                            .dialog_heading = TS_ADD_ACCOUNT_HEADING});
+    /* Late, as its window takes the focus for a while. */
+    add_page(s, (Page){.name = "tray-menu", .saved = SAVE_TRAY_MENU});
     for (size_t i = 0; s->switch_account && snapshot->have_profiles && i < snapshot->n_profiles;
          i++) {
         if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0) {
@@ -419,9 +711,29 @@ static void on_updated(TsWindow *window, gpointer data)
     Screenshots *s = data;
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
 
+    char *path = g_build_filename(s->folder, "tray-icons.png", NULL);
+    GError *error = NULL;
+
     g_clear_signal_handler(&s->updated_handler, window);
     if (snapshot == NULL) {
+        g_free(path);
         fail(s, "tailscaled's state couldn't be read, so there are no pages to save");
+        return;
+    }
+    /* The tray icon, and its menu in every state, though only one picture shows it. */
+    if (!save_tray_icons(path, &error)) {
+        char *message = g_strdup_printf("couldn't save %s: %s", path, error->message);
+
+        g_free(path);
+        g_error_free(error);
+        fail(s, message);
+        g_free(message);
+        return;
+    }
+    g_print("%s\n", path);
+    g_free(path);
+    if (!tray_menu_matches(window)) {
+        fail(s, "the tray's menu doesn't show what tailscaled showed");
         return;
     }
     plan_pages(s, snapshot);

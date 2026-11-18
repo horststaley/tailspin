@@ -12,6 +12,7 @@
 static ts_localapi_addr daemon_addr;
 static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
+static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
 
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
@@ -28,6 +29,7 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         return EXIT_FAILURE;
     }
     g_variant_dict_lookup(options, "screenshot-switch", "b", &screenshot_switch);
+    g_variant_dict_lookup(options, "hidden", "b", &start_hidden);
     if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
         g_printerr("tailspin: --screenshot-switch goes with --screenshot\n");
         return EXIT_FAILURE;
@@ -55,18 +57,33 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
 static void on_activate(GApplication *app, gpointer data)
 {
     GtkWindow *window = gtk_application_get_active_window(GTK_APPLICATION(app));
+    GDBusConnection *connection = g_application_get_dbus_connection(app);
+    TsWindow *created;
 
     (void)data;
-    if (window == NULL) {
-        window = GTK_WINDOW(ts_window_new(ADW_APPLICATION(app), &daemon_addr));
-        if (screenshot_folder != NULL)
-            ts_screenshot_start(TS_WINDOW(window), screenshot_folder, screenshot_switch,
-                                &screenshot_status);
+    if (window != NULL) { /* started again, or the window hidden in the tray */
+        if (TS_IS_WINDOW(window))
+            ts_window_present(TS_WINDOW(window));
+        else
+            gtk_window_present(window);
+        return;
     }
-    gtk_window_present(window);
+    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr);
+    if (screenshot_folder != NULL) {
+        /* No tray icon: the pictures are the window's alone. */
+        ts_screenshot_start(created, screenshot_folder, screenshot_switch, &screenshot_status);
+        ts_window_present(created);
+        return;
+    }
+    if (connection != NULL)
+        ts_window_add_tray(created, connection, APP_ID);
+    if (start_hidden)
+        ts_window_start_hidden(created);
+    else
+        ts_window_present(created);
 }
 
-/* Closes the windows, which quits once the last is gone: unlike
+/* Closes the windows for good, which quits once the last is gone: unlike
  * g_application_quit, this lets a logout under way finish, as the window
  * then only hides until the answer. */
 static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
@@ -77,8 +94,12 @@ static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
     (void)parameter;
     for (GList *l = windows; l != NULL; l = l->next) /* closing takes a window off the list */
         g_object_ref(l->data);
-    for (GList *l = windows; l != NULL; l = l->next)
-        gtk_window_close(GTK_WINDOW(l->data));
+    for (GList *l = windows; l != NULL; l = l->next) {
+        if (TS_IS_WINDOW(l->data))
+            ts_window_quit(TS_WINDOW(l->data));
+        else
+            gtk_window_close(GTK_WINDOW(l->data));
+    }
     g_list_free_full(windows, g_object_unref);
 }
 
@@ -108,6 +129,11 @@ int main(int argc, char **argv)
                                   "With --screenshot, also switch tailscaled to another saved "
                                   "account, as the menu does, and save that page; tailscaled stays "
                                   "on that account. For tests against a fake tailscaled",
+                                  NULL);
+    g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_NONE,
+                                  "Start with the window hidden, if the desktop's tray shows "
+                                  "Tailspin's icon, which shows the window",
                                   NULL);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");

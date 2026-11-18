@@ -27,8 +27,9 @@ TEST_CFLAGS := -O1 -g $(SANITIZE)
 # -isystem: warnings in the libraries' headers aren't ours to fix.
 GTK_CFLAGS = $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags gtk4 libadwaita-1))
 GTK_LIBS = $(shell $(PKG_CONFIG) --libs gtk4 libadwaita-1)
-GIO_CFLAGS = $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags gio-2.0))
+GIO_CFLAGS = $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags gio-2.0 cairo))
 GIO_LIBS = $(shell $(PKG_CONFIG) --libs gio-2.0)
+CAIRO_LIBS = $(shell $(PKG_CONFIG) --libs cairo) -lm
 
 CORE_SRC := $(wildcard src/core/*.c)
 UI_SRC := $(wildcard src/ui/*.c)
@@ -41,7 +42,7 @@ FAKE := tests/fake_tailscaled.py
 all: tailspin
 
 tailspin: $(APP_OBJ)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
 
 $(BUILD)/app/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
@@ -56,13 +57,15 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client, the search, and the accounts' labels and commands are tested with GLib alone.
+# The client, the search, the accounts' labels and commands, and the tray icon are tested with
+# GLib alone, and cairo for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
-	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o
+	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
+	$(BUILD)/test/tests/tray_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -87,17 +90,23 @@ $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.
 $(BUILD)/test/accounts: $(BUILD)/test/tests/accounts_test.o $(BUILD)/test/ui/accounts.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+$(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/ui/dbusmenu.o \
+		$(BUILD)/test/ui/tray.o $(BUILD)/test/ui/tray-icon.o $(BUILD)/test/ui/tray-status.o \
+		$(BUILD)/test/ui/accounts.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS) $(CAIRO_LIBS)
+
 $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
-		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/daemon
+		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
+	$(BUILD)/test/tray tests/dbus.conf
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)
