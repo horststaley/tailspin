@@ -20,7 +20,8 @@ SCREENSHOTS ?= $(BUILD)/screenshots
 
 WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes
 CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
-COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -Isrc -MMD -MP
+# _FILE_OFFSET_BITS: files of 2 GiB and more, on 32-bit systems too.
+COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc -MMD -MP
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 TEST_CFLAGS := -O1 -g $(SANITIZE)
 

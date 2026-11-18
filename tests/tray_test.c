@@ -1774,6 +1774,39 @@ out:
     g_free(address);
 }
 
+static void on_group_gone(gpointer data, GObject *gone)
+{
+    (void)gone;
+    g_menu_append(G_MENU(data), "Late", "app.late");
+}
+
+/*
+ * Freeing the menu stops following everything before it lets go of anything:
+ * an action group whose end changes the menu, as the last reference to it
+ * goes, doesn't reach the menu, which would rebuild itself once freed.
+ */
+static void test_free_order(void)
+{
+    GMenu *menu = g_menu_new();
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    TsDbusMenu *m;
+
+    g_menu_append(menu, "Item", "app.item");
+    m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+    g_object_weak_ref(G_OBJECT(group), on_group_gone, menu);
+    g_object_unref(group); /* the menu holds the last reference */
+    ts_dbus_menu_free(m);
+    /* Whatever the menu set to run on itself runs now, which AddressSanitizer
+     * catches if it was freed. */
+    for (int i = 0; i < 10; i++) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    CHECK(g_menu_model_get_n_items(G_MENU_MODEL(menu)) == 2); /* the group went, changing the menu */
+    g_object_unref(menu);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -1785,6 +1818,7 @@ int main(int argc, char **argv)
     g_log_set_always_fatal(G_LOG_FATAL_MASK | G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL);
     test_layout();
     test_ids_wrap();
+    test_free_order();
     test_icons();
     test_status();
     test_bus(argv[1]);

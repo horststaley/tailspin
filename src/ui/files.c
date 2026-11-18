@@ -29,6 +29,7 @@ typedef struct {
 typedef struct {
     char *row;
     gboolean retry;
+    char *profile_id; /* the account its file was listed on, or NULL: forgotten on another */
 } Held;
 
 static void held_free(gpointer data)
@@ -36,6 +37,7 @@ static void held_free(gpointer data)
     Held *h = data;
 
     g_free(h->row);
+    g_free(h->profile_id);
     g_free(h);
 }
 
@@ -155,13 +157,16 @@ const char *ts_files_get_save_failure(TsFiles *files, const char *name)
     return h != NULL ? h->row : NULL;
 }
 
-/* Keeps the file called name from being saved as it came again while it waits. */
-static void hold(TsFiles *files, const char *name, char *row, gboolean retry)
+/* Keeps the file called name, listed on the account profile_id, from being
+ * saved as it came again while it waits. */
+static void hold(TsFiles *files, const char *name, const char *profile_id, char *row,
+                 gboolean retry)
 {
     Held *h = g_new0(Held, 1);
 
     h->row = row;
     h->retry = retry;
+    h->profile_id = g_strdup(profile_id);
     g_hash_table_replace(files->auto_failed, g_strdup(name), h);
 }
 
@@ -300,6 +305,9 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
         g_ptr_array_remove(files->transfers, t);
         if (done == NULL) {
             /* cancelled */
+        } else if (done->other_account && t->automatic) {
+            /* tailscaled switched before it started: it comes again with its account */
+            not_again = FALSE;
         } else if (done->path != NULL &&
                    (done->local_error != NULL || !ts_localapi_succeeded(&done->response))) {
             char reason[512], *text;
@@ -347,7 +355,7 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             not_again = FALSE;
         }
         if (not_again && t->automatic)
-            hold(files, t->info.name, g_steal_pointer(&row), retry);
+            hold(files, t->info.name, t->profile_id, g_steal_pointer(&row), retry);
         g_free(row);
         g_free(what);
         tell_done(files, t);
@@ -505,7 +513,7 @@ void ts_files_cancel(TsFiles *files, guint id)
         } else {
             g_ptr_array_remove_index(files->transfers, i);
             if (t->automatic)
-                hold(files, t->info.name, NULL, FALSE);
+                hold(files, t->info.name, t->profile_id, NULL, FALSE);
             tell_done(files, t);
             transfer_free(t);
             ts_window_files_changed(files->window);
@@ -616,7 +624,10 @@ static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *fold
              * shouldn't put there unasked: saved with Save… alone. */
             char *text = g_strdup_printf("Didn't save “%s” as it came, as its name starts with a dot.",
                                          name);
-            hold(files, name, g_strdup("Not saved as it came, as its name starts with a dot"), FALSE);
+            char *profile_id = current_profile(files);
+            hold(files, name, profile_id, g_strdup("Not saved as it came, as its name starts with a dot"),
+                 FALSE);
+            g_free(profile_id);
             ts_window_toast(files->window, text);
             g_free(text);
             continue;
@@ -969,9 +980,19 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
     const char *folder = ts_settings_get_receive_folder(files->settings);
 
     /* Saves as they came on an account tailscaled switched from wouldn't find
-     * their files on this one: dropped, they come again with their account. */
+     * their files on this one: dropped, they come again with their account;
+     * and what isn't saved again, of that account's files, is forgotten. */
     if (snapshot != NULL && snapshot->have_profiles) {
         Transfer *last = NULL;
+        GHashTableIter held;
+        gpointer value;
+
+        g_hash_table_iter_init(&held, files->auto_failed);
+        while (g_hash_table_iter_next(&held, NULL, &value)) {
+            const Held *h = value;
+            if (h->profile_id != NULL && strcmp(h->profile_id, snapshot->profile.id) != 0)
+                g_hash_table_iter_remove(&held);
+        }
 
         for (guint i = files->transfers->len; i-- > 0;) {
             Transfer *t = files->transfers->pdata[i];

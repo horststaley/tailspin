@@ -527,9 +527,12 @@ static void test_auto_save(TsSettings *settings, const char *dir)
 
     /* tailscaled switching to another account while files are saved as they
      * came, their copies, which are now the other account's files of those
-     * names, aren't deleted; and the save waiting its turn, the first
-     * account's, is dropped, to come again for the second's file of its name,
-     * if it has one, as it has here, the fake listing the same files for both. */
+     * names, aren't deleted, as their toasts say; the save waiting its turn,
+     * the first account's, is dropped, to come again for the second's file of
+     * its name; and what isn't saved again of the first account's files is
+     * forgotten on the second, whose files of those names are saved, here the
+     * same files, as the fake lists the same for both, taken for the ones there. */
+    g_ptr_array_set_size(toasts, 0);
     scenario("{\"get_delay\":0.02,\"waiting\":[{\"name\":\"acct.bin\",\"size\":1000000},"
              "{\"name\":\"acct2.bin\",\"size\":1000000},{\"name\":\"acct3.bin\",\"size\":1000000}]}");
     reread();
@@ -541,16 +544,27 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL &&
           transfer(2)->id != waited && strcmp(transfer(2)->name, "acct3.bin") == 0);
     run_transfers();
-    CHECK(waiting("acct.bin") && waiting("acct2.bin") && !waiting("acct3.bin"));
-    text = contents(inbox, "acct3.bin");
-    CHECK(text != NULL);
+    CHECK(toasted("Saved “acct.bin”, but Tailscale kept its copy: Tailscale is on another "
+                  "account now."));
+    CHECK(ts_files_get_save_failure(the_files, "acct.bin") == NULL);
+    CHECK(!waiting("acct.bin") && !waiting("acct2.bin") && !waiting("acct3.bin"));
+    text = contents(inbox, "acct (2).bin");
+    CHECK(text == NULL);
     g_free(text);
-    CHECK(g_strcmp0(ts_files_get_save_failure(the_files, "acct.bin"),
-                    "Saved as “acct.bin”, but Tailscale kept its copy: Tailscale is on another "
-                    "account now.") == 0);
-    text = contents(inbox, "acct.bin");
-    CHECK(text != NULL);
-    g_free(text);
+
+    /* tailscaled switching between two snapshots, a save as it came that starts
+     * before the next one, for the first account, isn't fetched, and comes
+     * again with its account, neither told as a failure nor held. */
+    scenario("{\"get_delay\":0.02,\"waiting\":[{\"name\":\"late1.bin\",\"size\":1000000},"
+             "{\"name\":\"late2.bin\",\"size\":1000000},{\"name\":\"late3.bin\",\"size\":1000000}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL && !transfer(2)->started);
+    CHECK(wait_reported(0));
+    g_ptr_array_set_size(toasts, 0);
+    CHECK(fake_control(the_fake, "POST", "/localapi/v0/profiles/c3d4", NULL) == 204);
+    run_transfers(); /* the first to end starts late3, for the first account */
+    CHECK(!toasted_prefix("Couldn't save “late3.bin”"));
+    CHECK(ts_files_get_save_failure(the_files, "late3.bin") == NULL && !waiting("late3.bin"));
     scenario("{}");
     reread();
 

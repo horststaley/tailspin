@@ -620,18 +620,23 @@ void ts_dbus_menu_free(TsDbusMenu *m)
 {
     if (m == NULL)
         return;
+    /* It stops following everything before it lets go of anything, as letting
+     * go of an action group or a model may run code that changes another,
+     * which would have it rebuild itself once freed. */
+    for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++) {
+        if (m->groups[i] != NULL)
+            g_signal_handlers_disconnect_by_data(m->groups[i], m);
+    }
+    for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
+        g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
+    g_clear_handle_id(&m->rebuild_id, g_source_remove);
     if (m->registration != 0)
         g_dbus_connection_unregister_object(m->connection, m->registration);
     g_clear_object(&m->connection);
     g_free(m->path);
-    g_clear_handle_id(&m->rebuild_id, g_source_remove);
-    for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++) {
-        if (m->groups[i] != NULL) {
-            g_signal_handlers_disconnect_by_data(m->groups[i], m);
-            g_object_unref(m->groups[i]);
-        }
-    }
-    unwatch(m);
+    for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++)
+        g_clear_object(&m->groups[i]);
+    g_clear_pointer(&m->watched, g_ptr_array_unref);
     node_free(m->root);
     g_clear_pointer(&m->nodes, g_hash_table_unref);
     g_clear_pointer(&m->ids, g_hash_table_unref);

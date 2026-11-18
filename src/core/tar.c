@@ -17,6 +17,9 @@
 #define END_BYTES (2 * BLOCK) /* two zero blocks end an archive */
 #define MAX_OCTAL 077777777777ULL /* the largest number a 12-byte header field holds */
 
+/* Files of 2 GiB and more, which a 32-bit system's off_t can't hold without it. */
+_Static_assert(sizeof(off_t) == 8, "build with -D_FILE_OFFSET_BITS=64");
+
 typedef enum {
     ENTRY_DIR,
     ENTRY_FILE,

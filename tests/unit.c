@@ -1672,6 +1672,9 @@ static void test_tar(void)
     CHECK(mkdir(path, 0755) == 0);
     snprintf(path, sizeof path, "%s/Photos/%s/%s", root, long_dir, long_file);
     write_file(path, "long", 4);
+    /* Photos/DIR/short.txt: past 100 bytes, it goes in the prefix and name fields. */
+    snprintf(path, sizeof path, "%s/Photos/%s/short.txt", root, long_dir);
+    write_file(path, "short", 5);
     snprintf(path, sizeof path, "%s/Photos/link", root);
     CHECK(symlink("sub/b.bin", path) == 0);
     snprintf(path, sizeof path, "%s/Photos/long-link", root);
@@ -1721,6 +1724,10 @@ static void test_tar(void)
         snprintf(path, sizeof path, "%s/out/Photos/%s/%s", root, long_dir, long_file);
         got = slurp(path, &len);
         CHECK(got != NULL && len == 4 && memcmp(got, "long", 4) == 0);
+        free(got);
+        snprintf(path, sizeof path, "%s/out/Photos/%s/short.txt", root, long_dir);
+        got = slurp(path, &len);
+        CHECK(got != NULL && len == 5 && memcmp(got, "short", 5) == 0);
         free(got);
         snprintf(path, sizeof path, "%s/out/Photos/link", root);
         len = (size_t)readlink(path, other, sizeof other - 1);
@@ -1819,6 +1826,45 @@ static void test_tar(void)
         CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
         ts_tar_free(t);
         CHECK(unlink(path) == 0);
+    }
+
+    /* A file of 8 GiB, past what a ustar size field holds, gets a pax size
+     * record; sparse, it takes no room, and only the headers are read. */
+    snprintf(path, sizeof path, "%s/Big", root);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/Big/huge.bin", root);
+    {
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        CHECK(fd >= 0 && ftruncate(fd, (off_t)8 << 30) == 0);
+        if (fd >= 0)
+            close(fd);
+    }
+    snprintf(path, sizeof path, "%s/Big", root);
+    t = ts_tar_open(path, "Big", -1, &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        char head[3 * 512];
+        size_t have = 0;
+
+        /* Big/, then huge.bin's pax header and its records, then its ustar header and data. */
+        CHECK(ts_tar_size(t) == 512 + 3 * 512 + ((uint64_t)8 << 30) + 2 * 512);
+        while (have < sizeof head) {
+            ssize_t piece = ts_tar_read(t, head + have, sizeof head - have);
+            CHECK(piece > 0);
+            if (piece <= 0)
+                break;
+            have += (size_t)piece;
+        }
+        CHECK(have == sizeof head && head[512 + 156] == 'x');
+        {
+            static const char record[] = "size=8589934592\n";
+            int found = 0;
+
+            for (size_t i = 1024; i + sizeof record - 1 <= sizeof head && !found; i++)
+                found = memcmp(head + i, record, sizeof record - 1) == 0;
+            CHECK(found);
+        }
+        ts_tar_free(t);
     }
 
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);

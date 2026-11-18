@@ -75,6 +75,8 @@ typedef struct {
     char *name;        /* a send's: the name it went as */
     char *path;        /* a save's: where the file is, once written */
     gboolean unanswered; /* a send's: cancelled once all of it went, so the device may keep it */
+    gboolean other_account; /* a save's: not fetched, as tailscaled was on another account than
+                             * the file's, or its account couldn't be read */
 } TsTransfer;
 
 void ts_transfer_free(TsTransfer *transfer);

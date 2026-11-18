@@ -44,6 +44,9 @@ static int no_renameat2(int from_dir, const char *from, int to_dir, const char *
 #endif
 #endif
 
+/* Files of 2 GiB and more, which a 32-bit system's off_t can't hold without it. */
+G_STATIC_ASSERT(sizeof(off_t) == 8);
+
 /* A transfer gives up when nothing moves for this long; a send waits for the
  * device's answer as long as it takes, as the device may take minutes to
  * compare a large file with one it has, till its cancel button stops it. */
@@ -833,6 +836,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     /* Fetched only from, and deleted only on, the account it was listed on. */
     if (job->profile_id != NULL && (on = on_account(&job->addr, job->profile_id)) != 1) {
         result->local_error = account_changed(on);
+        result->other_account = TRUE;
         goto done;
     }
     path = ts_taildrop_file_path(job->name);
