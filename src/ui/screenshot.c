@@ -9,7 +9,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 6
+#define MAX_PAGES 7
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -19,11 +19,14 @@ typedef struct {
     char *search;     /* what to search the sidebar for, or NULL */
     gboolean menu;    /* the main menu, open, rather than the window */
     char *switch_to;  /* the account to switch to first, through the window's action, or NULL */
+    const char *dialog_action;  /* a window action that presents a dialog first, or NULL */
+    const char *dialog_heading; /* that dialog's heading */
 } Page;
 
 typedef struct {
     TsWindow *window;
     char *folder;
+    gboolean switch_account; /* also switch accounts: see ts_screenshot_start */
     int *status;
     Page pages[MAX_PAGES];
     guint n_pages;
@@ -267,6 +270,15 @@ static void draw_page(Screenshots *s)
     gtk_widget_queue_draw(s->target);
 }
 
+/* Whether the dialog on top in the window is the alert with this heading. */
+static gboolean dialog_shown(TsWindow *window, const char *heading)
+{
+    AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
+
+    return ADW_IS_ALERT_DIALOG(dialog) &&
+           g_strcmp0(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)), heading) == 0;
+}
+
 /*
  * After a switch, the first fetch the window shows: the other account is
  * current, or tailscaled refused this user the accounts, as their settings
@@ -276,7 +288,6 @@ static void on_switched(TsWindow *window, gpointer data)
 {
     Screenshots *s = data;
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
-    AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
     gboolean shown;
 
     g_clear_signal_handler(&s->updated_handler, window);
@@ -285,9 +296,7 @@ static void on_switched(TsWindow *window, gpointer data)
     else if (snapshot->have_profiles)
         shown = strcmp(snapshot->profile.id, s->pages[s->next].switch_to) == 0;
     else
-        shown = snapshot->profiles_refused && ADW_IS_ALERT_DIALOG(dialog) &&
-                g_strcmp0(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)),
-                          TS_NOT_OPERATOR_HEADING) == 0;
+        shown = snapshot->profiles_refused && dialog_shown(window, TS_NOT_OPERATOR_HEADING);
     if (!shown) {
         fail(s, "the window didn't show the switch to another account");
         return;
@@ -304,16 +313,31 @@ static void show_next(Screenshots *s)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
-    if (page->switch_to != NULL) {
-        /* Switches as picking the account in the menu does, once the menu the
-         * page before opened is closed; the window drops fetches until the
-         * switch's answer, so the next it shows comes after the switch. */
+    if (page->switch_to != NULL || page->dialog_action != NULL) {
+        /* What the page before opened goes, as the user would close it. */
+        AdwDialog *open =
+            adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
+
         if (GTK_IS_POPOVER(s->target))
             gtk_popover_popdown(GTK_POPOVER(s->target));
+        if (open != NULL)
+            adw_dialog_force_close(open);
+    }
+    if (page->switch_to != NULL) {
+        /* Switches as picking the account in the menu does; the window drops
+         * fetches until the switch's answer, so the next it shows comes after
+         * the switch. */
         s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_switched), s);
         g_action_group_activate_action(G_ACTION_GROUP(s->window), "account",
                                        g_variant_new_string(page->switch_to));
         return;
+    }
+    if (page->dialog_action != NULL) {
+        g_action_group_activate_action(G_ACTION_GROUP(s->window), page->dialog_action, NULL);
+        if (!dialog_shown(s->window, page->dialog_heading)) {
+            fail(s, "the window didn't show the dialog its action presents");
+            return;
+        }
     }
     draw_page(s);
 }
@@ -340,6 +364,15 @@ static void add_switch_page(Screenshots *s, const char *name, const char *id)
     s->n_pages++;
 }
 
+static void add_dialog_page(Screenshots *s, const char *name, const char *action,
+                            const char *heading)
+{
+    s->pages[s->n_pages].name = name;
+    s->pages[s->n_pages].dialog_action = action;
+    s->pages[s->n_pages].dialog_heading = heading;
+    s->n_pages++;
+}
+
 /* The device listed first in a section of the sidebar, or NULL. */
 static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar_entry *rows,
                                        size_t n, ts_section section)
@@ -355,8 +388,9 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  * The pages tailscaled's state lets the window show: the login page; or this
  * device, the exit node in use or else the first one listed, and the first
  * device listed online or else offline, then the search for that device's
- * name, the main menu open over it, and then, if another account is saved,
- * the window switched to it.
+ * name, the main menu open over it, the dialog that says how to add an
+ * account, and then, if asked to switch accounts and another is saved, the
+ * window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -390,7 +424,9 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, "search", NULL, peer->name);
     }
     add_menu_page(s, "menu");
-    for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
+    add_dialog_page(s, "add-account", "add-account", TS_ADD_ACCOUNT_HEADING);
+    for (size_t i = 0; s->switch_account && snapshot->have_profiles && i < snapshot->n_profiles;
+         i++) {
         if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0) {
             add_switch_page(s, "switched", snapshot->profiles[i].id);
             break;
@@ -417,7 +453,8 @@ static void on_updated(TsWindow *window, gpointer data)
     show_next(s);
 }
 
-void ts_screenshot_start(TsWindow *window, const char *folder, int *status)
+void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
+                         int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -425,6 +462,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, int *status)
     *status = EXIT_FAILURE;
     s->window = g_object_ref(window);
     s->folder = g_strdup(folder);
+    s->switch_account = switch_account;
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);

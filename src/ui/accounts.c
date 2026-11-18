@@ -21,14 +21,36 @@ gboolean ts_accounts_offer_add(const ts_profile *current)
     return current->id[0] != '\0';
 }
 
+char *ts_shell_word(const char *word)
+{
+    for (const char *p = word; *p != '\0'; p++) {
+        if (!g_ascii_isalnum(*p) && strchr("_@%+=:,./-", *p) == NULL)
+            return g_shell_quote(word);
+    }
+    return word[0] != '\0' ? g_strdup(word) : g_strdup("''");
+}
+
+char *ts_operator_command(const char *user)
+{
+    char *quoted = ts_shell_word(user);
+    char *command = g_strdup_printf("sudo tailscale set --operator=%s", quoted);
+
+    g_free(quoted);
+    return command;
+}
+
 char *ts_add_account_command(const char *user, const char *control_url)
 {
-    char *quoted, *command;
+    char *quoted_user = ts_shell_word(user), *quoted_url, *command;
 
-    if (control_url == NULL)
-        return g_strdup_printf("sudo tailscale login --operator=%s", user);
-    quoted = g_shell_quote(control_url);
-    command = g_strdup_printf("sudo tailscale login --operator=%s --login-server=%s", user, quoted);
-    g_free(quoted);
+    if (control_url == NULL) {
+        command = g_strdup_printf("sudo tailscale login --operator=%s", quoted_user);
+    } else {
+        quoted_url = ts_shell_word(control_url);
+        command = g_strdup_printf("sudo tailscale login --operator=%s --login-server=%s",
+                                  quoted_user, quoted_url);
+        g_free(quoted_url);
+    }
+    g_free(quoted_user);
     return command;
 }

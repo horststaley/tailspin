@@ -15,7 +15,8 @@ static void check_label(const char *id, const char *name, const char *tailnet, c
 
 static void test_label(void)
 {
-    check_label("a1b2", "alex@example.com", "Example Tailnet", "alex@example.com (Example Tailnet)");
+    check_label("a1b2", "alex@example.com", "Example Tailnet",
+                "alex@example.com (Example Tailnet)");
     check_label("a1b2", "alex@example.com", "", "alex@example.com");
     /* A tailnet named like the account, as a personal one is, isn't repeated. */
     check_label("a1b2", "alex@example.com", "alex@example.com", "alex@example.com");
@@ -37,23 +38,54 @@ static void test_offer_add(void)
     CHECK(!ts_accounts_offer_add(&fresh));
 }
 
-static void check_command(const char *control_url, const char *want)
+static void check_word(const char *word, const char *want)
 {
-    char *command = ts_add_account_command("alex", control_url);
+    char *quoted = ts_shell_word(word);
+
+    CHECK_STR(quoted, want);
+    g_free(quoted);
+}
+
+static void test_shell_word(void)
+{
+    check_word("alex", "alex");
+    check_word("alex.w-2_x@corp", "alex.w-2_x@corp");
+    check_word("https://hs.example.com:8080/a,b=c+d%20", "https://hs.example.com:8080/a,b=c+d%20");
+    /* winbind's DOMAIN\user, and names with spaces, which a shell would split or unescape */
+    check_word("CORP\\alex", "'CORP\\alex'");
+    check_word("alex smith", "'alex smith'");
+    check_word("it's", "'it'\\''s'");
+    check_word("~alex", "'~alex'");
+    check_word("$(id)", "'$(id)'");
+    check_word("", "''");
+}
+
+static void check_add_command(const char *user, const char *control_url, const char *want)
+{
+    char *command = ts_add_account_command(user, control_url);
 
     CHECK_STR(command, want);
     g_free(command);
 }
 
-static void test_add_command(void)
+static void test_commands(void)
 {
-    check_command(NULL, "sudo tailscale login --operator=alex");
-    check_command("https://hs.example.com",
-                  "sudo tailscale login --operator=alex --login-server='https://hs.example.com'");
+    char *command = ts_operator_command("alex");
+
+    CHECK_STR(command, "sudo tailscale set --operator=alex");
+    g_free(command);
+    command = ts_operator_command("CORP\\alex");
+    CHECK_STR(command, "sudo tailscale set --operator='CORP\\alex'");
+    g_free(command);
+
+    check_add_command("alex", NULL, "sudo tailscale login --operator=alex");
+    check_add_command("alex", "https://hs.example.com",
+                      "sudo tailscale login --operator=alex --login-server=https://hs.example.com");
+    check_add_command("CORP\\alex", NULL, "sudo tailscale login --operator='CORP\\alex'");
     /* The control server's address comes from tailscaled; quoted, no shell reads into it. */
-    check_command("https://hs.example.com/$(id)'; rm",
-                  "sudo tailscale login --operator=alex "
-                  "--login-server='https://hs.example.com/$(id)'\\''; rm'");
+    check_add_command("alex", "https://hs.example.com/$(id)'; rm",
+                      "sudo tailscale login --operator=alex "
+                      "--login-server='https://hs.example.com/$(id)'\\''; rm'");
 }
 
 int main(void)
@@ -61,6 +93,7 @@ int main(void)
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
     test_label();
     test_offer_add();
-    test_add_command();
+    test_shell_word();
+    test_commands();
     return check_report("accounts");
 }

@@ -131,7 +131,7 @@ static void show_operator_dialog(TsWindow *self, const char *heading, const char
         return;
     self->permission_dialog = adw_alert_dialog_new(heading, NULL);
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(self->permission_dialog), body);
-    text = g_strdup_printf("sudo tailscale set --operator=%s", g_get_user_name());
+    text = ts_operator_command(g_get_user_name());
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog),
                                      command_label(text));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(self->permission_dialog), "close", "_Close");
@@ -811,7 +811,8 @@ static void update_accounts(TsWindow *self)
     if (add)
         g_menu_append(self->accounts, TS_ADD_ACCOUNT_LABEL, "win.add-account");
     if (self->accounts_shown == NULL)
-        g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts", G_MENU_MODEL(self->accounts));
+        g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts",
+                              G_MENU_MODEL(self->accounts));
     g_free(self->accounts_shown);
     self->accounts_shown = g_string_free(shown, FALSE);
 }
@@ -820,14 +821,13 @@ static void update_accounts(TsWindow *self)
 static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 {
     const ts_status *status;
-    gboolean switched = self->switched; /* this is the first fetch shown since a switch */
+    gboolean switched;
 
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     /* Fetches are only shown once every change is answered, so this one shows
      * what a logout or an account switch did. */
     self->logout_pending = FALSE;
     self->switch_pending = FALSE;
-    self->switched = FALSE;
     if (!snapshot->ok) {
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
@@ -839,6 +839,10 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     }
     self->snapshot = snapshot;
     status = &snapshot->status;
+    /* Whether this is the first fetch read since a switch; one that failed
+     * left that to this one, for the dialog below. */
+    switched = self->switched;
+    self->switched = FALSE;
     set_switches(self, snapshot->prefs.want_running, TRUE);
     update_actions(self);
     update_accounts(self);
@@ -991,7 +995,8 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
      * dialog was open; it spoke of the account current when it opened, and a
      * logout ends whichever is current. */
     if (snapshot == NULL || !ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs) ||
-        (account != NULL && (!snapshot->have_profiles || strcmp(account, snapshot->profile.id) != 0))) {
+        (account != NULL &&
+         (!snapshot->have_profiles || strcmp(account, snapshot->profile.id) != 0))) {
         ts_window_toast(self, "Didn't log out: Tailscale's state changed meanwhile.");
         return;
     }
@@ -1034,12 +1039,15 @@ static char *logout_body(const TsSnapshot *snapshot)
     GString *body = g_string_new("This device will leave your tailnet, and Tailscale will reset "
                                  "its settings on this device.");
 
-    if (strcmp(prefs->operator_user, g_get_user_name()) == 0)
+    if (strcmp(prefs->operator_user, g_get_user_name()) == 0) {
+        char *command = ts_operator_command(prefs->operator_user);
+
         g_string_append_printf(body,
                                " That makes you no longer Tailscale's operator, so before logging "
-                               "in again%s from Tailspin, run sudo tailscale set --operator=%s "
-                               "again.",
-                               others ? " or switching accounts" : "", prefs->operator_user);
+                               "in again%s from Tailspin, run %s again.",
+                               others ? " or switching accounts" : "", command);
+        g_free(command);
+    }
     if (ts_prefs_admin_console_url(prefs) == NULL)
         g_string_append_printf(body,
                                " Logging in again from Tailspin will use Tailscale's control "
@@ -1153,7 +1161,7 @@ static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gp
     const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : NULL;
     const char *server =
         prefs != NULL && ts_prefs_admin_console_url(prefs) == NULL ? prefs->control_url : NULL;
-    AdwDialog *dialog = adw_alert_dialog_new("Add an Account", NULL);
+    AdwDialog *dialog = adw_alert_dialog_new(TS_ADD_ACCOUNT_HEADING, NULL);
     char *command = ts_add_account_command(g_get_user_name(), server);
 
     (void)action;
