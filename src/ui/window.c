@@ -47,6 +47,7 @@ struct _TsWindow {
     gboolean updating;
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
+    gboolean logout_sent;    /* until the logout's answer: closing the window waits for it */
     gboolean switch_pending; /* until a fetch after an account switch's answer shows its result */
     gboolean switched;       /* tailscaled switched accounts, and no fetch has shown it yet */
     gint64 login_started; /* monotonic microseconds */
@@ -273,13 +274,13 @@ static void on_change_sent(GObject *source, GAsyncResult *result, gpointer data)
 static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
 {
     ts_localapi_response *resp = ts_client_send_finish(result);
-    TsWindow *self;
+    TsWindow *self = TS_WINDOW(source);
     gboolean closed;
 
     (void)data;
+    self->logout_sent = FALSE;
     if (resp == NULL)
         return;
-    self = TS_WINDOW(source);
     /* Closed while the logout waited, the window was only hidden: see
      * on_close_request. It finishes closing now, unless there's a failure to
      * show, or it stays in the tray. */
@@ -1122,6 +1123,7 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
      * as quitting only closes windows. Starting Tailspin meanwhile shows this
      * window again, unless it's given an address and so runs apart;
      * ts_can_log_out then keeps the other window from logging out too. */
+    self->logout_sent = TRUE;
     send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }
 
@@ -1395,16 +1397,17 @@ static void on_show_this_device_action(GSimpleAction *action, GVariant *paramete
 /*
  * Closing the window leaves Tailspin running, hidden, while a tray shows its
  * icon, unless it's quitting, and while a logout waits for its answer (see
- * on_logout_response); else the window closes, and Tailspin ends. A dialog
- * open in the window takes the close first: libadwaita's handler, which comes
- * before this one, only closes the dialog.
+ * on_logout_response), which then closes it, or not: see on_logout_sent. Else
+ * the window closes, and Tailspin ends. A dialog open in the window takes the
+ * close first: libadwaita's handler, which comes before this one, only closes
+ * the dialog.
  */
 static gboolean on_close_request(GtkWindow *window, gpointer data)
 {
     TsWindow *self = TS_WINDOW(window);
 
     (void)data;
-    if (self->logout_pending || (!self->quitting && tray_shown(self))) {
+    if (self->logout_sent || (!self->quitting && tray_shown(self))) {
         /* Whether it stays in the tray once a logout is answered. */
         self->in_tray = !self->quitting && tray_shown(self);
         gtk_widget_set_visible(GTK_WIDGET(self), FALSE);

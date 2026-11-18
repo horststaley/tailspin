@@ -86,6 +86,9 @@ struct _TsDbusMenu {
     Node *root;
     GHashTable *nodes; /* ID -> Node in root's tree */
     GHashTable *changed_parents; /* IDs whose items changed since AboutToShow asked */
+    /* An item with a checkbox or radio button was clicked: KDE's tray toggles
+     * it at once, so their states all go out again, though unchanged. */
+    gboolean resend_toggles;
     guint revision;
     gboolean stale; /* the menu or the actions changed since root was built */
     guint rebuild_id;
@@ -338,10 +341,20 @@ static gboolean same_children(const Node *a, const Node *b)
     return TRUE;
 }
 
+/* Whether an item has a checkbox or a radio button. */
+static gboolean has_toggle(const Node *node)
+{
+    const char *toggle = "";
+
+    g_variant_lookup(node->props, "toggle-type", "&s", &toggle);
+    return toggle[0] != '\0';
+}
+
 /* Adds to updated the properties node has and old hadn't, or had otherwise,
- * and to removed those old had and node hasn't. */
-static void diff_props(const Node *old, const Node *node, GVariantBuilder *updated,
-                       GVariantBuilder *removed, gboolean *any)
+ * its toggle's state too if resend_toggle, and to removed those old had and
+ * node hasn't. */
+static void diff_props(const Node *old, const Node *node, gboolean resend_toggle,
+                       GVariantBuilder *updated, GVariantBuilder *removed, gboolean *any)
 {
     GVariantBuilder changed, gone;
     gboolean has_changed = FALSE, has_gone = FALSE;
@@ -349,12 +362,14 @@ static void diff_props(const Node *old, const Node *node, GVariantBuilder *updat
     const char *name;
     GVariant *value;
 
+    resend_toggle = resend_toggle && has_toggle(node);
     g_variant_builder_init(&changed, G_VARIANT_TYPE_VARDICT);
     g_variant_iter_init(&iter, node->props);
     while (g_variant_iter_next(&iter, "{&sv}", &name, &value)) {
         GVariant *before = g_variant_lookup_value(old->props, name, NULL);
 
-        if (before == NULL || !g_variant_equal(before, value)) {
+        if (before == NULL || !g_variant_equal(before, value) ||
+            (resend_toggle && strcmp(name, "toggle-state") == 0)) {
             g_variant_builder_add(&changed, "{sv}", name, value);
             has_changed = TRUE;
         }
@@ -415,7 +430,7 @@ static void announce(TsDbusMenu *m, GHashTable *nodes)
 
         if (old == NULL) /* new: its parent's items changed */
             continue;
-        diff_props(old, node, &updated, &removed, &props_changed);
+        diff_props(old, node, m->resend_toggles, &updated, &removed, &props_changed);
         if (!same_children(old, node)) {
             g_array_append_val(parents, node->id);
             g_hash_table_add(m->changed_parents, GINT_TO_POINTER(node->id));
@@ -442,6 +457,7 @@ static void announce(TsDbusMenu *m, GHashTable *nodes)
         g_variant_builder_clear(&removed);
     }
     g_array_free(parents, TRUE);
+    m->resend_toggles = FALSE;
 }
 
 /* Builds the layout from the menu and the actions as they are now, and
@@ -616,6 +632,11 @@ gboolean ts_dbus_menu_click(TsDbusMenu *m, gint32 id)
     node = find(m, id);
     if (node == NULL)
         return FALSE;
+    if (has_toggle(node)) {
+        /* Its state goes out again, whatever the action makes of the click. */
+        m->resend_toggles = TRUE;
+        changed(m);
+    }
     /* As the action may have changed since the tray showed the item. */
     if (node->group != NULL &&
         g_action_group_query_action(node->group, node->action, &enabled, &parameter_type, NULL,

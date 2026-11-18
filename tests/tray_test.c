@@ -52,8 +52,9 @@ typedef struct {
     GSimpleActionGroup *win;
     int quits;
     int presents;
-    int connects;  /* changes to "connected" */
-    char *account; /* the account last picked */
+    int connects;     /* changes to "connected" */
+    char *account;    /* the account last picked */
+    gboolean refuse;  /* the actions leave their states as they were, as a change that fails */
 } Actions;
 
 static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -72,8 +73,11 @@ static void on_present(GSimpleAction *action, GVariant *parameter, gpointer data
 
 static void on_connected_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
-    ((Actions *)data)->connects++;
-    g_simple_action_set_state(action, value);
+    Actions *a = data;
+
+    a->connects++;
+    if (!a->refuse)
+        g_simple_action_set_state(action, value);
 }
 
 static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer data)
@@ -82,7 +86,8 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
 
     g_free(a->account);
     a->account = g_variant_dup_string(value, NULL);
-    g_simple_action_set_state(action, value);
+    if (!a->refuse)
+        g_simple_action_set_state(action, value);
 }
 
 static void actions_init(Actions *a)
@@ -1213,6 +1218,40 @@ static gboolean about_to_show(Tray *t, gint32 id)
     return update;
 }
 
+/* Clicks an item as KDE's tray does: Qt toggles a checkbox, or picks a radio
+ * item and unpicks the others in its menu, itself, as it sends the click. */
+static void kde_click(Tray *t, gint32 parent, gint32 id)
+{
+    Cached *menu = cached(t, parent), *item = cached(t, id);
+    GVariant *toggle = g_hash_table_lookup(item->props, "toggle-type");
+    GVariant *state = g_hash_table_lookup(item->props, "toggle-state");
+    const char *type = toggle != NULL ? g_variant_get_string(toggle, NULL) : "";
+    GVariant *reply;
+
+    if (strcmp(type, "checkmark") == 0) {
+        gint32 on = state != NULL && g_variant_get_int32(state) == 1 ? 0 : 1;
+
+        g_hash_table_replace(item->props, g_strdup("toggle-state"),
+                             g_variant_ref_sink(g_variant_new_int32(on)));
+    }
+    for (guint i = 0; strcmp(type, "radio") == 0 && menu->children != NULL &&
+                      i < menu->children->len;
+         i++) {
+        gint32 sibling = g_array_index(menu->children, gint32, i);
+        Cached *c = cached(t, sibling);
+        GVariant *sibling_type = g_hash_table_lookup(c->props, "toggle-type");
+
+        if (sibling_type != NULL && strcmp(g_variant_get_string(sibling_type, NULL), "radio") == 0)
+            g_hash_table_replace(c->props, g_strdup("toggle-state"),
+                                 g_variant_ref_sink(g_variant_new_int32(sibling == id)));
+    }
+    reply = call(t->connection, t->service, "/MenuBar", "com.canonical.dbusmenu", "Event",
+                 g_variant_new("(isvu)", id, "clicked", g_variant_new_int32(0), 0u), "()", NULL);
+    CHECK(reply != NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+}
+
 /* Opens a submenu as KDE's tray does: reads it again if it's told to, or hasn't yet. */
 static void kde_open(Tray *t, gint32 id)
 {
@@ -1372,6 +1411,7 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(a->win), "use-exit-node"));
     Tray gnome, kde;
     GVariant *layout, *reply;
+    gint32 a1b2 = -1; /* the account's item, after it came back */
     Ids ids;
 
     layout = get_layout(desktop, service, NULL);
@@ -1442,8 +1482,23 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
 
             CHECK(id != ids.a1b2);
             check_shows(t, id, "alex@example.com", TRUE, 1);
+            a1b2 = id;
         }
     }
+
+    /* Changes that don't happen, as when tailscaled refuses them: KDE's tray
+     * toggled the item itself as it was clicked, and is told it isn't so. */
+    a->refuse = TRUE;
+    kde_click(&kde, 0, ids.connected);
+    trays_sync(&gnome, &kde);
+    check_shows(&kde, ids.connected, "_Connected", TRUE, 1);
+    kde_click(&kde, ids.accounts, ids.c3d4);
+    trays_sync(&gnome, &kde);
+    CHECK_STR(a->account, "c3d4");
+    check_shows(&kde, ids.c3d4, NULL, TRUE, 0);
+    check_shows(&kde, a1b2, NULL, TRUE, 1);
+    check_shows(&gnome, ids.c3d4, NULL, TRUE, 0);
+    a->refuse = FALSE;
     tray_clear(&gnome);
     tray_clear(&kde);
 }
