@@ -80,7 +80,6 @@ struct _TsDbusMenu {
     GMenuModel *menu;
     GActionGroup *groups[2]; /* app's actions, then win's */
     GPtrArray *watched;      /* the models whose items it follows: the menu, its sections, submenus */
-    GArray *watch_handlers;  /* their items-changed handlers, in step with watched */
     GHashTable *ids;         /* an item's key -> its ID, so it keeps it while in the menu */
     gint32 last_id;
     Node *root;
@@ -325,10 +324,8 @@ static void on_items_changed(GMenuModel *model, int position, int removed, int a
 static void unwatch(TsDbusMenu *m)
 {
     for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
-        g_signal_handler_disconnect(m->watched->pdata[i],
-                                    g_array_index(m->watch_handlers, gulong, i));
+        g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
     g_clear_pointer(&m->watched, g_ptr_array_unref);
-    g_clear_pointer(&m->watch_handlers, g_array_unref);
 }
 
 /* Whether two items list the same items in them, by ID. */
@@ -440,26 +437,22 @@ static void announce(TsDbusMenu *m, GHashTable *nodes)
             g_hash_table_add(m->changed_parents, GINT_TO_POINTER(node->id));
         }
     }
-    if (props_changed || parents->len > 0) {
+    if (props_changed || parents->len > 0)
         m->revision++;
-        if (m->registration != 0 && props_changed)
-            g_dbus_connection_emit_signal(m->connection, NULL, m->path, INTERFACE,
-                                          "ItemsPropertiesUpdated",
-                                          g_variant_new("(a(ia{sv})a(ias))", &updated, &removed),
-                                          NULL);
-        else {
-            g_variant_builder_clear(&updated);
-            g_variant_builder_clear(&removed);
-        }
-        g_array_sort(parents, compare_ids);
-        for (guint i = 0; m->registration != 0 && i < parents->len; i++)
-            g_dbus_connection_emit_signal(
-                m->connection, NULL, m->path, INTERFACE, "LayoutUpdated",
-                g_variant_new("(ui)", m->revision, g_array_index(parents, gint32, i)), NULL);
+    if (m->registration != 0 && props_changed) {
+        g_dbus_connection_emit_signal(m->connection, NULL, m->path, INTERFACE,
+                                      "ItemsPropertiesUpdated",
+                                      g_variant_new("(a(ia{sv})a(ias))", &updated, &removed),
+                                      NULL);
     } else {
         g_variant_builder_clear(&updated);
         g_variant_builder_clear(&removed);
     }
+    g_array_sort(parents, compare_ids);
+    for (guint i = 0; m->registration != 0 && i < parents->len; i++)
+        g_dbus_connection_emit_signal(
+            m->connection, NULL, m->path, INTERFACE, "LayoutUpdated",
+            g_variant_new("(ui)", m->revision, g_array_index(parents, gint32, i)), NULL);
     g_array_free(parents, TRUE);
     m->resend_toggles = FALSE;
 }
@@ -487,13 +480,8 @@ static void rebuild(TsDbusMenu *m)
 
     unwatch(m);
     m->watched = b.watched;
-    m->watch_handlers = g_array_sized_new(FALSE, FALSE, sizeof(gulong), b.watched->len);
-    for (guint i = 0; i < b.watched->len; i++) {
-        gulong handler = g_signal_connect(b.watched->pdata[i], "items-changed",
-                                          G_CALLBACK(on_items_changed), m);
-
-        g_array_append_val(m->watch_handlers, handler);
-    }
+    for (guint i = 0; i < b.watched->len; i++)
+        g_signal_connect(b.watched->pdata[i], "items-changed", G_CALLBACK(on_items_changed), m);
     if (m->root == NULL)
         m->revision = 1;
     else
@@ -676,6 +664,13 @@ static void return_unknown_item(GDBusMethodInvocation *invocation, gint32 id)
                                           "There's no menu item %d", (int)id);
 }
 
+/* A group call naming items none of which exist fails, as the specification asks. */
+static void return_unknown_items(GDBusMethodInvocation *invocation)
+{
+    g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+                                          "None of these menu items exist");
+}
+
 static void get_group_properties(TsDbusMenu *m, GVariant *parameters,
                                  GDBusMethodInvocation *invocation)
 {
@@ -769,17 +764,26 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
     } else if (strcmp(method_name, "EventGroup") == 0) {
         GVariantBuilder errors;
         GVariantIter *events;
+        gsize n, unknown = 0;
 
         g_variant_builder_init(&errors, G_VARIANT_TYPE("ai"));
         g_variant_get(parameters, "(a(isvu))", &events);
+        n = g_variant_iter_n_children(events);
         while (g_variant_iter_next(events, "(i&svu)", &id, &event, NULL, NULL)) {
-            if (find(m, id) == NULL)
+            if (find(m, id) == NULL) {
                 g_variant_builder_add(&errors, "i", id);
-            else if (strcmp(event, "clicked") == 0)
+                unknown++;
+            } else if (strcmp(event, "clicked") == 0) {
                 ts_dbus_menu_click(m, id);
+            }
         }
         g_variant_iter_free(events);
-        g_dbus_method_invocation_return_value(invocation, g_variant_new("(ai)", &errors));
+        if (n > 0 && unknown == n) {
+            g_variant_builder_clear(&errors);
+            return_unknown_items(invocation);
+        } else {
+            g_dbus_method_invocation_return_value(invocation, g_variant_new("(ai)", &errors));
+        }
     } else if (strcmp(method_name, "AboutToShow") == 0) {
         /* Whether the item's items changed since a tray last read them, or it
          * was last asked, as KDE's reads a submenu again as it opens only then. */
@@ -793,19 +797,29 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
     } else if (strcmp(method_name, "AboutToShowGroup") == 0) {
         GVariantBuilder updates, errors;
         GVariantIter *ids;
+        gsize n, unknown = 0;
 
         g_variant_builder_init(&updates, G_VARIANT_TYPE("ai"));
         g_variant_builder_init(&errors, G_VARIANT_TYPE("ai"));
         g_variant_get(parameters, "(ai)", &ids);
+        n = g_variant_iter_n_children(ids);
         while (g_variant_iter_next(ids, "i", &id)) {
-            if (find(m, id) == NULL)
+            if (find(m, id) == NULL) {
                 g_variant_builder_add(&errors, "i", id);
-            else if (g_hash_table_remove(m->changed_parents, GINT_TO_POINTER(id)))
+                unknown++;
+            } else if (g_hash_table_remove(m->changed_parents, GINT_TO_POINTER(id))) {
                 g_variant_builder_add(&updates, "i", id);
+            }
         }
         g_variant_iter_free(ids);
-        g_dbus_method_invocation_return_value(invocation,
-                                              g_variant_new("(aiai)", &updates, &errors));
+        if (n > 0 && unknown == n) {
+            g_variant_builder_clear(&updates);
+            g_variant_builder_clear(&errors);
+            return_unknown_items(invocation);
+        } else {
+            g_dbus_method_invocation_return_value(invocation,
+                                                  g_variant_new("(aiai)", &updates, &errors));
+        }
     } else {
         g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR,
                                               G_DBUS_ERROR_UNKNOWN_METHOD, "No method %s",

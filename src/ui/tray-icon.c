@@ -1,12 +1,14 @@
 #include "ui/tray-icon.h"
 
+#include <cairo.h>
 #include <math.h>
 #include <string.h>
 
 /* The sizes trays draw icons at, up to twice the usual for high-density screens. */
 static const int pixmap_sizes[] = {16, 22, 24, 32, 44, 48, 64};
 
-void ts_tray_icon_draw(cairo_t *cr, ts_tray_icon icon, double size)
+/* Draws the icon in the square from (0, 0) to (size, size). */
+static void draw_icon(cairo_t *cr, ts_tray_icon icon, double size)
 {
     static const double discs[TS_TRAY_ICON_COUNT][3] = {
         [TS_TRAY_ICON_OFF] = {0.37, 0.36, 0.39},
@@ -51,7 +53,7 @@ static GVariant *pixmap(ts_tray_icon icon, int size)
     const unsigned char *data;
     int stride;
 
-    ts_tray_icon_draw(cr, icon, size);
+    draw_icon(cr, icon, size);
     cairo_destroy(cr);
     cairo_surface_flush(surface);
     data = cairo_image_surface_get_data(surface);

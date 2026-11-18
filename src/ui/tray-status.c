@@ -36,10 +36,8 @@ static char *connected_text(const TsSnapshot *snapshot)
 
     if (status->tailnet[0] != '\0')
         g_string_append_printf(text, " to %s", status->tailnet);
-    if (ts_prefs_uses_exit_node(&snapshot->prefs) && exit_node != NULL)
-        g_string_append_printf(text, " through %s", exit_node);
-    else if (ts_prefs_uses_exit_node(&snapshot->prefs))
-        g_string_append(text, " through an exit node");
+    if (ts_prefs_uses_exit_node(&snapshot->prefs))
+        g_string_append_printf(text, " through %s", exit_node != NULL ? exit_node : "an exit node");
     return g_string_free(text, FALSE);
 }
 

@@ -189,13 +189,11 @@ static void send_thread(GTask *task, gpointer source, gpointer task_data, GCance
     g_task_return_pointer(task, resp, response_free);
 }
 
-void ts_client_send_async(const ts_localapi_addr *addr, const char *method, const char *path,
-                          const char *body, int timeout_ms, gpointer source,
-                          GCancellable *cancellable, GAsyncReadyCallback callback,
-                          gpointer user_data)
+/* Sends request on a worker thread, which then owns it. */
+static void run_send(Request *request, int timeout_ms, gpointer source, GCancellable *cancellable,
+                     GAsyncReadyCallback callback, gpointer user_data)
 {
     GTask *task = g_task_new(source, cancellable, callback, user_data);
-    Request *request = request_new(addr, method, path, body);
 
     request->timeout_ms = timeout_ms;
     g_task_set_task_data(task, request, request_free);
@@ -203,18 +201,23 @@ void ts_client_send_async(const ts_localapi_addr *addr, const char *method, cons
     g_object_unref(task);
 }
 
+void ts_client_send_async(const ts_localapi_addr *addr, const char *method, const char *path,
+                          const char *body, int timeout_ms, gpointer source,
+                          GCancellable *cancellable, GAsyncReadyCallback callback,
+                          gpointer user_data)
+{
+    run_send(request_new(addr, method, path, body), timeout_ms, source, cancellable, callback,
+             user_data);
+}
+
 void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms, gpointer source,
                                     GCancellable *cancellable, GAsyncReadyCallback callback,
                                     gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
     Request *request = request_new(addr, "POST", ts_prefs_use_exit_node_path(false), NULL);
 
-    request->timeout_ms = timeout_ms;
     request->edit = ts_prefs_edit_exit_node(NULL); /* NULL if memory ran out: no edit, then */
-    g_task_set_task_data(task, request, request_free);
-    g_task_run_in_thread(task, send_thread);
-    g_object_unref(task);
+    run_send(request, timeout_ms, source, cancellable, callback, user_data);
 }
 
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result)

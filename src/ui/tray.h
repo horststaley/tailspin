@@ -39,6 +39,14 @@ void ts_tray_free(TsTray *tray);
 
 ts_tray_state ts_tray_get_state(TsTray *tray);
 
+/* How long an activation token the tray gave waits for its click, in
+ * milliseconds. GNOME's tray gives one just before each click, the icon's or
+ * an item's; KDE's as it opens the menu, so a click in the menu starts the
+ * wait again. The tray test makes it shorter. */
+#ifndef TS_TRAY_TOKEN_MS
+#define TS_TRAY_TOKEN_MS 5000
+#endif
+
 /*
  * The activation token the tray gave just now, for raising a window from a
  * click in the icon's menu, as a Wayland desktop raises a window only with

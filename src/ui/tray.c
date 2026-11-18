@@ -11,13 +11,6 @@
 #define WATCHER_NAME "org.kde.StatusNotifierWatcher"
 #define WATCHER_PATH "/StatusNotifierWatcher"
 #define WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
-/* How long an activation token the tray gave waits for its click, in
- * milliseconds. GNOME's tray gives one just before each click, the icon's or
- * an item's; KDE's as it opens the menu, so a click in the menu starts the
- * wait again. The tray test makes it shorter. */
-#ifndef TS_TRAY_TOKEN_MS
-#define TS_TRAY_TOKEN_MS 5000
-#endif
 
 static const char introspection_xml[] =
     "<node>"
@@ -86,7 +79,6 @@ struct _TsTray {
     gboolean registering;
     gboolean registered; /* the watcher took the icon */
     gboolean host;       /* the watcher has a tray to show it in */
-    gboolean settled;    /* it found out whether a tray shows the icon */
     ts_tray_state state;
     ts_tray_icon icon;
     GVariant *pixmaps[TS_TRAY_ICON_COUNT]; /* each icon's, drawn when first asked for */
@@ -98,9 +90,7 @@ struct _TsTray {
 
 static void update_state(TsTray *tray)
 {
-    ts_tray_state state = !tray->settled                    ? TS_TRAY_UNKNOWN
-                          : tray->registered && tray->host ? TS_TRAY_SHOWN
-                                                            : TS_TRAY_HIDDEN;
+    ts_tray_state state = tray->registered && tray->host ? TS_TRAY_SHOWN : TS_TRAY_HIDDEN;
 
     if (state == tray->state)
         return;
@@ -131,7 +121,6 @@ static void on_host_read(GObject *source, GAsyncResult *result, gpointer data)
         tray->host = TRUE;
         g_error_free(error);
     }
-    tray->settled = TRUE;
     update_state(tray);
 }
 
@@ -160,7 +149,6 @@ static void on_registered(GObject *source, GAsyncResult *result, gpointer data)
         g_message("The tray didn't take Tailspin's icon: %s", error->message);
         g_error_free(error);
         tray->registered = FALSE;
-        tray->settled = TRUE;
         update_state(tray);
         return;
     }
@@ -199,7 +187,6 @@ static void on_name_lost(GDBusConnection *connection, const char *name, gpointer
     (void)name;
     tray->name_owned = FALSE;
     tray->registered = FALSE;
-    tray->settled = TRUE;
     update_state(tray);
 }
 
@@ -260,7 +247,6 @@ static void on_watcher_vanished(GDBusConnection *connection, const char *name, g
     (void)connection;
     (void)name;
     forget_watcher(tray);
-    tray->settled = TRUE;
     update_state(tray);
 }
 
@@ -392,7 +378,6 @@ TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *tit
         g_message("Tailspin's icon can't go in the tray: %s", error->message);
         g_error_free(error);
         g_dbus_node_info_unref(info);
-        tray->settled = TRUE;
         tray->state = TS_TRAY_HIDDEN;
         return tray;
     }

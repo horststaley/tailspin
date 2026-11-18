@@ -65,10 +65,9 @@ struct _TsWindow {
     char *device_label;   /* the This Device item's label */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without a session bus */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
-    gboolean in_tray;     /* hidden while a tray showed the icon, to stay so after a logout */
+    gboolean close_on_logout; /* closed while a logout waits, and not into the tray */
     guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
-    gboolean copy_pending; /* This Device copies the address once the window has the focus */
-    guint copy_timeout;
+    guint copy_timeout;   /* This Device copies the address once the window has the focus */
     GtkStack *stack;
     GtkWidget *message_menu_button;
     GtkWidget *message_switch;
@@ -131,7 +130,6 @@ static gboolean tray_shown(TsWindow *self)
 static void present(TsWindow *self, const char *token)
 {
     self->quitting = FALSE;
-    self->in_tray = FALSE;
     g_clear_handle_id(&self->start_timeout, g_source_remove); /* shown: no more hidden start */
     if (token != NULL)
         gtk_window_set_startup_id(GTK_WINDOW(self), token);
@@ -249,6 +247,13 @@ static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp
     g_free(body);
 }
 
+/* Counts a change as sent: see send_change. */
+static void change_sent(TsWindow *self)
+{
+    self->edits_pending++;
+    self->edit_changes++;
+}
+
 /* Counts a change as answered, and fetches again: see send_change. */
 static void change_answered(TsWindow *self)
 {
@@ -283,17 +288,15 @@ static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
         return;
     /* Closed while the logout waited, the window was only hidden: see
      * on_close_request. It finishes closing now, unless there's a failure to
-     * show, or it stays in the tray. */
+     * show, or it went into the tray. */
     closed = !gtk_widget_get_visible(GTK_WIDGET(self));
-    if (closed && ts_localapi_succeeded(resp) && !self->in_tray) {
+    if (closed && ts_localapi_succeeded(resp) && self->close_on_logout) {
         ts_client_response_free(resp);
         gtk_window_destroy(GTK_WINDOW(self));
         return;
     }
-    if (closed && !ts_localapi_succeeded(resp)) {
-        self->in_tray = FALSE;
+    if (closed && !ts_localapi_succeeded(resp))
         gtk_window_present(GTK_WINDOW(self));
-    }
     if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
         show_permission_dialog(self);
     else if (!ts_localapi_succeeded(resp))
@@ -308,8 +311,7 @@ static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
 static void send_change(TsWindow *self, const char *method, const char *path, const char *body,
                         int timeout_ms, GAsyncReadyCallback callback, gpointer data)
 {
-    self->edits_pending++;
-    self->edit_changes++;
+    change_sent(self);
     ts_client_send_async(&self->addr, method, path, body, timeout_ms, self, self->cancellable,
                          callback, data);
 }
@@ -319,8 +321,7 @@ static void send_change(TsWindow *self, const char *method, const char *path, co
  * can't, gets the edit that forgets it. */
 static void stop_exit_node(TsWindow *self)
 {
-    self->edits_pending++;
-    self->edit_changes++;
+    change_sent(self);
     ts_client_stop_exit_node_async(&self->addr, TS_LOCALAPI_TIMEOUT_MS, self, self->cancellable,
                                    on_change_sent, g_strdup("Couldn't stop using the exit node"));
 }
@@ -1349,7 +1350,6 @@ static void copy_address(TsWindow *self)
     const char *address = ts_tray_device_address(self->snapshot);
     char *text;
 
-    self->copy_pending = FALSE;
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
     if (address == NULL)
         return;
@@ -1364,7 +1364,6 @@ static gboolean on_copy_timeout(gpointer data)
     TsWindow *self = data;
 
     self->copy_timeout = 0;
-    self->copy_pending = FALSE;
     return G_SOURCE_REMOVE;
 }
 
@@ -1374,16 +1373,16 @@ static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer data)
 
     (void)pspec;
     (void)data;
-    if (self->copy_pending && gtk_window_is_active(GTK_WINDOW(self)))
+    if (self->copy_timeout != 0 && gtk_window_is_active(GTK_WINDOW(self)))
         copy_address(self);
 }
 
 /*
  * The tray menu's This Device: shows the window, on this device's page while
- * it shows the devices, and copies this device's address. A Wayland desktop lets only the app that has the focus set the
- * clipboard, which an app picked from the tray hasn't yet, so the address is
- * copied once the window has it, if that comes soon; else the page's own copy
- * buttons are there.
+ * it shows the devices, and copies this device's address. A Wayland desktop
+ * lets only the app that has the focus set the clipboard, which an app picked
+ * from the tray hasn't yet, so the address is copied once the window has it,
+ * if that comes soon; else the page's own copy buttons are there.
  */
 static void on_show_this_device_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
@@ -1397,7 +1396,6 @@ static void on_show_this_device_action(GSimpleAction *action, GVariant *paramete
         copy_address(self);
         return;
     }
-    self->copy_pending = TRUE;
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
     self->copy_timeout = g_timeout_add_seconds(COPY_WAIT_SECONDS, on_copy_timeout, self);
 }
@@ -1413,15 +1411,14 @@ static void on_show_this_device_action(GSimpleAction *action, GVariant *paramete
 static gboolean on_close_request(GtkWindow *window, gpointer data)
 {
     TsWindow *self = TS_WINDOW(window);
+    gboolean to_tray = !self->quitting && tray_shown(self);
 
     (void)data;
-    if (self->logout_sent || (!self->quitting && tray_shown(self))) {
-        /* Whether it stays in the tray once a logout is answered. */
-        self->in_tray = !self->quitting && tray_shown(self);
-        gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
-        return TRUE;
-    }
-    return FALSE;
+    if (!self->logout_sent && !to_tray)
+        return FALSE;
+    self->close_on_logout = !to_tray; /* see on_logout_sent */
+    gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
+    return TRUE;
 }
 
 void ts_window_quit(TsWindow *self)
@@ -1469,6 +1466,17 @@ static gboolean on_start_timeout(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+/* Ends what the window has under way: its requests, its poll and timers, and
+ * its icon. */
+static void stop_work(TsWindow *self)
+{
+    g_cancellable_cancel(self->cancellable);
+    g_clear_handle_id(&self->poll_id, g_source_remove);
+    g_clear_handle_id(&self->copy_timeout, g_source_remove);
+    g_clear_handle_id(&self->start_timeout, g_source_remove);
+    g_clear_pointer(&self->tray, ts_tray_free);
+}
+
 /*
  * gtk_window_destroy takes the window out of the application, but in GTK 4.14
  * doesn't dispose of it, and a request in flight, or the icon's menu, which
@@ -1478,16 +1486,9 @@ static gboolean on_start_timeout(gpointer data)
  */
 static void on_window_removed(GtkApplication *app, GtkWindow *window, gpointer data)
 {
-    TsWindow *self = data;
-
     (void)app;
-    if (window != GTK_WINDOW(self))
-        return;
-    g_cancellable_cancel(self->cancellable);
-    g_clear_handle_id(&self->poll_id, g_source_remove);
-    g_clear_handle_id(&self->copy_timeout, g_source_remove);
-    g_clear_handle_id(&self->start_timeout, g_source_remove);
-    g_clear_pointer(&self->tray, ts_tray_free);
+    if (window == GTK_WINDOW(data))
+        stop_work(data);
 }
 
 void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id)
@@ -1507,7 +1508,6 @@ void ts_window_start_hidden(TsWindow *self)
         present(self, NULL);
         return;
     }
-    self->in_tray = TRUE;
     if (ts_tray_get_state(self->tray) != TS_TRAY_SHOWN)
         self->start_timeout =
             g_timeout_add_seconds(START_HIDDEN_WAIT_SECONDS, on_start_timeout, self);
@@ -1761,12 +1761,7 @@ static void ts_window_dispose(GObject *object)
 {
     TsWindow *self = TS_WINDOW(object);
 
-    if (self->cancellable != NULL)
-        g_cancellable_cancel(self->cancellable);
-    g_clear_handle_id(&self->poll_id, g_source_remove);
-    g_clear_handle_id(&self->copy_timeout, g_source_remove);
-    g_clear_handle_id(&self->start_timeout, g_source_remove);
-    g_clear_pointer(&self->tray, ts_tray_free); /* see on_window_removed */
+    stop_work(self); /* see on_window_removed */
     if (self->page != NULL) {
         adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), NULL);
         self->toasts = NULL;

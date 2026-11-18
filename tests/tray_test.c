@@ -16,11 +16,6 @@
 #define ID "io.github.horststaley.Tailspin"
 #define CALL_TIMEOUT_MS 3000
 #define WAIT_MS 10000 /* longer than a call's timeout, so every call has answered by then */
-/* How long a token waits for its click: the Makefile makes it shorter for this
- * test, and for the tray.c it's built with. */
-#ifndef TS_TRAY_TOKEN_MS
-#define TS_TRAY_TOKEN_MS 5000
-#endif
 
 static gboolean timed_out;
 
@@ -968,6 +963,25 @@ static void check_menu(Events *e, Actions *a, GDBusConnection *desktop, const ch
                  &error);
     CHECK(reply == NULL && g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
     g_clear_error(&error);
+    /* A group call names the items that don't exist, and fails if none does. */
+    reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "EventGroup",
+                 g_variant_new_parsed("([(9999, 'clicked', <0>, @u 0)],)"), "(ai)", &error);
+    CHECK(reply == NULL && g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
+    g_clear_error(&error);
+    reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "AboutToShowGroup",
+                 g_variant_new_parsed("([0, 9999],)"), "(aiai)", NULL);
+    CHECK(reply != NULL);
+    if (reply != NULL) {
+        GVariant *errors = g_variant_get_child_value(reply, 1);
+
+        CHECK(g_variant_n_children(errors) == 1);
+        g_variant_unref(errors);
+        g_variant_unref(reply);
+    }
+    reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "AboutToShowGroup",
+                 g_variant_new_parsed("([9999],)"), "(aiai)", &error);
+    CHECK(reply == NULL && g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
+    g_clear_error(&error);
     reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "GetProperty",
                  g_variant_new("(is)", ids.quit, "label"), "(v)", NULL);
     CHECK(reply != NULL);
@@ -1124,41 +1138,30 @@ static void set_props(Cached *c, GVariant *props)
         g_hash_table_replace(c->props, g_strdup(name), value);
 }
 
-static gint32 layout_id(GVariant *layout)
-{
-    gint32 id;
-
-    g_variant_get_child(layout, 0, "i", &id);
-    return id;
-}
-
 static void gnome_walk(Tray *t, GVariant *layout, GHashTable *seen, GArray *fresh)
 {
-    gint32 id = layout_id(layout);
+    gint32 id = item_id(layout);
     GVariant *props = g_variant_get_child_value(layout, 1);
-    GVariant *children = g_variant_get_child_value(layout, 2);
+    gsize n = n_children(layout);
     Cached *c;
 
     if (!g_hash_table_contains(t->items, GINT_TO_POINTER(id)))
         g_array_append_val(fresh, id);
     c = cached(t, id);
     set_props(c, props);
+    g_variant_unref(props);
     g_hash_table_add(seen, GINT_TO_POINTER(id));
     if (c->children != NULL)
         g_array_unref(c->children);
     c->children = g_array_new(FALSE, FALSE, sizeof(gint32));
-    for (gsize i = 0; i < g_variant_n_children(children); i++) {
-        GVariant *boxed = g_variant_get_child_value(children, i);
-        GVariant *child = g_variant_get_variant(boxed);
-        gint32 child_id = layout_id(child);
+    for (gsize i = 0; i < n; i++) {
+        GVariant *item = child(layout, i);
+        gint32 child_id = item_id(item);
 
         g_array_append_val(c->children, child_id);
-        gnome_walk(t, child, seen, fresh);
-        g_variant_unref(child);
-        g_variant_unref(boxed);
+        gnome_walk(t, item, seen, fresh);
+        g_variant_unref(item);
     }
-    g_variant_unref(children);
-    g_variant_unref(props);
 }
 
 /* GNOME's: the tree's structure, then the properties of the items new to it. */
@@ -1219,34 +1222,32 @@ static void kde_read(Tray *t, gint32 parent)
     GVariant *reply = call(t->connection, t->service, "/MenuBar", "com.canonical.dbusmenu",
                            "GetLayout", g_variant_new("(ii^as)", parent, 1, all),
                            "(u(ia{sv}av))", NULL);
-    GVariant *layout, *props, *children;
+    GVariant *layout, *props;
     Cached *c;
+    gsize n;
 
     CHECK(reply != NULL);
     if (reply == NULL)
         return;
     layout = g_variant_get_child_value(reply, 1);
     props = g_variant_get_child_value(layout, 1);
-    children = g_variant_get_child_value(layout, 2);
     c = cached(t, parent);
     set_props(c, props);
+    g_variant_unref(props);
     if (c->children != NULL)
         g_array_unref(c->children);
     c->children = g_array_new(FALSE, FALSE, sizeof(gint32));
-    for (gsize i = 0; i < g_variant_n_children(children); i++) {
-        GVariant *boxed = g_variant_get_child_value(children, i);
-        GVariant *child = g_variant_get_variant(boxed);
-        GVariant *child_props = g_variant_get_child_value(child, 1);
-        gint32 id = layout_id(child);
+    n = n_children(layout);
+    for (gsize i = 0; i < n; i++) {
+        GVariant *item = child(layout, i);
+        GVariant *item_props = g_variant_get_child_value(item, 1);
+        gint32 id = item_id(item);
 
         g_array_append_val(c->children, id);
-        set_props(cached(t, id), child_props);
-        g_variant_unref(child_props);
-        g_variant_unref(child);
-        g_variant_unref(boxed);
+        set_props(cached(t, id), item_props);
+        g_variant_unref(item_props);
+        g_variant_unref(item);
     }
-    g_variant_unref(children);
-    g_variant_unref(props);
     g_variant_unref(layout);
     g_variant_unref(reply);
 }
@@ -1708,6 +1709,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s DBUS_CONFIG\n", argv[0]);
         return 2;
     }
+    /* A GLib warning or critical ends the test, as it fails CI's window run. */
+    g_log_set_always_fatal(G_LOG_FATAL_MASK | G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL);
     test_layout();
     test_icons();
     test_status();
