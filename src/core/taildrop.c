@@ -131,7 +131,9 @@ static int32_t decode_utf8(const unsigned char *s, size_t n, size_t *len)
 /*
  * Whether tailscaled refuses the character in a name: what Windows forbids, and
  * what isn't graphic, as far as Tailspin can tell without Unicode's tables:
- * controls, format characters, line separators, private use, noncharacters.
+ * controls, Unicode 15's format characters (the tag characters among them),
+ * line and paragraph separators, private use, noncharacters. Characters
+ * Unicode hasn't assigned it can't tell.
  */
 static bool refused_char(int32_t cp)
 {
@@ -154,8 +156,12 @@ static bool refused_char(int32_t cp)
     default:
         break;
     }
-    return (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x2028 && cp <= 0x202E) ||
-           (cp >= 0x2060 && cp <= 0x206F) || (cp >= 0xFFF9 && cp <= 0xFFFB) ||
+    return (cp >= 0x600 && cp <= 0x605) || cp == 0x6DD || cp == 0x70F ||
+           (cp >= 0x890 && cp <= 0x891) || cp == 0x8E2 || (cp >= 0x200B && cp <= 0x200F) ||
+           (cp >= 0x2028 && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F) ||
+           (cp >= 0xFFF9 && cp <= 0xFFFB) || cp == 0x110BD || cp == 0x110CD ||
+           (cp >= 0x13430 && cp <= 0x1343F) || (cp >= 0x1BCA0 && cp <= 0x1BCA3) ||
+           (cp >= 0x1D173 && cp <= 0x1D17A) || cp == 0xE0001 || (cp >= 0xE0020 && cp <= 0xE007F) ||
            (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000 || (cp >= 0xFDD0 && cp <= 0xFDEF) ||
            (cp & 0xFFFE) == 0xFFFE;
 }

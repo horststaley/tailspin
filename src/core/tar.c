@@ -296,12 +296,27 @@ static uint64_t mtime_of(const struct stat *st)
     return st->st_mtime > 0 ? (uint64_t)st->st_mtime : 0;
 }
 
-/* Adds what the folder at source holds, as path/... in the archive. */
-static int walk(ts_tar *t, const char *source, const char *path)
+/* Keeps *where, unless one is kept already, as what couldn't be read: err, as given. */
+static int failed_at(char **where, const char *source, int err)
+{
+    if (*where == NULL && err != ENOMEM)
+        *where = strdup(source);
+    return err;
+}
+
+/*
+ * Adds what the folder at source holds, as path/... in the archive. What
+ * can't be read fails it, there and then, rather than once the archive gets
+ * to it: *where then names it.
+ */
+static int walk(ts_tar *t, const char *source, const char *path, char **where)
 {
     char **names;
     size_t n;
     int err = list_names(source, &names, &n);
+
+    if (err != 0)
+        return failed_at(where, source, err);
 
     for (size_t i = 0; err == 0 && i < n; i++) {
         entry e = {0};
@@ -313,7 +328,7 @@ static int walk(ts_tar *t, const char *source, const char *path)
             break;
         }
         if (lstat(e.source, &st) != 0) {
-            err = errno;
+            err = failed_at(where, e.source, errno);
             entry_clear(&e);
             break;
         }
@@ -323,6 +338,13 @@ static int walk(ts_tar *t, const char *source, const char *path)
             e.type = ENTRY_DIR;
             e.path = join(path, names[i], "/");
         } else if (S_ISREG(st.st_mode)) {
+            int fd = open(e.source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+            if (fd < 0) {
+                err = failed_at(where, e.source, errno);
+                entry_clear(&e);
+                break;
+            }
+            close(fd);
             e.type = ENTRY_FILE;
             e.size = (uint64_t)st.st_size;
             e.path = join(path, names[i], "");
@@ -339,7 +361,7 @@ static int walk(ts_tar *t, const char *source, const char *path)
             }
             got = readlink(e.source, e.link, cap);
             if (got < 0 || (size_t)got >= cap) {
-                err = got < 0 ? errno : ENAMETOOLONG;
+                err = failed_at(where, e.source, got < 0 ? errno : ENAMETOOLONG);
                 entry_clear(&e);
                 break;
             }
@@ -357,7 +379,7 @@ static int walk(ts_tar *t, const char *source, const char *path)
             char *sub_source = strdup(e.source), *sub_path = strndup(e.path, strlen(e.path) - 1);
             err = sub_source != NULL && sub_path != NULL ? add(t, &e) : ENOMEM;
             if (err == 0)
-                err = walk(t, sub_source, sub_path);
+                err = walk(t, sub_source, sub_path, where);
             else if (sub_source == NULL || sub_path == NULL)
                 entry_clear(&e);
             free(sub_source);
@@ -370,20 +392,21 @@ static int walk(ts_tar *t, const char *source, const char *path)
     return err;
 }
 
-ts_tar *ts_tar_open(const char *path, const char *name, int *err)
+ts_tar *ts_tar_open(const char *path, const char *name, int *err, char **where)
 {
     ts_tar *t = calloc(1, sizeof *t);
     entry top = {0};
     struct stat st;
 
     *err = 0;
+    *where = NULL;
     if (t == NULL) {
         *err = ENOMEM;
         return NULL;
     }
     t->fd = -1;
     if (stat(path, &st) != 0) {
-        *err = errno;
+        *err = failed_at(where, path, errno);
     } else if (!S_ISDIR(st.st_mode)) {
         *err = ENOTDIR;
     } else {
@@ -400,7 +423,7 @@ ts_tar *ts_tar_open(const char *path, const char *name, int *err)
             *err = add(t, &top);
         }
         if (*err == 0)
-            *err = walk(t, path, name);
+            *err = walk(t, path, name, where);
     }
     for (size_t i = 0; *err == 0 && i < t->n; i++) {
         size_t head_len = 0;
@@ -447,9 +470,15 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
         } else if (t->data_left > 0) {
             ssize_t got;
             if (t->fd < 0) {
-                t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+                struct stat st;
+                /* Without waiting, should a pipe have taken the file's place. */
+                t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
                 if (t->fd < 0)
                     return done > 0 ? (ssize_t)done : -1;
+                if (fstat(t->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+                    t->shrank = true; /* not the file listed: the archive ends early */
+                    break;
+                }
             }
             got = read(t->fd, buf + done, smaller(n - done, t->data_left));
             if (got < 0 && errno == EINTR)

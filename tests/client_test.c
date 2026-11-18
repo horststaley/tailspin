@@ -423,6 +423,18 @@ static size_t last_sent(const fake_daemon *fake, char **peer, char **name, gint6
     return count;
 }
 
+/* How many files the fake was sent. */
+static size_t last_sent_count(const fake_daemon *fake)
+{
+    char *peer, *name;
+    gint64 size;
+    size_t count = last_sent(fake, &peer, &name, &size);
+
+    free(peer);
+    free(name);
+    return count;
+}
+
 static void check_last_sent(const fake_daemon *fake, size_t count, const char *peer,
                             const char *name, gint64 size)
 {
@@ -503,6 +515,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     TransferWaiter w;
     TsTransfer *t;
     ts_tar *tar;
+    char *where = NULL;
     int err = 0;
     uint64_t tar_size = 0;
 
@@ -519,8 +532,8 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(g_mkdir(album, 0755) == 0 && g_mkdir(sub, 0755) == 0);
     write_text(photo, "jpg");
     write_text(other, "jpeg");
-    tar = ts_tar_open(album, "Album", &err);
-    CHECK(tar != NULL);
+    tar = ts_tar_open(album, "Album", &err, &where);
+    CHECK(tar != NULL && where == NULL);
     if (tar != NULL) {
         tar_size = ts_tar_size(tar);
         ts_tar_free(tar);
@@ -531,6 +544,23 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(t != NULL && g_strcmp0(t->name, "Album.tar") == 0);
     check_last_sent(fake, 2, "nExit3CNTRL", "Album.tar", (gint64)tar_size);
     ts_transfer_free(t);
+
+    /* A file in it that can't be read stops it before anything is sent, and is named. */
+    if (geteuid() != 0) {
+        char *secret = g_build_filename(sub, "secret", NULL);
+        char *want = g_strdup_printf("%s couldn't be read: %s.", secret, g_strerror(EACCES));
+
+        write_text(secret, "no");
+        CHECK(g_chmod(secret, 0) == 0);
+        memset(&w, 0, sizeof w);
+        t = send_file(fake, "nExit3CNTRL", album, &w, NULL);
+        CHECK(t != NULL && g_strcmp0(t->local_error, want) == 0 && w.reports == 0);
+        CHECK(last_sent_count(fake) == 2);
+        ts_transfer_free(t);
+        CHECK(g_chmod(secret, 0600) == 0 && g_unlink(secret) == 0);
+        g_free(want);
+        g_free(secret);
+    }
 
     /* What can't be sent. */
     memset(&w, 0, sizeof w);
@@ -744,6 +774,7 @@ static void test_settings(void)
     s = ts_settings_new(blocked);
     CHECK(!ts_settings_set_receive_folder(s, "/srv/files", &error) && error != NULL);
     g_clear_error(&error);
+    CHECK(ts_settings_get_receive_folder(s) == NULL); /* not kept: as it was */
     ts_settings_free(s);
 
     CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_unlink(file) == 0 && g_rmdir(dir) == 0);

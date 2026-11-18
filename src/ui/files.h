@@ -47,6 +47,13 @@ void ts_files_delete(TsFiles *files, const char *name);
 /* The folder received files are saved into as they come, or NULL. */
 const char *ts_files_get_receive_folder(TsFiles *files);
 
+/* Whether that folder is being asked for, as turning saving them as they come on does. */
+gboolean ts_files_choosing_receive_folder(TsFiles *files);
+
+/* What happened to the waiting file's save as it came, which isn't tried again
+ * while it waits, for its row; NULL if nothing did, or it was cancelled. */
+const char *ts_files_get_save_failure(TsFiles *files, const char *name);
+
 /* Asks for that folder and turns saving as they come on; or turns it off. */
 void ts_files_set_auto_save(TsFiles *files, gboolean on);
 

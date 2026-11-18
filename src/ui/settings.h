@@ -19,7 +19,8 @@ void ts_settings_free(TsSettings *settings);
 /* The folder received files are saved into as they come, or NULL when they wait to be saved. */
 const char *ts_settings_get_receive_folder(TsSettings *settings);
 
-/* Sets that folder, NULL for none, and writes the settings: FALSE, with error set, if it couldn't. */
+/* Sets that folder, NULL for none, and writes the settings: FALSE, with error set, if it
+ * couldn't, the setting then as it was. */
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error);
 
 #endif

@@ -14,9 +14,12 @@ typedef struct ts_tar ts_tar;
 /*
  * Lists the folder at path, its files, folders and symbolic links, each folder's
  * entries in byte order; other kinds of file are left out. In the archive, the
- * folder is called name. NULL with *err set to an errno if it can't be read.
+ * folder is called name. Each file is opened once, to find out at once what
+ * can't be read. NULL with *err set to an errno if something can't be read,
+ * and *where to its path (malloc'd; NULL when memory ran out); else *where is
+ * NULL.
  */
-ts_tar *ts_tar_open(const char *path, const char *name, int *err);
+ts_tar *ts_tar_open(const char *path, const char *name, int *err, char **where);
 
 /*
  * The archive's size in bytes: POSIX ustar, with pax headers for long names and

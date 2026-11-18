@@ -266,6 +266,30 @@ static void test_sends(const char *dir)
     CHECK(toasted("Sent “c.txt” to exit-amsterdam."));
     CHECK(toasted("Sent “d.txt” to host-0001."));
 
+    /* A send waiting its turn goes as it was asked for, though the window's read failed since. */
+    {
+        char long_name[241];
+        GFile *l;
+        GFile *al[2];
+        TsSnapshot *kept = snapshot;
+        char *want;
+
+        memset(long_name, 'l', 240);
+        long_name[240] = '\0';
+        l = new_file(dir, long_name, "long");
+        al[0] = a;
+        al[1] = l;
+        ts_files_send(the_files, "nLaptop2CNTRL", al, 2);
+        snapshot = NULL;
+        run_transfers();
+        snapshot = kept;
+        want = g_strndup(long_name, 235); /* 255 - strlen(".nSelf1CNTRL.partial") */
+        CHECK(sent_at(want) >= 0);
+        CHECK(toasted("Sent 2 files to laptop."));
+        g_free(want);
+        g_object_unref(l);
+    }
+
     /* tailscaled's own refusal goes to the window, which shows the operator's command. */
     scenario("{\"deny_writes\":true}");
     g_ptr_array_set_size(failures, 0);
@@ -291,6 +315,8 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     reread(); /* no inbox yet */
     run_transfers();
     CHECK(toasted_prefix("Couldn't save “x.txt”: The file couldn't be written in "));
+    CHECK(g_str_has_prefix(ts_files_get_save_failure(the_files, "x.txt"),
+                           "Not saved: The file couldn't be written in "));
     CHECK(waiting("x.txt"));
     CHECK(g_mkdir(inbox, 0755) == 0);
     reread();
@@ -300,6 +326,7 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     scenario("{\"waiting\":[{\"name\":\"x.txt\",\"data\":\"two\"}]}");
     reread();
     CHECK(ts_files_get_transfers(the_files)->len == 1);
+    CHECK(ts_files_get_save_failure(the_files, "x.txt") == NULL);
     run_transfers();
     text = contents(inbox, "x.txt");
     CHECK_STR(text, "two");

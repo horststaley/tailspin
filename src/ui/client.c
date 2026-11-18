@@ -390,11 +390,18 @@ static void start_job(Job *job, const ts_localapi_addr *addr, GFile *file, gpoin
     g_object_unref(task);
 }
 
-/* A ts_localapi_read_fn for a GInputStream. */
+/* A GIO stream to send, and the transfer's cancellable, which its reads heed. */
+typedef struct {
+    GInputStream *in;
+    GCancellable *cancellable;
+} StreamReader;
+
+/* A ts_localapi_read_fn for a StreamReader. */
 static ssize_t read_stream(void *data, char *buf, size_t n)
 {
+    StreamReader *r = data;
     GError *error = NULL;
-    gssize got = g_input_stream_read(data, buf, n, NULL, &error);
+    gssize got = g_input_stream_read(r->in, buf, n, r->cancellable, &error);
 
     if (got < 0) {
         g_error_free(error);
@@ -421,6 +428,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
         .progress_data = job->progress,
     };
     GFileInputStream *in = NULL;
+    StreamReader reader = {NULL, cancellable};
     ts_tar *tar = NULL;
     struct stat st;
     int fd = -1;
@@ -435,12 +443,17 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
         if (fd < 0 || fstat(fd, &st) != 0) {
             result->local_error = g_strdup_printf("The file couldn't be read: %s.", g_strerror(errno));
         } else if (S_ISDIR(st.st_mode)) {
+            char *where = NULL;
             int err = 0;
 
             local_name = g_strconcat(base, ".tar", NULL);
-            if ((tar = ts_tar_open(path, base, &err)) == NULL) {
+            if ((tar = ts_tar_open(path, base, &err, &where)) == NULL) {
+                char *shown = where != NULL ? g_filename_display_name(where) : NULL;
                 result->local_error =
-                    g_strdup_printf("The folder couldn't be read: %s.", g_strerror(err));
+                    shown != NULL ? g_strdup_printf("%s couldn't be read: %s.", shown, g_strerror(err))
+                                  : g_strdup_printf("The folder couldn't be read: %s.", g_strerror(err));
+                g_free(shown);
+                free(where);
             } else {
                 s.read = ts_tar_read;
                 s.read_data = tar;
@@ -465,8 +478,9 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
             g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_STANDARD_SIZE))
             in = g_file_read(job->file, cancellable, &error);
         if (in != NULL) {
+            reader.in = G_INPUT_STREAM(in);
             s.read = read_stream;
-            s.read_data = in;
+            s.read_data = &reader;
             s.body_len = (uint64_t)g_file_info_get_size(info);
         } else if (error != NULL) {
             result->local_error = g_strdup_printf("The file couldn't be read: %s.", error->message);
@@ -496,6 +510,8 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     }
     free(sent_name);
     ts_tar_free(tar);
+    if (in != NULL)
+        g_input_stream_close(G_INPUT_STREAM(in), cancellable, NULL);
     g_clear_object(&in);
     if (fd >= 0)
         close(fd);
@@ -626,6 +642,8 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     TsTransfer *result = g_new0(TsTransfer, 1);
     int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     char *dir = g_file_get_path(job->file), *tmp = NULL, *path = NULL;
+    /* The folder's name in messages, as text whatever its bytes. */
+    char *shown = dir != NULL ? g_filename_display_name(dir) : NULL;
     ts_localapi_stream s = {
         .cancel_fd = cancel_fd,
         .idle_timeout_ms = TRANSFER_IDLE_MS,
@@ -650,7 +668,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     fd = open_temp(dir, &tmp);
     if (fd < 0 || path == NULL) {
         result->local_error =
-            g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
+            g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
         if (fd >= 0) {
             close(fd);
             if (tmp != NULL)
@@ -665,19 +683,19 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
      * so that a crash meanwhile loses neither. */
     if (ts_localapi_succeeded(&result->response) && fsync(fd) != 0)
         result->local_error =
-            g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
+            g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
     if (result->local_error == NULL && ts_localapi_succeeded(&result->response)) {
         result->path = place(fd, tmp, dir, job->name);
         if (result->path == NULL)
             result->local_error =
-                g_strdup_printf("The file couldn't be saved in %s: %s.", dir, g_strerror(errno));
+                g_strdup_printf("The file couldn't be saved in %s: %s.", shown, g_strerror(errno));
     }
     close(fd); /* what it wrote is synced, or not wanted */
     if (tmp != NULL)
         g_unlink(tmp);
     if (result->path != NULL && !sync_folder(dir))
         result->local_error =
-            g_strdup_printf("The folder %s couldn't be written: %s.", dir, g_strerror(errno));
+            g_strdup_printf("The folder %s couldn't be written: %s.", shown, g_strerror(errno));
     if (result->path != NULL && result->local_error == NULL) {
         /* Saved: tailscaled keeps its copy till it's deleted. */
         ts_localapi_response_free(&result->response);
@@ -688,6 +706,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
 done:
     free(path);
     g_free(tmp);
+    g_free(shown);
     g_free(dir);
     if (cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);

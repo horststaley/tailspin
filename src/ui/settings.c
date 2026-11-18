@@ -70,13 +70,25 @@ static gboolean save(TsSettings *settings, GError **error)
     return ok;
 }
 
-gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error)
+static void set_receive_folder(TsSettings *settings, char *folder)
 {
     g_free(settings->receive_folder);
-    settings->receive_folder = g_strdup(folder);
+    settings->receive_folder = folder;
     if (folder != NULL)
         g_key_file_set_string(settings->keys, TAILDROP, RECEIVE_FOLDER, folder);
     else
         g_key_file_remove_key(settings->keys, TAILDROP, RECEIVE_FOLDER, NULL);
-    return save(settings, error);
+}
+
+gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error)
+{
+    char *before = g_strdup(settings->receive_folder);
+
+    set_receive_folder(settings, g_strdup(folder));
+    if (save(settings, error)) {
+        g_free(before);
+        return TRUE;
+    }
+    set_receive_folder(settings, before); /* not kept: as it was */
+    return FALSE;
 }

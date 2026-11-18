@@ -47,9 +47,8 @@ char *ts_taildrop_file_path(const char *name);
  * short enough that the receiver's unfinished copy, "NAME.SENDER_ID.partial",
  * takes at most 255 bytes, cut before the extension; and for Windows, not a
  * device's name, such as "con" or "aux.c", which gets a '_' after it. Without
- * Unicode's tables, a character Unicode hasn't assigned, or one of the rarer
- * format characters, stays, and the receiver refuses the name. malloc'd, NULL
- * if memory ran out.
+ * Unicode's tables, a character Unicode hasn't assigned stays, and the receiver
+ * refuses the name. malloc'd, NULL if memory ran out.
  */
 char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool to_windows);
 

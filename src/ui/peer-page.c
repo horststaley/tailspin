@@ -841,7 +841,9 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_visible(page->auto_save, snapshot->have_files);
     gtk_widget_set_visible(page->none_row, snapshot->have_files && snapshot->n_files == 0);
     gtk_widget_set_visible(page->save_all, snapshot->have_files && snapshot->n_files > 1);
-    adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), folder != NULL);
+    /* On while its folder is asked for, as the user turned it on. */
+    adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save),
+                              folder != NULL || ts_files_choosing_receive_folder(files));
     where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
     g_free(where);
@@ -856,7 +858,16 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
             g_hash_table_insert(page->file_rows, g_strdup(w->name), r);
         }
         g_hash_table_add(seen, w->name);
-        text = save != NULL ? progress_text(save) : g_format_size((guint64)MAX(w->size, 0));
+        if (save != NULL) {
+            text = progress_text(save);
+        } else {
+            /* Why it wasn't saved as it came stays here, as a toast may have come
+             * while the window was hidden. */
+            const char *failure = ts_files_get_save_failure(files, w->name);
+            char *size = g_format_size((guint64)MAX(w->size, 0));
+            text = failure != NULL ? g_strdup_printf("%s — %s", size, failure) : g_strdup(size);
+            g_free(size);
+        }
         adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
         g_free(text);
         gtk_widget_set_visible(r->progress, save != NULL);

@@ -14,6 +14,8 @@ typedef struct {
     TsFiles *files; /* NULL once files is freed: the callback only cleans up */
     GFile *file;    /* a send's file, or a save's folder */
     char *peer_name;
+    char *self_id;        /* a send's sender, this device, as it was when asked for */
+    gboolean to_windows;  /* whether a send's peer runs Windows */
     gboolean automatic; /* a save into the folder chosen beforehand */
     GCancellable *cancellable;
     GApplication *app; /* held while it runs: quitting waits for it to clean up */
@@ -33,7 +35,9 @@ struct _TsFiles {
     guint next_id;
     GHashTable *done;        /* peer ID, "" for saves -> Done */
     GHashTable *auto_failed; /* names whose save as they came failed, or was cancelled:
-                              * not tried again while their file waits */
+                              * not tried again while their file waits; -> what happened,
+                              * for its row, or NULL */
+    gboolean choosing;       /* the folder to save files into as they come */
     GPtrArray *opened;       /* GFile *s from the command line, waiting for the devices */
     gboolean asking;         /* which device to send them to */
     GCancellable *cancellable; /* requests besides the transfers: deletes */
@@ -56,7 +60,7 @@ TsFiles *ts_files_new(TsWindow *window, const ts_localapi_addr *addr, TsSettings
     files->settings = settings;
     files->transfers = g_ptr_array_new();
     files->done = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, done_free);
-    files->auto_failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    files->auto_failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     files->opened = g_ptr_array_new_with_free_func(g_object_unref);
     files->cancellable = g_cancellable_new();
     return files;
@@ -72,6 +76,7 @@ static void transfer_free(Transfer *t)
     g_free(t->info.name);
     g_clear_object(&t->file);
     g_free(t->peer_name);
+    g_free(t->self_id);
     g_object_unref(t->cancellable);
     g_free(t);
 }
@@ -116,6 +121,16 @@ const TsFileTransfer *ts_files_find_save(TsFiles *files, const char *name)
 const char *ts_files_get_receive_folder(TsFiles *files)
 {
     return ts_settings_get_receive_folder(files->settings);
+}
+
+gboolean ts_files_choosing_receive_folder(TsFiles *files)
+{
+    return files->choosing;
+}
+
+const char *ts_files_get_save_failure(TsFiles *files, const char *name)
+{
+    return g_hash_table_lookup(files->auto_failed, name);
 }
 
 static char *display_name(GFile *file)
@@ -231,8 +246,11 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
     if (files != NULL) {
         char *what = g_strdup_printf("Couldn't save “%s”", t->info.name);
         /* Not saved again as it came: failed, cancelled, or saved but kept by
-         * tailscaled, which saving it again would save twice, and on. */
+         * tailscaled, which saving it again would save twice, and on. What
+         * happened stays on its row, as a toast may come while the window is
+         * hidden; NULL for a cancel. */
         gboolean not_again = TRUE;
+        char *row = NULL;
 
         g_ptr_array_remove(files->transfers, t);
         if (done == NULL) {
@@ -240,26 +258,35 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
         } else if (done->path != NULL &&
                    (done->local_error != NULL || !ts_localapi_succeeded(&done->response))) {
             char reason[512], *text;
+            char *base = g_path_get_basename(done->path), *saved = g_filename_display_name(base);
             if (done->local_error != NULL)
                 g_strlcpy(reason, done->local_error, sizeof reason);
             else
                 ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             text = g_strdup_printf("Saved “%s”, but Tailscale kept its copy: %s", t->info.name,
                                    reason);
+            row = g_strdup_printf("Saved as “%s”, but Tailscale kept its copy: %s", saved, reason);
             ts_window_toast(files->window, text);
             g_free(text);
+            g_free(saved);
+            g_free(base);
         } else if (done->local_error != NULL) {
             char *text = g_strdup_printf("%s: %s", what, done->local_error);
+            row = g_strdup_printf("Not saved: %s", done->local_error);
             ts_window_toast(files->window, text);
             g_free(text);
         } else if (done->path == NULL) {
+            char reason[512];
+            ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
+            row = g_strdup_printf("Not saved: %s", reason);
             ts_window_report_failure(files->window, &done->response, what);
         } else {
             count_done(files, t);
             not_again = FALSE;
         }
         if (not_again && t->automatic)
-            g_hash_table_add(files->auto_failed, g_strdup(t->info.name));
+            g_hash_table_replace(files->auto_failed, g_strdup(t->info.name), g_steal_pointer(&row));
+        g_free(row);
         g_free(what);
         tell_done(files, t);
         start_next(files);
@@ -281,13 +308,7 @@ static void start(TsFiles *files, Transfer *t)
         g_application_hold(t->app);
     }
     if (t->info.peer_id != NULL) {
-        const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
-        const ts_status *status = snapshot != NULL ? &snapshot->status : NULL;
-        const ts_peer *peer = status != NULL ? ts_status_find_peer(status, t->info.peer_id) : NULL;
-
-        ts_client_send_file_async(&files->addr, t->info.peer_id,
-                                  status != NULL && status->have_self ? status->self.id : "",
-                                  peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0,
+        ts_client_send_file_async(&files->addr, t->info.peer_id, t->self_id, t->to_windows,
                                   t->file, files->window, t->cancellable, on_progress, t, on_sent,
                                   t);
     } else {
@@ -340,8 +361,16 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
     t->files = files;
     t->file = g_object_ref(file);
     t->cancellable = g_cancellable_new();
-    if (peer_id != NULL)
+    if (peer_id != NULL) {
+        /* What the name it goes under suits, from the devices known when it's asked for. */
+        const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
+        const ts_status *status = snapshot != NULL ? &snapshot->status : NULL;
+        const ts_peer *peer = status != NULL ? ts_status_find_peer(status, peer_id) : NULL;
+
         t->peer_name = g_strdup(peer_name(files, peer_id));
+        t->self_id = g_strdup(status != NULL && status->have_self ? status->self.id : "");
+        t->to_windows = peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0;
+    }
     g_ptr_array_add(files->transfers, t);
     return t;
 }
@@ -393,7 +422,7 @@ void ts_files_cancel(TsFiles *files, guint id)
         } else {
             g_ptr_array_remove_index(files->transfers, i);
             if (t->automatic)
-                g_hash_table_add(files->auto_failed, g_strdup(t->info.name));
+                g_hash_table_replace(files->auto_failed, g_strdup(t->info.name), NULL);
             tell_done(files, t);
             transfer_free(t);
             ts_window_files_changed(files->window);
@@ -599,6 +628,7 @@ static void on_chosen_receive_folder(GObject *source, GAsyncResult *result, gpoi
     if (files != NULL) {
         GError *error = NULL;
 
+        files->choosing = FALSE;
         if (folder != NULL && path == NULL) {
             ts_window_toast(files->window, "Received files can be saved only on this computer's disks.");
         } else if (path != NULL && !ts_settings_set_receive_folder(files->settings, path, &error)) {
@@ -637,6 +667,7 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
     }
     dialog = gtk_file_dialog_new();
     folder = start_folder(files);
+    files->choosing = TRUE;
     gtk_file_dialog_set_title(dialog, "Save Received Files To");
     gtk_file_dialog_set_accept_label(dialog, "_Select");
     gtk_file_dialog_set_modal(dialog, TRUE);

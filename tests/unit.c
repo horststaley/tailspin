@@ -1399,6 +1399,12 @@ static void test_taildrop_send_name(void)
     check_send_name("tab\there\x7F", "tab_here_");
     check_send_name("bad\xFF" "byte\xC3", "bad_byte_");
     check_send_name("zero\xE2\x80\x8Bwidth\xEF\xBB\xBF", "zero_width_");
+    /* Unicode 15's other format characters: U+0600, U+110BD, U+13430, U+1D173, and the
+     * tag characters of a subdivision flag, U+E0067 and U+E007F. */
+    check_send_name("a\xD8\x80" "b\xF0\x91\x82\xBD" "c\xF0\x93\x90\xB0" "d\xF0\x9D\x85\xB3" "e",
+                    "a_b_c_d_e");
+    check_send_name("flag \xF0\x9F\x8F\xB4\xF3\xA0\x81\xA7\xF3\xA0\x81\xBF.png",
+                    "flag \xF0\x9F\x8F\xB4__.png");
     check_send_name("caf\xC3\xA9 \xF0\x9F\x8E\x89.txt", "caf\xC3\xA9 \xF0\x9F\x8E\x89.txt");
     check_send_name("", "file");
     check_send_name(".", "file");
@@ -1632,7 +1638,7 @@ static void test_tar(void)
     char root[256], path[1024], other[1024], command[2200], long_dir[121], long_file[151];
     char long_target[151], data[1000];
     size_t len = 0;
-    char *got;
+    char *got, *where = NULL;
     ts_tar *t;
     int err = 0;
     uint64_t size, total;
@@ -1675,8 +1681,8 @@ static void test_tar(void)
     CHECK(mkdir(path, 0755) == 0 && chmod(path, 03775) == 0);
 
     snprintf(path, sizeof path, "%s/Photos", root);
-    t = ts_tar_open(path, "Photos", &err);
-    CHECK(t != NULL && err == 0);
+    t = ts_tar_open(path, "Photos", &err, &where);
+    CHECK(t != NULL && err == 0 && where == NULL);
     if (t != NULL) {
         size = ts_tar_size(t);
         CHECK(size % 512 == 0);
@@ -1725,7 +1731,7 @@ static void test_tar(void)
     snprintf(path, sizeof path, "%s/Photos/pipe", root);
     CHECK(unlink(path) == 0);
     snprintf(path, sizeof path, "%s/Photos", root);
-    t = ts_tar_open(path, "Photos", &err);
+    t = ts_tar_open(path, "Photos", &err, &where);
     CHECK(t != NULL);
     if (t != NULL) {
         size = ts_tar_size(t);
@@ -1738,9 +1744,44 @@ static void test_tar(void)
     }
 
     snprintf(path, sizeof path, "%s/missing", root);
-    CHECK(ts_tar_open(path, "missing", &err) == NULL && err == ENOENT);
+    CHECK(ts_tar_open(path, "missing", &err, &where) == NULL && err == ENOENT);
+    CHECK(where != NULL && strcmp(where, path) == 0);
+    free(where);
     snprintf(path, sizeof path, "%s/Photos/a.txt", root);
-    CHECK(ts_tar_open(path, "a.txt", &err) == NULL && err == ENOTDIR);
+    CHECK(ts_tar_open(path, "a.txt", &err, &where) == NULL && err == ENOTDIR && where == NULL);
+
+    /* What can't be read fails it at once, and is named: a file, and a folder. */
+    if (geteuid() != 0) {
+        snprintf(path, sizeof path, "%s/Photos/sub/secret", root);
+        write_file(path, "no", 2);
+        CHECK(chmod(path, 0) == 0);
+        snprintf(other, sizeof other, "%s/Photos", root);
+        CHECK(ts_tar_open(other, "Photos", &err, &where) == NULL && err == EACCES);
+        CHECK(where != NULL && strcmp(where, path) == 0);
+        free(where);
+        CHECK(chmod(path, 0600) == 0 && unlink(path) == 0);
+        snprintf(path, sizeof path, "%s/Photos/locked", root);
+        CHECK(mkdir(path, 0) == 0);
+        CHECK(ts_tar_open(other, "Photos", &err, &where) == NULL && err == EACCES);
+        CHECK(where != NULL && strcmp(where, path) == 0);
+        free(where);
+        CHECK(rmdir(path) == 0);
+    }
+
+    /* A pipe where a file was listed ends the archive early, without waiting on it. */
+    snprintf(path, sizeof path, "%s/Photos", root);
+    t = ts_tar_open(path, "Photos", &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        size = ts_tar_size(t);
+        snprintf(path, sizeof path, "%s/Photos/sub/b.bin", root);
+        CHECK(unlink(path) == 0 && mkfifo(path, 0600) == 0);
+        snprintf(other, sizeof other, "%s/piped.tar", root);
+        total = read_archive(t, other);
+        CHECK(total < size);
+        ts_tar_free(t);
+        CHECK(unlink(path) == 0);
+    }
 
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
