@@ -80,8 +80,11 @@ $(BUILD)/test/tests/files_test.o: tests/files_test.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The tray test waits out an activation token's time: half a second there, not 5.
-$(BUILD)/test/ui/tray.o $(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
+# The tray test waits out an activation token's time: half a second there, not 5; and its
+# menus' item IDs start again from 1 after 200, not after 2^31 - 1.
+$(BUILD)/test/ui/tray.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
+$(BUILD)/test/ui/dbusmenu.o: TEST_DEFINES := -DTS_DBUS_MENU_MAX_ID=200
+$(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500 -DTS_DBUS_MENU_MAX_ID=200
 
 $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
