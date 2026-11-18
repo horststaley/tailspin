@@ -93,8 +93,9 @@ Tailspin, which the run doesn't get, so the run assumes:
   and event names, event data and timestamps, and arrays of any length.
 - Everything happens on one thread: D-Bus calls, the change signals of the menu and its actions,
   the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`.
-- Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new` with a menu
-  model and, for the application's and the window's actions, an action group or `NULL`;
+- Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new`, once the
+  application is registered, with a menu model and, for the application's and the window's
+  actions, an action group or `NULL`;
   `ts_dbus_menu_export` at most once, with a connection and an object path GDBus accepts, and an
   error that is `NULL` or points to `NULL`; `ts_dbus_menu_get_layout` with a revision that is
   `NULL` or writable; and `ts_dbus_menu_free` once, and none of them after it.
@@ -104,7 +105,7 @@ Tailspin, which the run doesn't get, so the run assumes:
   icon hold the application, the window and the connection, until the menu is freed. CDT-40 is
   changing `ts_dbus_menu_free` in [#7](https://github.com/horststaley/tailspin/pull/7) to stop
   following everything before it lets go of anything; a later run, on that code, narrows this
-  assumption to code that calls back into the menu.
+  assumption to code that calls a function in `dbusmenu.h` or runs the main loop.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
