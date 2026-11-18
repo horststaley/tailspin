@@ -532,7 +532,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(g_mkdir(album, 0755) == 0 && g_mkdir(sub, 0755) == 0);
     write_text(photo, "jpg");
     write_text(other, "jpeg");
-    tar = ts_tar_open(album, "Album", &err, &where);
+    tar = ts_tar_open(album, "Album", -1, &err, &where);
     CHECK(tar != NULL && where == NULL);
     if (tar != NULL) {
         tar_size = ts_tar_size(tar);
@@ -680,6 +680,21 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     g_free(text);
     ts_transfer_free(t);
 
+    /* Saved, but tailscaled couldn't delete its copy: the file stays, and so does its copy. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"fail_deletes\":true,\"waiting\":[{\"name\":\"kept.txt\",\"data\":\"k\"}]}") ==
+          200);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "kept.txt", out, &w);
+    CHECK(t != NULL && t->path != NULL && t->local_error == NULL && t->response.error == TS_LOCALAPI_OK &&
+          t->response.status == 500);
+    text = t != NULL && t->path != NULL ? contents(t->path) : NULL;
+    CHECK_STR(text, "k");
+    g_free(text);
+    if (t != NULL && t->path != NULL)
+        CHECK(g_unlink(t->path) == 0);
+    ts_transfer_free(t);
+
     /* Failures leave nothing behind. */
     memset(&w, 0, sizeof w);
     t = save_file(fake, "missing", out, &w);
@@ -777,6 +792,20 @@ static void test_settings(void)
     CHECK(ts_settings_get_receive_folder(s) == NULL); /* not kept: as it was */
     ts_settings_free(s);
 
+    /* A file that isn't a key file is read as none, and left as it is. */
+    CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/home/alex/Inbox\n[Later]\nnot a pair\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_receive_folder(s) == NULL);
+    CHECK(!ts_settings_set_receive_folder(s, "/srv/files", &error) && error != NULL &&
+          strstr(error->message, "couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(ts_settings_get_receive_folder(s) == NULL);
+    ts_settings_free(s);
+    CHECK(g_file_get_contents(path, &text, NULL, NULL));
+    CHECK(text != NULL && strstr(text, "not a pair") != NULL);
+    g_free(text);
+
     CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_unlink(file) == 0 && g_rmdir(dir) == 0);
     g_free(dir);
     g_free(sub);
@@ -810,5 +839,12 @@ int main(int argc, char **argv)
     fake_stop(&fake);
     test_unreachable();
     test_app_id();
-    return check_report("client");
+    /* "client", or "client-fallback", the build that saves without O_TMPFILE or hard links. */
+    {
+        char *suite = g_path_get_basename(argv[0]);
+        int status = check_report(suite);
+
+        g_free(suite);
+        return status;
+    }
 }

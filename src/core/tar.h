@@ -17,9 +17,10 @@ typedef struct ts_tar ts_tar;
  * folder is called name. Each file is opened once, to find out at once what
  * can't be read. NULL with *err set to an errno if something can't be read,
  * and *where to its path (malloc'd; NULL when memory ran out); else *where is
- * NULL.
+ * NULL. A long listing stops, NULL with ECANCELED, once cancel_fd, unless -1,
+ * is readable.
  */
-ts_tar *ts_tar_open(const char *path, const char *name, int *err, char **where);
+ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err, char **where);
 
 /*
  * The archive's size in bytes: POSIX ustar, with pax headers for long names and

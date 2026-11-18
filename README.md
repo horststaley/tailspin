@@ -58,7 +58,8 @@ make check
 
 This builds everything, then runs unit tests of the core, of the device search, and of the
 accounts' menu labels and the commands the dialogs give, and tests that drive the core, its GLib
-client and the window's Taildrop, with a stand-in for the window, against
+client (built twice, the second time saving files as on a file system without `O_TMPFILE` or
+hard links) and the window's Taildrop, with a stand-in for the window, against
 `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
 AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon of
 its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
@@ -139,10 +140,10 @@ let you; a device's page says when it can't take files, and why. Each device get
 time, and Tailspin waits for its answer as long as it takes, as it may take minutes to compare
 a large file with one it has; a send's cancel button stops it. A file goes under a name the
 device takes: characters Taildrop refuses, such as `:` and `*`, become `_`, a long name is cut
-short, and for a Windows device, a name Windows keeps for its devices, such as `con` or
-`aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a character
-Unicode hasn't assigned is still refused. Only files and folders go, not named pipes or
-devices. A folder goes as one archive, `FOLDER.tar`, of its files, folders and links, with
+short, and for a Windows device, `?` becomes `_` too, and a name Windows keeps for its devices,
+such as `con` or `aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a
+character Unicode hasn't assigned is still refused. Only files and folders go, not named pipes
+or devices. A folder goes as one archive, `FOLDER.tar`, of its files, folders and links, with
 their permissions, but not their owners, nor setuid, setgid or sticky bits; one holding
 something Tailspin can't read isn't sent, and the message names it. `./tailspin FILE...` asks
 which device to send the files to, waiting while Tailscale starts up and connects, and so does
@@ -151,9 +152,10 @@ or delete them; saving never replaces a file, as one with the same name gets a n
 `tailscaled` deletes its copy once the file is on the disk. A save cut short leaves nothing in
 the folder where its file system can hold a file without a name till it's whole, as ext4, XFS,
 Btrfs and tmpfs can. Save Them as They Come saves them into a folder you choose as they arrive;
-Tailspin keeps that folder in `~/.config/tailspin/settings.ini`. A file it couldn't save that
-way isn't saved that way again while it waits on the page, which says why, nor one whose save
-you cancelled; turning it off drops the saves that haven't started.
+Tailspin keeps that folder in `~/.config/tailspin/settings.ini`, and leaves a file there it
+can't read as it is. A file it couldn't save that way isn't saved that way again while it waits
+on the page, which says why, nor one whose save you cancelled; turning it off drops the saves
+that haven't started.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

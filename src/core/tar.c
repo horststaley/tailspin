@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -296,6 +297,14 @@ static uint64_t mtime_of(const struct stat *st)
     return st->st_mtime > 0 ? (uint64_t)st->st_mtime : 0;
 }
 
+/* Whether cancel_fd, unless -1, is readable: the listing is to stop. */
+static bool cancelled(int cancel_fd)
+{
+    struct pollfd pfd = {.fd = cancel_fd, .events = POLLIN, .revents = 0};
+
+    return cancel_fd >= 0 && poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN) != 0;
+}
+
 /* Keeps *where, unless one is kept already, as what couldn't be read: err, as given. */
 static int failed_at(char **where, const char *source, int err)
 {
@@ -307,9 +316,9 @@ static int failed_at(char **where, const char *source, int err)
 /*
  * Adds what the folder at source holds, as path/... in the archive. What
  * can't be read fails it, there and then, rather than once the archive gets
- * to it: *where then names it.
+ * to it: *where then names it. It stops, ECANCELED, once cancel_fd says to.
  */
-static int walk(ts_tar *t, const char *source, const char *path, char **where)
+static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, char **where)
 {
     char **names;
     size_t n;
@@ -321,6 +330,11 @@ static int walk(ts_tar *t, const char *source, const char *path, char **where)
     for (size_t i = 0; err == 0 && i < n; i++) {
         entry e = {0};
         struct stat st;
+
+        if (cancelled(cancel_fd)) {
+            err = ECANCELED;
+            break;
+        }
 
         e.source = join(source, names[i], "");
         if (e.source == NULL) {
@@ -379,7 +393,7 @@ static int walk(ts_tar *t, const char *source, const char *path, char **where)
             char *sub_source = strdup(e.source), *sub_path = strndup(e.path, strlen(e.path) - 1);
             err = sub_source != NULL && sub_path != NULL ? add(t, &e) : ENOMEM;
             if (err == 0)
-                err = walk(t, sub_source, sub_path, where);
+                err = walk(t, sub_source, sub_path, cancel_fd, where);
             else if (sub_source == NULL || sub_path == NULL)
                 entry_clear(&e);
             free(sub_source);
@@ -392,7 +406,7 @@ static int walk(ts_tar *t, const char *source, const char *path, char **where)
     return err;
 }
 
-ts_tar *ts_tar_open(const char *path, const char *name, int *err, char **where)
+ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err, char **where)
 {
     ts_tar *t = calloc(1, sizeof *t);
     entry top = {0};
@@ -423,7 +437,7 @@ ts_tar *ts_tar_open(const char *path, const char *name, int *err, char **where)
             *err = add(t, &top);
         }
         if (*err == 0)
-            *err = walk(t, path, name, where);
+            *err = walk(t, path, name, cancel_fd, where);
     }
     for (size_t i = 0; *err == 0 && i < t->n; i++) {
         size_t head_len = 0;

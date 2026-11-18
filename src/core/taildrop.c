@@ -271,12 +271,13 @@ char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool 
     ts_strbuf b;
     char *out;
 
-    /* Characters tailscaled refuses become '_'. */
+    /* Characters tailscaled refuses become '_', and '?', which Windows refuses
+     * where tailscaled doesn't, for a Windows device. */
     ts_strbuf_init(&b);
     for (size_t i = 0; i < n;) {
         size_t step = 1;
         int32_t cp = decode_utf8(s + i, n - i, &step);
-        if (cp < 0 || refused_char(cp))
+        if (cp < 0 || refused_char(cp) || (to_windows && cp == '?'))
             ts_strbuf_append(&b, "_", 1);
         else
             ts_strbuf_append(&b, local_name + i, step);

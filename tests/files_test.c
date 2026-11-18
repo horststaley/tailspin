@@ -114,7 +114,9 @@ static void reread(void)
     ts_client_fetch_async(&the_fake->addr, NULL, NULL, on_fetched, &f);
     g_main_loop_run(f.loop);
     g_main_loop_unref(f.loop);
-    CHECK(f.snapshot != NULL && f.snapshot->ok);
+    /* Counted only when it fails: how many reads a run takes varies. */
+    if (f.snapshot == NULL || !f.snapshot->ok)
+        CHECK(!"the window's read went well");
     if (snapshot != NULL)
         ts_snapshot_free(snapshot);
     snapshot = f.snapshot;
@@ -361,6 +363,32 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     reread();
     CHECK(ts_files_get_transfers(the_files)->len == 0);
     CHECK(waiting("s3.txt") && !waiting("s1.txt") && !waiting("s2.txt"));
+
+    /* Saved, but tailscaled kept its copy: its row says so, and it isn't saved again. */
+    g_ptr_array_set_size(toasts, 0);
+    scenario("{\"fail_deletes\":true,\"waiting\":[{\"name\":\"k.txt\",\"data\":\"k\"}]}");
+    reread();
+    run_transfers();
+    text = contents(inbox, "k.txt");
+    CHECK_STR(text, "k");
+    g_free(text);
+    CHECK(waiting("k.txt"));
+    CHECK(toasted_prefix("Saved “k.txt”, but Tailscale kept its copy: tailscaled answered with status 500"));
+    CHECK(g_str_has_prefix(ts_files_get_save_failure(the_files, "k.txt"),
+                           "Saved as “k.txt”, but Tailscale kept its copy: "));
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+
+    /* tailscaled failing a save as it came is told without bringing the window up. */
+    g_ptr_array_set_size(toasts, 0);
+    g_ptr_array_set_size(failures, 0);
+    scenario("{\"fail_gets\":true,\"waiting\":[{\"name\":\"g.txt\",\"data\":\"g\"}]}");
+    reread();
+    run_transfers();
+    CHECK(failures->len == 0);
+    CHECK(toasted_prefix("Couldn't save “g.txt”: tailscaled answered with status 500"));
+    CHECK(g_str_has_prefix(ts_files_get_save_failure(the_files, "g.txt"),
+                           "Not saved: tailscaled answered with status 500"));
     CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
     g_free(inbox);
 }

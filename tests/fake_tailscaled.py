@@ -204,6 +204,9 @@ class Daemon:
         # How long file-put waits to answer once it has the whole body, as a device
         # takes a while to compare a large file with one it has.
         self.answer_delay = float(options.get("answer_delay", 0))
+        # A disk that fails tailscaled: fetching a waiting file, or deleting one.
+        self.fail_gets = bool(options.get("fail_gets", False))
+        self.fail_deletes = bool(options.get("fail_deletes", False))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -577,9 +580,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         name = unquote(suffix)
         if method == "DELETE":
+            if d.fail_deletes:
+                self.send_text(500, "remove redacted: permission denied\n")
+                return
             # tailscaled's DeleteFile takes a file that's gone as deleted.
             d.waiting.pop(name, None)
             self.send_no_content()
+            return
+        if d.fail_gets:
+            self.send_text(500, "open redacted: input/output error\n")
             return
         if name not in d.waiting:
             self.send_text(500, "open %s: no such file or directory\n" % name)

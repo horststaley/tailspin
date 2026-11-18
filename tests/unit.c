@@ -1485,6 +1485,10 @@ static void test_taildrop_send_name(void)
     check_send_name_to(".con", true, ".con");
     check_send_name_to("con", false, "con");
     check_send_name_to("aux.c", false, "aux.c");
+    /* Windows refuses '?' too, where tailscaled doesn't. */
+    check_send_name_to("report.pdf?dl=1", true, "report.pdf_dl=1");
+    check_send_name_to("Why?.txt", true, "Why_.txt");
+    check_send_name_to("Why?.txt", false, "Why?.txt");
     memcpy(long_name, "con.", 4);
     memset(long_name + 4, 'x', 300);
     long_name[304] = '\0';
@@ -1681,7 +1685,7 @@ static void test_tar(void)
     CHECK(mkdir(path, 0755) == 0 && chmod(path, 03775) == 0);
 
     snprintf(path, sizeof path, "%s/Photos", root);
-    t = ts_tar_open(path, "Photos", &err, &where);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
     CHECK(t != NULL && err == 0 && where == NULL);
     if (t != NULL) {
         size = ts_tar_size(t);
@@ -1731,7 +1735,7 @@ static void test_tar(void)
     snprintf(path, sizeof path, "%s/Photos/pipe", root);
     CHECK(unlink(path) == 0);
     snprintf(path, sizeof path, "%s/Photos", root);
-    t = ts_tar_open(path, "Photos", &err, &where);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
     CHECK(t != NULL);
     if (t != NULL) {
         size = ts_tar_size(t);
@@ -1744,11 +1748,11 @@ static void test_tar(void)
     }
 
     snprintf(path, sizeof path, "%s/missing", root);
-    CHECK(ts_tar_open(path, "missing", &err, &where) == NULL && err == ENOENT);
+    CHECK(ts_tar_open(path, "missing", -1, &err, &where) == NULL && err == ENOENT);
     CHECK(where != NULL && strcmp(where, path) == 0);
     free(where);
     snprintf(path, sizeof path, "%s/Photos/a.txt", root);
-    CHECK(ts_tar_open(path, "a.txt", &err, &where) == NULL && err == ENOTDIR && where == NULL);
+    CHECK(ts_tar_open(path, "a.txt", -1, &err, &where) == NULL && err == ENOTDIR && where == NULL);
 
     /* What can't be read fails it at once, and is named: a file, and a folder. */
     if (geteuid() != 0) {
@@ -1756,21 +1760,33 @@ static void test_tar(void)
         write_file(path, "no", 2);
         CHECK(chmod(path, 0) == 0);
         snprintf(other, sizeof other, "%s/Photos", root);
-        CHECK(ts_tar_open(other, "Photos", &err, &where) == NULL && err == EACCES);
+        CHECK(ts_tar_open(other, "Photos", -1, &err, &where) == NULL && err == EACCES);
         CHECK(where != NULL && strcmp(where, path) == 0);
         free(where);
         CHECK(chmod(path, 0600) == 0 && unlink(path) == 0);
         snprintf(path, sizeof path, "%s/Photos/locked", root);
         CHECK(mkdir(path, 0) == 0);
-        CHECK(ts_tar_open(other, "Photos", &err, &where) == NULL && err == EACCES);
+        CHECK(ts_tar_open(other, "Photos", -1, &err, &where) == NULL && err == EACCES);
         CHECK(where != NULL && strcmp(where, path) == 0);
         free(where);
         CHECK(rmdir(path) == 0);
     }
 
+    /* Cancelled, the listing stops. */
+    {
+        int fds[2];
+
+        CHECK(pipe(fds) == 0 && write(fds[1], "x", 1) == 1);
+        snprintf(path, sizeof path, "%s/Photos", root);
+        CHECK(ts_tar_open(path, "Photos", fds[0], &err, &where) == NULL && err == ECANCELED);
+        CHECK(where == NULL);
+        close(fds[0]);
+        close(fds[1]);
+    }
+
     /* A pipe where a file was listed ends the archive early, without waiting on it. */
     snprintf(path, sizeof path, "%s/Photos", root);
-    t = ts_tar_open(path, "Photos", &err, &where);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
     CHECK(t != NULL);
     if (t != NULL) {
         size = ts_tar_size(t);

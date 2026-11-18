@@ -279,7 +279,15 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             char reason[512];
             ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             row = g_strdup_printf("Not saved: %s", reason);
-            ts_window_report_failure(files->window, &done->response, what);
+            if (t->automatic && !ts_taildrop_access_denied(done->response.status, done->response.body,
+                                                           done->response.body_len)) {
+                /* As it came, while the window may be hidden: told without bringing it up. */
+                char *text = g_strdup_printf("%s: %s", what, reason);
+                ts_window_toast(files->window, text);
+                g_free(text);
+            } else {
+                ts_window_report_failure(files->window, &done->response, what);
+            }
         } else {
             count_done(files, t);
             not_again = FALSE;

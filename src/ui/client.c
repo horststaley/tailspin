@@ -13,6 +13,22 @@
 
 #include "core/tar.h"
 
+#ifdef TS_SAVE_FALLBACK
+/*
+ * The tests build the client again as on a file system without O_TMPFILE or
+ * hard links, as some USB disks have, to run its saves' other paths.
+ */
+#undef O_TMPFILE
+static int no_link(const char *from, const char *to)
+{
+    (void)from;
+    (void)to;
+    errno = EPERM;
+    return -1;
+}
+#define link no_link
+#endif
+
 /* A transfer gives up when nothing moves for this long; a send waits for the
  * device's answer as long as it takes, as the device may take minutes to
  * compare a large file with one it has, till its cancel button stops it. */
@@ -447,7 +463,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
             int err = 0;
 
             local_name = g_strconcat(base, ".tar", NULL);
-            if ((tar = ts_tar_open(path, base, &err, &where)) == NULL) {
+            if ((tar = ts_tar_open(path, base, cancel_fd, &err, &where)) == NULL) {
                 char *shown = where != NULL ? g_filename_display_name(where) : NULL;
                 result->local_error =
                     shown != NULL ? g_strdup_printf("%s couldn't be read: %s.", shown, g_strerror(err))
