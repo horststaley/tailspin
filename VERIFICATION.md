@@ -19,20 +19,21 @@ the function reads and writes only `buf[0, len)` and `*resp`, plus its own local
 literals in `http.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
-page on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile. The four C files haven't changed on `main` since, nor have the Makefile's rules
-that build the core.
+project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
+and the Makefile. The four source files haven't changed on `main` since, nor have the Makefile's
+rules that build the core.
 
 ## JSON
 
 Aristotle is to be asked, once the owner approves the run, to prove three properties of
 `ts_json_tokenize` in `src/core/json.c` and the twelve static functions it calls, directly or
 through each other. There's no result yet. The run gets `json.c`, `json.h` and the Makefile as
-they are at 9b3f31f; `json.c` and `json.h` haven't changed since 35cea96 added them, nor have the
-Makefile's rules that build the core. The properties cover every input length, including 0, and
-every content of the input, including NUL bytes and invalid UTF-8, when `src` points to `len`
-readable, initialised bytes, `tokens` is `NULL` or points to `cap` writable tokens, `ntokens`
-points to a writable `size_t`, and none of them overlap:
+[#6](https://github.com/horststaley/tailspin/pull/6) has them, the same as on `main` at 9b3f31f;
+`json.c` and `json.h` haven't changed since 35cea96 added them, nor have the Makefile's rules that
+build the core. The properties cover every input length, including 0, and every content of the
+input, including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised
+bytes, `tokens` is `NULL` or points to `cap` writable tokens, `ntokens` points to a writable
+`size_t`, and none of them overlap:
 
 1. **No undefined behaviour.** No out-of-bounds access, signed overflow, invalid pointer
    arithmetic or read of an uninitialised value. It reads the input only within `src[0, len)`
