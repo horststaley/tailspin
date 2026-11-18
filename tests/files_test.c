@@ -26,6 +26,7 @@ static GPtrArray *failures; /* char *s: what, and tailscaled's status */
 static int refused;         /* times the operator's command was shown for files */
 static gboolean changed;    /* a change was made: the window reads again */
 static int overlaps;        /* times more ran at once than files.c means to */
+static GHashTable *shown;   /* a waiting file's name: why its row says it wasn't saved as it came */
 
 GType ts_window_get_type(void)
 {
@@ -44,7 +45,21 @@ TsFiles *ts_window_get_files(TsWindow *self)
     return the_files;
 }
 
-/* At most two sends and two saves run at once, and one send to each device. */
+/* Draws the waiting files' rows, as peer-page.c does, from what the window
+ * read last: why a file's save as it came didn't go, while none of it runs. */
+static void draw(void)
+{
+    g_hash_table_remove_all(shown);
+    for (size_t i = 0; snapshot != NULL && snapshot->have_files && i < snapshot->n_files; i++) {
+        const char *name = snapshot->files[i].name;
+        const char *failure = ts_files_get_save_failure(the_files, name);
+        if (failure != NULL && ts_files_find_save(the_files, name) == NULL)
+            g_hash_table_insert(shown, g_strdup(name), g_strdup(failure));
+    }
+}
+
+/* At most two sends and two saves run at once, and one send to each device;
+ * the rows are drawn again. */
 void ts_window_files_changed(TsWindow *self)
 {
     const GPtrArray *transfers = ts_files_get_transfers(the_files);
@@ -67,6 +82,7 @@ void ts_window_files_changed(TsWindow *self)
     }
     if (sends > 2 || saves > 2)
         overlaps++;
+    draw();
 }
 
 void ts_window_toast(TsWindow *self, const char *text)
@@ -123,6 +139,7 @@ static void reread(void)
     if (snapshot != NULL)
         ts_snapshot_free(snapshot);
     snapshot = f.snapshot;
+    draw(); /* the window draws its page before it gives files.c what it read */
     ts_files_update(the_files, snapshot);
 }
 
@@ -220,6 +237,14 @@ static gboolean waiting(const char *name)
     free(body);
     g_free(quoted);
     return found;
+}
+
+/* What the row of the waiting file called name says of why it wasn't saved as it came, or "". */
+static const char *row_says(const char *name)
+{
+    const char *text = g_hash_table_lookup(shown, name);
+
+    return text != NULL ? text : "";
 }
 
 static char *contents(const char *dir, const char *name)
@@ -587,6 +612,22 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(text == NULL);
     g_free(text);
 
+    /* Saving as they come turned off, a file saved whose copy tailscaled kept
+     * still says so on its row; a snapshot of another account forgets that,
+     * and the rows, drawn before files.c heard of it, show so at once, so the
+     * other account's file of that name, never saved, doesn't say it was. */
+    scenario("{\"fail_deletes\":true,\"waiting\":[{\"name\":\"mine.txt\",\"data\":\"m\"}]}");
+    reread();
+    run_transfers();
+    CHECK(waiting("mine.txt"));
+    ts_files_set_auto_save(the_files, FALSE);
+    reread();
+    CHECK(g_str_has_prefix(row_says("mine.txt"), "Saved as “mine.txt”, but Tailscale kept its copy: "));
+    CHECK(fake_control(the_fake, "POST", "/localapi/v0/profiles/c3d4", NULL) == 204);
+    reread();
+    CHECK(ts_files_get_save_failure(the_files, "mine.txt") == NULL);
+    CHECK(snapshot != NULL && snapshot->n_files == 1 && strcmp(row_says("mine.txt"), "") == 0);
+
     CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
     g_free(inbox);
 }
@@ -700,6 +741,7 @@ int main(int argc, char **argv)
     the_fake = &fake;
     toasts = g_ptr_array_new_with_free_func(g_free);
     failures = g_ptr_array_new_with_free_func(g_free);
+    shown = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
     window = g_object_new(G_TYPE_OBJECT, NULL);
     settings = ts_settings_new(NULL);
     the_files = ts_files_new((TsWindow *)window, &fake.addr, settings);
@@ -722,6 +764,7 @@ int main(int argc, char **argv)
         ts_snapshot_free(snapshot);
     g_ptr_array_unref(toasts);
     g_ptr_array_unref(failures);
+    g_hash_table_unref(shown);
     fake_stop(&fake);
     return check_report("files");
 }

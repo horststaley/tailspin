@@ -1009,12 +1009,15 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
         Transfer *last = NULL;
         GHashTableIter held;
         gpointer value;
+        gboolean forgot = FALSE;
 
         g_hash_table_iter_init(&held, files->auto_failed);
         while (g_hash_table_iter_next(&held, NULL, &value)) {
             const Held *h = value;
-            if (h->profile_id != NULL && strcmp(h->profile_id, snapshot->profile.id) != 0)
+            if (h->profile_id != NULL && strcmp(h->profile_id, snapshot->profile.id) != 0) {
                 g_hash_table_iter_remove(&held);
+                forgot = TRUE;
+            }
         }
 
         for (guint i = files->transfers->len; i-- > 0;) {
@@ -1030,7 +1033,12 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
         if (last != NULL) {
             tell_done(files, last);
             transfer_free(last);
+            forgot = TRUE;
         }
+        /* The window drew this snapshot's rows before it came here, so they'd
+         * tell of what's forgotten, another account's, till the next. */
+        if (forgot)
+            ts_window_files_changed(files->window);
     }
 
     /* A name not to be saved again as it came, as its save failed or was
