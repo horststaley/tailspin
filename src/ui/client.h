@@ -56,4 +56,11 @@ ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
 
 void ts_client_response_free(ts_localapi_response *resp);
 
+/*
+ * The application ID of a Tailspin that talks to tailscaled at addr: base_id
+ * for the default socket, else base_id, ".Socket_" and a checksum of the
+ * address, so that each tailscaled has a Tailspin of its own. Free with g_free.
+ */
+char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr);
+
 #endif

@@ -11,8 +11,13 @@
 #define WATCHER_NAME "org.kde.StatusNotifierWatcher"
 #define WATCHER_PATH "/StatusNotifierWatcher"
 #define WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
-/* A tray gives its activation token just before the click it's for. */
-#define TOKEN_SECONDS 5
+/* How long an activation token the tray gave waits for its click, in
+ * milliseconds. GNOME's tray gives one just before each click, the icon's or
+ * an item's; KDE's as it opens the menu, so a click in the menu starts the
+ * wait again. The tray test makes it shorter. */
+#ifndef TS_TRAY_TOKEN_MS
+#define TS_TRAY_TOKEN_MS 5000
+#endif
 
 static const char introspection_xml[] =
     "<node>"
@@ -87,7 +92,8 @@ struct _TsTray {
     GVariant *pixmaps[TS_TRAY_ICON_COUNT]; /* each icon's, drawn when first asked for */
     char *text;
     char *token;      /* the activation token the tray gave for the next click, or NULL */
-    gint64 token_time; /* when, in monotonic microseconds */
+    /* when it came, or the last click in the menu since, in monotonic microseconds */
+    gint64 token_time;
 };
 
 static void update_state(TsTray *tray)
@@ -351,6 +357,14 @@ static void emit(TsTray *tray, const char *signal)
                                       NULL, NULL);
 }
 
+/* A token KDE's tray gave as it opened the menu is for the item clicked in it. */
+static void on_menu_click(gpointer data)
+{
+    TsTray *tray = data;
+
+    tray->token_time = g_get_monotonic_time();
+}
+
 TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *title,
                     GMenuModel *menu, GActionGroup *app, GActionGroup *win,
                     const TsTrayCallbacks *callbacks, gpointer data)
@@ -369,6 +383,7 @@ TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *tit
     tray->data = data;
     tray->cancellable = g_cancellable_new();
     tray->menu = ts_dbus_menu_new(menu, app, win);
+    ts_dbus_menu_set_click_func(tray->menu, on_menu_click, tray);
     info = g_dbus_node_info_new_for_xml(introspection_xml, NULL);
     if (!ts_dbus_menu_export(tray->menu, connection, MENU_PATH, &error) ||
         (tray->registration = g_dbus_connection_register_object(
@@ -427,7 +442,8 @@ char *ts_tray_take_token(TsTray *tray)
 {
     char *token = g_steal_pointer(&tray->token);
 
-    if (token != NULL && g_get_monotonic_time() - tray->token_time > TOKEN_SECONDS * G_USEC_PER_SEC)
+    if (token != NULL &&
+        g_get_monotonic_time() - tray->token_time > (gint64)TS_TRAY_TOKEN_MS * 1000)
         g_clear_pointer(&token, g_free);
     return token;
 }

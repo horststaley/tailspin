@@ -271,6 +271,35 @@ static void test_cancelled(const fake_daemon *fake)
     g_object_unref(cancellable);
 }
 
+/* Each tailscaled has a Tailspin of its own, the default socket's the plain ID. */
+static void test_app_id(void)
+{
+    static const char *const specs[] = {
+        NULL, TS_LOCALAPI_DEFAULT_SOCKET, "unix:" TS_LOCALAPI_DEFAULT_SOCKET,
+        "/run/tailspin-test.sock", "unix:/run/tailspin-test.sock",
+        "tcp:127.0.0.1:41112", "tcp:127.0.0.1:41113", "tcp:[::1]:41112",
+    };
+    static const size_t distinct[] = {0, 3, 5, 6, 7}; /* one for each tailscaled */
+    char *ids[G_N_ELEMENTS(specs)];
+
+    for (size_t i = 0; i < G_N_ELEMENTS(specs); i++) {
+        ts_localapi_addr addr;
+
+        CHECK(ts_localapi_addr_parse(specs[i], &addr));
+        ids[i] = ts_client_app_id("org.example.App", &addr);
+        CHECK(g_application_id_is_valid(ids[i]));
+    }
+    for (size_t i = 0; i < 3; i++)
+        CHECK_STR(ids[i], "org.example.App");
+    CHECK(g_str_has_prefix(ids[3], "org.example.App.Socket_"));
+    CHECK_STR(ids[4], ids[3]); /* the same socket, however it's written */
+    for (size_t i = 0; i < G_N_ELEMENTS(distinct); i++)
+        for (size_t j = i + 1; j < G_N_ELEMENTS(distinct); j++)
+            CHECK(strcmp(ids[distinct[i]], ids[distinct[j]]) != 0);
+    for (size_t i = 0; i < G_N_ELEMENTS(specs); i++)
+        g_free(ids[i]);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -293,5 +322,6 @@ int main(int argc, char **argv)
     test_cancelled(&fake);
     fake_stop(&fake);
     test_unreachable();
+    test_app_id();
     return check_report("client");
 }

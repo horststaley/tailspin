@@ -16,6 +16,11 @@
 #define ID "io.github.horststaley.Tailspin"
 #define CALL_TIMEOUT_MS 3000
 #define WAIT_MS 10000 /* longer than a call's timeout, so every call has answered by then */
+/* How long a token waits for its click: the Makefile makes it shorter for this
+ * test, and for the tray.c it's built with. */
+#ifndef TS_TRAY_TOKEN_MS
+#define TS_TRAY_TOKEN_MS 5000
+#endif
 
 static gboolean timed_out;
 
@@ -55,6 +60,8 @@ typedef struct {
     int connects;     /* changes to "connected" */
     char *account;    /* the account last picked */
     gboolean refuse;  /* the actions leave their states as they were, as a change that fails */
+    TsTray *tray;        /* whose activation token "present" takes, as the window does */
+    char *present_token; /* the one it took last */
 } Actions;
 
 static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -66,9 +73,15 @@ static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer data)
 
 static void on_present(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
+    Actions *a = data;
+
     (void)action;
     (void)parameter;
-    ((Actions *)data)->presents++;
+    a->presents++;
+    if (a->tray != NULL) {
+        g_free(a->present_token);
+        a->present_token = ts_tray_take_token(a->tray);
+    }
 }
 
 static void on_connected_changed(GSimpleAction *action, GVariant *value, gpointer data)
@@ -119,6 +132,7 @@ static void actions_clear(Actions *a)
     g_object_unref(a->app);
     g_object_unref(a->win);
     g_free(a->account);
+    g_free(a->present_token);
 }
 
 static void add_account(GMenu *menu, const char *label, GVariant *target)
@@ -966,22 +980,37 @@ static void check_menu(Events *e, Actions *a, GDBusConnection *desktop, const ch
         g_variant_unref(layout);
         g_variant_unref(reply);
     }
+    /* Only items' properties changed, not the menu's items: AboutToShow says so. */
     reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "AboutToShow",
                  g_variant_new("(i)", 0), "(b)", NULL);
+    CHECK(reply != NULL);
+    if (reply != NULL) {
+        gboolean update = TRUE;
+
+        g_variant_get(reply, "(b)", &update);
+        CHECK(!update);
+        g_variant_unref(reply);
+    }
+}
+
+static void give_token(GDBusConnection *desktop, const char *service, const char *token)
+{
+    GVariant *reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
+                           "ProvideXdgActivationToken", g_variant_new("(s)", token), "()", NULL);
+
     CHECK(reply != NULL);
     if (reply != NULL)
         g_variant_unref(reply);
 }
 
-static void check_activation(Events *e, GDBusConnection *desktop, const char *service)
+static void check_activation(Events *e, Actions *a, GDBusConnection *desktop,
+                             const char *service)
 {
-    GVariant *reply;
+    GVariant *layout, *reply;
+    Ids ids;
 
     /* A tray that gives an activation token gives it first. */
-    reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
-                 "ProvideXdgActivationToken", g_variant_new("(s)", "token-1"), "()", NULL);
-    if (reply != NULL)
-        g_variant_unref(reply);
+    give_token(desktop, service, "token-1");
     reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
                  "Activate", g_variant_new("(ii)", 10, 20), "()", NULL);
     CHECK(reply != NULL);
@@ -997,10 +1026,7 @@ static void check_activation(Events *e, GDBusConnection *desktop, const char *se
     CHECK(wait_until(activated_twice, e));
     CHECK(e->token == NULL);
     /* A token given before a click in the menu waits there, for one window. */
-    reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
-                 "ProvideXdgActivationToken", g_variant_new("(s)", "token-2"), "()", NULL);
-    if (reply != NULL)
-        g_variant_unref(reply);
+    give_token(desktop, service, "token-2");
     {
         char *token = ts_tray_take_token(e->tray);
 
@@ -1009,10 +1035,32 @@ static void check_activation(Events *e, GDBusConnection *desktop, const char *se
         CHECK(ts_tray_take_token(e->tray) == NULL);
     }
     /* An empty token, as KDE's tray gives on X11, is none. */
-    reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
-                 "ProvideXdgActivationToken", g_variant_new("(s)", ""), "()", NULL);
+    give_token(desktop, service, "");
+    CHECK(ts_tray_take_token(e->tray) == NULL);
+
+    /* A token waits a few seconds for its click, and then no longer. */
+    give_token(desktop, service, "token-3");
+    g_usleep((TS_TRAY_TOKEN_MS + 100) * 1000);
+    CHECK(ts_tray_take_token(e->tray) == NULL);
+    /* KDE's tray gives it as it opens the menu, and the user may read the menu
+     * longer: a click in the menu starts the wait again, so Open Tailspin,
+     * picked then, raises the window with it. */
+    layout = get_layout(desktop, service, NULL);
+    CHECK(layout != NULL);
+    if (layout == NULL)
+        return;
+    check_layout(layout, FALSE, "c3d4", &ids); /* as check_menu left it */
+    g_variant_unref(layout);
+    give_token(desktop, service, "token-4");
+    g_usleep((TS_TRAY_TOKEN_MS + 100) * 1000);
+    reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "Event",
+                 g_variant_new("(isvu)", ids.open, "clicked", g_variant_new_int32(0), 0u), "()",
+                 NULL);
+    CHECK(reply != NULL);
     if (reply != NULL)
         g_variant_unref(reply);
+    CHECK(a->presents == 1);
+    CHECK_STR(a->present_token, "token-4");
     CHECK(ts_tray_take_token(e->tray) == NULL);
 }
 
@@ -1261,6 +1309,17 @@ static void kde_open(Tray *t, gint32 id)
         kde_read(t, id);
 }
 
+/* Opens a submenu as GNOME's tray does: told its items changed, it reads the
+ * whole menu again, and puts a new, closed submenu in place of the one
+ * opening. Whether the submenu stays open. */
+static gboolean gnome_open(Tray *t, gint32 id)
+{
+    if (!about_to_show(t, id))
+        return TRUE;
+    gnome_read(t);
+    return FALSE;
+}
+
 static void on_tray_signal(GDBusConnection *connection, const char *sender, const char *path,
                            const char *interface, const char *signal, GVariant *parameters,
                            gpointer data)
@@ -1458,9 +1517,10 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
     check_shows(&gnome, ids.exit_node, "Use _Exit Node", FALSE, 0);
     check_shows(&kde, ids.exit_node, "Use _Exit Node", FALSE, 0);
 
-    /* An account goes from the submenu, and comes back, as a new item. KDE's
-     * reads the submenu again from the LayoutUpdated that names it; AboutToShow
-     * says it changed once. */
+    /* An account goes from the submenu, and comes back, as a new item. Each
+     * tray reads the submenu again from the LayoutUpdated that names it,
+     * GNOME's with the whole menu; then AboutToShow doesn't say it changed, as
+     * GNOME's would read the menu again as the submenu opens, and close it. */
     g_menu_remove(accounts, 0);
     trays_sync(&gnome, &kde);
     for (Tray *t = &gnome; t != NULL; t = t == &gnome ? &kde : NULL) {
@@ -1468,9 +1528,17 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
 
         check_children(t, ids.accounts, want, G_N_ELEMENTS(want));
     }
-    CHECK(about_to_show(&kde, ids.accounts));
-    CHECK(!about_to_show(&kde, ids.accounts));
+    CHECK(gnome_open(&gnome, ids.accounts));
+    /* KDE's tray may open the submenu before it reads the LayoutUpdated:
+     * AboutToShow says the submenu changed, once, and it reads it then. */
     add_account(accounts, "alex@example.com", g_variant_new_string("a1b2"));
+    kde_open(&kde, ids.accounts);
+    {
+        gint32 want[] = {ids.c3d4, ids.wrong, 0};
+
+        check_children(&kde, ids.accounts, want, G_N_ELEMENTS(want));
+    }
+    CHECK(!about_to_show(&kde, ids.accounts));
     trays_sync(&gnome, &kde);
     for (Tray *t = &gnome; t != NULL; t = t == &gnome ? &kde : NULL) {
         gint32 want[] = {ids.c3d4, ids.wrong, 0};
@@ -1550,6 +1618,7 @@ static void test_bus(const char *config)
     menu = test_menu(&accounts);
     e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
                          G_ACTION_GROUP(a.win), &callbacks, &e);
+    a.tray = e.tray;
     CHECK(ts_tray_get_state(e.tray) == TS_TRAY_UNKNOWN);
     CHECK(wait_until(shown, &e));
     CHECK(w.registrations == 1 && e.state_changes == 1);
@@ -1564,7 +1633,7 @@ static void test_bus(const char *config)
     check_properties(w.connection, w.service);
     check_status(&e, w.connection, w.service);
     check_menu(&e, &a, w.connection, w.service);
-    check_activation(&e, w.connection, w.service);
+    check_activation(&e, &a, w.connection, w.service);
     check_trays(&a, accounts, w.connection, w.service);
 
     /* The tray goes, and comes back: the watcher says so. */
@@ -1604,6 +1673,7 @@ static void test_bus(const char *config)
     for (size_t i = 0; i < G_N_ELEMENTS(signals); i++)
         g_dbus_connection_signal_unsubscribe(w.connection, subscriptions[i]);
 done:
+    a.tray = NULL;
     ts_tray_free(e.tray);
     g_free(e.token);
     g_object_unref(accounts);

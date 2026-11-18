@@ -85,7 +85,9 @@ struct _TsDbusMenu {
     gint32 last_id;
     Node *root;
     GHashTable *nodes; /* ID -> Node in root's tree */
-    GHashTable *changed_parents; /* IDs whose items changed since AboutToShow asked */
+    /* IDs whose items changed since a tray last read them, with GetLayout, or
+     * AboutToShow asked */
+    GHashTable *changed_parents;
     /* An item with a checkbox or radio button was clicked: KDE's tray toggles
      * it at once, so their states all go out again, though unchanged. */
     gboolean resend_toggles;
@@ -95,6 +97,8 @@ struct _TsDbusMenu {
     GDBusConnection *connection;
     char *path;
     guint registration;
+    void (*click_func)(gpointer data);
+    gpointer click_data;
 };
 
 static const char *const group_prefixes[2] = {"app.", "win."};
@@ -632,6 +636,8 @@ gboolean ts_dbus_menu_click(TsDbusMenu *m, gint32 id)
     node = find(m, id);
     if (node == NULL)
         return FALSE;
+    if (m->click_func != NULL)
+        m->click_func(m->click_data);
     if (has_toggle(node)) {
         /* Its state goes out again, whatever the action makes of the click. */
         m->resend_toggles = TRUE;
@@ -644,6 +650,24 @@ gboolean ts_dbus_menu_click(TsDbusMenu *m, gint32 id)
         enabled && takes(parameter_type, node->target))
         g_action_group_activate_action(node->group, node->action, node->target);
     return TRUE;
+}
+
+void ts_dbus_menu_set_click_func(TsDbusMenu *m, void (*func)(gpointer data), gpointer data)
+{
+    m->click_func = func;
+    m->click_data = data;
+}
+
+/* A tray read node's items, down to depth (-1: all): AboutToShow needn't say
+ * they changed. GNOME's tray reads the whole menu again when it does, and puts
+ * a new, closed submenu in place of each, so the one opening would close. */
+static void forget_changes_read(TsDbusMenu *m, const Node *node, int depth)
+{
+    if (depth == 0)
+        return;
+    g_hash_table_remove(m->changed_parents, GINT_TO_POINTER(node->id));
+    for (guint i = 0; node->children != NULL && i < node->children->len; i++)
+        forget_changes_read(m, node->children->pdata[i], depth > 0 ? depth - 1 : -1);
 }
 
 static void return_unknown_item(GDBusMethodInvocation *invocation, gint32 id)
@@ -703,12 +727,14 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
 
         g_variant_get(parameters, "(ii^a&s)", &id, &depth, &names);
         node = find(m, id);
-        if (node != NULL)
+        if (node != NULL) {
             g_dbus_method_invocation_return_value(
                 invocation, g_variant_new("(u@(ia{sv}av))", m->revision,
                                           node_layout(node, depth, names)));
-        else
+            forget_changes_read(m, node, depth);
+        } else {
             return_unknown_item(invocation, id);
+        }
         g_free(names);
     } else if (strcmp(method_name, "GetGroupProperties") == 0) {
         get_group_properties(m, parameters, invocation);
@@ -755,8 +781,8 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
         g_variant_iter_free(events);
         g_dbus_method_invocation_return_value(invocation, g_variant_new("(ai)", &errors));
     } else if (strcmp(method_name, "AboutToShow") == 0) {
-        /* Whether the item's items changed since it was last asked, for a
-         * tray that read them before, as KDE's reads a submenu again only then. */
+        /* Whether the item's items changed since a tray last read them, or it
+         * was last asked, as KDE's reads a submenu again as it opens only then. */
         g_variant_get(parameters, "(i)", &id);
         if (find(m, id) != NULL)
             g_dbus_method_invocation_return_value(

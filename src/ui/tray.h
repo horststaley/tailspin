@@ -42,7 +42,9 @@ ts_tray_state ts_tray_get_state(TsTray *tray);
 /*
  * The activation token the tray gave just now, for raising a window from a
  * click in the icon's menu, as a Wayland desktop raises a window only with
- * one; NULL if it gave none in the last few seconds. Each is for one window.
+ * one; NULL if it gave none, or if a few seconds have passed since it gave it
+ * and since the last click in the menu, as KDE's tray gives it as it opens
+ * the menu. Each is for one window.
  */
 char *ts_tray_take_token(TsTray *tray);
 

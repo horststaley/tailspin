@@ -136,9 +136,10 @@ still stops using an exit node, but `tailscaled` forgets it.
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
 with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over TCP; the tests
-use that to reach the fake. Given an address
-either way, Tailspin runs as a separate instance, so it never hands over to a Tailspin that
-is already running and may be talking to another daemon.
+use that to reach the fake. Tailspin runs once for each address: started
+again with the same address, it shows the window of the Tailspin already running, hidden in
+the tray or not, and with another address, it runs on its own, so it never hands over to a
+Tailspin that talks to another daemon. With `--screenshot`, it always runs on its own.
 
 ## Layout
 

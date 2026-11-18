@@ -1126,9 +1126,9 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     /* tailscaled takes a closed connection as cancelling the logout, which it
      * can't try again until it restarts. So closing the window only hides it
      * until the answer (see on_close_request), which keeps Tailspin running,
-     * as quitting only closes windows. Starting Tailspin meanwhile shows this
-     * window again, unless it's given an address and so runs apart;
-     * ts_can_log_out then keeps the other window from logging out too. */
+     * as quitting only closes windows. Starting Tailspin meanwhile with the
+     * same address shows this window again; one given another address for this
+     * tailscaled runs apart, and ts_can_log_out keeps it from logging out too. */
     self->logout_sent = TRUE;
     send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }

@@ -37,4 +37,7 @@ GVariant *ts_dbus_menu_get_layout(TsDbusMenu *menu, guint *revision);
  * with its target, if it can be picked. False if there's no item with this ID. */
 gboolean ts_dbus_menu_click(TsDbusMenu *menu, gint32 id);
 
+/* Calls func(data) whenever an item is clicked, before its action runs. */
+void ts_dbus_menu_set_click_func(TsDbusMenu *menu, void (*func)(gpointer data), gpointer data);
+
 #endif

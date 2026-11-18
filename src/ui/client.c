@@ -221,3 +221,17 @@ ts_localapi_response *ts_client_send_finish(GAsyncResult *result)
 {
     return g_task_propagate_pointer(G_TASK(result), NULL);
 }
+
+char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr)
+{
+    char text[160]; /* a path fits, as sun_path does */
+    char *sum, *id;
+
+    if (addr->kind == TS_ADDR_UNIX && strcmp(addr->path, TS_LOCALAPI_DEFAULT_SOCKET) == 0)
+        return g_strdup(base_id);
+    ts_localapi_addr_format(addr, text, sizeof text);
+    sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, text, -1);
+    id = g_strconcat(base_id, ".Socket_", sum, NULL);
+    g_free(sum);
+    return id;
+}

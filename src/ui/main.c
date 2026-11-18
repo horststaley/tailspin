@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "core/localapi.h"
+#include "ui/client.h"
 #include "ui/screenshot.h"
 #include "ui/window.h"
 
@@ -47,10 +48,18 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
             return EXIT_FAILURE;
         }
     }
-    /* Don't hand over to an instance already running: it may talk to another daemon, and it
-     * wouldn't save the screenshots. */
-    if ((spec != NULL && spec[0] != '\0') || screenshot_folder != NULL)
+    if (screenshot_folder != NULL) {
+        /* Not handed over to a Tailspin already running, which wouldn't save the pictures. */
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
+    } else {
+        /* One Tailspin for each tailscaled: started again with the same address, it shows the
+         * window of the one running, hidden in the tray or not; with another, it runs apart,
+         * never handing over to one that talks to another daemon. */
+        char *id = ts_client_app_id(APP_ID, &daemon_addr);
+
+        g_application_set_application_id(app, id);
+        g_free(id);
+    }
     return -1;
 }
 
