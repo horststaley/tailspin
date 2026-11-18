@@ -1,12 +1,13 @@
 # Formal verification
 
 Aristotle, Harmonic's formal verification agent, is asked to prove properties of parts of
-Tailspin's core, in the C code as it is. It proves a property with a machine-checked proof,
-refutes it with a concrete counterexample, or leaves it unresolved, which means no result, not a
-bug. A proof holds for the code at the commit its run names, under the assumptions it states, and
-in Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Aristotle
-doesn't return its proofs of C code, so this note records what its reports say. A change to the
-code needs a new run.
+Tailspin, in the C code as it is. It proves a property with a machine-checked proof, refutes it
+with a concrete counterexample, or leaves it unresolved, which means no result, not a bug. A
+proof holds for the code at the commit its run names, under the assumptions it states, and in
+Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Where the
+code calls a library the repo doesn't hold, such as GLib, a run takes the library's documented
+behaviour as an assumption, and the section says so. Aristotle doesn't return its proofs of C
+code, so this note records what its reports say. A change to the code needs a new run.
 
 ## HTTP responses
 
@@ -57,3 +58,49 @@ and none of them overlap:
 
 `ts_json_parse` relies on property 3: it counts the tokens, allocates that many, and writes
 them. It wasn't part of the run itself.
+
+## The tray's menu
+
+Aristotle is to be asked, once the owner approves the run, to prove three properties of all of
+`src/ui/dbusmenu.c`, which shows the tray icon's menu to the desktop's tray over D-Bus, as
+`com.canonical.dbusmenu`. It's one of the ways other programs on the session bus reach Tailspin.
+The others aren't part of this run: the tray icon itself, in `src/ui/tray.c`, and the interfaces
+GLib exports for the application, through which other programs can also activate its actions;
+property 2 below is about the menu alone. There's no result yet. The run gets `dbusmenu.c` and
+`dbusmenu.h` from the pull request that adds this section, where they're the same as on `main`
+at 256a690; #5 added them.
+
+The menu is built on GLib and GDBus, which the repo doesn't hold, so the run assumes:
+
+- GLib's and GDBus's functions behave as their documentation says, and allocating memory never
+  fails: GLib ends the program instead.
+- GDBus calls the menu's method handler only for the methods it declares, with arguments of their
+  declared types, and its property handler only for the properties it declares; it answers any
+  other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
+  and event names, event data and timestamps, and arrays of any length.
+- Everything happens on one thread: D-Bus calls, the change signals of the menu and its actions,
+  the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`. Once
+  `ts_dbus_menu_free` has run, nothing reaches the menu.
+- The menu model is a finite tree: no submenu or section contains itself.
+- While a click runs, neither an action's handler nor the function set with
+  `ts_dbus_menu_set_click_func` frees the menu or calls a function in `dbusmenu.h`. Tailspin's
+  click function only notes the time.
+- A menu gives out at most 2^31 − 1 new IDs in its life. New IDs come from a `gint32` counter that
+  only grows, and one more would overflow it, which is undefined behaviour; a session would need
+  billions of changes to its menu to get there.
+
+For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`:
+
+1. **No undefined behaviour.** No out-of-bounds access, use after free, double free, signed
+   overflow, null dereference or read of an uninitialised value, and GLib's functions get only
+   arguments their documentation allows, such as format strings that match the values.
+2. **Only an existing item's action runs.** The menu activates an action only for a click: an
+   `Event` or `EventGroup` with the event `clicked`, or `ts_dbus_menu_click`. It's the action of
+   the item that has the clicked ID in the menu as it is when the click is handled, after any
+   pending rebuild, activated at most once per click, with the item's target, and only if its
+   group still has it, enabled and taking that target. A click on an ID no item has, on a
+   separator, a submenu or the root, and any other event, activates nothing.
+3. **Every item has its own ID, and keeps it.** In every layout the root's ID is 0 and every other
+   item's is a distinct positive number. Across a rebuild an item keeps its ID while the menu
+   still has it: the n-th item with the same action and target, the n-th submenu with the same
+   label, or the n-th separator. An ID whose item is gone is never given to another.
