@@ -118,6 +118,7 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
     p->active = ts_field_bool(doc, obj, "Active");
     p->exit_node = ts_field_bool(doc, obj, "ExitNode");
     p->exit_node_option = ts_field_bool(doc, obj, "ExitNodeOption");
+    p->taildrop_target = ts_taildrop_target_from_int(ts_field_int64(doc, obj, "TaildropTarget"));
     return true;
 
 fail:

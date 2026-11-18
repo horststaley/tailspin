@@ -1,0 +1,33 @@
+/*
+ * A folder as a tar archive, made as it's read, for Taildrop, which sends
+ * files, to send a folder. Its size is known before it's read, as a
+ * request's Content-Length must be.
+ */
+#ifndef TAILSPIN_TAR_H
+#define TAILSPIN_TAR_H
+
+#include <stdint.h>
+#include <sys/types.h>
+
+typedef struct ts_tar ts_tar;
+
+/*
+ * Lists the folder at path, its files, folders and symbolic links, each folder's
+ * entries in byte order; other kinds of file are left out. In the archive, the
+ * folder is called name. NULL with *err set to an errno if it can't be read.
+ */
+ts_tar *ts_tar_open(const char *path, const char *name, int *err);
+
+/* The archive's size in bytes: POSIX ustar, with pax headers for long names and large files. */
+uint64_t ts_tar_size(const ts_tar *tar);
+
+/*
+ * A ts_localapi_read_fn: reads up to n of the archive's next bytes into buf.
+ * Returns how many, 0 at its end, or -1 with errno set when a file can't be
+ * read. A file that shrank since ts_tar_open ends the archive early, with 0.
+ */
+ssize_t ts_tar_read(void *tar, char *buf, size_t n);
+
+void ts_tar_free(ts_tar *tar);
+
+#endif

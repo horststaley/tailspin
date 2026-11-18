@@ -4,6 +4,8 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
 
 /* Where tailscaled listens on Linux unless started with --socket. */
 #define TS_LOCALAPI_DEFAULT_SOCKET "/var/run/tailscale/tailscaled.sock"
@@ -44,6 +46,9 @@ typedef enum {
     TS_LOCALAPI_ERR_PROTOCOL, /* the reply wasn't a complete HTTP response */
     TS_LOCALAPI_ERR_REQUEST,  /* the request couldn't be built */
     TS_LOCALAPI_ERR_NOMEM,
+    TS_LOCALAPI_ERR_CANCELLED, /* a stream's cancel_fd said to stop */
+    TS_LOCALAPI_ERR_READ,      /* a stream's body couldn't be read: sys_errno, 0 if it ended early */
+    TS_LOCALAPI_ERR_WRITE,     /* a stream's response couldn't be written: sys_errno */
 } ts_localapi_error;
 
 typedef struct {
@@ -65,6 +70,38 @@ ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *
                                       ts_localapi_response *resp);
 
 void ts_localapi_response_free(ts_localapi_response *resp);
+
+/* Reads up to n bytes of a request's body into buf: how many, 0 at its end, or -1 with errno set. */
+typedef ssize_t (*ts_localapi_read_fn)(void *data, char *buf, size_t n);
+
+/*
+ * A request whose body or response may be larger than memory, as Taildrop's
+ * files are, and may take as long as a peer takes to take one.
+ */
+typedef struct {
+    ts_localapi_read_fn read; /* the body, body_len bytes of application/octet-stream; NULL: none */
+    void *read_data;
+    uint64_t body_len;
+    int response_fd;     /* a 2xx response's body is written here; -1: kept in resp->body */
+    int cancel_fd;       /* the request stops once this is readable; -1: never */
+    int idle_timeout_ms; /* it stops when nothing moves for this long */
+    /* Bytes of the body sent, or of a 2xx response's body written, so far. */
+    void (*progress)(uint64_t done, void *data);
+    void *progress_data;
+} ts_localapi_stream;
+
+/*
+ * Sends one request as stream says, and reads its response: a 2xx one's body
+ * to stream->response_fd unless it's -1, then with resp->body ""; any other
+ * as ts_localapi_request reads one, at most max_response bytes. Returns
+ * resp->error. Free resp with ts_localapi_response_free whatever the result.
+ */
+ts_localapi_error ts_localapi_request_stream(const ts_localapi_addr *addr, const char *method,
+                                             const char *path, const ts_localapi_stream *stream,
+                                             size_t max_response, ts_localapi_response *resp);
+
+/* A ts_localapi_read_fn for a file descriptor: data points to the int. */
+ssize_t ts_localapi_read_fd(void *data, char *buf, size_t n);
 
 /* Whether the request reached tailscaled and it answered 2xx. */
 bool ts_localapi_succeeded(const ts_localapi_response *resp);

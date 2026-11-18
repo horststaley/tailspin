@@ -17,6 +17,8 @@ import socketserver
 import sys
 import threading
 import time
+import unicodedata
+import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -129,6 +131,20 @@ def synthetic_peer(i):
     }
 
 
+def valid_base_name(name):
+    """Whether a peer takes a file's name, as tailscale's validateBaseName decides."""
+    if not name or name.strip() != name or len(name.encode("utf-8")) > 255:
+        return False
+    if name in (".", "..") or name.endswith(".partial") or name.endswith(".deleted"):
+        return False
+    for c in name:
+        # Go's unicode.IsGraphic: letters, marks, numbers, punctuation, symbols, spaces (Zs).
+        category = unicodedata.category(c)
+        if c in '/\\:*"<>|' or category[0] == "C" or category in ("Zl", "Zp"):
+            return False
+    return True
+
+
 class Daemon:
     """What the fake tailscaled knows; guarded by lock."""
 
@@ -160,6 +176,20 @@ class Daemon:
         self.logout_fails = bool(options.get("logout_fails", False))
         # A failed logout left tailscaled's control client without the login.
         self.control_client_keyless = False
+        # Taildrop: whether the tailnet lets this device share files; whether the status says
+        # which peers can take files, as tailscaled before TaildropTarget didn't; the files
+        # received and kept for this device; the files sent to peers; and how long to wait
+        # after each 64 KiB of a file sent, to watch one go.
+        self.taildrop = bool(options.get("taildrop", True))
+        self.report_targets = bool(options.get("report_targets", True))
+        self.waiting = {}
+        for f in options.get("waiting", []):
+            if "data" in f:
+                self.waiting[f["name"]] = f["data"].encode("utf-8")
+            else:
+                self.waiting[f["name"]] = bytes(i % 251 for i in range(int(f["size"])))
+        self.sent = []
+        self.put_delay = float(options.get("put_delay", 0))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -251,6 +281,29 @@ class Daemon:
         chosen = self.prefs.get("ExitNodeID", "")
         for peer in (self.status.get("Peer") or {}).values():
             peer["ExitNode"] = bool(chosen) and peer["ID"] == chosen
+            if self.report_targets:
+                peer["TaildropTarget"] = self.taildrop_target(peer)
+            else:
+                peer.pop("TaildropTarget", None)
+
+    def taildrop_target(self, peer):
+        """Whether files can be sent to peer, as tailscaled's taildropTargetStatus says."""
+        if self.state != "running":
+            return 3  # IpnStateNotRunning
+        if not self.taildrop:
+            return 4  # MissingCap
+        if not peer.get("Online"):
+            return 5  # Offline
+        if peer.get("UserID") != (self.status.get("Self") or {}).get("UserID"):
+            return 9  # OwnedByOtherUser
+        return 1  # Available
+
+    def file_target(self, stable_id):
+        """The peer files can be sent to, or None, as tailscaled's FileTargets has it."""
+        for peer in (self.status.get("Peer") or {}).values():
+            if peer["ID"] == stable_id and self.taildrop_target(peer) == 1:
+                return peer
+        return None
 
     def edit_prefs(self, masked):
         prefs = copy.deepcopy(self.prefs)
@@ -371,8 +424,12 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self, method):
         self.close_connection = True
         length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length > 0 else b""
         url = urlsplit(self.path)
+        if url.path.startswith("/localapi/v0/file-put/"):
+            # A file's body is read as tailscaled reads it: after the checks, a piece at a time.
+            self.file_put(method, url.path, length)
+            return
+        body = self.rfile.read(length) if length > 0 else b""
         if url.path.startswith("/fake/"):
             self.control(method, url, body)
             return
@@ -476,8 +533,102 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, d.prefs)
         elif path.startswith("/localapi/v0/profiles/"):
             self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
+        elif path.startswith("/localapi/v0/files/"):
+            self.files_api(method, path[len("/localapi/v0/files/") :], query)
         else:
             self.send_text(404, "not found\n")
+
+    def files_api(self, method, suffix, query):
+        """The files tailscaled received for this device, as its serveFiles answers."""
+        d = self.daemon
+        if d.denied():
+            self.send_text(403, "file access denied\n")
+            return
+        if suffix == "":
+            if method != "GET":
+                self.send_text(400, "want GET to list files\n")
+                return
+            wait = parse_qs(query).get("waitsec", [""])[0]
+            if wait not in ("", "0"):
+                try:
+                    int(wait)
+                except ValueError:
+                    self.send_text(400, "invalid waitsec\n")
+                    return
+            files = [{"Name": name, "Size": len(data)} for name, data in sorted(d.waiting.items())]
+            # Go encodes the nil slice of none as null.
+            self.send_json(200, files or None)
+            return
+        name = unquote(suffix)
+        if method == "DELETE":
+            if name not in d.waiting:
+                self.send_text(500, "remove %s: no such file or directory\n" % name)
+                return
+            del d.waiting[name]
+            self.send_no_content()
+            return
+        if name not in d.waiting:
+            self.send_text(500, "open %s: no such file or directory\n" % name)
+            return
+        self.send_bytes(200, "application/octet-stream", d.waiting[name])
+
+    def file_put(self, method, path, length):
+        """Sends a file to a peer, as tailscaled's serveFilePut does: its checks answer
+        before the body is read; the peer takes the name tailscale's validateBaseName does."""
+        d = self.daemon
+        with d.lock:
+            d.requests.append(
+                {
+                    "method": method,
+                    "path": self.path,
+                    "host": self.headers.get("Host"),
+                    "origin": self.headers.get("Origin"),
+                    "referer": self.headers.get("Referer"),
+                    "connection": self.headers.get("Connection"),
+                    "content_type": self.headers.get("Content-Type"),
+                    "body": "",
+                    "length": length,
+                }
+            )
+            if self.headers.get("Host", "") not in ("", LOCALAPI_HOST):
+                self.send_text(403, "invalid localapi request\n")
+                return
+            if d.denied():
+                self.send_text(403, "file access denied\n")
+                return
+            if method not in ("PUT", "POST"):
+                self.send_text(400, "want PUT to put file\n")
+                return
+            if d.state != "running":
+                self.send_text(500, "not connected to the tailnet\n")
+                return
+            if not d.taildrop:
+                self.send_text(500, "file sharing not enabled by Tailscale admin\n")
+                return
+            rest = path[len("/localapi/v0/file-put/") :]
+            if method == "POST" or "/" not in rest:
+                self.send_text(400, "bogus URL\n")
+                return
+            peer_id, escaped = rest.split("/", 1)
+            if d.file_target(peer_id) is None:
+                self.send_text(404, "node not found\n")
+                return
+            delay = d.put_delay
+        name = unquote(escaped)
+        if not valid_base_name(name):
+            self.send_text(400, "invalid filename\n")
+            return
+        data = bytearray()
+        while len(data) < length:
+            piece = self.rfile.read(min(65536, length - len(data)))
+            if not piece:
+                return  # the client went away
+            data += piece
+            if delay > 0:
+                time.sleep(delay)
+        with d.lock:
+            d.sent.append({"peer": peer_id, "name": name, "data": bytes(data)})
+        self.send_json(200, {})
 
     def profiles_api(self, method, suffix):
         """The accounts, as tailscaled serves them: only to root and its operator."""
@@ -521,6 +672,22 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "GET" and url.path == "/fake/requests":
             with d.lock:
                 self.send_json(200, d.requests)
+        elif method == "GET" and url.path == "/fake/sent":
+            with d.lock:
+                sent = [
+                    {
+                        "peer": f["peer"],
+                        "name": f["name"],
+                        "size": len(f["data"]),
+                        "adler32": zlib.adler32(f["data"]),
+                        "text": f["data"].decode("utf-8", "replace") if len(f["data"]) <= 4096 else "",
+                    }
+                    for f in d.sent
+                ]
+            self.send_json(200, sent)
+        elif method == "GET" and url.path == "/fake/waiting":
+            with d.lock:
+                self.send_json(200, sorted(d.waiting))
         elif method == "POST" and url.path == "/fake/complete-login":
             with d.lock:
                 d.complete_login()

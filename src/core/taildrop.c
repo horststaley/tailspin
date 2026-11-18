@@ -1,0 +1,307 @@
+#include "taildrop.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "fields.h"
+#include "json.h"
+#include "strbuf.h"
+
+/* tailscaled's limit on a name's length, in bytes. */
+#define MAX_NAME 255
+
+ts_taildrop_target ts_taildrop_target_from_int(int64_t n)
+{
+    return n >= TS_TAILDROP_AVAILABLE && n <= TS_TAILDROP_OTHER_USER ? (ts_taildrop_target)n
+                                                                     : TS_TAILDROP_UNKNOWN;
+}
+
+bool ts_taildrop_can_send(ts_taildrop_target target)
+{
+    return target == TS_TAILDROP_AVAILABLE || target == TS_TAILDROP_UNKNOWN;
+}
+
+const char *ts_taildrop_target_reason(ts_taildrop_target target)
+{
+    switch (target) {
+    case TS_TAILDROP_NO_NETMAP:
+        return "Tailscale hasn't loaded the tailnet yet.";
+    case TS_TAILDROP_NOT_RUNNING:
+        return "Tailscale isn't connected.";
+    case TS_TAILDROP_MISSING_CAP:
+        return "Sharing files isn't turned on for this tailnet.";
+    case TS_TAILDROP_OFFLINE:
+        return "The device is offline.";
+    case TS_TAILDROP_NO_PEER_INFO:
+        return "Tailscale doesn't know enough about the device yet.";
+    case TS_TAILDROP_UNSUPPORTED_OS:
+        return "The device can't receive files.";
+    case TS_TAILDROP_NO_PEER_API:
+        return "The device doesn't take files now.";
+    case TS_TAILDROP_OTHER_USER:
+        return "It's someone else's device, and the tailnet doesn't let you send it files.";
+    case TS_TAILDROP_UNKNOWN:
+    case TS_TAILDROP_AVAILABLE:
+    default:
+        return "";
+    }
+}
+
+/* Appends s with every byte but an unreserved one (RFC 3986) as %XX. */
+static void append_escaped(ts_strbuf *b, const char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
+        unsigned char c = *p;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '.' || c == '_' || c == '~') {
+            char one = (char)c;
+            ts_strbuf_append(b, &one, 1);
+        } else {
+            char escaped[3] = {'%', hex[c >> 4], hex[c & 15]};
+            ts_strbuf_append(b, escaped, sizeof escaped);
+        }
+    }
+}
+
+char *ts_taildrop_put_path(const char *stable_id, const char *name)
+{
+    ts_strbuf b;
+
+    ts_strbuf_init(&b);
+    ts_strbuf_append_str(&b, "/localapi/v0/file-put/");
+    append_escaped(&b, stable_id);
+    ts_strbuf_append_str(&b, "/");
+    append_escaped(&b, name);
+    return ts_strbuf_finish(&b, NULL);
+}
+
+char *ts_taildrop_file_path(const char *name)
+{
+    ts_strbuf b;
+
+    ts_strbuf_init(&b);
+    ts_strbuf_append_str(&b, TS_TAILDROP_FILES_PATH);
+    append_escaped(&b, name);
+    return ts_strbuf_finish(&b, NULL);
+}
+
+/*
+ * Decodes the UTF-8 sequence at s[0, n): its code point and length, or -1
+ * when it isn't one: truncated, overlong, a surrogate, or past U+10FFFF.
+ */
+static int32_t decode_utf8(const unsigned char *s, size_t n, size_t *len)
+{
+    int32_t cp;
+    size_t need;
+
+    if (s[0] < 0x80) {
+        *len = 1;
+        return s[0];
+    }
+    if (s[0] >= 0xC2 && s[0] <= 0xDF) {
+        need = 2;
+        cp = s[0] & 0x1F;
+    } else if (s[0] >= 0xE0 && s[0] <= 0xEF) {
+        need = 3;
+        cp = s[0] & 0x0F;
+    } else if (s[0] >= 0xF0 && s[0] <= 0xF4) {
+        need = 4;
+        cp = s[0] & 0x07;
+    } else {
+        return -1;
+    }
+    if (n < need)
+        return -1;
+    for (size_t i = 1; i < need; i++) {
+        if ((s[i] & 0xC0) != 0x80)
+            return -1;
+        cp = (cp << 6) | (s[i] & 0x3F);
+    }
+    if ((need == 3 && cp < 0x800) || (need == 4 && cp < 0x10000) || cp > 0x10FFFF ||
+        (cp >= 0xD800 && cp <= 0xDFFF))
+        return -1;
+    *len = need;
+    return cp;
+}
+
+/*
+ * Whether tailscaled refuses the character in a name: what Windows forbids, and
+ * what isn't graphic, as far as Tailspin can tell without Unicode's tables:
+ * controls, format characters, line separators, private use, noncharacters.
+ */
+static bool refused_char(int32_t cp)
+{
+    if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F))
+        return true;
+    switch (cp) {
+    case '/':
+    case '\\':
+    case ':':
+    case '*':
+    case '"':
+    case '<':
+    case '>':
+    case '|':
+    case 0xAD:
+    case 0x61C:
+    case 0x180E:
+    case 0xFEFF:
+        return true;
+    default:
+        break;
+    }
+    return (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x2028 && cp <= 0x202E) ||
+           (cp >= 0x2060 && cp <= 0x206F) || (cp >= 0xFFF9 && cp <= 0xFFFB) ||
+           (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000 || (cp >= 0xFDD0 && cp <= 0xFDEF) ||
+           (cp & 0xFFFE) == 0xFFFE;
+}
+
+/* Whether Go's unicode.IsSpace counts the character as a space; controls are gone by then. */
+static bool is_space(int32_t cp)
+{
+    return cp == ' ' || cp == 0xA0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) ||
+           cp == 0x202F || cp == 0x205F || cp == 0x3000;
+}
+
+static bool ends_with(const char *s, size_t n, const char *suffix)
+{
+    size_t m = strlen(suffix);
+
+    return n >= m && memcmp(s + n - m, suffix, m) == 0;
+}
+
+/* The length of the longest whole UTF-8 prefix of s[0, n) at most max bytes long. */
+static size_t utf8_cut(const char *s, size_t n, size_t max)
+{
+    if (n <= max)
+        return n;
+    while (max > 0 && ((unsigned char)s[max] & 0xC0) == 0x80)
+        max--;
+    return max;
+}
+
+char *ts_taildrop_send_name(const char *local_name)
+{
+    const unsigned char *s = (const unsigned char *)local_name;
+    size_t n = strlen(local_name), start = 0, end, len;
+    ts_strbuf b;
+    char *out;
+
+    /* Characters tailscaled refuses become '_'. */
+    ts_strbuf_init(&b);
+    for (size_t i = 0; i < n;) {
+        size_t step = 1;
+        int32_t cp = decode_utf8(s + i, n - i, &step);
+        if (cp < 0 || refused_char(cp))
+            ts_strbuf_append(&b, "_", 1);
+        else
+            ts_strbuf_append(&b, local_name + i, step);
+        i += step;
+    }
+    out = ts_strbuf_finish(&b, &len);
+    if (out == NULL)
+        return NULL;
+
+    /* Without spaces at either end. */
+    for (;;) {
+        size_t step = 1;
+        int32_t cp = start < len ? decode_utf8((unsigned char *)out + start, len - start, &step) : -1;
+        if (cp < 0 || !is_space(cp))
+            break;
+        start += step;
+    }
+    end = len;
+    while (end > start) {
+        size_t back = 1, step = 1;
+        int32_t cp;
+        while (back < end - start && back < 4 && ((unsigned char)out[end - back] & 0xC0) == 0x80)
+            back++;
+        cp = decode_utf8((unsigned char *)out + end - back, back, &step);
+        if (cp < 0 || step != back || !is_space(cp))
+            break;
+        end -= back;
+    }
+    memmove(out, out + start, end - start);
+    len = end - start;
+    out[len] = '\0';
+
+    /* At most MAX_NAME bytes, cut before an extension, if a short one is there. */
+    if (len > MAX_NAME) {
+        const char *dot = strrchr(out, '.');
+        size_t ext = dot != NULL && dot != out ? len - (size_t)(dot - out) : 0;
+        size_t stem;
+        if (ext == 0 || ext > 32)
+            ext = 0;
+        stem = utf8_cut(out, len - ext, MAX_NAME - ext);
+        memmove(out + stem, out + len - ext, ext);
+        len = stem + ext;
+        out[len] = '\0';
+    }
+
+    if (len == 0 || strcmp(out, ".") == 0 || strcmp(out, "..") == 0) {
+        free(out);
+        return strdup("file");
+    }
+    if (ends_with(out, len, ".partial") || ends_with(out, len, ".deleted")) {
+        char *longer;
+        if (len == MAX_NAME) /* its last letter gives way */
+            len--;
+        longer = realloc(out, len + 2);
+        if (longer == NULL) {
+            free(out);
+            return NULL;
+        }
+        out = longer;
+        out[len] = '_';
+        out[len + 1] = '\0';
+    }
+    return out;
+}
+
+bool ts_taildrop_parse_waiting(const char *json, size_t len, ts_waiting_file **out, size_t *n)
+{
+    ts_json_doc doc;
+    ts_json_type type;
+    ts_waiting_file *files = NULL;
+    size_t count = 0, i;
+    bool ok = true;
+
+    *out = NULL;
+    *n = 0;
+    if (ts_json_parse(&doc, json, len) != TS_JSON_OK)
+        return false;
+    type = ts_json_type_at(&doc, 0);
+    if (type != TS_JSON_ARRAY && type != TS_JSON_NULL) {
+        ts_json_free(&doc);
+        return false;
+    }
+    count = type == TS_JSON_ARRAY ? ts_json_count(&doc, 0) : 0;
+    if (count > 0) {
+        files = calloc(count, sizeof *files);
+        ok = files != NULL;
+    }
+    i = ts_json_first(&doc, 0);
+    for (size_t m = 0; ok && m < count && i != TS_JSON_NONE; m++, i = ts_json_skip(&doc, i)) {
+        ok = ts_json_type_at(&doc, i) == TS_JSON_OBJECT &&
+             ts_field_string(&doc, i, "Name", &files[m].name) && files[m].name[0] != '\0';
+        if (ok)
+            files[m].size = ts_field_int64(&doc, i, "Size");
+    }
+    ts_json_free(&doc);
+    if (!ok) {
+        ts_waiting_files_free(files, count);
+        return false;
+    }
+    *out = files;
+    *n = count;
+    return true;
+}
+
+void ts_waiting_files_free(ts_waiting_file *files, size_t n)
+{
+    for (size_t i = 0; files != NULL && i < n; i++)
+        free(files[i].name);
+    free(files);
+}

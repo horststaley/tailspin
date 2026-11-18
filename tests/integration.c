@@ -1,6 +1,7 @@
 /* The core against the fake LocalAPI: run as `integration PYTHON FAKE_SCRIPT`. */
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include "core/profiles.h"
 #include "core/sidebar.h"
 #include "core/status.h"
+#include "core/taildrop.h"
 #include "fake.h"
 
 #define TIMEOUT_MS 10000
@@ -871,6 +873,344 @@ static void test_unix_transport(void)
     rmdir(dir);
 }
 
+/* ---- Taildrop ---- */
+
+/* A request body: text, or n bytes where byte i is i % 251, as the fake makes a waiting file's. */
+typedef struct {
+    const char *text;
+    uint64_t at, n;
+} body_reader;
+
+static ssize_t read_body(void *data, char *buf, size_t n)
+{
+    body_reader *b = data;
+    size_t i;
+
+    for (i = 0; i < n && b->at < b->n; i++, b->at++)
+        buf[i] = b->text != NULL ? b->text[b->at] : (char)(b->at % 251);
+    return (ssize_t)i;
+}
+
+static uint32_t pattern_adler32(uint64_t n)
+{
+    uint32_t a = 1, b = 0;
+
+    for (uint64_t i = 0; i < n; i++) {
+        a = (a + (uint32_t)(i % 251)) % 65521;
+        b = (b + a) % 65521;
+    }
+    return (b << 16) | a;
+}
+
+typedef struct {
+    uint64_t last;
+    int calls;
+    bool backwards;
+    int cancel_fd;     /* written once the progress reaches cancel_at, unless -1 */
+    uint64_t cancel_at;
+} progress_log;
+
+static void on_progress(uint64_t done, void *data)
+{
+    progress_log *log = data;
+
+    log->calls++;
+    if (done < log->last)
+        log->backwards = true;
+    log->last = done;
+    if (log->cancel_fd >= 0 && done >= log->cancel_at) {
+        CHECK(write(log->cancel_fd, "x", 1) == 1);
+        log->cancel_fd = -1;
+    }
+}
+
+/* The status tailscaled answered, or minus the error; its body's first line goes to text. */
+static int stream_result(ts_localapi_response *r, char *text, size_t size)
+{
+    int result = r->error == TS_LOCALAPI_OK ? r->status : -(int)r->error;
+
+    if (text != NULL && size > 0) {
+        size_t n = r->body != NULL ? strcspn(r->body, "\n") : 0;
+        if (n >= size)
+            n = size - 1;
+        memcpy(text, r->body != NULL ? r->body : "", n);
+        text[n] = '\0';
+    }
+    ts_localapi_response_free(r);
+    return result;
+}
+
+static int put_file(const fake_daemon *fake, const char *id, const char *name, body_reader *body,
+                    int cancel_fd, int idle_ms, progress_log *log, char *text, size_t size)
+{
+    char *path = ts_taildrop_put_path(id, name);
+    ts_localapi_stream s = {
+        .read = read_body,
+        .read_data = body,
+        .body_len = body->n,
+        .response_fd = -1,
+        .cancel_fd = cancel_fd,
+        .idle_timeout_ms = idle_ms,
+        .progress = on_progress,
+        .progress_data = log,
+    };
+    ts_localapi_response r;
+
+    CHECK(path != NULL);
+    if (path == NULL)
+        return 0;
+    ts_localapi_request_stream(&fake->addr, "PUT", path, &s, TS_LOCALAPI_MAX_RESPONSE, &r);
+    free(path);
+    return stream_result(&r, text, size);
+}
+
+/* The i-th file the fake was sent: its peer, name, size and Adler-32. */
+static bool sent_file(const fake_daemon *fake, size_t i, char *peer, char *name, int64_t *size,
+                      int64_t *adler, size_t *count)
+{
+    char *body = NULL;
+    ts_json_doc doc;
+    bool ok = false;
+
+    peer[0] = name[0] = '\0';
+    *size = *adler = -1;
+    *count = 0;
+    if (fake_control_body(fake, "GET", "/fake/sent", NULL, &body) != 200 || body == NULL ||
+        ts_json_parse(&doc, body, strlen(body)) != TS_JSON_OK) {
+        free(body);
+        return false;
+    }
+    *count = ts_json_count(&doc, 0);
+    if (i < *count) {
+        size_t item = ts_json_first(&doc, 0);
+        char *s;
+        for (size_t k = 0; k < i; k++)
+            item = ts_json_skip(&doc, item);
+        s = ts_json_get_string(&doc, ts_json_object_get(&doc, item, "peer"));
+        snprintf(peer, 64, "%s", s != NULL ? s : "");
+        free(s);
+        s = ts_json_get_string(&doc, ts_json_object_get(&doc, item, "name"));
+        snprintf(name, 256, "%s", s != NULL ? s : "");
+        free(s);
+        ok = ts_json_get_int64(&doc, ts_json_object_get(&doc, item, "size"), size) &&
+             ts_json_get_int64(&doc, ts_json_object_get(&doc, item, "adler32"), adler);
+    }
+    ts_json_free(&doc);
+    free(body);
+    return ok;
+}
+
+static const ts_peer *find(const ts_status *s, const char *id)
+{
+    return ts_status_find_peer(s, id);
+}
+
+static ts_taildrop_target target_of(const fake_daemon *fake, const char *id)
+{
+    ts_status s;
+    ts_taildrop_target target = (ts_taildrop_target)-1;
+
+    if (fetch_status(fake, &s)) {
+        if (find(&s, id) != NULL)
+            target = find(&s, id)->taildrop_target;
+        ts_status_clear(&s);
+    }
+    return target;
+}
+
+static void test_taildrop_targets(const fake_daemon *fake)
+{
+    scenario(fake, "{}");
+    CHECK(target_of(fake, "nLaptop2CNTRL") == TS_TAILDROP_AVAILABLE);
+    CHECK(target_of(fake, "nExit3CNTRL") == TS_TAILDROP_AVAILABLE);
+    CHECK(target_of(fake, "nBackup4CNTRL") == TS_TAILDROP_OFFLINE);
+    CHECK(target_of(fake, "nRouter5CNTRL") == TS_TAILDROP_OTHER_USER);
+    scenario(fake, "{\"report_targets\":false}");
+    CHECK(target_of(fake, "nLaptop2CNTRL") == TS_TAILDROP_UNKNOWN);
+    scenario(fake, "{\"taildrop\":false}");
+    CHECK(target_of(fake, "nLaptop2CNTRL") == TS_TAILDROP_MISSING_CAP);
+    scenario(fake, "{\"state\":\"stopped\"}");
+    CHECK(target_of(fake, "nLaptop2CNTRL") == TS_TAILDROP_NOT_RUNNING);
+}
+
+static void test_taildrop_send(const fake_daemon *fake)
+{
+    char text[256], peer[64], name[256];
+    progress_log log;
+    body_reader body;
+    int64_t size, adler;
+    size_t count;
+    int cancel[2];
+
+    scenario(fake, "{}");
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){"hello", 0, 5};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "hello world.txt", &body, -1, TIMEOUT_MS, &log, text,
+                   sizeof text) == 200);
+    CHECK(log.last == 5 && !log.backwards);
+    CHECK(sent_file(fake, 0, peer, name, &size, &adler, &count) && count == 1);
+    CHECK_STR(peer, "nLaptop2CNTRL");
+    CHECK_STR(name, "hello world.txt");
+    CHECK(size == 5);
+
+    /* A megabyte goes in pieces, each counted. */
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){NULL, 0, 1u << 20};
+    CHECK(put_file(fake, "nExit3CNTRL", "big.bin", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+          200);
+    CHECK(log.last == (1u << 20) && log.calls >= 16 && !log.backwards);
+    CHECK(sent_file(fake, 1, peer, name, &size, &adler, &count) && count == 2);
+    CHECK_STR(name, "big.bin");
+    CHECK(size == (1 << 20) && adler == (int64_t)pattern_adler32(1u << 20));
+
+    /* What tailscaled refuses, answering before it reads the body. */
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){"x", 0, 1};
+    CHECK(put_file(fake, "nBackup4CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+          404);
+    CHECK_STR(text, "node not found");
+    body = (body_reader){"x", 0, 1};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "a:b", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+          400);
+    CHECK_STR(text, "invalid filename");
+    scenario(fake, "{\"state\":\"stopped\"}");
+    body = (body_reader){"x", 0, 1};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+          500);
+    CHECK_STR(text, "not connected to the tailnet");
+    scenario(fake, "{\"taildrop\":false}");
+    body = (body_reader){"x", 0, 1};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+          500);
+    CHECK_STR(text, "file sharing not enabled by Tailscale admin");
+    /* A refusal of a body larger than the sockets hold still comes through. */
+    scenario(fake, "{\"deny_writes\":true}");
+    body = (body_reader){NULL, 0, 32u << 20};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "huge.bin", &body, -1, TIMEOUT_MS, &log, text,
+                   sizeof text) == 403);
+    CHECK_STR(text, "file access denied");
+
+    /* Cancelled on the way. */
+    scenario(fake, "{\"put_delay\":0.05}");
+    CHECK(pipe(cancel) == 0);
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = cancel[1];
+    log.cancel_at = 128u << 10;
+    body = (body_reader){NULL, 0, 8u << 20};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "cancelled.bin", &body, cancel[0], TIMEOUT_MS, &log,
+                   text, sizeof text) == -(int)TS_LOCALAPI_ERR_CANCELLED);
+    CHECK(log.last < (8u << 20));
+    close(cancel[0]);
+    close(cancel[1]);
+
+    /* Nothing moves for longer than the idle timeout: the fake reads a piece a second. */
+    scenario(fake, "{\"put_delay\":1}");
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){NULL, 0, 256u << 10};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "slow.bin", &body, -1, 300, &log, text, sizeof text) ==
+          -(int)TS_LOCALAPI_ERR_TIMEOUT);
+}
+
+static int list_waiting(const fake_daemon *fake, ts_waiting_file **files, size_t *n)
+{
+    ts_localapi_response r;
+    int status;
+
+    *files = NULL;
+    *n = 0;
+    request(fake, "GET", TS_TAILDROP_FILES_PATH, NULL, &r);
+    status = r.error == TS_LOCALAPI_OK ? r.status : -1;
+    if (ts_localapi_succeeded(&r))
+        CHECK(ts_taildrop_parse_waiting(r.body, r.body_len, files, n));
+    ts_localapi_response_free(&r);
+    return status;
+}
+
+static int file_request(const fake_daemon *fake, const char *method, const char *name, int fd,
+                        progress_log *log, char *text, size_t size)
+{
+    char *path = ts_taildrop_file_path(name);
+    ts_localapi_stream s = {
+        .response_fd = fd,
+        .cancel_fd = -1,
+        .idle_timeout_ms = TIMEOUT_MS,
+        .progress = on_progress,
+        .progress_data = log,
+    };
+    ts_localapi_response r;
+
+    CHECK(path != NULL);
+    if (path == NULL)
+        return 0;
+    ts_localapi_request_stream(&fake->addr, method, path, &s, TS_LOCALAPI_MAX_RESPONSE, &r);
+    free(path);
+    return stream_result(&r, text, size);
+}
+
+static void test_taildrop_receive(const fake_daemon *fake)
+{
+    const char *tmp = getenv("TMPDIR");
+    char path[256], text[256];
+    ts_waiting_file *files;
+    progress_log log;
+    size_t n;
+    int fd;
+
+    scenario(fake, "{\"waiting\":[{\"name\":\"b c.bin\",\"size\":300000},"
+                   "{\"name\":\"a.txt\",\"data\":\"hello\"}]}");
+    CHECK(list_waiting(fake, &files, &n) == 200 && n == 2);
+    if (n == 2) {
+        CHECK_STR(files[0].name, "a.txt");
+        CHECK(files[0].size == 5);
+        CHECK_STR(files[1].name, "b c.bin");
+        CHECK(files[1].size == 300000);
+    }
+    ts_waiting_files_free(files, n);
+
+    snprintf(path, sizeof path, "%s/tailspin-file-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    fd = mkstemp(path);
+    CHECK(fd >= 0);
+    if (fd >= 0) {
+        unsigned char buf[4096];
+        uint64_t at = 0;
+        bool same = true;
+        ssize_t got;
+
+        memset(&log, 0, sizeof log);
+        log.cancel_fd = -1;
+        CHECK(file_request(fake, "GET", "b c.bin", fd, &log, text, sizeof text) == 200);
+        CHECK(log.last == 300000 && !log.backwards);
+        CHECK(lseek(fd, 0, SEEK_SET) == 0);
+        while ((got = read(fd, buf, sizeof buf)) > 0) {
+            for (ssize_t i = 0; i < got; i++, at++)
+                same = same && buf[i] == at % 251;
+        }
+        CHECK(at == 300000 && same);
+
+        /* An error's body is kept as text, and nothing is written. */
+        CHECK(ftruncate(fd, 0) == 0);
+        CHECK(file_request(fake, "GET", "missing", fd, &log, text, sizeof text) == 500);
+        CHECK_STR(text, "open missing: no such file or directory");
+        CHECK(lseek(fd, 0, SEEK_END) == 0);
+        close(fd);
+        CHECK(unlink(path) == 0);
+    }
+
+    CHECK(file_request(fake, "DELETE", "a.txt", -1, &log, text, sizeof text) == 204);
+    CHECK(list_waiting(fake, &files, &n) == 200 && n == 1);
+    ts_waiting_files_free(files, n);
+    CHECK(file_request(fake, "DELETE", "a.txt", -1, &log, text, sizeof text) == 500);
+
+    scenario(fake, "{}");
+    CHECK(list_waiting(fake, &files, &n) == 200 && n == 0 && files == NULL);
+    scenario(fake, "{\"deny_writes\":true}");
+    CHECK(list_waiting(fake, &files, &n) == 403);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -901,6 +1241,9 @@ int main(int argc, char **argv)
     test_profiles(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
+    test_taildrop_targets(&fake);
+    test_taildrop_send(&fake);
+    test_taildrop_receive(&fake);
     fake_stop(&fake);
 
     test_refused();
