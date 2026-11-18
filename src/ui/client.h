@@ -74,6 +74,7 @@ typedef struct {
     char *local_error; /* why the file couldn't be read, or written, here, for people; else NULL */
     char *name;        /* a send's: the name it went as */
     char *path;        /* a save's: where the file is, once written */
+    gboolean unanswered; /* a send's: cancelled once all of it went, so the device may keep it */
 } TsTransfer;
 
 void ts_transfer_free(TsTransfer *transfer);
@@ -93,7 +94,8 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
 
 /*
  * Saves the file tailscaled received as name into the folder dir: as name,
- * or "STEM (2).EXT" and on when that's taken, never over another file. Once
+ * or "STEM (2).EXT" and on when that's taken, never over another file; one
+ * there that holds just the same is taken as this one, path then naming it. Once
  * the file and its name are on the disk, tailscaled deletes its copy. With
  * path set, tailscaled keeps its copy if the folder couldn't be written to the
  * disk (local_error says why) or it couldn't delete it (response says why).
@@ -106,7 +108,8 @@ void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, G
 
 /* NULL if the transfer was cancelled before it went: a send the device took,
  * or a save placed in its folder, is told as it went, though a cancel came
- * after. Free with ts_transfer_free. */
+ * after, and a send cancelled once all of it went, while the device's answer
+ * was awaited, as `unanswered`. Free with ts_transfer_free. */
 TsTransfer *ts_client_transfer_finish(GAsyncResult *result);
 
 /*

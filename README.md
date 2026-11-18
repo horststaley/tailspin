@@ -139,25 +139,29 @@ within a few seconds, the page's copy buttons are there instead.
 Taildrop sends files to your own devices, and to others' when your tailnet's access controls
 let you; a device's page says when it can't take files, and why. Each device gets one file at a
 time, and Tailspin waits for its answer as long as it takes, as it may take minutes to compare
-a large file with one it has; a send's cancel button stops it. A file goes under a name the
-device takes: characters Taildrop refuses, such as `:` and `*`, become `_`, a long name is cut
-short, and for a Windows device, `?` becomes `_` too, and a name Windows keeps for its devices,
-such as `con` or `aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a
-character Unicode hasn't assigned is still refused. Only files and folders go, not named pipes
-or devices. A folder goes as one archive, `FOLDER.tar`, of its files, folders and links, with
-their permissions, but not their owners, nor setuid, setgid or sticky bits; one holding
-something Tailspin can't read isn't sent, and the message names it. `./tailspin FILE...` asks
-which device to send the files to, waiting while Tailscale starts up and connects, and so does
-a Tailspin started again with files. Files sent to this device wait on its page till you save
-or delete them; saving never replaces a file, as one with the same name gets a number, and
+a large file with one it has; a send's cancel button stops it, or, once all of it has gone,
+stops the wait, though the device may still keep the file. A file goes under a name the device
+takes: characters Taildrop refuses, such as `:` and `*`, become `_`, a long name is cut short,
+and for a Windows device, `?` becomes `_` too, and a name Windows keeps for its devices, such
+as `con` or `aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a
+character Unicode hasn't assigned is still refused. Only files and folders go, not named pipes,
+sockets or devices. A folder goes as one archive, `FOLDER.tar`, of its files, folders and
+links, with their permissions, but not their owners, nor setuid, setgid or sticky bits; one
+holding something Tailspin can't read isn't sent, and the message names it.
+`./tailspin FILE...` asks which device to send the files to, waiting while Tailscale starts up
+and connects, and so does a Tailspin started again with files. Files sent to this device wait
+on its page till you save or delete them; saving never replaces a file, as one with the same
+name gets a number, nor saves one twice, as one the same to the byte is taken for it, and
 `tailscaled` deletes its copy once the file is on the disk. A save cut short leaves nothing in
 the folder where its file system can hold a file without a name till it's whole, as ext4, XFS,
-Btrfs and tmpfs can. Save Them as They Come saves them into a folder you choose as they arrive;
-Tailspin keeps that folder in `~/.config/tailspin/settings.ini`, as a `file:` URI if its name
-isn't UTF-8, and leaves a file there it can't read as it is. A file it couldn't save that way
-isn't saved that way again while it waits on the page, which says why, till you choose the
-folder again; nor is one whose save you cancelled, nor one it saved but whose copy `tailscaled`
-kept; turning it off drops the saves that haven't started.
+Btrfs and tmpfs can. Save Them as They Come saves them into a folder you choose as they arrive,
+but for those whose names start with a dot, hidden as a home folder's settings files are, which
+Save… saves; Tailspin keeps that folder in `~/.config/tailspin/settings.ini`, as a `file:` URI
+if its name isn't UTF-8, and leaves a file there it can't read as it is. A file it couldn't
+save that way isn't saved that way again while it waits on the page, which says why, till you
+choose the folder again; nor is one whose save you cancelled, which Tailspin forgets when it
+starts again or switches accounts, nor one it saved but whose copy `tailscaled` kept; turning
+it off drops the saves that haven't started.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

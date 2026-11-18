@@ -357,6 +357,17 @@ static void on_progress(uint64_t done, uint64_t total, void *data)
     }
 }
 
+/* Whether the last report was of all of it. */
+static gboolean progress_whole(Progress *p)
+{
+    gboolean whole;
+
+    g_mutex_lock(&p->lock);
+    whole = p->total > 0 && p->done >= p->total;
+    g_mutex_unlock(&p->lock);
+    return whole;
+}
+
 /* Reports stop once the worker is done, before its callback runs. */
 static void progress_finish(Progress *p)
 {
@@ -485,7 +496,9 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
         /* Opened without waiting, as a named pipe waits for something to write
          * to it: only a file or a folder is sent. */
         fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0 || fstat(fd, &st) != 0) {
+        if (fd < 0 && errno == ENXIO) { /* a socket */
+            result->local_error = g_strdup("Only files and folders can be sent.");
+        } else if (fd < 0 || fstat(fd, &st) != 0) {
             result->local_error = g_strdup_printf("The file couldn't be read: %s.", g_strerror(errno));
         } else if (S_ISDIR(st.st_mode)) {
             char *where = NULL;
@@ -578,10 +591,15 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     if (cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);
     progress_finish(job->progress);
-    /* Sent once the device took it, though a cancel came after. */
-    return_transfer(task, result,
-                    !ts_localapi_succeeded(&result->response) &&
-                        g_cancellable_is_cancelled(cancellable));
+    /* Sent once the device took it, though a cancel came after; cancelled once
+     * all of it went, while the device's answer was awaited, which the device
+     * may still take. */
+    if (!ts_localapi_succeeded(&result->response) && g_cancellable_is_cancelled(cancellable)) {
+        result->unanswered = progress_whole(job->progress);
+        return_transfer(task, result, !result->unanswered);
+        return;
+    }
+    return_transfer(task, result, FALSE);
 }
 
 void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
@@ -650,12 +668,59 @@ static int link_temp(int fd, const char *tmp, const char *path)
 }
 
 /*
+ * Whether the regular file at path holds just what the file open as fd does,
+ * or -1 with errno ECANCELED once cancellable is.
+ */
+static int same_contents(int fd, const char *path, GCancellable *cancellable)
+{
+    int other = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    struct stat ours, theirs;
+    char *a, *b;
+    off_t at = 0;
+    int same;
+
+    if (other < 0)
+        return 0;
+    if (fstat(fd, &ours) != 0 || fstat(other, &theirs) != 0 || !S_ISREG(theirs.st_mode) ||
+        ours.st_size != theirs.st_size) {
+        close(other);
+        return 0;
+    }
+    a = g_malloc(65536);
+    b = g_malloc(65536);
+    same = 1;
+    while (same == 1 && at < ours.st_size) {
+        size_t want = (size_t)MIN((off_t)65536, ours.st_size - at);
+        ssize_t got_a, got_b;
+
+        if (g_cancellable_is_cancelled(cancellable)) {
+            same = -1;
+            break;
+        }
+        got_a = pread(fd, a, want, at);
+        got_b = pread(other, b, want, at);
+        if (got_a != (ssize_t)want || got_b != (ssize_t)want || memcmp(a, b, want) != 0)
+            same = 0;
+        at += (off_t)want;
+    }
+    g_free(a);
+    g_free(b);
+    close(other);
+    if (same < 0)
+        errno = ECANCELED;
+    return same;
+}
+
+/*
  * Links the file a save wrote, open as fd, and at tmp unless it has no name,
  * into dir as name, or "STEM (N).EXT" for the first N from 2 that's free,
  * never over another file: the path it got, or NULL with errno set. A file
- * system without hard links gets a rename instead.
+ * system without hard links gets a rename instead. A file there already that
+ * holds just what this one does is this one, which then isn't placed again,
+ * as when tailscaled kept its copy of a file saved before.
  */
-static char *place(int fd, const char *tmp, const char *dir, const char *name)
+static char *place(int fd, const char *tmp, const char *dir, const char *name,
+                   GCancellable *cancellable)
 {
     const char *dot = strrchr(name, '.');
     int stem = (int)(dot != NULL && dot != name ? (size_t)(dot - name) : strlen(name));
@@ -667,6 +732,14 @@ static char *place(int fd, const char *tmp, const char *dir, const char *name)
 
         if (tmp != NULL && (err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS))
             err = rename_new(tmp, candidate) == 0 ? 0 : errno;
+        if (err == EEXIST) {
+            int same = same_contents(fd, candidate, cancellable);
+            if (same != 0) {
+                if (same > 0)
+                    return candidate;
+                err = errno;
+            }
+        }
         if (err == 0)
             return candidate;
         g_free(candidate);
@@ -748,7 +821,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
             g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
     if (result->local_error == NULL && ts_localapi_succeeded(&result->response) &&
         !g_cancellable_is_cancelled(cancellable)) {
-        result->path = place(fd, tmp, dir, job->name);
+        result->path = place(fd, tmp, dir, job->name, cancellable);
         if (result->path == NULL)
             result->local_error =
                 g_strdup_printf("The file couldn't be saved in %s: %s.", shown, g_strerror(errno));

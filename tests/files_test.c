@@ -44,25 +44,28 @@ TsFiles *ts_window_get_files(TsWindow *self)
     return the_files;
 }
 
-/* At most two run at once, and one send to each device. */
+/* At most two sends and two saves run at once, and one send to each device. */
 void ts_window_files_changed(TsWindow *self)
 {
     const GPtrArray *transfers = ts_files_get_transfers(the_files);
-    guint running = 0;
+    guint sends = 0, saves = 0;
 
     (void)self;
     for (guint i = 0; i < transfers->len; i++) {
         const TsFileTransfer *t = transfers->pdata[i];
         if (!t->started)
             continue;
-        running++;
+        if (t->peer_id == NULL)
+            saves++;
+        else
+            sends++;
         for (guint j = i + 1; t->peer_id != NULL && j < transfers->len; j++) {
             const TsFileTransfer *other = transfers->pdata[j];
             if (other->started && g_strcmp0(other->peer_id, t->peer_id) == 0)
                 overlaps++;
         }
     }
-    if (running > 2)
+    if (sends > 2 || saves > 2)
         overlaps++;
 }
 
@@ -240,6 +243,23 @@ static GFile *new_file(const char *dir, const char *name, const char *text)
     return file;
 }
 
+/* Waits, a few seconds at most, till the transfer at i has gone whole. */
+static gboolean wait_whole(guint i)
+{
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+
+    for (;;) {
+        const TsFileTransfer *t = transfer(i);
+        if (t != NULL && t->total > 0 && t->done >= t->total)
+            return TRUE;
+        if (g_get_monotonic_time() > end)
+            return FALSE;
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(5000);
+    }
+}
+
 /* ---- Tests ---- */
 
 /* A device gets one file at a time, and two run at once, the rest waiting their turn. */
@@ -308,6 +328,18 @@ static void test_sends(const char *dir)
         g_object_unref(folder);
         g_free(album);
     }
+
+    /* A send cancelled once all of it went, while the device's answer is awaited,
+     * is told so: the device may still take it. */
+    scenario("{\"answer_delay\":2.0}");
+    reread();
+    g_ptr_array_set_size(toasts, 0);
+    ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
+    CHECK(wait_whole(0));
+    if (transfer(0) != NULL)
+        ts_files_cancel(the_files, transfer(0)->id);
+    run_transfers();
+    CHECK(toasted("Stopped waiting for laptop, which may still keep “a.txt”."));
 
     /* tailscaled's own refusal goes to the window, which shows the operator's command. */
     scenario("{\"deny_writes\":true}");
@@ -456,7 +488,52 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(text == NULL);
     g_free(text);
 
+    /* A name that starts with a dot, as a home folder's settings files' do, isn't
+     * saved as it came, nor once the folder is chosen again; its row says why. */
+    g_ptr_array_set_size(toasts, 0);
+    scenario("{\"waiting\":[{\"name\":\".bash_profile\",\"data\":\"x\"},"
+             "{\"name\":\"fine.txt\",\"data\":\"f\"}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 1 && transfer(0) != NULL &&
+          strcmp(transfer(0)->name, "fine.txt") == 0);
+    run_transfers();
+    CHECK(waiting(".bash_profile") && !waiting("fine.txt"));
+    CHECK(toasted("Didn't save “.bash_profile” as it came, as its name starts with a dot."));
+    CHECK(g_strcmp0(ts_files_get_save_failure(the_files, ".bash_profile"),
+                    "Not saved as it came, as its name starts with a dot") == 0);
+    CHECK(ts_files_set_receive_folder(the_files, inbox));
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    text = contents(inbox, ".bash_profile");
+    CHECK(text == NULL);
+    g_free(text);
+
     CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
+    g_free(inbox);
+}
+
+/* Sends waiting for their devices don't hold saves up: two sends and two saves run at once. */
+static void test_slots(TsSettings *settings, const char *dir)
+{
+    char *inbox = g_build_filename(dir, "slots", NULL), *text;
+    GFile *a = new_file(dir, "slot1.txt", "1"), *b = new_file(dir, "slot2.txt", "2");
+
+    CHECK(g_mkdir(inbox, 0755) == 0);
+    scenario("{\"answer_delay\":1.0,\"waiting\":[{\"name\":\"w.txt\",\"data\":\"w\"}]}");
+    reread();
+    ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
+    ts_files_send(the_files, "nExit3CNTRL", &b, 1);
+    CHECK(transfer(0) != NULL && transfer(0)->started && transfer(1) != NULL && transfer(1)->started);
+    CHECK(ts_files_set_receive_folder(the_files, inbox));
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL &&
+          transfer(2)->peer_id == NULL && transfer(2)->started);
+    run_transfers();
+    CHECK(overlaps == 0);
+    text = contents(inbox, "w.txt");
+    CHECK_STR(text, "w");
+    g_free(text);
+    CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
+    g_object_unref(a);
+    g_object_unref(b);
     g_free(inbox);
 }
 
@@ -521,6 +598,7 @@ int main(int argc, char **argv)
     if (dir != NULL) {
         test_sends(dir);
         test_auto_save(settings, dir);
+        test_slots(settings, dir);
         test_opened_refused(dir);
         remove_tree(dir);
         g_free(dir);

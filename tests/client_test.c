@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -612,6 +613,26 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     t = send_file(fake, "nLaptop2CNTRL", pipe_path, &w, NULL);
     CHECK(t != NULL && g_strcmp0(t->local_error, "Only files and folders can be sent.") == 0);
     ts_transfer_free(t);
+    /* Nor is a Unix socket, which can't be opened; skipped where sockets can't be made. */
+    {
+        char *sock = g_build_filename(dir, "sock", NULL);
+        struct sockaddr_un sa = {.sun_family = AF_UNIX};
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+
+        g_strlcpy(sa.sun_path, sock, sizeof sa.sun_path);
+        if (fd >= 0 && bind(fd, (struct sockaddr *)&sa, sizeof sa) == 0) {
+            memset(&w, 0, sizeof w);
+            t = send_file(fake, "nLaptop2CNTRL", sock, &w, NULL);
+            CHECK(t != NULL && g_strcmp0(t->local_error, "Only files and folders can be sent.") == 0);
+            ts_transfer_free(t);
+            CHECK(g_unlink(sock) == 0);
+        } else {
+            printf("skipped sending a Unix socket: Unix sockets aren't available here\n");
+        }
+        if (fd >= 0)
+            close(fd);
+        g_free(sock);
+    }
 
     /* A device's name on Windows goes with a '_' there only. */
     write_text(device, "int main;");
@@ -644,6 +665,21 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(t == NULL && w.reports >= 1);
     ts_transfer_free(t);
     g_object_unref(cancellable);
+
+    /* Cancelled once all of it went, while the device's answer is awaited: told
+     * so, as the device may still take it. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"answer_delay\":1.0}") == 200);
+    cancellable = g_cancellable_new();
+    memset(&w, 0, sizeof w);
+    w.cancel_on_report = cancellable;
+    w.cancel_at_end = TRUE;
+    t = send_file(fake, "nLaptop2CNTRL", notes, &w, cancellable);
+    CHECK(t != NULL && t->unanswered && t->response.error == TS_LOCALAPI_ERR_CANCELLED);
+    ts_transfer_free(t);
+    g_object_unref(cancellable);
+    for (int i = 0; i < 300 && last_sent_count(fake) == 0; i++)
+        g_usleep(10000);
+    CHECK(last_sent_count(fake) == 1); /* the device took it all the same */
 
     /* A file in the folder gone once it was listed fails it as the archive comes to
      * it, and is named: the archive's first file, of 8 MiB, sent slowly, the
@@ -739,6 +775,26 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     CHECK_STR(text, "again");
     g_free(text);
     ts_transfer_free(t);
+
+    /* The same file again, as when tailscaled kept its copy of one saved before:
+     * not saved twice, but taken as the one there, under a number too. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"a.txt\",\"data\":\"hello\"}]}") == 200);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "a.txt", out, &w, NULL);
+    CHECK(t != NULL && t->path != NULL && g_str_has_suffix(t->path, "/out/a.txt") &&
+          t->local_error == NULL && ts_localapi_succeeded(&t->response));
+    ts_transfer_free(t);
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"a.txt\",\"data\":\"again\"}]}") == 200);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "a.txt", out, &w, NULL);
+    CHECK(t != NULL && t->path != NULL && g_str_has_suffix(t->path, "/out/a (2).txt") &&
+          ts_localapi_succeeded(&t->response));
+    ts_transfer_free(t);
+    CHECK(fake_control_body(fake, "GET", "/fake/waiting", NULL, &body) == 200);
+    CHECK(body != NULL && strstr(body, "a.txt") == NULL);
+    free(body);
 
     /* Saved, but tailscaled couldn't delete its copy: the file stays, and so does its copy. */
     CHECK(fake_control(fake, "POST", "/fake/scenario",

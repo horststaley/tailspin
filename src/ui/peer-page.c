@@ -74,7 +74,8 @@ typedef struct {
     GtkWidget *progress;
     GtkWidget *save;   /* a waiting file's */
     GtkWidget *remove; /* its delete button */
-    GtkWidget *cancel; /* its save's, while one is under way or waiting its turn */
+    GtkWidget *cancel; /* its send's; or its save's, while one is under way or waiting its turn */
+    gboolean waiting;  /* a send's: all of it went, and the device's answer is awaited */
 } FileRow;
 
 static void row_list_init(RowList *list, AdwPreferencesGroup *group)
@@ -778,6 +779,7 @@ static void update_sends(TsPeerPage *page, TsFiles *files)
             r = g_new0(FileRow, 1);
             r->row = text_row(t->name, FALSE);
             r->progress = progress_bar();
+            r->cancel = cancel;
             g_object_set_data(G_OBJECT(cancel), "id", GUINT_TO_POINTER(t->id));
             g_signal_connect(cancel, "clicked", G_CALLBACK(on_cancel_clicked), page);
             adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->progress);
@@ -790,6 +792,15 @@ static void update_sends(TsPeerPage *page, TsFiles *files)
         adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
         set_progress(r->progress, t);
         g_free(text);
+        if (t->started && t->total > 0 && t->done >= t->total && !r->waiting) {
+            /* All of it went: the button stops the wait, as the device may still take it. */
+            char *label = g_strdup_printf("Stop waiting for the device to take %s", t->name);
+            gtk_widget_set_tooltip_text(r->cancel, "Stop Waiting");
+            gtk_accessible_update_property(GTK_ACCESSIBLE(r->cancel), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                           label, -1);
+            r->waiting = TRUE;
+            g_free(label);
+        }
     }
     g_hash_table_iter_init(&iter, page->send_rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {

@@ -6,7 +6,7 @@
 
 #include "core/taildrop.h"
 
-/* Transfers running at once; the rest wait their turn. */
+/* Sends, and saves, running at once; the rest wait their turn. */
 #define MAX_RUNNING 2
 
 typedef struct {
@@ -254,6 +254,11 @@ static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
         g_ptr_array_remove(files->transfers, t);
         if (done == NULL) {
             /* cancelled */
+        } else if (done->unanswered) {
+            char *text = g_strdup_printf("Stopped waiting for %s, which may still keep “%s”.",
+                                         t->peer_name, t->info.name);
+            ts_window_toast(files->window, text);
+            g_free(text);
         } else if (done->local_error != NULL) {
             char *text = g_strdup_printf("%s: %s", what, done->local_error);
             ts_window_toast(files->window, text);
@@ -383,24 +388,34 @@ static gboolean sending_to(TsFiles *files, const char *peer_id)
 }
 
 /*
- * Starts what waits, MAX_RUNNING at once, and one send to a device at a time:
- * two of one name at once would meet in the device's unfinished copy, which
- * it then refuses to take, or resumes one over the other.
+ * Starts what waits: MAX_RUNNING sends and MAX_RUNNING saves at once, so that
+ * sends waiting for their devices, which may take minutes, don't hold saves
+ * up; and one send to a device at a time, as two of one name at once would
+ * meet in the device's unfinished copy, which it then refuses to take, or
+ * resumes one over the other.
  */
 static void start_next(TsFiles *files)
 {
-    guint running = 0;
+    guint sends = 0, saves = 0;
 
     for (guint i = 0; i < files->transfers->len; i++) {
         Transfer *t = files->transfers->pdata[i];
-        if (t->info.started)
-            running++;
+        if (t->info.started && t->info.peer_id != NULL)
+            sends++;
+        else if (t->info.started)
+            saves++;
     }
-    for (guint i = 0; i < files->transfers->len && running < MAX_RUNNING; i++) {
+    for (guint i = 0; i < files->transfers->len; i++) {
         Transfer *t = files->transfers->pdata[i];
-        if (!t->info.started && (t->info.peer_id == NULL || !sending_to(files, t->info.peer_id))) {
+        if (t->info.started)
+            continue;
+        if (t->info.peer_id == NULL && saves < MAX_RUNNING) {
             start(files, t);
-            running++;
+            saves++;
+        } else if (t->info.peer_id != NULL && sends < MAX_RUNNING &&
+                   !sending_to(files, t->info.peer_id)) {
+            start(files, t);
+            sends++;
         }
     }
 }
@@ -578,8 +593,19 @@ static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *fold
 {
     for (size_t i = 0; snapshot != NULL && i < snapshot->n_files; i++) {
         const char *name = snapshot->files[i].name;
-        if (!automatic || !g_hash_table_contains(files->auto_failed, name))
-            save_into(files, name, folder, automatic);
+        if (automatic && g_hash_table_contains(files->auto_failed, name))
+            continue;
+        if (automatic && name[0] == '.') {
+            /* Hidden, as a home folder's settings files are, which a sender
+             * shouldn't put there unasked: saved with Save… alone. */
+            char *text = g_strdup_printf("Didn't save “%s” as it came, as its name starts with a dot.",
+                                         name);
+            hold(files, name, g_strdup("Not saved as it came, as its name starts with a dot"), FALSE);
+            ts_window_toast(files->window, text);
+            g_free(text);
+            continue;
+        }
+        save_into(files, name, folder, automatic);
     }
     start_next(files);
     ts_window_files_changed(files->window);
