@@ -1,22 +1,25 @@
 # Formal verification
 
-Parts of Tailspin's core are checked with Aristotle, Harmonic's formal verification agent. It
-states properties of the C code as it is and proves or refutes them with machine-checked proofs.
-A result holds for the code at the commit it names, under the assumptions it states, and in
-Aristotle's model of C on Linux/x86-64. The proofs don't show that the code terminates. A change
-to the code needs a new run.
+Aristotle, Harmonic's formal verification agent, is asked to prove properties of parts of
+Tailspin's core, in the C code as it is. It proves a property with a machine-checked proof,
+refutes it with a concrete counterexample, or leaves it unresolved, which means no result, not a
+bug. A proof holds for the code at the commit it names, under the assumptions it states, and in
+Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. A change to
+the code needs a new run.
 
 ## HTTP responses
 
 `ts_http_parse_response` in `src/core/http.c` and its seven helpers, at 42b3f915a4, which
 [#1](https://github.com/horststaley/tailspin/pull/1) merged as 35cea96: 13 of 13 properties
-proved. The first: no input, of any length or content, leads to undefined behaviour (no
-out-of-bounds access, signed overflow or invalid pointer arithmetic), and the parser reads and
-writes only the response buffer, its result, its own variables and the string literals in
-`http.c`. The [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
-states that one in full but stops partway through the second; the run on Aristotle's site, which
-it links to, states all 13 and their assumptions. `http.c`, `http.h`, `strbuf.c` and `strbuf.h`
-haven't changed on `main` since.
+proved, which cover the five properties asked for and the edge cases listed with them. The first
+of the five: for every `len`, including 0, and every content of `buf[0, len)`, there's no
+undefined behaviour (no out-of-bounds access, signed overflow or invalid pointer arithmetic), and
+the function reads and writes only `buf[0, len)` and `*resp`, plus its own locals and the string
+literals in `http.c`. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
+states that one in full but stops partway through the second of the five; it links to the run's
+page on Aristotle's site. `http.c`, `http.h`, `strbuf.c` and `strbuf.h` haven't changed on `main`
+since, nor have the Makefile's rules that build the core.
 
 ## JSON
 
@@ -36,9 +39,9 @@ tokens, `ntokens` points to a writable `size_t`, and none of them overlap:
    a token array, it sets `*ntokens` to the number of tokens it wrote, between 1 and `cap`, and
    each token `i` below `*ntokens` has `start <= end <= len` and `i < next <= *ntokens`.
 3. **Counting and writing agree.** If a call without a token array returns `TS_JSON_OK` with
-   `*ntokens` set to `n`, a call on the same input with a token array returns `TS_JSON_OK` with
-   `n` tokens when `cap >= n`, and `TS_JSON_ERR_NOMEM` when `cap < n`. If the call without a
-   token array fails, every call with one on the same input fails too.
+   `*ntokens` set to `n`, a call on the same input with a token array, if it returns, returns
+   `TS_JSON_OK` with `n` tokens when `cap >= n`, and `TS_JSON_ERR_NOMEM` when `cap < n`. If the
+   call without a token array fails, no call with one on the same input returns `TS_JSON_OK`.
 
 `ts_json_parse` relies on property 3: it counts the tokens, allocates that many, and writes
 them. It isn't part of the run itself.
