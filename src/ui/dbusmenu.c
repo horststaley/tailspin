@@ -66,7 +66,10 @@ static const char introspection_xml[] =
 /* An item of the menu as dbusmenu shows it. */
 typedef struct Node {
     gint32 id;
-    GVariant *props;     /* a{sv}: only what differs from dbusmenu's defaults */
+    /* a{sv}: whatever a tray may have read before, defaults included, as KDE's
+     * changes only the properties it's sent, and GNOME's changes an item it
+     * already shows only from ItemsPropertiesUpdated. */
+    GVariant *props;
     GPtrArray *children; /* of Node: a submenu's items, or NULL */
     GActionGroup *group; /* what picking it activates, or NULL */
     char *action;        /* the action's name in group */
@@ -82,6 +85,7 @@ struct _TsDbusMenu {
     gint32 last_id;
     Node *root;
     GHashTable *nodes; /* ID -> Node in root's tree */
+    GHashTable *changed_parents; /* IDs whose items changed since AboutToShow asked */
     guint revision;
     gboolean stale; /* the menu or the actions changed since root was built */
     guint rebuild_id;
@@ -144,6 +148,7 @@ static Node *separator(Build *b)
 
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&props, "{sv}", "type", g_variant_new_string("separator"));
+    g_variant_builder_add(&props, "{sv}", "visible", g_variant_new_boolean(TRUE));
     node->props = g_variant_ref_sink(g_variant_builder_end(&props));
     node->id = item_id(b, "separator");
     g_hash_table_insert(b->nodes, GINT_TO_POINTER(node->id), node);
@@ -159,14 +164,16 @@ static gboolean takes(const GVariantType *parameter_type, GVariant *target)
 }
 
 /* Adds what the item's action makes of it: whether it can be picked, and its
- * checkbox or radio button, as GTK's menus decide them. */
+ * checkbox or radio button, as GTK's menus decide them; none is "" and -1. */
 static void add_action_props(Build *b, Node *node, const char *action, GVariantBuilder *props)
 {
     const GVariantType *parameter_type = NULL;
+    const char *toggle = "";
     GActionGroup *group = NULL;
     GVariant *state = NULL;
     gboolean enabled = FALSE;
     const char *name = NULL;
+    gint32 on = -1;
 
     for (size_t i = 0; action != NULL && i < G_N_ELEMENTS(group_prefixes); i++) {
         if (g_str_has_prefix(action, group_prefixes[i])) {
@@ -182,18 +189,17 @@ static void add_action_props(Build *b, Node *node, const char *action, GVariantB
             enabled = FALSE;
         if (state != NULL && node->target == NULL &&
             g_variant_is_of_type(state, G_VARIANT_TYPE_BOOLEAN)) {
-            g_variant_builder_add(props, "{sv}", "toggle-type", g_variant_new_string("checkmark"));
-            g_variant_builder_add(props, "{sv}", "toggle-state",
-                                  g_variant_new_int32(g_variant_get_boolean(state) ? 1 : 0));
+            toggle = "checkmark";
+            on = g_variant_get_boolean(state) ? 1 : 0;
         } else if (state != NULL && node->target != NULL &&
                    g_variant_is_of_type(state, g_variant_get_type(node->target))) {
-            g_variant_builder_add(props, "{sv}", "toggle-type", g_variant_new_string("radio"));
-            g_variant_builder_add(props, "{sv}", "toggle-state",
-                                  g_variant_new_int32(g_variant_equal(state, node->target) ? 1 : 0));
+            toggle = "radio";
+            on = g_variant_equal(state, node->target) ? 1 : 0;
         }
     }
-    if (!enabled)
-        g_variant_builder_add(props, "{sv}", "enabled", g_variant_new_boolean(FALSE));
+    g_variant_builder_add(props, "{sv}", "enabled", g_variant_new_boolean(enabled));
+    g_variant_builder_add(props, "{sv}", "toggle-type", g_variant_new_string(toggle));
+    g_variant_builder_add(props, "{sv}", "toggle-state", g_variant_new_int32(on));
     if (state != NULL)
         g_variant_unref(state);
 }
@@ -213,9 +219,11 @@ static Node *item(Build *b, GMenuModel *model, int i)
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&props, "{sv}", "label",
                           g_variant_new_string(label != NULL ? label : ""));
+    g_variant_builder_add(&props, "{sv}", "visible", g_variant_new_boolean(TRUE));
     if (submenu != NULL) {
         /* A submenu keeps its ID while its label stays. */
         key = g_strconcat("submenu ", label != NULL ? label : "", NULL);
+        g_variant_builder_add(&props, "{sv}", "enabled", g_variant_new_boolean(TRUE));
         g_variant_builder_add(&props, "{sv}", "children-display", g_variant_new_string("submenu"));
         node->children = children_new();
         add_children(b, submenu, node->children);
@@ -316,12 +324,124 @@ static void unwatch(TsDbusMenu *m)
     g_clear_pointer(&m->watch_handlers, g_array_unref);
 }
 
-static void emit_layout_updated(TsDbusMenu *m)
+/* Whether two items list the same items in them, by ID. */
+static gboolean same_children(const Node *a, const Node *b)
 {
-    if (m->registration == 0)
-        return;
-    g_dbus_connection_emit_signal(m->connection, NULL, m->path, INTERFACE, "LayoutUpdated",
-                                  g_variant_new("(ui)", m->revision, 0), NULL);
+    if (a->children == NULL || b->children == NULL)
+        return a->children == b->children;
+    if (a->children->len != b->children->len)
+        return FALSE;
+    for (guint i = 0; i < a->children->len; i++) {
+        if (((Node *)a->children->pdata[i])->id != ((Node *)b->children->pdata[i])->id)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* Adds to updated the properties node has and old hadn't, or had otherwise,
+ * and to removed those old had and node hasn't. */
+static void diff_props(const Node *old, const Node *node, GVariantBuilder *updated,
+                       GVariantBuilder *removed, gboolean *any)
+{
+    GVariantBuilder changed, gone;
+    gboolean has_changed = FALSE, has_gone = FALSE;
+    GVariantIter iter;
+    const char *name;
+    GVariant *value;
+
+    g_variant_builder_init(&changed, G_VARIANT_TYPE_VARDICT);
+    g_variant_iter_init(&iter, node->props);
+    while (g_variant_iter_next(&iter, "{&sv}", &name, &value)) {
+        GVariant *before = g_variant_lookup_value(old->props, name, NULL);
+
+        if (before == NULL || !g_variant_equal(before, value)) {
+            g_variant_builder_add(&changed, "{sv}", name, value);
+            has_changed = TRUE;
+        }
+        if (before != NULL)
+            g_variant_unref(before);
+        g_variant_unref(value);
+    }
+    g_variant_builder_init(&gone, G_VARIANT_TYPE_STRING_ARRAY);
+    g_variant_iter_init(&iter, old->props);
+    while (g_variant_iter_next(&iter, "{&sv}", &name, &value)) {
+        GVariant *after = g_variant_lookup_value(node->props, name, NULL);
+
+        if (after == NULL) {
+            g_variant_builder_add(&gone, "s", name);
+            has_gone = TRUE;
+        } else {
+            g_variant_unref(after);
+        }
+        g_variant_unref(value);
+    }
+    if (has_changed)
+        g_variant_builder_add(updated, "(i@a{sv})", node->id, g_variant_builder_end(&changed));
+    else
+        g_variant_builder_clear(&changed);
+    if (has_gone)
+        g_variant_builder_add(removed, "(i@as)", node->id, g_variant_builder_end(&gone));
+    else
+        g_variant_builder_clear(&gone);
+    *any = *any || has_changed || has_gone;
+}
+
+static int compare_ids(gconstpointer a, gconstpointer b)
+{
+    gint32 x = *(const gint32 *)a, y = *(const gint32 *)b;
+
+    return x < y ? -1 : x > y;
+}
+
+/*
+ * Announces how the new tree, nodes, differs from the one before: the
+ * properties of items the tray already has with ItemsPropertiesUpdated, and
+ * each item whose items changed with LayoutUpdated, naming it, as KDE's tray
+ * reads again only the level a LayoutUpdated names.
+ */
+static void announce(TsDbusMenu *m, GHashTable *nodes)
+{
+    GArray *parents = g_array_new(FALSE, FALSE, sizeof(gint32));
+    GVariantBuilder updated, removed;
+    gboolean props_changed = FALSE;
+    GHashTableIter iter;
+    gpointer key, value;
+
+    g_variant_builder_init(&updated, G_VARIANT_TYPE("a(ia{sv})"));
+    g_variant_builder_init(&removed, G_VARIANT_TYPE("a(ias)"));
+    g_hash_table_iter_init(&iter, nodes);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        Node *node = value, *old = g_hash_table_lookup(m->nodes, key);
+
+        if (old == NULL) /* new: its parent's items changed */
+            continue;
+        diff_props(old, node, &updated, &removed, &props_changed);
+        if (!same_children(old, node)) {
+            g_array_append_val(parents, node->id);
+            g_hash_table_add(m->changed_parents, GINT_TO_POINTER(node->id));
+        }
+    }
+    if (props_changed || parents->len > 0) {
+        m->revision++;
+        if (m->registration != 0 && props_changed)
+            g_dbus_connection_emit_signal(m->connection, NULL, m->path, INTERFACE,
+                                          "ItemsPropertiesUpdated",
+                                          g_variant_new("(a(ia{sv})a(ias))", &updated, &removed),
+                                          NULL);
+        else {
+            g_variant_builder_clear(&updated);
+            g_variant_builder_clear(&removed);
+        }
+        g_array_sort(parents, compare_ids);
+        for (guint i = 0; m->registration != 0 && i < parents->len; i++)
+            g_dbus_connection_emit_signal(
+                m->connection, NULL, m->path, INTERFACE, "LayoutUpdated",
+                g_variant_new("(ui)", m->revision, g_array_index(parents, gint32, i)), NULL);
+    } else {
+        g_variant_builder_clear(&updated);
+        g_variant_builder_clear(&removed);
+    }
+    g_array_free(parents, TRUE);
 }
 
 /* Builds the layout from the menu and the actions as they are now, and
@@ -337,8 +457,6 @@ static void rebuild(TsDbusMenu *m)
     };
     Node *root = g_new0(Node, 1);
     GVariantBuilder props;
-    GVariant *before = m->root != NULL ? g_variant_ref_sink(node_layout(m->root, -1, NULL)) : NULL;
-    GVariant *after;
 
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&props, "{sv}", "children-display", g_variant_new_string("submenu"));
@@ -356,6 +474,10 @@ static void rebuild(TsDbusMenu *m)
 
         g_array_append_val(m->watch_handlers, handler);
     }
+    if (m->root == NULL)
+        m->revision = 1;
+    else
+        announce(m, b.nodes);
     node_free(m->root);
     m->root = root;
     g_clear_pointer(&m->nodes, g_hash_table_unref);
@@ -364,15 +486,6 @@ static void rebuild(TsDbusMenu *m)
     m->ids = b.ids;
     g_hash_table_unref(b.seen);
     m->stale = FALSE;
-
-    after = g_variant_ref_sink(node_layout(m->root, -1, NULL));
-    if (before == NULL || !g_variant_equal(before, after)) {
-        m->revision++;
-        emit_layout_updated(m);
-    }
-    g_variant_unref(after);
-    if (before != NULL)
-        g_variant_unref(before);
 }
 
 static void ensure_current(TsDbusMenu *m)
@@ -438,6 +551,7 @@ TsDbusMenu *ts_dbus_menu_new(GMenuModel *menu, GActionGroup *app, GActionGroup *
     TsDbusMenu *m = g_new0(TsDbusMenu, 1);
 
     m->menu = g_object_ref(menu);
+    m->changed_parents = g_hash_table_new(NULL, NULL);
     m->groups[0] = app != NULL ? g_object_ref(app) : NULL;
     m->groups[1] = win != NULL ? g_object_ref(win) : NULL;
     for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++) {
@@ -474,6 +588,7 @@ void ts_dbus_menu_free(TsDbusMenu *m)
     node_free(m->root);
     g_clear_pointer(&m->nodes, g_hash_table_unref);
     g_clear_pointer(&m->ids, g_hash_table_unref);
+    g_hash_table_unref(m->changed_parents);
     g_object_unref(m->menu);
     g_free(m);
 }
@@ -619,26 +734,31 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
         g_variant_iter_free(events);
         g_dbus_method_invocation_return_value(invocation, g_variant_new("(ai)", &errors));
     } else if (strcmp(method_name, "AboutToShow") == 0) {
-        /* The layout is always current, as it's announced when it changes. */
+        /* Whether the item's items changed since it was last asked, for a
+         * tray that read them before, as KDE's reads a submenu again only then. */
         g_variant_get(parameters, "(i)", &id);
         if (find(m, id) != NULL)
-            g_dbus_method_invocation_return_value(invocation, g_variant_new("(b)", FALSE));
+            g_dbus_method_invocation_return_value(
+                invocation,
+                g_variant_new("(b)", g_hash_table_remove(m->changed_parents, GINT_TO_POINTER(id))));
         else
             return_unknown_item(invocation, id);
     } else if (strcmp(method_name, "AboutToShowGroup") == 0) {
-        GVariantBuilder errors;
+        GVariantBuilder updates, errors;
         GVariantIter *ids;
 
+        g_variant_builder_init(&updates, G_VARIANT_TYPE("ai"));
         g_variant_builder_init(&errors, G_VARIANT_TYPE("ai"));
         g_variant_get(parameters, "(ai)", &ids);
         while (g_variant_iter_next(ids, "i", &id)) {
             if (find(m, id) == NULL)
                 g_variant_builder_add(&errors, "i", id);
+            else if (g_hash_table_remove(m->changed_parents, GINT_TO_POINTER(id)))
+                g_variant_builder_add(&updates, "i", id);
         }
         g_variant_iter_free(ids);
-        g_dbus_method_invocation_return_value(
-            invocation,
-            g_variant_new("(@aiai)", g_variant_new_array(G_VARIANT_TYPE_INT32, NULL, 0), &errors));
+        g_dbus_method_invocation_return_value(invocation,
+                                              g_variant_new("(aiai)", &updates, &errors));
     } else {
         g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR,
                                               G_DBUS_ERROR_UNKNOWN_METHOD, "No method %s",

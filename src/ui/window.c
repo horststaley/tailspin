@@ -29,6 +29,9 @@
 /* How long This Device waits for the window to have the focus, which a
  * Wayland desktop asks of an app that sets the clipboard, to copy the address. */
 #define COPY_WAIT_SECONDS 3
+/* How long a window started hidden waits for a tray to show the icon, as one
+ * may come up after Tailspin, at login, before it shows itself. */
+#define START_HIDDEN_WAIT_SECONDS 10
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -61,6 +64,8 @@ struct _TsWindow {
     char *device_label;   /* the This Device item's label */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without a session bus */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
+    gboolean in_tray;     /* hidden while a tray showed the icon, to stay so after a logout */
+    guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
     gboolean copy_pending; /* This Device copies the address once the window has the focus */
     guint copy_timeout;
     GtkStack *stack;
@@ -121,12 +126,32 @@ static gboolean tray_shown(TsWindow *self)
     return self->tray != NULL && ts_tray_get_state(self->tray) == TS_TRAY_SHOWN;
 }
 
+/* Shows the window, raised with the activation token a tray gave, if any. */
+static void present(TsWindow *self, const char *token)
+{
+    self->quitting = FALSE;
+    self->in_tray = FALSE;
+    if (token != NULL)
+        gtk_window_set_startup_id(GTK_WINDOW(self), token);
+    gtk_window_present(GTK_WINDOW(self));
+}
+
+/* Shows the window for a click in the tray's menu, with the activation token
+ * the tray gave for it, which a Wayland desktop needs to raise it. */
+static void present_from_tray(TsWindow *self)
+{
+    char *token = self->tray != NULL ? ts_tray_take_token(self->tray) : NULL;
+
+    present(self, token);
+    g_free(token);
+}
+
 /* Shows the window, if it's hidden in the tray, to show something a change made
  * from the tray's menu came to: a failure, or a dialog. */
 static void reveal(TsWindow *self)
 {
     if (!gtk_widget_get_visible(GTK_WIDGET(self)) && !self->quitting)
-        gtk_window_present(GTK_WINDOW(self));
+        present_from_tray(self);
 }
 
 static void on_permission_dialog_closed(AdwDialog *dialog, gpointer data)
@@ -257,13 +282,15 @@ static void on_logout_sent(GObject *source, GAsyncResult *result, gpointer data)
      * on_close_request. It finishes closing now, unless there's a failure to
      * show, or it stays in the tray. */
     closed = !gtk_widget_get_visible(GTK_WIDGET(self));
-    if (closed && ts_localapi_succeeded(resp) && (self->quitting || !tray_shown(self))) {
+    if (closed && ts_localapi_succeeded(resp) && !self->in_tray) {
         ts_client_response_free(resp);
         gtk_window_destroy(GTK_WINDOW(self));
         return;
     }
-    if (closed && !ts_localapi_succeeded(resp))
+    if (closed && !ts_localapi_succeeded(resp)) {
+        self->in_tray = FALSE;
         gtk_window_present(GTK_WINDOW(self));
+    }
     if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
         show_permission_dialog(self);
     else if (!ts_localapi_succeeded(resp))
@@ -1264,15 +1291,6 @@ static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gp
     g_free(command);
 }
 
-/* Shows the window, raised with the activation token a tray gave, if any. */
-static void present(TsWindow *self, const char *token)
-{
-    self->quitting = FALSE;
-    if (token != NULL)
-        gtk_window_set_startup_id(GTK_WINDOW(self), token);
-    gtk_window_present(GTK_WINDOW(self));
-}
-
 void ts_window_present(TsWindow *self)
 {
     present(self, NULL);
@@ -1282,7 +1300,7 @@ static void on_present_action(GSimpleAction *action, GVariant *parameter, gpoint
 {
     (void)action;
     (void)parameter;
-    present(data, NULL);
+    present_from_tray(data);
 }
 
 /* The tray's menu connects or disconnects, as the switches do. The action's
@@ -1361,7 +1379,7 @@ static void on_show_this_device_action(GSimpleAction *action, GVariant *paramete
 
     (void)action;
     (void)parameter;
-    present(self, NULL);
+    present_from_tray(self);
     ts_window_show_peer(self, "");
     if (gtk_window_is_active(GTK_WINDOW(self))) {
         copy_address(self);
@@ -1385,6 +1403,8 @@ static gboolean on_close_request(GtkWindow *window, gpointer data)
 
     (void)data;
     if (self->logout_pending || (!self->quitting && tray_shown(self))) {
+        /* Whether it stays in the tray once a logout is answered. */
+        self->in_tray = !self->quitting && tray_shown(self);
         gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
         return TRUE;
     }
@@ -1412,14 +1432,44 @@ static void on_tray_activate(const char *token, gpointer data)
     present(data, token);
 }
 
-/* Started hidden, or closed into the tray: while no tray shows the icon, the
- * window is the way back to Tailspin. */
+/*
+ * Once a tray shows the icon, a window started hidden stays so. A tray that
+ * goes and comes back, as GNOME's does around a screen lock and KDE's when its
+ * panel restarts, leaves a hidden window hidden: starting Tailspin again shows
+ * it.
+ */
 static void on_tray_state_changed(gpointer data)
 {
     TsWindow *self = data;
 
-    if (ts_tray_get_state(self->tray) == TS_TRAY_HIDDEN)
-        reveal(self);
+    if (ts_tray_get_state(self->tray) == TS_TRAY_SHOWN)
+        g_clear_handle_id(&self->start_timeout, g_source_remove);
+}
+
+/* No tray showed the icon soon after a hidden start: the window shows itself. */
+static gboolean on_start_timeout(gpointer data)
+{
+    TsWindow *self = data;
+
+    self->start_timeout = 0;
+    reveal(self);
+    return G_SOURCE_REMOVE;
+}
+
+/*
+ * gtk_window_destroy takes the window out of the application, but in GTK 4.14
+ * doesn't dispose of it, and the icon's menu holds the window, as its actions:
+ * so the icon goes with the window then, which lets the window go too.
+ */
+static void on_window_removed(GtkApplication *app, GtkWindow *window, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)app;
+    if (window != GTK_WINDOW(self))
+        return;
+    g_clear_pointer(&self->tray, ts_tray_free);
+    g_clear_handle_id(&self->start_timeout, g_source_remove);
 }
 
 void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id)
@@ -1430,14 +1480,20 @@ void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char 
     g_return_if_fail(self->tray == NULL && app != NULL);
     self->tray = ts_tray_new(connection, id, "Tailspin", G_MENU_MODEL(self->tray_menu),
                              G_ACTION_GROUP(app), G_ACTION_GROUP(self), &callbacks, self);
+    g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     update_tray(self, self->snapshot);
 }
 
 void ts_window_start_hidden(TsWindow *self)
 {
-    /* Else it shows itself once no tray shows the icon: see on_tray_state_changed. */
-    if (self->tray == NULL || ts_tray_get_state(self->tray) == TS_TRAY_HIDDEN)
+    if (self->tray == NULL) {
         present(self, NULL);
+        return;
+    }
+    self->in_tray = TRUE;
+    if (ts_tray_get_state(self->tray) != TS_TRAY_SHOWN)
+        self->start_timeout =
+            g_timeout_add_seconds(START_HIDDEN_WAIT_SECONDS, on_start_timeout, self);
 }
 
 GMenuModel *ts_window_get_tray_menu(TsWindow *self)
@@ -1692,8 +1748,8 @@ static void ts_window_dispose(GObject *object)
         g_cancellable_cancel(self->cancellable);
     g_clear_handle_id(&self->poll_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
-    /* Its menu holds the window's actions, and so the window. */
-    g_clear_pointer(&self->tray, ts_tray_free);
+    g_clear_handle_id(&self->start_timeout, g_source_remove);
+    g_clear_pointer(&self->tray, ts_tray_free); /* see on_window_removed */
     if (self->page != NULL) {
         adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), NULL);
         self->toasts = NULL;

@@ -11,6 +11,8 @@
 #define WATCHER_NAME "org.kde.StatusNotifierWatcher"
 #define WATCHER_PATH "/StatusNotifierWatcher"
 #define WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
+/* A tray gives its activation token just before the click it's for. */
+#define TOKEN_SECONDS 5
 
 static const char introspection_xml[] =
     "<node>"
@@ -84,7 +86,8 @@ struct _TsTray {
     ts_tray_icon icon;
     GVariant *pixmaps[TS_TRAY_ICON_COUNT]; /* each icon's, drawn when first asked for */
     char *text;
-    char *token; /* the activation token the tray gave for the next click, or NULL */
+    char *token;      /* the activation token the tray gave for the next click, or NULL */
+    gint64 token_time; /* when, in monotonic microseconds */
 };
 
 static void update_state(TsTray *tray)
@@ -269,8 +272,9 @@ static void on_method_call(GDBusConnection *connection, const char *sender,
     if (strcmp(method_name, "ProvideXdgActivationToken") == 0) {
         g_free(tray->token);
         g_variant_get(parameters, "(s)", &tray->token);
+        tray->token_time = g_get_monotonic_time();
     } else if (strcmp(method_name, "Activate") == 0) {
-        char *token = g_steal_pointer(&tray->token);
+        char *token = ts_tray_take_token(tray);
 
         /* Answers first, as the window the callback raises may keep the main loop busy. */
         g_dbus_method_invocation_return_value(invocation, NULL);
@@ -415,6 +419,15 @@ void ts_tray_free(TsTray *tray)
 ts_tray_state ts_tray_get_state(TsTray *tray)
 {
     return tray->state;
+}
+
+char *ts_tray_take_token(TsTray *tray)
+{
+    char *token = g_steal_pointer(&tray->token);
+
+    if (token != NULL && g_get_monotonic_time() - tray->token_time > TOKEN_SECONDS * G_USEC_PER_SEC)
+        g_clear_pointer(&token, g_free);
+    return token;
 }
 
 void ts_tray_set_status(TsTray *tray, ts_tray_icon icon, const char *text)

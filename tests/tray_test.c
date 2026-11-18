@@ -710,7 +710,7 @@ typedef struct {
     int activations;
     char *token;
     int state_changes;
-    int new_icons, new_tooltips, layout_updates;
+    int new_icons, new_tooltips, items_updates;
 } Events;
 
 static void on_activate(const char *token, gpointer data)
@@ -744,8 +744,8 @@ static void on_signal(GDBusConnection *connection, const char *sender, const cha
         e->new_icons++;
     else if (strcmp(signal, "NewToolTip") == 0)
         e->new_tooltips++;
-    else if (strcmp(signal, "LayoutUpdated") == 0)
-        e->layout_updates++;
+    else if (strcmp(signal, "ItemsPropertiesUpdated") == 0)
+        e->items_updates++;
 }
 
 static gboolean shown(gpointer data)
@@ -765,9 +765,9 @@ static gboolean status_announced(gpointer data)
     return e->new_icons == 1 && e->new_tooltips == 1;
 }
 
-static gboolean layout_updated(gpointer data)
+static gboolean items_updated(gpointer data)
 {
-    return ((Events *)data)->layout_updates == 1;
+    return ((Events *)data)->items_updates == 1;
 }
 
 static gboolean activated_once(gpointer data)
@@ -914,7 +914,8 @@ static void check_menu(Events *e, Actions *a, GDBusConnection *desktop, const ch
     check_layout(layout, TRUE, "a1b2", &ids);
     g_variant_unref(layout);
 
-    /* Picking an item: the tray sends Event "clicked", then reads the new layout. */
+    /* Picking an item: the tray sends Event "clicked", and is told of the
+     * checkbox's new state; see check_trays for how trays read it. */
     reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "Event",
                  g_variant_new("(isvu)", ids.connected, "clicked", g_variant_new_int32(0), 0u),
                  "()", NULL);
@@ -922,7 +923,7 @@ static void check_menu(Events *e, Actions *a, GDBusConnection *desktop, const ch
     if (reply != NULL)
         g_variant_unref(reply);
     CHECK(a->connects == 1);
-    CHECK(wait_until(layout_updated, e));
+    CHECK(wait_until(items_updated, e));
     layout = get_layout(desktop, service, &later);
     CHECK(layout != NULL && later == revision + 1);
     if (layout != NULL) {
@@ -990,6 +991,455 @@ static void check_activation(Events *e, GDBusConnection *desktop, const char *se
         g_variant_unref(reply);
     CHECK(wait_until(activated_twice, e));
     CHECK(e->token == NULL);
+    /* A token given before a click in the menu waits there, for one window. */
+    reply = call(desktop, service, "/StatusNotifierItem", "org.kde.StatusNotifierItem",
+                 "ProvideXdgActivationToken", g_variant_new("(s)", "token-2"), "()", NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    {
+        char *token = ts_tray_take_token(e->tray);
+
+        CHECK_STR(token, "token-2");
+        g_free(token);
+        CHECK(ts_tray_take_token(e->tray) == NULL);
+    }
+}
+
+/* ---- How trays read the menu ---- */
+
+/* An item as a tray keeps it. */
+typedef struct {
+    GHashTable *props; /* name -> GVariant */
+    GArray *children;  /* its items' IDs, or NULL before they're read */
+} Cached;
+
+/*
+ * The menu as a tray keeps it. GNOME's AppIndicator extension reads the whole
+ * tree's structure on LayoutUpdated, the properties of items new to it with
+ * GetGroupProperties, and changes to the others' from ItemsPropertiesUpdated
+ * alone. KDE's reads one level, the one LayoutUpdated names, setting only the
+ * properties it's sent, and a submenu again as it opens if AboutToShow says so.
+ */
+typedef struct {
+    const char *name;
+    gboolean kde;
+    GDBusConnection *connection;
+    const char *service;
+    GHashTable *items; /* ID -> Cached */
+    GQueue signals;    /* (s@*): the signals it hasn't handled yet */
+    guint subscription;
+} Tray;
+
+static void cached_free(gpointer data)
+{
+    Cached *c = data;
+
+    g_hash_table_unref(c->props);
+    if (c->children != NULL)
+        g_array_unref(c->children);
+    g_free(c);
+}
+
+static Cached *cached(Tray *t, gint32 id)
+{
+    Cached *c = g_hash_table_lookup(t->items, GINT_TO_POINTER(id));
+
+    if (c == NULL) {
+        c = g_new0(Cached, 1);
+        c->props =
+            g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_variant_unref);
+        g_hash_table_insert(t->items, GINT_TO_POINTER(id), c);
+    }
+    return c;
+}
+
+/* Sets the properties it's sent, a{sv}, leaving the others as they were. */
+static void set_props(Cached *c, GVariant *props)
+{
+    GVariantIter iter;
+    const char *name;
+    GVariant *value;
+
+    g_variant_iter_init(&iter, props);
+    while (g_variant_iter_next(&iter, "{&sv}", &name, &value))
+        g_hash_table_replace(c->props, g_strdup(name), value);
+}
+
+static gint32 layout_id(GVariant *layout)
+{
+    gint32 id;
+
+    g_variant_get_child(layout, 0, "i", &id);
+    return id;
+}
+
+static void gnome_walk(Tray *t, GVariant *layout, GHashTable *seen, GArray *fresh)
+{
+    gint32 id = layout_id(layout);
+    GVariant *props = g_variant_get_child_value(layout, 1);
+    GVariant *children = g_variant_get_child_value(layout, 2);
+    Cached *c;
+
+    if (!g_hash_table_contains(t->items, GINT_TO_POINTER(id)))
+        g_array_append_val(fresh, id);
+    c = cached(t, id);
+    set_props(c, props);
+    g_hash_table_add(seen, GINT_TO_POINTER(id));
+    if (c->children != NULL)
+        g_array_unref(c->children);
+    c->children = g_array_new(FALSE, FALSE, sizeof(gint32));
+    for (gsize i = 0; i < g_variant_n_children(children); i++) {
+        GVariant *boxed = g_variant_get_child_value(children, i);
+        GVariant *child = g_variant_get_variant(boxed);
+        gint32 child_id = layout_id(child);
+
+        g_array_append_val(c->children, child_id);
+        gnome_walk(t, child, seen, fresh);
+        g_variant_unref(child);
+        g_variant_unref(boxed);
+    }
+    g_variant_unref(children);
+    g_variant_unref(props);
+}
+
+/* GNOME's: the tree's structure, then the properties of the items new to it. */
+static void gnome_read(Tray *t)
+{
+    static const char *const structure[] = {"type", "children-display", NULL};
+    static const char *const all[] = {NULL};
+    GVariant *reply = call(t->connection, t->service, "/MenuBar", "com.canonical.dbusmenu",
+                           "GetLayout", g_variant_new("(ii^as)", 0, -1, structure),
+                           "(u(ia{sv}av))", NULL);
+    GHashTable *seen = g_hash_table_new(NULL, NULL);
+    GArray *fresh = g_array_new(FALSE, FALSE, sizeof(gint32));
+    GHashTableIter iter;
+    gpointer key;
+
+    CHECK(reply != NULL);
+    if (reply != NULL) {
+        GVariant *layout = g_variant_get_child_value(reply, 1);
+
+        gnome_walk(t, layout, seen, fresh);
+        g_variant_unref(layout);
+        g_variant_unref(reply);
+        g_hash_table_iter_init(&iter, t->items);
+        while (g_hash_table_iter_next(&iter, &key, NULL)) {
+            if (!g_hash_table_contains(seen, key))
+                g_hash_table_iter_remove(&iter);
+        }
+    }
+    if (fresh->len > 0) {
+        GVariant *ids = g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, fresh->data, fresh->len,
+                                                  sizeof(gint32));
+        GVariant *props;
+        GVariantIter *items;
+        gint32 id;
+
+        reply = call(t->connection, t->service, "/MenuBar", "com.canonical.dbusmenu",
+                     "GetGroupProperties", g_variant_new("(@ai^as)", ids, all), "(a(ia{sv}))",
+                     NULL);
+        CHECK(reply != NULL);
+        if (reply != NULL) {
+            g_variant_get(reply, "(a(ia{sv}))", &items);
+            while (g_variant_iter_next(items, "(i@a{sv})", &id, &props)) {
+                set_props(cached(t, id), props);
+                g_variant_unref(props);
+            }
+            g_variant_iter_free(items);
+            g_variant_unref(reply);
+        }
+    }
+    g_array_free(fresh, TRUE);
+    g_hash_table_unref(seen);
+}
+
+/* KDE's: one level, an item and its items, setting only the properties it's sent. */
+static void kde_read(Tray *t, gint32 parent)
+{
+    static const char *const all[] = {NULL};
+    GVariant *reply = call(t->connection, t->service, "/MenuBar", "com.canonical.dbusmenu",
+                           "GetLayout", g_variant_new("(ii^as)", parent, 1, all),
+                           "(u(ia{sv}av))", NULL);
+    GVariant *layout, *props, *children;
+    Cached *c;
+
+    CHECK(reply != NULL);
+    if (reply == NULL)
+        return;
+    layout = g_variant_get_child_value(reply, 1);
+    props = g_variant_get_child_value(layout, 1);
+    children = g_variant_get_child_value(layout, 2);
+    c = cached(t, parent);
+    set_props(c, props);
+    if (c->children != NULL)
+        g_array_unref(c->children);
+    c->children = g_array_new(FALSE, FALSE, sizeof(gint32));
+    for (gsize i = 0; i < g_variant_n_children(children); i++) {
+        GVariant *boxed = g_variant_get_child_value(children, i);
+        GVariant *child = g_variant_get_variant(boxed);
+        GVariant *child_props = g_variant_get_child_value(child, 1);
+        gint32 id = layout_id(child);
+
+        g_array_append_val(c->children, id);
+        set_props(cached(t, id), child_props);
+        g_variant_unref(child_props);
+        g_variant_unref(child);
+        g_variant_unref(boxed);
+    }
+    g_variant_unref(children);
+    g_variant_unref(props);
+    g_variant_unref(layout);
+    g_variant_unref(reply);
+}
+
+/* Whether AboutToShow says the item's items changed since it last asked. */
+static gboolean about_to_show(Tray *t, gint32 id)
+{
+    GVariant *reply = call(t->connection, t->service, "/MenuBar", "com.canonical.dbusmenu",
+                           "AboutToShow", g_variant_new("(i)", id), "(b)", NULL);
+    gboolean update = FALSE;
+
+    CHECK(reply != NULL);
+    if (reply != NULL) {
+        g_variant_get(reply, "(b)", &update);
+        g_variant_unref(reply);
+    }
+    return update;
+}
+
+/* Opens a submenu as KDE's tray does: reads it again if it's told to, or hasn't yet. */
+static void kde_open(Tray *t, gint32 id)
+{
+    Cached *c = cached(t, id);
+
+    if (about_to_show(t, id) || c->children == NULL || c->children->len == 0)
+        kde_read(t, id);
+}
+
+static void on_tray_signal(GDBusConnection *connection, const char *sender, const char *path,
+                           const char *interface, const char *signal, GVariant *parameters,
+                           gpointer data)
+{
+    Tray *t = data;
+
+    (void)connection;
+    (void)sender;
+    (void)path;
+    (void)interface;
+    g_queue_push_tail(&t->signals, g_variant_ref_sink(g_variant_new("(s@*)", signal, parameters)));
+}
+
+/* Handles the signals the tray was sent, as it would. */
+static void tray_sync(Tray *t)
+{
+    GVariant *signal;
+
+    while ((signal = g_queue_pop_head(&t->signals)) != NULL) {
+        GVariant *params = g_variant_get_child_value(signal, 1);
+        const char *name;
+
+        g_variant_get_child(signal, 0, "&s", &name);
+        if (strcmp(name, "ItemsPropertiesUpdated") == 0) {
+            GVariantIter *updated, *removed;
+            GVariant *props;
+            const char **names;
+            gint32 id;
+
+            g_variant_get(params, "(a(ia{sv})a(ias))", &updated, &removed);
+            while (g_variant_iter_next(updated, "(i@a{sv})", &id, &props)) {
+                Cached *c = g_hash_table_lookup(t->items, GINT_TO_POINTER(id));
+
+                if (c != NULL)
+                    set_props(c, props);
+                g_variant_unref(props);
+            }
+            while (g_variant_iter_next(removed, "(i^a&s)", &id, &names)) {
+                Cached *c = g_hash_table_lookup(t->items, GINT_TO_POINTER(id));
+
+                for (const char **n = names; c != NULL && *n != NULL; n++)
+                    g_hash_table_remove(c->props, *n);
+                g_free(names);
+            }
+            g_variant_iter_free(updated);
+            g_variant_iter_free(removed);
+        } else if (strcmp(name, "LayoutUpdated") == 0) {
+            guint32 revision;
+            gint32 parent;
+
+            g_variant_get(params, "(ui)", &revision, &parent);
+            if (t->kde)
+                kde_read(t, parent);
+            else
+                gnome_read(t);
+        }
+        g_variant_unref(params);
+        g_variant_unref(signal);
+    }
+}
+
+static gboolean tray_signalled(gpointer data)
+{
+    return !g_queue_is_empty(&((Tray *)data)->signals);
+}
+
+/* Waits for the trays to be told of a change, then lets them read it. A call
+ * answered comes after whatever the icon sent before it, so the rest of what
+ * the change sent is in by then. */
+static void trays_sync(Tray *gnome, Tray *kde)
+{
+    GVariant *reply;
+
+    CHECK(wait_until(tray_signalled, gnome));
+    reply = call(gnome->connection, gnome->service, "/MenuBar", "org.freedesktop.DBus.Properties",
+                 "Get", g_variant_new("(ss)", "com.canonical.dbusmenu", "Version"), "(v)", NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    tray_sync(gnome);
+    tray_sync(kde);
+}
+
+/* Checks what a tray shows of an item: its label, unless NULL, whether it
+ * can be picked, and its checkbox's or radio button's state, -1 for none. */
+static void check_shows(Tray *t, gint32 id, const char *label, gboolean enabled, gint32 state)
+{
+    Cached *c = g_hash_table_lookup(t->items, GINT_TO_POINTER(id));
+    GVariant *value;
+    gboolean ok;
+
+    CHECK(c != NULL);
+    if (c == NULL)
+        return;
+    value = g_hash_table_lookup(c->props, "label");
+    ok = label == NULL || (value != NULL && strcmp(g_variant_get_string(value, NULL), label) == 0);
+    value = g_hash_table_lookup(c->props, "enabled");
+    ok = ok && (value == NULL || g_variant_get_boolean(value)) == enabled;
+    value = g_hash_table_lookup(c->props, "toggle-state");
+    ok = ok && (value == NULL ? -1 : g_variant_get_int32(value)) == state;
+    CHECK(ok);
+    if (!ok)
+        fprintf(stderr, "  %s's tray shows item %d otherwise\n", t->name, (int)id);
+}
+
+/* Checks the items a tray shows in an item, by ID; 0 for one it doesn't know. */
+static void check_children(Tray *t, gint32 id, const gint32 *want, guint n)
+{
+    Cached *c = g_hash_table_lookup(t->items, GINT_TO_POINTER(id));
+    gboolean ok = c != NULL && c->children != NULL && c->children->len == n;
+
+    for (guint i = 0; ok && i < n; i++)
+        ok = want[i] == 0 || g_array_index(c->children, gint32, i) == want[i];
+    CHECK(ok);
+    if (!ok)
+        fprintf(stderr, "  %s's tray shows other items in item %d\n", t->name, (int)id);
+}
+
+static void tray_init(Tray *t, const char *name, gboolean kde, GDBusConnection *connection,
+                      const char *service)
+{
+    t->name = name;
+    t->kde = kde;
+    t->connection = connection;
+    t->service = service;
+    t->items = g_hash_table_new_full(NULL, NULL, NULL, cached_free);
+    g_queue_init(&t->signals);
+    t->subscription = g_dbus_connection_signal_subscribe(
+        connection, NULL, "com.canonical.dbusmenu", NULL, "/MenuBar", NULL,
+        G_DBUS_SIGNAL_FLAGS_NONE, on_tray_signal, t, NULL);
+}
+
+static void tray_clear(Tray *t)
+{
+    g_dbus_connection_signal_unsubscribe(t->connection, t->subscription);
+    g_queue_clear_full(&t->signals, (GDestroyNotify)g_variant_unref);
+    g_hash_table_unref(t->items);
+}
+
+/*
+ * The menu's changes, as GNOME's and KDE's trays see them: a checkbox the
+ * user clicks, an item that couldn't be picked and then can, and back, and
+ * the Accounts submenu's items going and coming back.
+ */
+static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
+                        const char *service)
+{
+    GSimpleAction *exit_node =
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(a->win), "use-exit-node"));
+    Tray gnome, kde;
+    GVariant *layout, *reply;
+    Ids ids;
+
+    layout = get_layout(desktop, service, NULL);
+    CHECK(layout != NULL);
+    if (layout == NULL)
+        return;
+    check_layout(layout, FALSE, "c3d4", &ids); /* as check_menu left it */
+    g_variant_unref(layout);
+    tray_init(&gnome, "GNOME", FALSE, desktop, service);
+    tray_init(&kde, "KDE", TRUE, desktop, service);
+    gnome_read(&gnome);
+    kde_read(&kde, 0);
+    kde_open(&kde, ids.accounts);
+    for (Tray *t = &gnome; t != NULL; t = t == &gnome ? &kde : NULL) {
+        gint32 want[] = {ids.a1b2, ids.c3d4, ids.wrong};
+
+        check_shows(t, ids.connected, "_Connected", TRUE, 0);
+        check_shows(t, ids.exit_node, "Use _Exit Node", FALSE, 0);
+        check_shows(t, ids.c3d4, NULL, TRUE, 1);
+        check_children(t, ids.accounts, want, G_N_ELEMENTS(want));
+    }
+
+    /* A checkbox clicked, and a radio item picked. */
+    reply = call(desktop, service, "/MenuBar", "com.canonical.dbusmenu", "EventGroup",
+                 g_variant_new_parsed("([(%i, 'clicked', <0>, @u 0), (%i, 'clicked', <0>, 0)],)",
+                                      ids.connected, ids.a1b2),
+                 "(ai)", NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    trays_sync(&gnome, &kde);
+    for (Tray *t = &gnome; t != NULL; t = t == &gnome ? &kde : NULL) {
+        check_shows(t, ids.connected, "_Connected", TRUE, 1);
+        check_shows(t, ids.a1b2, NULL, TRUE, 1);
+        check_shows(t, ids.c3d4, NULL, TRUE, 0);
+    }
+
+    /* An item that couldn't be picked can be, and then not again. */
+    g_simple_action_set_enabled(exit_node, TRUE);
+    trays_sync(&gnome, &kde);
+    check_shows(&gnome, ids.exit_node, "Use _Exit Node", TRUE, 0);
+    check_shows(&kde, ids.exit_node, "Use _Exit Node", TRUE, 0);
+    g_simple_action_set_enabled(exit_node, FALSE);
+    trays_sync(&gnome, &kde);
+    check_shows(&gnome, ids.exit_node, "Use _Exit Node", FALSE, 0);
+    check_shows(&kde, ids.exit_node, "Use _Exit Node", FALSE, 0);
+
+    /* An account goes from the submenu, and comes back, as a new item. KDE's
+     * reads the submenu again from the LayoutUpdated that names it; AboutToShow
+     * says it changed once. */
+    g_menu_remove(accounts, 0);
+    trays_sync(&gnome, &kde);
+    for (Tray *t = &gnome; t != NULL; t = t == &gnome ? &kde : NULL) {
+        gint32 want[] = {ids.c3d4, ids.wrong};
+
+        check_children(t, ids.accounts, want, G_N_ELEMENTS(want));
+    }
+    CHECK(about_to_show(&kde, ids.accounts));
+    CHECK(!about_to_show(&kde, ids.accounts));
+    add_account(accounts, "alex@example.com", g_variant_new_string("a1b2"));
+    trays_sync(&gnome, &kde);
+    for (Tray *t = &gnome; t != NULL; t = t == &gnome ? &kde : NULL) {
+        gint32 want[] = {ids.c3d4, ids.wrong, 0};
+        Cached *c = cached(t, ids.accounts);
+
+        check_children(t, ids.accounts, want, G_N_ELEMENTS(want));
+        if (c->children != NULL && c->children->len == 3) {
+            gint32 id = g_array_index(c->children, gint32, 2);
+
+            CHECK(id != ids.a1b2);
+            check_shows(t, id, "alex@example.com", TRUE, 1);
+        }
+    }
+    tray_clear(&gnome);
+    tray_clear(&kde);
 }
 
 static void test_bus(const char *config)
@@ -1009,7 +1459,7 @@ static void test_bus(const char *config)
     static const char *const signals[3][3] = {
         {"/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon"},
         {"/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewToolTip"},
-        {"/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated"},
+        {"/MenuBar", "com.canonical.dbusmenu", "ItemsPropertiesUpdated"},
     };
 
     bus = start_bus(config, &address, &missing);
@@ -1054,6 +1504,7 @@ static void test_bus(const char *config)
     check_status(&e, w.connection, w.service);
     check_menu(&e, &a, w.connection, w.service);
     check_activation(&e, w.connection, w.service);
+    check_trays(&a, accounts, w.connection, w.service);
 
     /* The tray goes, and comes back: the watcher says so. */
     w.host = FALSE;

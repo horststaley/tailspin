@@ -278,11 +278,10 @@ static gboolean layout_item_is(GVariant *item, const char *label, gboolean enabl
     else
         is = g_variant_lookup(props, "label", "&s", &s) && strcmp(s, label) == 0 &&
              (g_variant_lookup(props, "enabled", "b", &b) ? b : TRUE) == enabled &&
-             (toggle[0] == '\0'
-                  ? !g_variant_lookup(props, "toggle-type", "&s", &s)
-                  : g_variant_lookup(props, "toggle-type", "&s", &s) && strcmp(s, toggle) == 0 &&
-                        g_variant_lookup(props, "toggle-state", "i", &state) &&
-                        state == (on ? 1 : 0));
+             (g_variant_lookup(props, "toggle-type", "&s", &s) ? strcmp(s, toggle) == 0
+                                                                : toggle[0] == '\0') &&
+             (toggle[0] == '\0' || (g_variant_lookup(props, "toggle-state", "i", &state) &&
+                                    state == (on ? 1 : 0)));
     g_variant_unref(props);
     return is;
 }

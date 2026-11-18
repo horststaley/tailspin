@@ -86,12 +86,10 @@ static void on_activate(GApplication *app, gpointer data)
 /* Closes the windows for good, which quits once the last is gone: unlike
  * g_application_quit, this lets a logout under way finish, as the window
  * then only hides until the answer. */
-static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
+static void quit_windows(gpointer app)
 {
     GList *windows = g_list_copy(gtk_application_get_windows(GTK_APPLICATION(app)));
 
-    (void)action;
-    (void)parameter;
     for (GList *l = windows; l != NULL; l = l->next) /* closing takes a window off the list */
         g_object_ref(l->data);
     for (GList *l = windows; l != NULL; l = l->next) {
@@ -101,6 +99,15 @@ static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
             gtk_window_close(GTK_WINDOW(l->data));
     }
     g_list_free_full(windows, g_object_unref);
+}
+
+/* From an idle: Quit in the tray icon's menu runs inside the icon's D-Bus
+ * call, and the icon goes with the window. */
+static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
+{
+    (void)action;
+    (void)parameter;
+    g_idle_add_once(quit_windows, app);
 }
 
 int main(int argc, char **argv)
@@ -132,8 +139,9 @@ int main(int argc, char **argv)
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
-                                  "Start with the window hidden, if the desktop's tray shows "
-                                  "Tailspin's icon, which shows the window",
+                                  "Start with the window hidden, as the desktop's tray shows "
+                                  "Tailspin's icon, which shows the window; without a tray, it "
+                                  "shows after 10 seconds",
                                   NULL);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");

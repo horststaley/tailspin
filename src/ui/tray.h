@@ -39,6 +39,13 @@ void ts_tray_free(TsTray *tray);
 
 ts_tray_state ts_tray_get_state(TsTray *tray);
 
+/*
+ * The activation token the tray gave just now, for raising a window from a
+ * click in the icon's menu, as a Wayland desktop raises a window only with
+ * one; NULL if it gave none in the last few seconds. Each is for one window.
+ */
+char *ts_tray_take_token(TsTray *tray);
+
 /* Shows icon, and text as the tooltip's. */
 void ts_tray_set_status(TsTray *tray, ts_tray_icon icon, const char *text);
 
