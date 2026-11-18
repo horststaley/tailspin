@@ -209,6 +209,8 @@ class Daemon:
         self.fail_deletes = bool(options.get("fail_deletes", False))
         # How long deleting a waiting file takes, as on a slow disk.
         self.delete_delay = float(options.get("delete_delay", 0))
+        # How long fetching each 64 KiB of a waiting file takes, as on a slow disk.
+        self.get_delay = float(options.get("get_delay", 0))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -473,6 +475,7 @@ class Handler(BaseHTTPRequestHandler):
         # Deleting a waiting file takes this long, as on a slow disk; the request
         # is listed first, so that a test sees it begin.
         time.sleep(delay)
+        self.paced = None
         with d.lock:
             # tailscaled refuses requests a web page could have made.
             if (
@@ -483,6 +486,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(403, "invalid localapi request\n")
                 return
             self.localapi(method, url.path, url.query, body)
+        if self.paced is not None:
+            self.send_paced(*self.paced)
+
+    def send_paced(self, data, delay):
+        """Sends data 64 KiB at a time, delay seconds apart, till the client goes."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Connection", "close")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            for i in range(0, len(data), 65536):
+                self.wfile.write(data[i : i + 65536])
+                self.wfile.flush()
+                time.sleep(delay)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def localapi(self, method, path, query, body):
         d = self.daemon
@@ -600,6 +620,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if name not in d.waiting:
             self.send_text(500, "open %s: no such file or directory\n" % name)
+            return
+        if d.get_delay > 0:
+            self.paced = (d.waiting[name], d.get_delay)  # sent once the lock is let go
             return
         self.send_bytes(200, "application/octet-stream", d.waiting[name])
 

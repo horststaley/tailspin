@@ -410,6 +410,8 @@ static bool send_body(int fd, const ts_localapi_stream *s, ts_localapi_response 
         resp->error = TS_LOCALAPI_ERR_NOMEM;
         return false;
     }
+    if (s->body_len == 0 && s->progress != NULL)
+        s->progress(0, 0, s->progress_data); /* all of an empty body went with the head */
     while (ok && sent < s->body_len) {
         size_t want = s->body_len - sent < STREAM_CHUNK ? (size_t)(s->body_len - sent) : STREAM_CHUNK;
         ssize_t n;

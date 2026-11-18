@@ -297,6 +297,7 @@ typedef struct {
     GMutex lock;
     guint64 done, total;
     gboolean posted;   /* a report is on its way */
+    gboolean reported; /* the core reported how far it is: an empty body's head went, or bytes */
     gboolean finished; /* the transfer is over: no more reports */
     gint64 last;       /* when the last report was posted */
 } Progress;
@@ -341,6 +342,7 @@ static void on_progress(uint64_t done, uint64_t total, void *data)
     g_mutex_lock(&p->lock);
     p->done = done;
     p->total = total;
+    p->reported = TRUE;
     if (!p->posted && !p->finished && (now - p->last >= 100000 || done == p->total)) {
         p->posted = TRUE;
         p->last = now;
@@ -363,7 +365,7 @@ static gboolean progress_whole(Progress *p)
     gboolean whole;
 
     g_mutex_lock(&p->lock);
-    whole = p->total > 0 && p->done >= p->total;
+    whole = p->reported && p->done >= p->total;
     g_mutex_unlock(&p->lock);
     return whole;
 }
@@ -382,6 +384,7 @@ typedef struct {
     char *self_id;   /* a send's sender, this device */
     gboolean to_windows; /* whether a send's peer runs Windows */
     char *name;      /* a save's file, as tailscaled names it */
+    char *profile_id; /* a save's or a delete's: the account its file was listed on, or NULL */
     GFile *file;     /* what a send sends, or the folder a save saves into */
     Progress *progress;
 } Job;
@@ -393,9 +396,38 @@ static void job_free(gpointer data)
     g_free(job->stable_id);
     g_free(job->self_id);
     g_free(job->name);
-    g_object_unref(job->file);
-    progress_release(job->progress);
+    g_free(job->profile_id);
+    g_clear_object(&job->file);
+    if (job->progress != NULL)
+        progress_release(job->progress);
     g_free(job);
+}
+
+/*
+ * Whether tailscaled is on the account profile_id still: 1; 0 on another, as
+ * after a switch, whose waiting files tailscaled keeps apart, under the same
+ * names; -1 if it couldn't be read.
+ */
+static int on_account(const ts_localapi_addr *addr, const char *profile_id)
+{
+    ts_localapi_response resp;
+    ts_profile current = {0};
+    int on = -1;
+
+    if (get(addr, "/localapi/v0/profiles/current", &resp) &&
+        ts_profile_parse(resp.body, resp.body_len, &current)) {
+        on = strcmp(current.id, profile_id) == 0;
+        ts_profile_clear(&current);
+    }
+    ts_localapi_response_free(&resp);
+    return on;
+}
+
+/* Why a save or a delete didn't go on: on_account's answer, not 1. */
+static char *account_changed(int on)
+{
+    return g_strdup(on < 0 ? "Tailscale's account couldn't be read." :
+                             "Tailscale is on another account now.");
 }
 
 void ts_transfer_free(TsTransfer *transfer)
@@ -775,6 +807,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     TsTransfer *result = g_new0(TsTransfer, 1);
     int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     char *dir = g_file_get_path(job->file), *tmp = NULL, *path = NULL;
+    int on;
     /* The folder's name in messages, as text whatever its bytes. */
     char *shown = dir != NULL ? g_filename_display_name(dir) : NULL;
     ts_localapi_stream s = {
@@ -795,6 +828,11 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     if (job->name[0] == '\0' || strchr(job->name, '/') != NULL || strcmp(job->name, ".") == 0 ||
         strcmp(job->name, "..") == 0) {
         result->local_error = g_strdup_printf("tailscaled named a file \"%s\".", job->name);
+        goto done;
+    }
+    /* Fetched only from, and deleted only on, the account it was listed on. */
+    if (job->profile_id != NULL && (on = on_account(&job->addr, job->profile_id)) != 1) {
+        result->local_error = account_changed(on);
         goto done;
     }
     path = ts_taildrop_file_path(job->name);
@@ -832,6 +870,9 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     if (result->path != NULL && !sync_folder(dir))
         result->local_error =
             g_strdup_printf("The folder %s couldn't be written: %s.", shown, g_strerror(errno));
+    if (result->path != NULL && result->local_error == NULL && job->profile_id != NULL &&
+        (on = on_account(&job->addr, job->profile_id)) != 1)
+        result->local_error = account_changed(on); /* its copy is kept */
     if (result->path != NULL && result->local_error == NULL) {
         /* Saved: tailscaled keeps its copy till it's deleted. */
         ts_localapi_response_free(&result->response);
@@ -850,16 +891,55 @@ done:
     return_transfer(task, result, result->path == NULL && g_cancellable_is_cancelled(cancellable));
 }
 
-void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, GFile *dir,
-                               gpointer source, GCancellable *cancellable,
-                               TsClientProgress progress, gpointer progress_data,
-                               GAsyncReadyCallback callback, gpointer user_data)
+void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name,
+                               const char *profile_id, GFile *dir, gpointer source,
+                               GCancellable *cancellable, TsClientProgress progress,
+                               gpointer progress_data, GAsyncReadyCallback callback,
+                               gpointer user_data)
 {
     Job *job = g_new0(Job, 1);
 
     job->name = g_strdup(name);
+    job->profile_id = g_strdup(profile_id);
     start_job(job, addr, dir, source, cancellable, progress, progress_data, callback, user_data,
               save_thread);
+}
+
+static void delete_thread(GTask *task, gpointer source, gpointer task_data,
+                          GCancellable *cancellable)
+{
+    Job *job = task_data;
+    TsTransfer *result = g_new0(TsTransfer, 1);
+    char *path = ts_taildrop_file_path(job->name);
+    int on;
+
+    (void)source;
+    (void)cancellable;
+    if (path == NULL)
+        result->response.error = TS_LOCALAPI_ERR_NOMEM;
+    else if (job->profile_id != NULL && (on = on_account(&job->addr, job->profile_id)) != 1)
+        result->local_error = account_changed(on);
+    else
+        ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
+                            TS_LOCALAPI_MAX_RESPONSE, &result->response);
+    free(path);
+    g_task_return_pointer(task, result, transfer_free);
+}
+
+void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
+                                 const char *profile_id, gpointer source,
+                                 GCancellable *cancellable, GAsyncReadyCallback callback,
+                                 gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    Job *job = g_new0(Job, 1);
+
+    job->addr = *addr;
+    job->name = g_strdup(name);
+    job->profile_id = g_strdup(profile_id);
+    g_task_set_task_data(task, job, job_free);
+    g_task_run_in_thread(task, delete_thread);
+    g_object_unref(task);
 }
 
 TsTransfer *ts_client_transfer_finish(GAsyncResult *result)

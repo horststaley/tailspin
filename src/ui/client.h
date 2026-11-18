@@ -95,16 +95,28 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
 /*
  * Saves the file tailscaled received as name into the folder dir: as name,
  * or "STEM (2).EXT" and on when that's taken, never over another file; one
- * there that holds just the same is taken as this one, path then naming it. Once
+ * there that holds just the same is taken as this one, path then naming it.
+ * With profile_id, the account it was listed on, it's fetched only from, and
+ * deleted only on, that account, as tailscaled keeps each account's files
+ * apart, under the same names: local_error says so if tailscaled switched. Once
  * the file and its name are on the disk, tailscaled deletes its copy. With
  * path set, tailscaled keeps its copy if the folder couldn't be written to the
  * disk (local_error says why) or it couldn't delete it (response says why).
  * Finish with ts_client_transfer_finish.
  */
-void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, GFile *dir,
-                               gpointer source, GCancellable *cancellable,
-                               TsClientProgress progress, gpointer progress_data,
-                               GAsyncReadyCallback callback, gpointer user_data);
+void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name,
+                               const char *profile_id, GFile *dir, gpointer source,
+                               GCancellable *cancellable, TsClientProgress progress,
+                               gpointer progress_data, GAsyncReadyCallback callback,
+                               gpointer user_data);
+
+/* Deletes the file tailscaled received as name, unasked to save it; with
+ * profile_id, only on that account, as a save deletes. Finish with
+ * ts_client_transfer_finish, NULL if it was cancelled. */
+void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
+                                 const char *profile_id, gpointer source,
+                                 GCancellable *cancellable, GAsyncReadyCallback callback,
+                                 gpointer user_data);
 
 /* NULL if the transfer was cancelled before it went: a send the device took,
  * or a save placed in its folder, is told as it went, though a cancel came

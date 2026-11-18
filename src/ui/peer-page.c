@@ -735,10 +735,10 @@ static char *progress_text(const TsFileTransfer *t)
 
     if (!t->started)
         return g_strdup("Waiting its turn");
+    if (t->peer_id != NULL && t->reported && t->done >= t->total)
+        return g_strdup("Sent, waiting for the device to take it");
     if (t->total == 0)
         return g_strdup("Starting");
-    if (t->peer_id != NULL && t->done >= t->total)
-        return g_strdup("Sent, waiting for the device to take it");
     if (t->done >= t->total)
         return g_strdup("Received, writing it to the disk");
     done = g_format_size(t->done);
@@ -792,7 +792,7 @@ static void update_sends(TsPeerPage *page, TsFiles *files)
         adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
         set_progress(r->progress, t);
         g_free(text);
-        if (t->started && t->total > 0 && t->done >= t->total && !r->waiting) {
+        if (t->started && t->reported && t->done >= t->total && !r->waiting) {
             /* All of it went: the button stops the wait, as the device may still take it. */
             char *label = g_strdup_printf("Stop waiting for the device to take %s", t->name);
             gtk_widget_set_tooltip_text(r->cancel, "Stop Waiting");

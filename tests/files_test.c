@@ -260,6 +260,23 @@ static gboolean wait_whole(guint i)
     }
 }
 
+/* Waits, a few seconds at most, till the transfer at i has reported some of it. */
+static gboolean wait_reported(guint i)
+{
+    gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+
+    for (;;) {
+        const TsFileTransfer *t = transfer(i);
+        if (t != NULL && t->reported && t->done > 0)
+            return TRUE;
+        if (g_get_monotonic_time() > end)
+            return FALSE;
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(5000);
+    }
+}
+
 /* ---- Tests ---- */
 
 /* A device gets one file at a time, and two run at once, the rest waiting their turn. */
@@ -362,6 +379,7 @@ static void test_sends(const char *dir)
 static void test_auto_save(TsSettings *settings, const char *dir)
 {
     char *inbox = g_build_filename(dir, "inbox", NULL), *text;
+    guint waited;
 
     CHECK(ts_settings_set_receive_folder(settings, inbox, NULL));
     g_ptr_array_set_size(toasts, 0);
@@ -490,6 +508,51 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     text = contents(inbox, "c3.txt");
     CHECK(text == NULL);
     g_free(text);
+
+    /* A save as it came cancelled while it runs isn't saved as it came again
+     * while its file waits, and leaves nothing. */
+    scenario("{\"get_delay\":0.05,\"waiting\":[{\"name\":\"slow.bin\",\"size\":3000000}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 1 && transfer(0) != NULL && transfer(0)->started);
+    CHECK(wait_reported(0));
+    if (transfer(0) != NULL)
+        ts_files_cancel(the_files, transfer(0)->id);
+    run_transfers();
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    CHECK(waiting("slow.bin") && ts_files_get_save_failure(the_files, "slow.bin") == NULL);
+    text = contents(inbox, "slow.bin");
+    CHECK(text == NULL);
+    g_free(text);
+
+    /* tailscaled switching to another account while files are saved as they
+     * came, their copies, which are now the other account's files of those
+     * names, aren't deleted; and the save waiting its turn, the first
+     * account's, is dropped, to come again for the second's file of its name,
+     * if it has one, as it has here, the fake listing the same files for both. */
+    scenario("{\"get_delay\":0.02,\"waiting\":[{\"name\":\"acct.bin\",\"size\":1000000},"
+             "{\"name\":\"acct2.bin\",\"size\":1000000},{\"name\":\"acct3.bin\",\"size\":1000000}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL && !transfer(2)->started);
+    waited = transfer(2) != NULL ? transfer(2)->id : 0;
+    CHECK(wait_reported(0));
+    CHECK(fake_control(the_fake, "POST", "/localapi/v0/profiles/c3d4", NULL) == 204);
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL &&
+          transfer(2)->id != waited && strcmp(transfer(2)->name, "acct3.bin") == 0);
+    run_transfers();
+    CHECK(waiting("acct.bin") && waiting("acct2.bin") && !waiting("acct3.bin"));
+    text = contents(inbox, "acct3.bin");
+    CHECK(text != NULL);
+    g_free(text);
+    CHECK(g_strcmp0(ts_files_get_save_failure(the_files, "acct.bin"),
+                    "Saved as “acct.bin”, but Tailscale kept its copy: Tailscale is on another "
+                    "account now.") == 0);
+    text = contents(inbox, "acct.bin");
+    CHECK(text != NULL);
+    g_free(text);
+    scenario("{}");
+    reread();
 
     /* A name that starts with a dot, as a home folder's settings files' do, isn't
      * saved as it came, nor once the folder is chosen again; its row says why. */

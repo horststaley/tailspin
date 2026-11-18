@@ -318,6 +318,7 @@ typedef struct {
     GCancellable *cancel_on_report; /* cancelled at the first report */
     gboolean cancel_at_end;         /* only at the report that all of it went */
     const char *unlink_on_report;   /* a file removed at the first report */
+    const fake_daemon *switch_fake; /* switched to another account at the first report */
 } TransferWaiter;
 
 static void on_transfer_progress(guint64 done, guint64 total, gpointer data)
@@ -329,8 +330,12 @@ static void on_transfer_progress(guint64 done, guint64 total, gpointer data)
     w->reports++;
     w->last_done = done;
     w->total = total;
-    if (w->cancel_on_report != NULL && (!w->cancel_at_end || (total > 0 && done == total)))
+    if (w->cancel_on_report != NULL && (!w->cancel_at_end || done >= total))
         g_cancellable_cancel(w->cancel_on_report);
+    if (w->switch_fake != NULL) {
+        CHECK(fake_control(w->switch_fake, "POST", "/localapi/v0/profiles/c3d4", NULL) == 204);
+        w->switch_fake = NULL;
+    }
     if (w->unlink_on_report != NULL) {
         CHECK(g_unlink(w->unlink_on_report) == 0);
         w->unlink_on_report = NULL;
@@ -414,15 +419,32 @@ static gboolean cancel_once_deleting(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-static TsTransfer *save_file(const fake_daemon *fake, const char *name, const char *dir,
-                             TransferWaiter *w, GCancellable *cancellable)
+/* Saves from the account profile, or any when NULL. */
+static TsTransfer *save_file_from(const fake_daemon *fake, const char *name, const char *profile,
+                                  const char *dir, TransferWaiter *w, GCancellable *cancellable)
 {
     GFile *folder = g_file_new_for_path(dir);
 
     w->loop = g_main_loop_new(NULL, FALSE);
-    ts_client_save_file_async(&fake->addr, name, folder, NULL, cancellable, on_transfer_progress,
-                              w, on_transferred, w);
+    ts_client_save_file_async(&fake->addr, name, profile, folder, NULL, cancellable,
+                              on_transfer_progress, w, on_transferred, w);
     g_object_unref(folder);
+    wait_transfer(w);
+    return w->transfer;
+}
+
+static TsTransfer *save_file(const fake_daemon *fake, const char *name, const char *dir,
+                             TransferWaiter *w, GCancellable *cancellable)
+{
+    return save_file_from(fake, name, NULL, dir, w, cancellable);
+}
+
+/* Deletes on the account profile, or any when NULL. */
+static TsTransfer *delete_file(const fake_daemon *fake, const char *name, const char *profile,
+                               TransferWaiter *w)
+{
+    w->loop = g_main_loop_new(NULL, FALSE);
+    ts_client_delete_file_async(&fake->addr, name, profile, NULL, NULL, on_transferred, w);
     wait_transfer(w);
     return w->transfer;
 }
@@ -540,6 +562,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     char *missing = g_build_filename(dir, "missing.txt", NULL);
     char *device = g_build_filename(dir, "aux.c", NULL);
     char *pipe_path = g_build_filename(dir, "pipe", NULL);
+    char *empty = g_build_filename(dir, "empty.txt", NULL);
     char *data = g_malloc0(2u << 20);
     GCancellable *cancellable;
     TransferWaiter w;
@@ -690,6 +713,21 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
         g_usleep(10000);
     CHECK(last_sent_count(fake) == 1); /* the device took it all the same */
 
+    /* So with an empty file, all of which goes with its head. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"answer_delay\":1.0}") == 200);
+    write_text(empty, "");
+    cancellable = g_cancellable_new();
+    memset(&w, 0, sizeof w);
+    w.cancel_on_report = cancellable;
+    w.cancel_at_end = TRUE;
+    t = send_file(fake, "nLaptop2CNTRL", empty, &w, cancellable);
+    CHECK(t != NULL && t->unanswered && w.reports >= 1 && w.total == 0);
+    ts_transfer_free(t);
+    g_object_unref(cancellable);
+    for (int i = 0; i < 300 && last_sent_count(fake) == 0; i++)
+        g_usleep(10000);
+    CHECK(last_sent_count(fake) == 1);
+
     /* A file in the folder gone once it was listed fails it as the archive comes to
      * it, and is named: the archive's first file, of 8 MiB, sent slowly, the
      * other removed at the first report. */
@@ -727,6 +765,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     g_free(missing);
     g_free(device);
     g_free(pipe_path);
+    g_free(empty);
 }
 
 static char *contents(const char *path)
@@ -866,6 +905,42 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     ts_transfer_free(t);
     g_object_unref(cancellable);
     g_free(late);
+
+    /* Fetched only from, and deleted only on, the account its file was listed on,
+     * as tailscaled keeps each account's files apart, under the same names
+     * (the fake's are the same on both): listed on another, it isn't fetched;
+     * tailscaled switching while it's saved, its copy is kept; and a delete on
+     * another account isn't made. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"get_delay\":0.02,\"waiting\":[{\"name\":\"acct.bin\",\"size\":1000000}]}") ==
+          200);
+    memset(&w, 0, sizeof w);
+    t = save_file_from(fake, "acct.bin", "c3d4", out, &w, NULL);
+    CHECK(t != NULL && t->path == NULL &&
+          g_strcmp0(t->local_error, "Tailscale is on another account now.") == 0);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    w.switch_fake = fake;
+    t = save_file_from(fake, "acct.bin", "a1b2", out, &w, NULL);
+    CHECK(t != NULL && t->path != NULL && g_str_has_suffix(t->path, "/out/acct.bin") &&
+          g_strcmp0(t->local_error, "Tailscale is on another account now.") == 0);
+    if (t != NULL && t->path != NULL)
+        CHECK(g_unlink(t->path) == 0);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = delete_file(fake, "acct.bin", "a1b2", &w);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale is on another account now.") == 0);
+    ts_transfer_free(t);
+    CHECK(fake_control_body(fake, "GET", "/fake/waiting", NULL, &body) == 200);
+    CHECK(body != NULL && strstr(body, "acct.bin") != NULL);
+    free(body);
+    memset(&w, 0, sizeof w);
+    t = delete_file(fake, "acct.bin", "c3d4", &w);
+    CHECK(t != NULL && t->local_error == NULL && ts_localapi_succeeded(&t->response));
+    ts_transfer_free(t);
+    CHECK(fake_control_body(fake, "GET", "/fake/waiting", NULL, &body) == 200);
+    CHECK(body != NULL && strstr(body, "acct.bin") == NULL);
+    free(body);
 
     /* Failures leave nothing behind. */
     memset(&w, 0, sizeof w);

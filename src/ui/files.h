@@ -20,6 +20,7 @@ typedef struct {
     char *peer_id; /* a send's; NULL for a save */
     char *name;    /* the file's, for people */
     gboolean started;
+    gboolean reported; /* how far it is came: done of total bytes, total 0 when unknown */
     guint64 done, total;
 } TsFileTransfer;
 

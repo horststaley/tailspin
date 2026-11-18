@@ -17,6 +17,7 @@ typedef struct {
     char *self_id;        /* a send's sender, this device, as it was when asked for */
     gboolean to_windows;  /* whether a send's peer runs Windows */
     gboolean automatic; /* a save into the folder chosen beforehand */
+    char *profile_id;   /* a save's: the account its file was listed on, or NULL */
     GCancellable *cancellable;
     GApplication *app; /* held while it runs: quitting waits for it to clean up */
 } Transfer;
@@ -95,6 +96,7 @@ static void transfer_free(Transfer *t)
     g_clear_object(&t->file);
     g_free(t->peer_name);
     g_free(t->self_id);
+    g_free(t->profile_id);
     g_object_unref(t->cancellable);
     g_free(t);
 }
@@ -188,6 +190,7 @@ static void on_progress(guint64 done, guint64 total, gpointer data)
 {
     Transfer *t = data;
 
+    t->info.reported = TRUE;
     t->info.done = done;
     t->info.total = total;
     if (t->files != NULL)
@@ -371,8 +374,8 @@ static void start(TsFiles *files, Transfer *t)
                                   t->file, files->window, t->cancellable, on_progress, t, on_sent,
                                   t);
     } else {
-        ts_client_save_file_async(&files->addr, t->info.name, t->file, files->window,
-                                  t->cancellable, on_progress, t, on_saved, t);
+        ts_client_save_file_async(&files->addr, t->info.name, t->profile_id, t->file,
+                                  files->window, t->cancellable, on_progress, t, on_saved, t);
     }
 }
 
@@ -420,6 +423,14 @@ static void start_next(TsFiles *files)
     }
 }
 
+/* The account the window's snapshot is of, or NULL when it doesn't say. */
+static char *current_profile(TsFiles *files)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
+
+    return snapshot != NULL && snapshot->have_profiles ? g_strdup(snapshot->profile.id) : NULL;
+}
+
 static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *file)
 {
     Transfer *t = g_new0(Transfer, 1);
@@ -439,6 +450,9 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
         t->peer_name = g_strdup(peer_name(files, peer_id));
         t->self_id = g_strdup(status != NULL && status->have_self ? status->self.id : "");
         t->to_windows = peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0;
+    } else {
+        /* tailscaled keeps each account's files apart, under the same names. */
+        t->profile_id = current_profile(files);
     }
     g_ptr_array_add(files->transfers, t);
     return t;
@@ -506,6 +520,7 @@ typedef struct {
     TsWindow *window; /* a reference, as the window may go meanwhile */
     char *peer_id;
     char *name;
+    char *profile_id; /* a delete's: the account its file was listed on, or NULL */
     gboolean auto_save;
 } Ask;
 
@@ -524,6 +539,7 @@ static void ask_free(Ask *ask)
     g_object_unref(ask->window);
     g_free(ask->peer_id);
     g_free(ask->name);
+    g_free(ask->profile_id);
     g_free(ask);
 }
 
@@ -650,16 +666,20 @@ void ts_files_save(TsFiles *files, const char *name)
 static void on_deleted(GObject *source, GAsyncResult *result, gpointer data)
 {
     char *name = data;
-    ts_localapi_response *resp = ts_client_send_finish(result);
+    TsTransfer *done = ts_client_transfer_finish(result);
     TsWindow *window = TS_WINDOW(source);
 
-    if (resp != NULL) { /* else cancelled: the window is closing */
-        if (!ts_localapi_succeeded(resp)) {
-            char *what = g_strdup_printf("Couldn't delete “%s”", name);
-            ts_window_report_failure(window, resp, what);
-            g_free(what);
+    if (done != NULL) { /* else cancelled: the window is closing */
+        char *what = g_strdup_printf("Couldn't delete “%s”", name);
+        if (done->local_error != NULL) {
+            char *text = g_strdup_printf("%s: %s", what, done->local_error);
+            ts_window_toast(window, text);
+            g_free(text);
+        } else if (!ts_localapi_succeeded(&done->response)) {
+            ts_window_report_failure(window, &done->response, what);
         }
-        ts_client_response_free(resp);
+        g_free(what);
+        ts_transfer_free(done);
         ts_window_changed(window);
     }
     g_free(name);
@@ -671,20 +691,16 @@ static void on_delete_response(AdwAlertDialog *dialog, const char *response, gpo
     TsFiles *files = ts_window_get_files(ask->window);
 
     (void)dialog;
-    if (files != NULL && strcmp(response, "delete") == 0) {
-        char *path = ts_taildrop_file_path(ask->name);
-        if (path != NULL)
-            ts_client_send_async(&files->addr, "DELETE", path, NULL, TS_LOCALAPI_TIMEOUT_MS,
-                                 files->window, files->cancellable, on_deleted,
-                                 g_strdup(ask->name));
-        free(path);
-    }
+    if (files != NULL && strcmp(response, "delete") == 0)
+        ts_client_delete_file_async(&files->addr, ask->name, ask->profile_id, files->window,
+                                    files->cancellable, on_deleted, g_strdup(ask->name));
 }
 
 void ts_files_delete(TsFiles *files, const char *name)
 {
     char *heading = g_strdup_printf("Delete “%s”?", name);
     AdwDialog *dialog = adw_alert_dialog_new(heading, "It's deleted without being saved.");
+    Ask *ask;
 
     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "delete",
                                    "_Delete", NULL);
@@ -692,8 +708,10 @@ void ts_files_delete(TsFiles *files, const char *name)
                                              ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
     adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
-    g_signal_connect_data(dialog, "response", G_CALLBACK(on_delete_response),
-                          ask_new(files, NULL, name), ask_closure_free, 0);
+    ask = ask_new(files, NULL, name);
+    ask->profile_id = current_profile(files); /* deleted only on that account */
+    g_signal_connect_data(dialog, "response", G_CALLBACK(on_delete_response), ask,
+                          ask_closure_free, 0);
     adw_dialog_present(dialog, GTK_WIDGET(files->window));
     g_free(heading);
 }
@@ -949,6 +967,27 @@ static gboolean lists(const TsSnapshot *snapshot, const char *name)
 void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
 {
     const char *folder = ts_settings_get_receive_folder(files->settings);
+
+    /* Saves as they came on an account tailscaled switched from wouldn't find
+     * their files on this one: dropped, they come again with their account. */
+    if (snapshot != NULL && snapshot->have_profiles) {
+        Transfer *last = NULL;
+
+        for (guint i = files->transfers->len; i-- > 0;) {
+            Transfer *t = files->transfers->pdata[i];
+            if (t->automatic && !t->info.started && t->profile_id != NULL &&
+                strcmp(t->profile_id, snapshot->profile.id) != 0) {
+                g_ptr_array_remove_index(files->transfers, i);
+                if (last != NULL)
+                    transfer_free(last);
+                last = t;
+            }
+        }
+        if (last != NULL) {
+            tell_done(files, last);
+            transfer_free(last);
+        }
+    }
 
     /* A name not to be saved again as it came, as its save failed or was
      * cancelled, is once its file is gone, saved or deleted, and another comes
