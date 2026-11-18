@@ -72,7 +72,8 @@ below is about the menu alone. There's no result yet. The run gets `dbusmenu.c`,
 and the Makefile from the pull request that adds this section, where they're the same as on
 `main` at 256a690; [#5](https://github.com/horststaley/tailspin/pull/5) added the menu.
 
-The menu is built on GLib and GDBus, which the repo doesn't hold, so the run assumes:
+The menu is built on GLib and GDBus, which the repo doesn't hold, and is used by the rest of
+Tailspin, which the run doesn't get, so the run assumes:
 
 - GLib's and GDBus's functions behave as their documentation says, and allocating memory never
   fails: GLib ends the program instead. Where the menu relies on more than the documentation
@@ -91,13 +92,12 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
   other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
   and event names, event data and timestamps, and arrays of any length.
 - Everything happens on one thread: D-Bus calls, the change signals of the menu and its actions,
-  the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`. Once
-  `ts_dbus_menu_free` has run, nothing reaches the menu.
+  the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`.
 - Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new` with a menu
   model and, for the application's and the window's actions, an action group or `NULL`;
   `ts_dbus_menu_export` at most once, with a connection and an object path GDBus accepts, and an
   error that is `NULL` or points to `NULL`; `ts_dbus_menu_get_layout` with a revision that is
-  `NULL` or writable; and `ts_dbus_menu_free` once.
+  `NULL` or writable; and `ts_dbus_menu_free` once, and none of them after it.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
@@ -109,11 +109,14 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
   those items still have; a later run, on the fixed code, drops this assumption, and with it
   property 3's last sentence, as an ID can then be given again.
 
-For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`:
+For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`,
+and after it:
 
 1. **No undefined behaviour.** No out-of-bounds access, use after free, double free, signed
    overflow, null dereference or read of an uninitialised value, and GLib's functions get only
-   arguments their documentation allows, such as format strings that match the values.
+   arguments their documentation allows, such as format strings that match the values. Once
+   `ts_dbus_menu_free` has returned, no signal handler, idle callback or D-Bus call reaches the
+   freed menu.
 2. **Only an existing item's action runs.** The menu activates an action only for a click: an
    `Event` or `EventGroup` with the event `clicked`, or `ts_dbus_menu_click`. It's the action of
    the item that has the clicked ID in the menu as it is when the click is handled, after any
