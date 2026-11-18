@@ -84,7 +84,7 @@ $(BUILD)/test/integration: $(BUILD)/test/tests/integration.o $(BUILD)/test/tests
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^
 
 $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o

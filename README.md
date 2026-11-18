@@ -31,13 +31,16 @@ Tailspin is not made by or affiliated with Tailscale.
   an exit node; its menu shows the window, connects or disconnects, turns the exit node on or
   off, shows this device and copies its address, switches accounts and quits. While a tray
   shows the icon, closing the window leaves Tailspin running there.
+- Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
+  naming them on Tailspin's command line. Files sent to this device wait on its page to be
+  saved or deleted, or are saved as they come into a folder you choose.
 
 ## Requirements
 
 - A C compiler, `make` and `pkg-config`.
 - GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
-- Python 3 and `dbus-daemon`, for the tests only.
+- Python 3, `dbus-daemon` and `tar`, for the tests only.
 
 ## Build
 
@@ -58,7 +61,8 @@ accounts' menu labels and the commands the dialogs give, and tests that drive th
 `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
 AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon of
 its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
-skips that part if `dbus-daemon` isn't installed.
+skips that part if `dbus-daemon` isn't installed. The core's test makes a folder's archive, as
+Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -74,9 +78,10 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: the tray icon, connected, exit nodes, a peer, a search, the main menu, the Add
-an Account dialog, the tray icon's menu as GTK draws it, the switch to another account, logged
-out and needs login. It also checks the tray's menu, as it goes to the tray, in each state. It
+`tailscaled`: the tray icon, connected, with two files received, exit nodes, a peer, a
+search, the main menu, the Add an Account dialog, the question of which device to send a file
+named on the command line to, the tray icon's menu as GTK draws it, the switch to another
+account, logged out and needs login. It also checks the tray's menu, as it goes to the tray, in each state. It
 needs an X display, but no tray. It
 runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs
@@ -95,8 +100,8 @@ GitHub Actions runs all three on pull requests and pushes to `main`, with a thro
 ```
 
 Any user can see the status. Connecting, disconnecting, logging in and out, switching
-accounts and changing settings need root or Tailscale's operator, and only they see the
-accounts. To make your user the operator, run this once, and again after logging out, since
+accounts, changing settings, and sending and receiving files need root or Tailscale's
+operator, and only they see the accounts and the files received. To make your user the operator, run this once, and again after logging out, since
 `tailscaled` then resets its settings, the operator among them:
 
 ```sh
@@ -127,6 +132,15 @@ Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on thi
 while connected, and copies this device's address once the window has the focus, as a Wayland
 desktop lets only the window with the focus set the clipboard; if it doesn't get the focus
 within a few seconds, the page's copy buttons are there instead.
+
+Taildrop sends files to your own devices, and to others' when your tailnet's access controls
+let you; a device's page says when it can't take files, and why. A file goes under a name
+Taildrop takes: characters it refuses, such as `:` and `*`, become `_`. A folder goes as one
+archive, `FOLDER.tar`, of its files, folders and links. `./tailspin FILE...` asks which device
+to send the files to, and so does a Tailspin started again with files. Files sent to this
+device wait on its page till you save or delete them; saving never replaces a file, as one
+with the same name gets a number. Save Them as They Come saves them into a folder you choose
+as they arrive; Tailspin keeps that folder in `~/.config/tailspin/settings.ini`.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

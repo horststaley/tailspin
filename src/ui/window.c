@@ -7,6 +7,7 @@
 #include "core/status.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
+#include "ui/files.h"
 #include "ui/peer-page.h"
 #include "ui/search.h"
 #include "ui/tray-status.h"
@@ -64,6 +65,7 @@ struct _TsWindow {
     GMenu *tray_accounts; /* its section with the accounts as a submenu, while the main menu has them */
     char *device_label;   /* the This Device item's label */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without a session bus */
+    TsFiles *files;       /* Taildrop: NULL once the window left the application */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
     gboolean close_on_logout; /* closed while a logout waits, and not into the tray */
     guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
@@ -97,7 +99,6 @@ G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 
 static guint updated_signal;
 
-static void ts_window_refresh(TsWindow *self);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -219,6 +220,22 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
     text = g_strdup_printf("%s: %s", what, reason);
     ts_window_toast(self, text);
     g_free(text);
+}
+
+void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+{
+    report_failure(self, resp, what);
+}
+
+TsFiles *ts_window_get_files(TsWindow *self)
+{
+    return self->files;
+}
+
+void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n)
+{
+    if (self->files != NULL)
+        ts_files_send_opened(self->files, files, n);
 }
 
 /*
@@ -711,6 +728,17 @@ static void update_content(TsWindow *self)
     self->updating = TRUE;
     ts_peer_page_update(self->page, status, &self->snapshot->prefs, peer, is_self,
                         g_get_real_time() / G_USEC_PER_SEC);
+    if (self->files != NULL)
+        ts_peer_page_update_files(self->page, self->files, self->snapshot);
+    self->updating = FALSE;
+}
+
+void ts_window_files_changed(TsWindow *self)
+{
+    if (self->snapshot == NULL || self->files == NULL)
+        return;
+    self->updating = TRUE;
+    ts_peer_page_update_files(self->page, self->files, self->snapshot);
     self->updating = FALSE;
 }
 
@@ -950,6 +978,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
         update_actions(self);
         update_accounts(self);
         update_tray(self, snapshot);
+        if (self->files != NULL)
+            ts_files_update(self->files, snapshot);
         ts_snapshot_free(snapshot);
         return;
     }
@@ -997,6 +1027,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
                      "Waiting for tailscaled to start.", TRUE, FALSE);
         break;
     }
+    if (self->files != NULL)
+        ts_files_update(self->files, snapshot);
     /* A switch loads the other account's settings, its operator among them. If
      * they don't name the user, tailscaled now hides the accounts, and the
      * menu with them, so say why, and how to switch from Tailspin again. */
@@ -1031,7 +1063,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     }
 }
 
-static void ts_window_refresh(TsWindow *self)
+void ts_window_refresh(TsWindow *self)
 {
     if (self->fetching) {
         self->fetch_again = TRUE;
@@ -1470,6 +1502,7 @@ static gboolean on_start_timeout(gpointer data)
  * its icon. */
 static void stop_work(TsWindow *self)
 {
+    g_clear_pointer(&self->files, ts_files_free);
     g_cancellable_cancel(self->cancellable);
     g_clear_handle_id(&self->poll_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
@@ -1856,11 +1889,12 @@ static void ts_window_init(TsWindow *self)
     update_tray(self, NULL);
 }
 
-TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr)
+TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings)
 {
     TsWindow *self = g_object_new(TS_TYPE_WINDOW, "application", app, NULL);
 
     self->addr = *addr;
+    self->files = ts_files_new(self, addr, settings);
     g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
     schedule_poll(self, POLL_SECONDS);

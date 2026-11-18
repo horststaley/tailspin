@@ -12,6 +12,7 @@
 #include "core/tar.h"
 #include "fake.h"
 #include "ui/client.h"
+#include "ui/settings.h"
 
 typedef struct {
     GMainLoop *loop;
@@ -647,6 +648,68 @@ static void test_taildrop(const fake_daemon *fake)
     g_free(dir);
 }
 
+/* Tailspin's own settings: the folder received files are saved into as they come. */
+static void test_settings(void)
+{
+    char *dir = g_dir_make_tmp("tailspin-settings-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    char *blocked = dir != NULL ? g_build_filename(dir, "file", "settings.ini", NULL) : NULL;
+    char *file = dir != NULL ? g_build_filename(dir, "file", NULL) : NULL;
+    char *text = NULL;
+    GError *error = NULL;
+    TsSettings *s;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_receive_folder(s) == NULL);
+    CHECK(ts_settings_set_receive_folder(s, "/home/alex/Downloads", NULL));
+    CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/Downloads");
+    ts_settings_free(s);
+    s = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/Downloads");
+    CHECK(g_file_get_contents(path, &text, NULL, NULL));
+    CHECK(text != NULL && strstr(text, "[Taildrop]") != NULL &&
+          strstr(text, "ReceiveFolder=/home/alex/Downloads") != NULL);
+    g_free(text);
+    CHECK(ts_settings_set_receive_folder(s, NULL, NULL));
+    CHECK(ts_settings_get_receive_folder(s) == NULL);
+    ts_settings_free(s);
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_receive_folder(s) == NULL);
+    ts_settings_free(s);
+
+    /* A relative folder isn't taken; a comment the user wrote stays. */
+    CHECK(g_file_set_contents(path, "# mine\n[Taildrop]\nReceiveFolder=Downloads\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_receive_folder(s) == NULL);
+    CHECK(ts_settings_set_receive_folder(s, "/tmp/x", NULL));
+    ts_settings_free(s);
+    CHECK(g_file_get_contents(path, &text, NULL, NULL));
+    CHECK(text != NULL && strstr(text, "# mine") != NULL);
+    g_free(text);
+
+    /* In memory alone, as --screenshot keeps them; and where they can't be written. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_receive_folder(s, "/srv/files", NULL));
+    CHECK_STR(ts_settings_get_receive_folder(s), "/srv/files");
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(file, "not a folder", -1, NULL));
+    s = ts_settings_new(blocked);
+    CHECK(!ts_settings_set_receive_folder(s, "/srv/files", &error) && error != NULL);
+    g_clear_error(&error);
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_unlink(file) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+    g_free(blocked);
+    g_free(file);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -665,6 +728,7 @@ int main(int argc, char **argv)
     test_send(&fake);
     test_stop_exit_node(&fake);
     test_taildrop(&fake);
+    test_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);

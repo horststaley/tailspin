@@ -1,0 +1,65 @@
+/*
+ * Taildrop in a window: sending files and folders to devices, saving the
+ * files sent to this one, and how far each transfer is.
+ */
+#ifndef TAILSPIN_FILES_H
+#define TAILSPIN_FILES_H
+
+#include <gtk/gtk.h>
+
+#include "core/localapi.h"
+#include "ui/client.h"
+#include "ui/settings.h"
+#include "ui/window.h"
+
+typedef struct _TsFiles TsFiles;
+
+/* A send or a save, under way or waiting its turn. */
+typedef struct {
+    guint id;
+    char *peer_id; /* a send's; NULL for a save */
+    char *name;    /* the file's, for people */
+    gboolean started;
+    guint64 done, total;
+} TsFileTransfer;
+
+/* For window, which owns it; settings outlive it. */
+TsFiles *ts_files_new(TsWindow *window, const ts_localapi_addr *addr, TsSettings *settings);
+
+/* Stops the transfers; their callbacks then only clean up. */
+void ts_files_free(TsFiles *files);
+
+/* Asks for files, or folders, then sends them to the peer. */
+void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders);
+
+/* Sends each file, or folder, to the peer: a few at a time, the rest waiting their turn. */
+void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n);
+
+/* Files named on the command line: asks which device to send them to, once it knows. */
+void ts_files_send_opened(TsFiles *files, GFile *const *list, guint n);
+
+/* Asks for a folder, then saves the waiting file there; with name NULL, every waiting file. */
+void ts_files_save(TsFiles *files, const char *name);
+
+/* Asks, then deletes the waiting file without saving it. */
+void ts_files_delete(TsFiles *files, const char *name);
+
+/* The folder received files are saved into as they come, or NULL. */
+const char *ts_files_get_receive_folder(TsFiles *files);
+
+/* Asks for that folder and turns saving as they come on; or turns it off. */
+void ts_files_set_auto_save(TsFiles *files, gboolean on);
+
+/* Follows what the window read: saves new files into the folder chosen, and
+ * asks where to send files opened before it knew the devices. */
+void ts_files_update(TsFiles *files, const TsSnapshot *snapshot);
+
+/* The transfers, in the order they began: TsFileTransfer *s, owned by files. */
+const GPtrArray *ts_files_get_transfers(TsFiles *files);
+
+/* The save of a waiting file, under way or waiting its turn, or NULL. */
+const TsFileTransfer *ts_files_find_save(TsFiles *files, const char *name);
+
+void ts_files_cancel(TsFiles *files, guint id);
+
+#endif

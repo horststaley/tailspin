@@ -6,6 +6,7 @@
 #include "core/localapi.h"
 #include "ui/client.h"
 #include "ui/screenshot.h"
+#include "ui/settings.h"
 #include "ui/window.h"
 
 #define APP_ID "io.github.horststaley.Tailspin"
@@ -15,6 +16,7 @@ static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
+static TsSettings *settings; /* once a window is made */
 
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
@@ -63,33 +65,58 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     return -1;
 }
 
-static void on_activate(GApplication *app, gpointer data)
+/* Shows Tailspin's window, made now if there's none yet, unless starting
+ * hidden: the window, or NULL if it's another kind. */
+static TsWindow *show_window(GApplication *app, gboolean hidden)
 {
     GtkWindow *window = gtk_application_get_active_window(GTK_APPLICATION(app));
     GDBusConnection *connection = g_application_get_dbus_connection(app);
     TsWindow *created;
 
-    (void)data;
     if (window != NULL) { /* started again, or the window hidden in the tray */
         if (TS_IS_WINDOW(window))
             ts_window_present(TS_WINDOW(window));
         else
             gtk_window_present(window);
-        return;
+        return TS_IS_WINDOW(window) ? TS_WINDOW(window) : NULL;
     }
-    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr);
+    if (settings == NULL) {
+        /* --screenshot only reads: its settings stay in memory. */
+        char *path = screenshot_folder == NULL ? ts_settings_default_path() : NULL;
+        settings = ts_settings_new(path);
+        g_free(path);
+    }
+    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, settings);
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch, &screenshot_status);
         ts_window_present(created);
-        return;
+        return created;
     }
     if (connection != NULL)
         ts_window_add_tray(created, connection, APP_ID);
-    if (start_hidden)
+    if (hidden)
         ts_window_start_hidden(created);
     else
         ts_window_present(created);
+    return created;
+}
+
+static void on_activate(GApplication *app, gpointer data)
+{
+    (void)data;
+    show_window(app, start_hidden);
+}
+
+/* Files named on the command line, here or by a Tailspin started again: to send. */
+static void on_open(GApplication *app, GFile **files, int n, const char *hint, gpointer data)
+{
+    TsWindow *window = show_window(app, FALSE);
+
+    (void)hint;
+    (void)data;
+    if (window != NULL && screenshot_folder == NULL && n > 0)
+        ts_window_send_opened(window, files, (guint)n);
 }
 
 /* Closes the windows for good, which quits once the last is gone: unlike
@@ -127,7 +154,7 @@ int main(int argc, char **argv)
     static const char *const quit_accels[] = {"<Control>q", NULL};
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
     static const char *const search_accels[] = {"<Control>f", NULL};
-    AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS);
+    AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_HANDLES_OPEN);
     int status;
 
     g_application_add_main_option(
@@ -160,8 +187,10 @@ int main(int argc, char **argv)
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.search", search_accels);
     g_signal_connect(app, "handle-local-options", G_CALLBACK(on_handle_local_options), NULL);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
+    g_signal_connect(app, "open", G_CALLBACK(on_open), NULL);
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
+    ts_settings_free(settings);
     g_free(screenshot_folder);
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }
