@@ -4,8 +4,9 @@ Aristotle, Harmonic's formal verification agent, is asked to prove properties of
 Tailspin's core, in the C code as it is. It proves a property with a machine-checked proof,
 refutes it with a concrete counterexample, or leaves it unresolved, which means no result, not a
 bug. A proof holds for the code at the commit it names, under the assumptions it states, and in
-Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. A change to
-the code needs a new run.
+Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Aristotle
+doesn't return its proofs of C code, so this note records what its reports say. A change to the
+code needs a new run.
 
 ## HTTP responses
 
@@ -25,11 +26,12 @@ since, nor have the Makefile's rules that build the core.
 
 Aristotle is to be asked, once the owner approves the run, to prove three properties of
 `ts_json_tokenize` in `src/core/json.c` and the twelve static functions it calls, directly or
-through each other. There's no result yet. The run gets `json.c` and `json.h` as they are at
-9b3f31f; they haven't changed since 35cea96 added them. The properties cover every input length,
-including 0, and every content of the input, including NUL bytes and invalid UTF-8, when `src`
-points to `len` readable, initialised bytes, `tokens` is `NULL` or points to `cap` writable
-tokens, `ntokens` points to a writable `size_t`, and none of them overlap:
+through each other. There's no result yet. The run gets `json.c`, `json.h` and the Makefile as
+they are at 9b3f31f; `json.c` and `json.h` haven't changed since 35cea96 added them, nor have the
+Makefile's rules that build the core. The properties cover every input length, including 0, and
+every content of the input, including NUL bytes and invalid UTF-8, when `src` points to `len`
+readable, initialised bytes, `tokens` is `NULL` or points to `cap` writable tokens, `ntokens`
+points to a writable `size_t`, and none of them overlap:
 
 1. **No undefined behaviour.** No out-of-bounds access, signed overflow, invalid pointer
    arithmetic or read of an uninitialised value. It reads the input only within `src[0, len)`

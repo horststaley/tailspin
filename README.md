@@ -79,8 +79,8 @@ don't use it on your own.
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
 
-`VERIFICATION.md` lists what Aristotle, a formal verification agent, is asked to prove about
-the core, and what it proved.
+`VERIFICATION.md` records what Aristotle, a formal verification agent, is asked to prove about
+the core, and the results.
 
 ## Run
 
