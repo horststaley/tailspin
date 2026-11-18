@@ -158,7 +158,9 @@ static char *entry_head(const entry *e, size_t *len)
     } else {
         put_octal(h + 124, 12, e->type == ENTRY_FILE ? e->size : 0);
     }
-    put_octal(h + 100, 8, e->mode & 07777);
+    /* Owned by no one in particular: so no setuid, setgid or sticky bit, which
+     * tar run as root would give to root's files. */
+    put_octal(h + 100, 8, e->mode & 0777);
     put_octal(h + 108, 8, 0);
     put_octal(h + 116, 8, 0);
     put_octal(h + 136, 12, e->mtime < MAX_OCTAL ? e->mtime : MAX_OCTAL);

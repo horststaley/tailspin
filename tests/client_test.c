@@ -363,17 +363,24 @@ static void wait_transfer(TransferWaiter *w)
     g_main_loop_unref(w->loop);
 }
 
-static TsTransfer *send_file(const fake_daemon *fake, const char *peer, const char *path,
-                             TransferWaiter *w, GCancellable *cancellable)
+/* Sends from the fake's own device, nSelf1CNTRL, to a peer that runs Windows or not. */
+static TsTransfer *send_file_to(const fake_daemon *fake, const char *peer, gboolean windows,
+                                const char *path, TransferWaiter *w, GCancellable *cancellable)
 {
     GFile *file = g_file_new_for_path(path);
 
     w->loop = g_main_loop_new(NULL, FALSE);
-    ts_client_send_file_async(&fake->addr, peer, file, NULL, cancellable, on_transfer_progress, w,
-                              on_transferred, w);
+    ts_client_send_file_async(&fake->addr, peer, "nSelf1CNTRL", windows, file, NULL, cancellable,
+                              on_transfer_progress, w, on_transferred, w);
     g_object_unref(file);
     wait_transfer(w);
     return w->transfer;
+}
+
+static TsTransfer *send_file(const fake_daemon *fake, const char *peer, const char *path,
+                             TransferWaiter *w, GCancellable *cancellable)
+{
+    return send_file_to(fake, peer, FALSE, path, w, cancellable);
 }
 
 static TsTransfer *save_file(const fake_daemon *fake, const char *name, const char *dir,
@@ -488,6 +495,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     char *other = g_build_filename(sub, "b.jpg", NULL);
     char *big = g_build_filename(dir, "big.bin", NULL);
     char *missing = g_build_filename(dir, "missing.txt", NULL);
+    char *device = g_build_filename(dir, "aux.c", NULL);
     char *data = g_malloc0(2u << 20);
     GCancellable *cancellable;
     TransferWaiter w;
@@ -528,9 +536,26 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(t != NULL && t->local_error != NULL && g_str_has_prefix(t->local_error, "The file couldn't be read"));
     ts_transfer_free(t);
     memset(&w, 0, sizeof w);
-    t = send_file(fake, "nBackup4CNTRL", notes, &w, NULL);
+    t = send_file(fake, "nRouter5CNTRL", notes, &w, NULL); /* someone else's */
     CHECK(t != NULL && t->local_error == NULL && t->response.error == TS_LOCALAPI_OK &&
           t->response.status == 404);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nBackup4CNTRL", notes, &w, NULL); /* offline */
+    CHECK(t != NULL && t->local_error == NULL && t->response.error == TS_LOCALAPI_OK &&
+          t->response.status == 502);
+    ts_transfer_free(t);
+
+    /* A device's name on Windows goes with a '_' there only. */
+    write_text(device, "int main;");
+    memset(&w, 0, sizeof w);
+    t = send_file_to(fake, "nLaptop2CNTRL", TRUE, device, &w, NULL);
+    CHECK(t != NULL && ts_localapi_succeeded(&t->response) && g_strcmp0(t->name, "aux_.c") == 0);
+    check_last_sent(fake, 3, "nLaptop2CNTRL", "aux_.c", 9);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nLaptop2CNTRL", device, &w, NULL);
+    CHECK(t != NULL && ts_localapi_succeeded(&t->response) && g_strcmp0(t->name, "aux.c") == 0);
     ts_transfer_free(t);
 
     /* Reports come as it goes, and stop with it. */
@@ -561,6 +586,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     g_free(other);
     g_free(big);
     g_free(missing);
+    g_free(device);
 }
 
 static char *contents(const char *path)
@@ -582,7 +608,7 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     CHECK(g_mkdir(out, 0755) == 0);
     CHECK(fake_control(fake, "POST", "/fake/scenario",
                        "{\"waiting\":[{\"name\":\"a.txt\",\"data\":\"hello\"},"
-                       "{\"name\":\"big.bin\",\"size\":200000}]}") == 200);
+                       "{\"name\":\"big.bin\",\"size\":2000000}]}") == 200);
     memset(&w, 0, sizeof w);
     t = save_file(fake, "a.txt", out, &w);
     CHECK(t != NULL && t->local_error == NULL && ts_localapi_succeeded(&t->response));
@@ -594,6 +620,15 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     CHECK(fake_control_body(fake, "GET", "/fake/waiting", NULL, &body) == 200);
     CHECK(body != NULL && strstr(body, "a.txt") == NULL && strstr(body, "big.bin") != NULL);
     free(body);
+
+    /* Its progress counts toward the file's length. */
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "big.bin", out, &w);
+    CHECK(t != NULL && t->path != NULL && ts_localapi_succeeded(&t->response));
+    CHECK(w.reports >= 1 && w.total == 2000000 && w.last_done <= w.total);
+    if (t != NULL && t->path != NULL)
+        CHECK(g_unlink(t->path) == 0);
+    ts_transfer_free(t);
 
     /* A name taken here gets a number. */
     CHECK(fake_control(fake, "POST", "/fake/scenario",

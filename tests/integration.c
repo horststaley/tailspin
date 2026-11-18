@@ -841,6 +841,8 @@ static void skip_unix_tests(const char *why)
     CHECK(getenv("TAILSPIN_REQUIRE_UNIX_SOCKETS") == NULL);
 }
 
+static void check_refusals(const fake_daemon *fake);
+
 static void test_unix_transport(void)
 {
     const char *tmp = getenv("TMPDIR");
@@ -866,6 +868,8 @@ static void test_unix_transport(void)
         CHECK(fetch_status(&fake, &s));
         CHECK(s.n_peers == 6);
         ts_status_clear(&s);
+        scenario(&fake, "{\"deny_writes\":true,\"refuse_delay\":0.2}");
+        check_refusals(&fake);
         fake_stop(&fake);
     } else if (started == 0) {
         skip_unix_tests("Unix sockets aren't available here");
@@ -903,21 +907,24 @@ static uint32_t pattern_adler32(uint64_t n)
 }
 
 typedef struct {
-    uint64_t last;
+    uint64_t last, total;
     int calls;
-    bool backwards;
+    bool backwards, total_changed;
     int cancel_fd;     /* written once the progress reaches cancel_at, unless -1 */
     uint64_t cancel_at;
 } progress_log;
 
-static void on_progress(uint64_t done, void *data)
+static void on_progress(uint64_t done, uint64_t total, void *data)
 {
     progress_log *log = data;
 
+    if (log->calls > 0 && total != log->total)
+        log->total_changed = true;
     log->calls++;
     if (done < log->last)
         log->backwards = true;
     log->last = done;
+    log->total = total;
     if (log->cancel_fd >= 0 && done >= log->cancel_at) {
         CHECK(write(log->cancel_fd, "x", 1) == 1);
         log->cancel_fd = -1;
@@ -1033,6 +1040,30 @@ static void test_taildrop_targets(const fake_daemon *fake)
     CHECK(target_of(fake, "nLaptop2CNTRL") == TS_TAILDROP_NOT_RUNNING);
 }
 
+/*
+ * tailscaled's refusal of a send, as the fake makes it with deny_writes, comes
+ * through, though tailscaled, like the fake, then resets the connection for
+ * the body it didn't read: of 32 KiB, all sent before the answer as the
+ * sockets hold it, and of 32 MiB, whose sending fails.
+ */
+static void check_refusals(const fake_daemon *fake)
+{
+    char text[256];
+    progress_log log;
+    body_reader body;
+
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){NULL, 0, 32u << 10};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "some.bin", &body, -1, TIMEOUT_MS, &log, text,
+                   sizeof text) == 403);
+    CHECK_STR(text, "file access denied");
+    body = (body_reader){NULL, 0, 32u << 20};
+    CHECK(put_file(fake, "nLaptop2CNTRL", "huge.bin", &body, -1, TIMEOUT_MS, &log, text,
+                   sizeof text) == 403);
+    CHECK_STR(text, "file access denied");
+}
+
 static void test_taildrop_send(const fake_daemon *fake)
 {
     char text[256], peer[64], name[256];
@@ -1048,7 +1079,7 @@ static void test_taildrop_send(const fake_daemon *fake)
     body = (body_reader){"hello", 0, 5};
     CHECK(put_file(fake, "nLaptop2CNTRL", "hello world.txt", &body, -1, TIMEOUT_MS, &log, text,
                    sizeof text) == 200);
-    CHECK(log.last == 5 && !log.backwards);
+    CHECK(log.last == 5 && log.total == 5 && !log.backwards);
     CHECK(sent_file(fake, 0, peer, name, &size, &adler, &count) && count == 1);
     CHECK_STR(peer, "nLaptop2CNTRL");
     CHECK_STR(name, "hello world.txt");
@@ -1061,6 +1092,7 @@ static void test_taildrop_send(const fake_daemon *fake)
     CHECK(put_file(fake, "nExit3CNTRL", "big.bin", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
           200);
     CHECK(log.last == (1u << 20) && log.calls >= 16 && !log.backwards);
+    CHECK(log.total == (1u << 20) && !log.total_changed);
     CHECK(sent_file(fake, 1, peer, name, &size, &adler, &count) && count == 2);
     CHECK_STR(name, "big.bin");
     CHECK(size == (1 << 20) && adler == (int64_t)pattern_adler32(1u << 20));
@@ -1069,13 +1101,36 @@ static void test_taildrop_send(const fake_daemon *fake)
     memset(&log, 0, sizeof log);
     log.cancel_fd = -1;
     body = (body_reader){"x", 0, 1};
-    CHECK(put_file(fake, "nBackup4CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+    CHECK(put_file(fake, "nRouter5CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
           404);
     CHECK_STR(text, "node not found");
+    /* An offline device of this user's is tried, and its proxy answers 502. */
+    body = (body_reader){"x", 0, 1};
+    CHECK(put_file(fake, "nBackup4CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
+          502);
+    CHECK_STR(text, "");
     body = (body_reader){"x", 0, 1};
     CHECK(put_file(fake, "nLaptop2CNTRL", "a:b", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
           400);
     CHECK_STR(text, "invalid filename");
+    /* The receiver keeps it as NAME.nSelf1CNTRL.partial, 255 bytes at most. */
+    {
+        char long_name[300];
+        char *sent;
+
+        memset(long_name, 'n', 236);
+        long_name[236] = '\0';
+        body = (body_reader){"x", 0, 1};
+        CHECK(put_file(fake, "nLaptop2CNTRL", long_name, &body, -1, TIMEOUT_MS, &log, text,
+                       sizeof text) == 400);
+        CHECK_STR(text, "invalid filename");
+        sent = ts_taildrop_send_name(long_name, "nSelf1CNTRL", false);
+        CHECK(sent != NULL && strlen(sent) == 235);
+        body = (body_reader){"x", 0, 1};
+        CHECK(sent != NULL && put_file(fake, "nLaptop2CNTRL", sent, &body, -1, TIMEOUT_MS, &log,
+                                       text, sizeof text) == 200);
+        free(sent);
+    }
     scenario(fake, "{\"state\":\"stopped\"}");
     body = (body_reader){"x", 0, 1};
     CHECK(put_file(fake, "nLaptop2CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
@@ -1086,12 +1141,12 @@ static void test_taildrop_send(const fake_daemon *fake)
     CHECK(put_file(fake, "nLaptop2CNTRL", "a.txt", &body, -1, TIMEOUT_MS, &log, text, sizeof text) ==
           500);
     CHECK_STR(text, "file sharing not enabled by Tailscale admin");
-    /* A refusal of a body larger than the sockets hold still comes through. */
-    scenario(fake, "{\"deny_writes\":true}");
-    body = (body_reader){NULL, 0, 32u << 20};
-    CHECK(put_file(fake, "nLaptop2CNTRL", "huge.bin", &body, -1, TIMEOUT_MS, &log, text,
-                   sizeof text) == 403);
-    CHECK_STR(text, "file access denied");
+    /* Refusals, answered once a body the sockets hold is all sent; one without
+     * a length ends at the reset, as it's whole. */
+    scenario(fake, "{\"deny_writes\":true,\"refuse_delay\":0.2}");
+    check_refusals(fake);
+    scenario(fake, "{\"deny_writes\":true,\"refuse_delay\":0.2,\"chunked\":true}");
+    check_refusals(fake);
 
     /* Cancelled on the way. */
     scenario(fake, "{\"put_delay\":0.05}");
@@ -1183,7 +1238,7 @@ static void test_taildrop_receive(const fake_daemon *fake)
         memset(&log, 0, sizeof log);
         log.cancel_fd = -1;
         CHECK(file_request(fake, "GET", "b c.bin", fd, &log, text, sizeof text) == 200);
-        CHECK(log.last == 300000 && !log.backwards);
+        CHECK(log.last == 300000 && log.total == 300000 && !log.backwards && !log.total_changed);
         CHECK(lseek(fd, 0, SEEK_SET) == 0);
         while ((got = read(fd, buf, sizeof buf)) > 0) {
             for (ssize_t i = 0; i < got; i++, at++)
@@ -1203,7 +1258,8 @@ static void test_taildrop_receive(const fake_daemon *fake)
     CHECK(file_request(fake, "DELETE", "a.txt", -1, &log, text, sizeof text) == 204);
     CHECK(list_waiting(fake, &files, &n) == 200 && n == 1);
     ts_waiting_files_free(files, n);
-    CHECK(file_request(fake, "DELETE", "a.txt", -1, &log, text, sizeof text) == 500);
+    /* tailscaled takes a file that's gone as deleted. */
+    CHECK(file_request(fake, "DELETE", "a.txt", -1, &log, text, sizeof text) == 204);
 
     scenario(fake, "{}");
     CHECK(list_waiting(fake, &files, &n) == 200 && n == 0 && files == NULL);

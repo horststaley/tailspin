@@ -18,7 +18,11 @@ typedef struct ts_tar ts_tar;
  */
 ts_tar *ts_tar_open(const char *path, const char *name, int *err);
 
-/* The archive's size in bytes: POSIX ustar, with pax headers for long names and large files. */
+/*
+ * The archive's size in bytes: POSIX ustar, with pax headers for long names and
+ * large files; its entries are owned by user and group 0, unnamed, with their
+ * permissions but no setuid, setgid or sticky bit.
+ */
 uint64_t ts_tar_size(const ts_tar *tar);
 
 /*

@@ -1,8 +1,11 @@
+#define _GNU_SOURCE /* renameat2 */
+
 #include "ui/client.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <glib/gstdio.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -295,7 +298,7 @@ static gboolean report_progress(gpointer data)
 }
 
 /* The core's progress callback, on the worker. */
-static void on_progress(uint64_t done, void *data)
+static void on_progress(uint64_t done, uint64_t total, void *data)
 {
     Progress *p = data;
     gint64 now = g_get_monotonic_time();
@@ -303,6 +306,7 @@ static void on_progress(uint64_t done, void *data)
 
     g_mutex_lock(&p->lock);
     p->done = done;
+    p->total = total;
     if (!p->posted && !p->finished && (now - p->last >= 100000 || done == p->total)) {
         p->posted = TRUE;
         p->last = now;
@@ -319,13 +323,6 @@ static void on_progress(uint64_t done, void *data)
     }
 }
 
-static void progress_set_total(Progress *p, guint64 total)
-{
-    g_mutex_lock(&p->lock);
-    p->total = total;
-    g_mutex_unlock(&p->lock);
-}
-
 /* Reports stop once the worker is done, before its callback runs. */
 static void progress_finish(Progress *p)
 {
@@ -337,6 +334,8 @@ static void progress_finish(Progress *p)
 typedef struct {
     ts_localapi_addr addr;
     char *stable_id; /* a send's peer */
+    char *self_id;   /* a send's sender, this device */
+    gboolean to_windows; /* whether a send's peer runs Windows */
     char *name;      /* a save's file, as tailscaled names it */
     GFile *file;     /* what a send sends, or the folder a save saves into */
     Progress *progress;
@@ -347,6 +346,7 @@ static void job_free(gpointer data)
     Job *job = data;
 
     g_free(job->stable_id);
+    g_free(job->self_id);
     g_free(job->name);
     g_object_unref(job->file);
     progress_release(job->progress);
@@ -453,12 +453,11 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
             g_object_unref(info);
         }
     }
-    sent_name = ts_taildrop_send_name(local_name);
+    sent_name = ts_taildrop_send_name(local_name, job->self_id, job->to_windows);
     result->name = g_strdup(sent_name);
     if (s.read != NULL && sent_name != NULL) {
         char *path = ts_taildrop_put_path(job->stable_id, sent_name);
 
-        progress_set_total(job->progress, s.body_len);
         if (path != NULL)
             ts_localapi_request_stream(&job->addr, "PUT", path, &s, TS_LOCALAPI_MAX_RESPONSE,
                                        &result->response);
@@ -479,7 +478,8 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     g_task_return_pointer(task, result, transfer_free);
 }
 
-void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id, GFile *file,
+void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
+                               const char *self_id, gboolean to_windows, GFile *file,
                                gpointer source, GCancellable *cancellable,
                                TsClientProgress progress, gpointer progress_data,
                                GAsyncReadyCallback callback, gpointer user_data)
@@ -487,15 +487,36 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
     Job *job = g_new0(Job, 1);
 
     job->stable_id = g_strdup(stable_id);
+    job->self_id = g_strdup(self_id != NULL ? self_id : "");
+    job->to_windows = to_windows;
     start_job(job, addr, file, source, cancellable, progress, progress_data, callback, user_data,
               send_file_thread);
 }
 
 /*
+ * Renames from to to, failing with EEXIST if to is there. A file system that
+ * can't refuse to replace a file gets a check that to is free first, which
+ * a file made in between would get past.
+ */
+static int rename_new(const char *from, const char *to)
+{
+#ifdef RENAME_NOREPLACE
+    if (renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) == 0)
+        return 0;
+    if (errno != EINVAL && errno != ENOSYS)
+        return -1;
+#endif
+    if (g_file_test(to, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) {
+        errno = EEXIST;
+        return -1;
+    }
+    return rename(from, to);
+}
+
+/*
  * Links the file at tmp into dir as name, or "STEM (N).EXT" for the first N
  * from 2 that's free, never over another file: the path it got, or NULL with
- * errno set. A file system without hard links gets a rename, after a check
- * that the name is free.
+ * errno set. A file system without hard links gets a rename instead.
  */
 static char *place(const char *tmp, const char *dir, const char *name)
 {
@@ -505,19 +526,14 @@ static char *place(const char *tmp, const char *dir, const char *name)
     for (int n = 1; n < 1000; n++) {
         char *candidate = n == 1 ? g_build_filename(dir, name, NULL)
                                  : g_strdup_printf("%s/%.*s (%d)%s", dir, stem, name, n, name + stem);
-        int err;
+        int err = link(tmp, candidate) == 0 ? 0 : errno;
 
-        if (link(tmp, candidate) == 0)
+        if (err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS)
+            err = rename_new(tmp, candidate) == 0 ? 0 : errno;
+        if (err == 0)
             return candidate;
-        err = errno;
-        if (err != EEXIST && (err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS) &&
-            !g_file_test(candidate, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) {
-            if (rename(tmp, candidate) == 0)
-                return candidate;
-            err = errno;
-        }
         g_free(candidate);
-        if (err != EEXIST && !(err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS)) {
+        if (err != EEXIST) {
             errno = err;
             return NULL;
         }

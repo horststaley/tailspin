@@ -865,7 +865,9 @@ void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapsho
 
     page->can_send = peer != NULL && ts_taildrop_can_send(peer->taildrop_target);
     gtk_widget_set_visible(GTK_WIDGET(page->send_group), peer != NULL);
-    gtk_widget_set_visible(GTK_WIDGET(page->received_group), is_self);
+    /* A tailscaled without Taildrop, or without a folder for it, lists no files. */
+    gtk_widget_set_visible(GTK_WIDGET(page->received_group),
+                           is_self && (snapshot->have_files || snapshot->files_refused));
     if (peer != NULL) {
         adw_preferences_group_set_description(
             page->send_group, page->can_send ? "Or drop them on this page."

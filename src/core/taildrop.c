@@ -9,6 +9,8 @@
 
 /* tailscaled's limit on a name's length, in bytes. */
 #define MAX_NAME 255
+/* The least a sent name is cut to, should a sender's ID leave less. */
+#define MIN_NAME 16
 
 ts_taildrop_target ts_taildrop_target_from_int(int64_t n)
 {
@@ -182,9 +184,83 @@ static size_t utf8_cut(const char *s, size_t n, size_t max)
     return max;
 }
 
-char *ts_taildrop_send_name(const char *local_name)
+/* Where s[start, end) ends without the spaces at its end. */
+static size_t trim_end(const char *s, size_t start, size_t end)
+{
+    while (end > start) {
+        size_t back = 1, step = 1;
+        int32_t cp;
+        while (back < end - start && back < 4 && ((unsigned char)s[end - back] & 0xC0) == 0x80)
+            back++;
+        cp = decode_utf8((const unsigned char *)s + end - back, back, &step);
+        if (cp < 0 || step != back || !is_space(cp))
+            break;
+        end -= back;
+    }
+    return end;
+}
+
+/*
+ * Cuts s, len bytes and NUL-terminated, to at most max bytes, before its
+ * extension if a short one is there, and without spaces at the end of what's
+ * left before it: the new length.
+ */
+static size_t cut(char *s, size_t len, size_t max)
+{
+    const char *dot;
+    size_t ext, stem;
+
+    if (len <= max)
+        return len;
+    dot = strrchr(s, '.');
+    ext = dot != NULL && dot != s ? len - (size_t)(dot - s) : 0;
+    if (ext > 32 || ext + 32 > max)
+        ext = 0;
+    stem = trim_end(s, 0, utf8_cut(s, len - ext, max - ext));
+    memmove(s + stem, s + len - ext, ext);
+    s[stem + ext] = '\0';
+    return stem + ext;
+}
+
+/* Whether s[0, n) equals lower, an ASCII word in lower case, in any case. */
+static bool equal_fold(const char *s, size_t n, const char *lower)
+{
+    if (n != strlen(lower))
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i] >= 'A' && s[i] <= 'Z' ? (char)(s[i] - 'A' + 'a') : s[i];
+        if (c != lower[i])
+            return false;
+    }
+    return true;
+}
+
+/*
+ * Whether Windows keeps the name s[0, n) for a device, as Go's filepath.IsLocal
+ * has them: CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9, with ¹, ² or ³
+ * too, CONIN$ and CONOUT$, in any case.
+ */
+static bool windows_device(const char *s, size_t n)
+{
+    static const char *const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$"};
+
+    for (size_t i = 0; i < sizeof devices / sizeof devices[0]; i++) {
+        if (equal_fold(s, n, devices[i]))
+            return true;
+    }
+    if (n < 4 || !(equal_fold(s, 3, "com") || equal_fold(s, 3, "lpt")))
+        return false;
+    return (n == 4 && s[3] >= '1' && s[3] <= '9') ||
+           (n == 5 && (memcmp(s + 3, "\xC2\xB9", 2) == 0 || memcmp(s + 3, "\xC2\xB2", 2) == 0 ||
+                       memcmp(s + 3, "\xC2\xB3", 2) == 0));
+}
+
+char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool to_windows)
 {
     const unsigned char *s = (const unsigned char *)local_name;
+    /* The receiver keeps the file as "NAME.SENDER_ID.partial" till it's all there. */
+    size_t partial = (sender_id[0] != '\0' ? 1 + strlen(sender_id) : 0) + strlen(".partial");
+    size_t max = partial + MIN_NAME <= MAX_NAME ? MAX_NAME - partial : MIN_NAME;
     size_t n = strlen(local_name), start = 0, end, len;
     ts_strbuf b;
     char *out;
@@ -212,32 +288,28 @@ char *ts_taildrop_send_name(const char *local_name)
             break;
         start += step;
     }
-    end = len;
-    while (end > start) {
-        size_t back = 1, step = 1;
-        int32_t cp;
-        while (back < end - start && back < 4 && ((unsigned char)out[end - back] & 0xC0) == 0x80)
-            back++;
-        cp = decode_utf8((unsigned char *)out + end - back, back, &step);
-        if (cp < 0 || step != back || !is_space(cp))
-            break;
-        end -= back;
-    }
+    end = trim_end(out, start, len);
     memmove(out, out + start, end - start);
     len = end - start;
     out[len] = '\0';
 
-    /* At most MAX_NAME bytes, cut before an extension, if a short one is there. */
-    if (len > MAX_NAME) {
-        const char *dot = strrchr(out, '.');
-        size_t ext = dot != NULL && dot != out ? len - (size_t)(dot - out) : 0;
-        size_t stem;
-        if (ext == 0 || ext > 32)
-            ext = 0;
-        stem = utf8_cut(out, len - ext, MAX_NAME - ext);
-        memmove(out + stem, out + len - ext, ext);
-        len = stem + ext;
-        out[len] = '\0';
+    len = cut(out, len, max);
+
+    /* A device's name on Windows, before any extension, gets a '_' after it;
+     * a cut that follows keeps it, as such a name is short. */
+    if (to_windows) {
+        size_t device = trim_end(out, 0, strcspn(out, "."));
+        if (windows_device(out, device)) {
+            char *longer = realloc(out, len + 2);
+            if (longer == NULL) {
+                free(out);
+                return NULL;
+            }
+            out = longer;
+            memmove(out + device + 1, out + device, len - device + 1);
+            out[device] = '_';
+            len = cut(out, len + 1, max);
+        }
     }
 
     if (len == 0 || strcmp(out, ".") == 0 || strcmp(out, "..") == 0) {
@@ -246,7 +318,7 @@ char *ts_taildrop_send_name(const char *local_name)
     }
     if (ends_with(out, len, ".partial") || ends_with(out, len, ".deleted")) {
         char *longer;
-        if (len == MAX_NAME) /* its last letter gives way */
+        if (len == max) /* its last letter gives way */
             len--;
         longer = realloc(out, len + 2);
         if (longer == NULL) {
@@ -258,6 +330,19 @@ char *ts_taildrop_send_name(const char *local_name)
         out[len + 1] = '\0';
     }
     return out;
+}
+
+bool ts_taildrop_access_denied(int status, const char *body, size_t len)
+{
+    static const char text[] = "file access denied";
+    size_t n = sizeof text - 1;
+
+    if (status != 403 || body == NULL)
+        return false;
+    /* Go's http.Error ends the text with a newline. */
+    while (len > 0 && (body[len - 1] == '\n' || body[len - 1] == '\r'))
+        len--;
+    return len == n && memcmp(body, text, n) == 0;
 }
 
 bool ts_taildrop_parse_waiting(const char *json, size_t len, ts_waiting_file **out, size_t *n)

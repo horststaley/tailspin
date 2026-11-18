@@ -39,13 +39,26 @@ char *ts_taildrop_put_path(const char *stable_id, const char *name);
 char *ts_taildrop_file_path(const char *name);
 
 /*
- * A name tailscaled takes for a file called local_name here, which may hold
- * any bytes but '/': valid UTF-8, without / \ : * " < > | or control and
- * format characters, which become '_', nor spaces at either end; not ".",
- * "..", or ending in ".partial" or ".deleted"; at most 255 bytes, cut before
- * the extension. malloc'd, NULL if memory ran out.
+ * A name the receiving device takes for a file called local_name here, which
+ * may hold any bytes but '/', sent from the device whose stable ID is
+ * sender_id, to a device that runs Windows or not: valid UTF-8, without
+ * / \ : * " < > | or control and format characters, which become '_', nor
+ * spaces at either end; not ".", "..", or ending in ".partial" or ".deleted";
+ * short enough that the receiver's unfinished copy, "NAME.SENDER_ID.partial",
+ * takes at most 255 bytes, cut before the extension; and for Windows, not a
+ * device's name, such as "con" or "aux.c", which gets a '_' after it. Without
+ * Unicode's tables, a character Unicode hasn't assigned, or one of the rarer
+ * format characters, stays, and the receiver refuses the name. malloc'd, NULL
+ * if memory ran out.
  */
-char *ts_taildrop_send_name(const char *local_name);
+char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool to_windows);
+
+/*
+ * Whether a response is tailscaled's own refusal of a file request, 403 "file
+ * access denied", as it answers a user who isn't root or its operator; the
+ * receiving device's 403, which file-put relays, says something else.
+ */
+bool ts_taildrop_access_denied(int status, const char *body, size_t len);
 
 typedef struct {
     char *name; /* as tailscaled names it, unescaped */

@@ -1370,12 +1370,20 @@ static void test_taildrop_paths(void)
     check_path(ts_taildrop_file_path(""), "/localapi/v0/files/");
 }
 
-static void check_send_name(const char *local, const char *want)
+/* A sender's stable ID as long as Tailscale's are: a name takes 255 - 26 = 229 bytes. */
+#define SENDER "nAbCdEfGhIj1CNTRL"
+
+static void check_send_name_to(const char *local, bool windows, const char *want)
 {
-    char *name = ts_taildrop_send_name(local);
+    char *name = ts_taildrop_send_name(local, SENDER, windows);
 
     CHECK_STR(name, want);
     free(name);
+}
+
+static void check_send_name(const char *local, const char *want)
+{
+    check_send_name_to(local, false, want);
 }
 
 static void test_taildrop_send_name(void)
@@ -1400,25 +1408,98 @@ static void test_taildrop_send_name(void)
     check_send_name("y.deleted", "y.deleted_");
     check_send_name(".hidden", ".hidden");
 
+    /* Cut so that NAME.SENDER.partial takes 255 bytes, before the extension. */
     memset(long_name, 'a', 300);
     strcpy(long_name + 300, ".txt");
-    memset(want, 'a', 251);
-    strcpy(want + 251, ".txt");
+    memset(want, 'a', 225);
+    strcpy(want + 225, ".txt");
     check_send_name(long_name, want);
+    long_name[229] = '\0';
+    check_send_name(long_name, long_name); /* 229 bytes fit */
 
     for (int i = 0; i < 200; i++)
         memcpy(long_name + 2 * i, "\xC3\xA9", 2);
     strcpy(long_name + 400 - 4, ".jpg"); /* 198 e-acutes, then .jpg: 400 bytes */
-    name = ts_taildrop_send_name(long_name);
-    CHECK(name != NULL && strlen(name) == 254 && strcmp(name + 250, ".jpg") == 0);
-    CHECK(name != NULL && memcmp(name, long_name, 250) == 0);
+    name = ts_taildrop_send_name(long_name, SENDER, false);
+    CHECK(name != NULL && strlen(name) == 228 && strcmp(name + 224, ".jpg") == 0);
+    CHECK(name != NULL && memcmp(name, long_name, 224) == 0);
     free(name);
 
-    memset(long_name, 'b', 247);
-    strcpy(long_name + 247, ".partial"); /* 255 bytes */
-    name = ts_taildrop_send_name(long_name);
-    CHECK(name != NULL && strlen(name) == 255 && strcmp(name + 247, ".partia_") == 0);
+    memset(long_name, 'b', 221);
+    strcpy(long_name + 221, ".partial"); /* 229 bytes */
+    name = ts_taildrop_send_name(long_name, SENDER, false);
+    CHECK(name != NULL && strlen(name) == 229 && strcmp(name + 221, ".partia_") == 0);
     free(name);
+
+    /* A cut leaves no space at the end, nor before the extension. */
+    memset(long_name, 'a', 228);
+    long_name[228] = ' ';
+    memset(long_name + 229, 'b', 40);
+    long_name[269] = '\0';
+    memset(want, 'a', 228);
+    want[228] = '\0';
+    check_send_name(long_name, want);
+    memcpy(long_name + 227, "\xC2\xA0", 2); /* a no-break space where the cut falls */
+    want[227] = '\0';
+    check_send_name(long_name, want);
+    memset(long_name, 'a', 224);
+    long_name[224] = ' ';
+    memset(long_name + 225, 'b', 50);
+    strcpy(long_name + 275, ".txt");
+    memset(want, 'a', 224);
+    strcpy(want + 224, ".txt");
+    check_send_name(long_name, want);
+
+    /* Without a sender's ID the receiver adds ".partial" only; a long one leaves 16 bytes. */
+    memset(long_name, 'c', 300);
+    long_name[300] = '\0';
+    name = ts_taildrop_send_name(long_name, "", false);
+    CHECK(name != NULL && strlen(name) == 247);
+    free(name);
+    memset(want, 'n', 299);
+    want[299] = '\0';
+    name = ts_taildrop_send_name("abcdefghijklmnopqrstuvwxyz.txt", want, false);
+    CHECK_STR(name, "abcdefghijklmnop");
+    free(name);
+
+    /* Windows keeps devices' names, before any extension, in any case. */
+    check_send_name_to("con", true, "con_");
+    check_send_name_to("CON.txt", true, "CON_.txt");
+    check_send_name_to("aux.c", true, "aux_.c");
+    check_send_name_to("Nul .tar.gz", true, "Nul_ .tar.gz");
+    check_send_name_to("prn", true, "prn_");
+    check_send_name_to("com1.log", true, "com1_.log");
+    check_send_name_to("LPT9", true, "LPT9_");
+    check_send_name_to("COM\xC2\xB9.txt", true, "COM\xC2\xB9_.txt");
+    check_send_name_to("conin$", true, "conin$_");
+    check_send_name_to("CONOUT$.x", true, "CONOUT$_.x");
+    check_send_name_to("com0", true, "com0");
+    check_send_name_to("console.txt", true, "console.txt");
+    check_send_name_to("aux:c", true, "aux_c");
+    check_send_name_to(".con", true, ".con");
+    check_send_name_to("con", false, "con");
+    check_send_name_to("aux.c", false, "aux.c");
+    memcpy(long_name, "con.", 4);
+    memset(long_name + 4, 'x', 300);
+    long_name[304] = '\0';
+    name = ts_taildrop_send_name(long_name, SENDER, true);
+    CHECK(name != NULL && strlen(name) == 229 && strncmp(name, "con_.xxx", 8) == 0);
+    free(name);
+    memcpy(long_name, "con", 3); /* the cut leaves the device's name alone */
+    memset(long_name + 3, ' ', 300);
+    strcpy(long_name + 303, "x");
+    check_send_name_to(long_name, true, "con_");
+}
+
+static void test_taildrop_access_denied(void)
+{
+    CHECK(ts_taildrop_access_denied(403, "file access denied\n", 19));
+    CHECK(ts_taildrop_access_denied(403, "file access denied", 18));
+    CHECK(!ts_taildrop_access_denied(403, "Taildrop disabled; no storage directory\n", 40));
+    CHECK(!ts_taildrop_access_denied(500, "file access denied\n", 19));
+    CHECK(!ts_taildrop_access_denied(403, "file access denied, and more\n", 29));
+    CHECK(!ts_taildrop_access_denied(403, NULL, 0));
+    CHECK(!ts_taildrop_access_denied(403, "", 0));
 }
 
 static void test_taildrop_waiting(void)
@@ -1505,6 +1586,23 @@ static char *slurp(const char *path, size_t *len)
     return buf;
 }
 
+/* The mode the archive at path gives the entry called name, or -1. */
+static long archive_mode(const char *path, const char *name)
+{
+    size_t len = 0;
+    char *buf = slurp(path, &len);
+    long mode = -1;
+
+    for (size_t off = 0; buf != NULL && off + 512 <= len; off += 512) {
+        if (strncmp(buf + off, name, 100) == 0) {
+            mode = strtol(buf + off + 100, NULL, 8);
+            break;
+        }
+    }
+    free(buf);
+    return mode;
+}
+
 /* Reads the whole archive into path, in pieces of changing sizes: how many bytes. */
 static uint64_t read_archive(ts_tar *t, const char *path)
 {
@@ -1570,6 +1668,11 @@ static void test_tar(void)
     CHECK(symlink(long_target, path) == 0);
     snprintf(path, sizeof path, "%s/Photos/pipe", root);
     CHECK(mkfifo(path, 0600) == 0);
+    snprintf(path, sizeof path, "%s/Photos/run", root);
+    write_file(path, "#!/bin/sh\n", 10);
+    CHECK(chmod(path, 04755) == 0);
+    snprintf(path, sizeof path, "%s/Photos/shared", root);
+    CHECK(mkdir(path, 0755) == 0 && chmod(path, 03775) == 0);
 
     snprintf(path, sizeof path, "%s/Photos", root);
     t = ts_tar_open(path, "Photos", &err);
@@ -1582,6 +1685,9 @@ static void test_tar(void)
         CHECK(total == size);
         CHECK(ts_tar_read(t, data, sizeof data) == 0);
         ts_tar_free(t);
+        /* No setuid, setgid or sticky bit, for files that say they're root's. */
+        CHECK(archive_mode(other, "Photos/run") == 0755);
+        CHECK(archive_mode(other, "Photos/shared/") == 0775);
 
         snprintf(path, sizeof path, "%s/out", root);
         CHECK(mkdir(path, 0755) == 0);
@@ -1674,6 +1780,7 @@ int main(int argc, char **argv)
     test_taildrop_target();
     test_taildrop_paths();
     test_taildrop_send_name();
+    test_taildrop_access_denied();
     test_taildrop_waiting();
     test_status_taildrop();
     test_tar();

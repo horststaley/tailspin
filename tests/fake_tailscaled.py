@@ -145,6 +145,13 @@ def valid_base_name(name):
     return True
 
 
+def partial_fits(name, sender_id):
+    """Whether a peer can keep the file, unfinished, as NAME.SENDER_ID.partial,
+    which tailscale's joinDir takes at 255 bytes at most."""
+    suffix = ("." + sender_id if sender_id else "") + ".partial"
+    return len((name + suffix).encode("utf-8")) <= 255
+
+
 class Daemon:
     """What the fake tailscaled knows; guarded by lock."""
 
@@ -190,6 +197,10 @@ class Daemon:
                 self.waiting[f["name"]] = bytes(i % 251 for i in range(int(f["size"])))
         self.sent = []
         self.put_delay = float(options.get("put_delay", 0))
+        # How long file-put waits before a refusal: long enough, over TCP, for a
+        # body the sockets hold to be all sent first, as one is at once over
+        # tailscaled's Unix socket.
+        self.refuse_delay = float(options.get("refuse_delay", 0))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -299,9 +310,11 @@ class Daemon:
         return 1  # Available
 
     def file_target(self, stable_id):
-        """The peer files can be sent to, or None, as tailscaled's FileTargets has it."""
+        """The peer files can be sent to, or None, as tailscaled's FileTargets has
+        it once it's running with file sharing: this user's, online or not."""
+        self_user = (self.status.get("Self") or {}).get("UserID")
         for peer in (self.status.get("Peer") or {}).values():
-            if peer["ID"] == stable_id and self.taildrop_target(peer) == 1:
+            if peer["ID"] == stable_id and peer.get("UserID") == self_user:
                 return peer
         return None
 
@@ -561,10 +574,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         name = unquote(suffix)
         if method == "DELETE":
-            if name not in d.waiting:
-                self.send_text(500, "remove %s: no such file or directory\n" % name)
-                return
-            del d.waiting[name]
+            # tailscaled's DeleteFile takes a file that's gone as deleted.
+            d.waiting.pop(name, None)
             self.send_no_content()
             return
         if name not in d.waiting:
@@ -572,9 +583,35 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_bytes(200, "application/octet-stream", d.waiting[name])
 
+    def file_put_refusal(self, method, path):
+        """What tailscaled answers file-put with before the peer gets it, or None;
+        called with the lock held."""
+        d = self.daemon
+        if self.headers.get("Host", "") not in ("", LOCALAPI_HOST):
+            return 403, "invalid localapi request\n"
+        if d.denied():
+            return 403, "file access denied\n"
+        if method not in ("PUT", "POST"):
+            return 400, "want PUT to put file\n"
+        if d.state != "running":
+            return 500, "not connected to the tailnet\n"
+        if not d.taildrop:
+            return 500, "file sharing not enabled by Tailscale admin\n"
+        rest = path[len("/localapi/v0/file-put/") :]
+        if method == "POST" or "/" not in rest:
+            return 400, "bogus URL\n"
+        peer = d.file_target(rest.split("/", 1)[0])
+        if peer is None:
+            return 404, "node not found\n"
+        if not peer.get("Online"):
+            # tailscaled tries it anyway; its proxy answers 502, without a body.
+            return 502, ""
+        return None
+
     def file_put(self, method, path, length):
         """Sends a file to a peer, as tailscaled's serveFilePut does: its checks answer
-        before the body is read; the peer takes the name tailscale's validateBaseName does."""
+        before the body is read; the peer takes the name tailscale's validateBaseName does,
+        and one it can keep, unfinished, as NAME.SENDER_ID.partial."""
         d = self.daemon
         with d.lock:
             d.requests.append(
@@ -590,33 +627,19 @@ class Handler(BaseHTTPRequestHandler):
                     "length": length,
                 }
             )
-            if self.headers.get("Host", "") not in ("", LOCALAPI_HOST):
-                self.send_text(403, "invalid localapi request\n")
-                return
-            if d.denied():
-                self.send_text(403, "file access denied\n")
-                return
-            if method not in ("PUT", "POST"):
-                self.send_text(400, "want PUT to put file\n")
-                return
-            if d.state != "running":
-                self.send_text(500, "not connected to the tailnet\n")
-                return
-            if not d.taildrop:
-                self.send_text(500, "file sharing not enabled by Tailscale admin\n")
-                return
-            rest = path[len("/localapi/v0/file-put/") :]
-            if method == "POST" or "/" not in rest:
-                self.send_text(400, "bogus URL\n")
-                return
-            peer_id, escaped = rest.split("/", 1)
-            if d.file_target(peer_id) is None:
-                self.send_text(404, "node not found\n")
-                return
-            delay = d.put_delay
-        name = unquote(escaped)
-        if not valid_base_name(name):
-            self.send_text(400, "invalid filename\n")
+            refusal = self.file_put_refusal(method, path)
+            sender_id = (d.status.get("Self") or {}).get("ID", "")
+            delay, refuse_delay, chunked = d.put_delay, d.refuse_delay, d.chunked
+        if refusal is None:
+            peer_id, escaped = path[len("/localapi/v0/file-put/") :].split("/", 1)
+            name = unquote(escaped)
+            if not valid_base_name(name) or not partial_fits(name, sender_id):
+                refusal = 400, "invalid filename\n"
+        if refusal is not None:
+            time.sleep(refuse_delay)
+            # "chunked" sends it as Go sends a longer answer, without a length.
+            code, text = refusal
+            self.send_bytes(code, "text/plain; charset=utf-8", text.encode("utf-8"), chunked)
             return
         data = bytearray()
         while len(data) < length:
@@ -756,7 +779,16 @@ class QuietDisconnects:
         super().handle_error(request, client_address)
 
 
-class TCPServer(QuietDisconnects, socketserver.ThreadingMixIn, socketserver.TCPServer):
+class ClosesLikeGo:
+    """Closes each connection at once, as tailscaled's Go server does after a
+    request that asked it to: without shutting down writing first, so a body
+    left unread resets the connection after the answer, as it does tailscaled's."""
+
+    def shutdown_request(self, request):
+        self.close_request(request)
+
+
+class TCPServer(QuietDisconnects, ClosesLikeGo, socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
     allow_reuse_address = True
 
@@ -765,7 +797,9 @@ class TCP6Server(TCPServer):
     address_family = socket.AF_INET6
 
 
-class UnixServer(QuietDisconnects, socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+class UnixServer(
+    QuietDisconnects, ClosesLikeGo, socketserver.ThreadingMixIn, socketserver.UnixStreamServer
+):
     daemon_threads = True
 
 

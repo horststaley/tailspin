@@ -5,6 +5,7 @@
 
 #include "core/sidebar.h"
 #include "core/status.h"
+#include "core/taildrop.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/files.h"
@@ -205,16 +206,12 @@ static void show_permission_dialog(TsWindow *self)
                          "operator of the account in use, run this command in a terminal:");
 }
 
-/* Tells the user why a change didn't happen. */
-static void report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+/* Tells the user why something, what, didn't happen, as tailscaled says. */
+static void tell_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
 {
     char reason[512];
     char *text;
 
-    if (resp->error == TS_LOCALAPI_OK && resp->status == 403) {
-        show_permission_dialog(self);
-        return;
-    }
     reveal(self);
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
     text = g_strdup_printf("%s: %s", what, reason);
@@ -222,9 +219,23 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
     g_free(text);
 }
 
+/* Tells the user why a change didn't happen. */
+static void report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+{
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
+        show_permission_dialog(self);
+    else
+        tell_failure(self, resp, what);
+}
+
 void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
 {
-    report_failure(self, resp, what);
+    /* A 403 the receiving device answered, relayed through file-put, isn't about the operator. */
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403 &&
+        !ts_taildrop_access_denied(resp->status, resp->body, resp->body_len))
+        tell_failure(self, resp, what);
+    else
+        report_failure(self, resp, what);
 }
 
 TsFiles *ts_window_get_files(TsWindow *self)
@@ -1072,6 +1083,12 @@ void ts_window_refresh(TsWindow *self)
     self->fetching = TRUE;
     ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
                           GUINT_TO_POINTER(self->edit_changes));
+}
+
+void ts_window_changed(TsWindow *self)
+{
+    self->edit_changes++;
+    ts_window_refresh(self);
 }
 
 static gboolean on_poll(gpointer data)

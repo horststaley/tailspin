@@ -20,7 +20,14 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSet
 /* Reads tailscaled's state again now, or once the read under way ends. */
 void ts_window_refresh(TsWindow *self);
 
-/* Tells the user why a change, what, didn't happen: on a 403, how to become the operator. */
+/* Reads tailscaled's state again after a change Taildrop made, such as a file
+ * saved and deleted: a read begun before it, which may predate it, is dropped. */
+void ts_window_changed(TsWindow *self);
+
+/*
+ * Tells the user why a Taildrop request, what, didn't happen: on tailscaled's
+ * own 403, how to become the operator; another device's 403, relayed, as it is.
+ */
 void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what);
 
 /* The window's Taildrop, NULL once it has left the application. */

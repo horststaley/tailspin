@@ -34,6 +34,7 @@ struct _TsFiles {
     GHashTable *auto_failed; /* names whose save as they came failed: not tried again */
     GPtrArray *opened;       /* GFile *s from the command line, waiting for the devices */
     gboolean asking;         /* which device to send them to */
+    GCancellable *cancellable; /* requests besides the transfers: deletes */
 };
 
 static void done_free(gpointer data)
@@ -55,6 +56,7 @@ TsFiles *ts_files_new(TsWindow *window, const ts_localapi_addr *addr, TsSettings
     files->done = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, done_free);
     files->auto_failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     files->opened = g_ptr_array_new_with_free_func(g_object_unref);
+    files->cancellable = g_cancellable_new();
     return files;
 }
 
@@ -85,6 +87,8 @@ void ts_files_free(TsFiles *files)
     g_hash_table_unref(files->done);
     g_hash_table_unref(files->auto_failed);
     g_ptr_array_unref(files->opened);
+    g_cancellable_cancel(files->cancellable);
+    g_object_unref(files->cancellable);
     g_free(files);
 }
 
@@ -250,7 +254,8 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
         tell_done(files, t);
         start_next(files);
         ts_window_files_changed(files->window);
-        ts_window_refresh(files->window);
+        /* A read begun before tailscaled deleted its copy may list it, to save again. */
+        ts_window_changed(files->window);
     }
     ts_transfer_free(done);
     transfer_free(t);
@@ -259,14 +264,38 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
 static void start(TsFiles *files, Transfer *t)
 {
     t->info.started = TRUE;
-    if (t->info.peer_id != NULL)
-        ts_client_send_file_async(&files->addr, t->info.peer_id, t->file, files->window,
-                                  t->cancellable, on_progress, t, on_sent, t);
-    else
+    if (t->info.peer_id != NULL) {
+        const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
+        const ts_status *status = snapshot != NULL ? &snapshot->status : NULL;
+        const ts_peer *peer = status != NULL ? ts_status_find_peer(status, t->info.peer_id) : NULL;
+
+        ts_client_send_file_async(&files->addr, t->info.peer_id,
+                                  status != NULL && status->have_self ? status->self.id : "",
+                                  peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0,
+                                  t->file, files->window, t->cancellable, on_progress, t, on_sent,
+                                  t);
+    } else {
         ts_client_save_file_async(&files->addr, t->info.name, t->file, files->window,
                                   t->cancellable, on_progress, t, on_saved, t);
+    }
 }
 
+/* Whether a send to the peer is under way. */
+static gboolean sending_to(TsFiles *files, const char *peer_id)
+{
+    for (guint i = 0; i < files->transfers->len; i++) {
+        Transfer *t = files->transfers->pdata[i];
+        if (t->info.started && g_strcmp0(t->info.peer_id, peer_id) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/*
+ * Starts what waits, MAX_RUNNING at once, and one send to a device at a time:
+ * two of one name at once would meet in the device's unfinished copy, which
+ * it then refuses to take, or resumes one over the other.
+ */
 static void start_next(TsFiles *files)
 {
     guint running = 0;
@@ -278,7 +307,7 @@ static void start_next(TsFiles *files)
     }
     for (guint i = 0; i < files->transfers->len && running < MAX_RUNNING; i++) {
         Transfer *t = files->transfers->pdata[i];
-        if (!t->info.started) {
+        if (!t->info.started && (t->info.peer_id == NULL || !sending_to(files, t->info.peer_id))) {
             start(files, t);
             running++;
         }
@@ -483,7 +512,7 @@ static void on_deleted(GObject *source, GAsyncResult *result, gpointer data)
             g_free(what);
         }
         ts_client_response_free(resp);
-        ts_window_refresh(window);
+        ts_window_changed(window);
     }
     g_free(name);
 }
@@ -498,7 +527,8 @@ static void on_delete_response(AdwAlertDialog *dialog, const char *response, gpo
         char *path = ts_taildrop_file_path(ask->name);
         if (path != NULL)
             ts_client_send_async(&files->addr, "DELETE", path, NULL, TS_LOCALAPI_TIMEOUT_MS,
-                                 files->window, NULL, on_deleted, g_strdup(ask->name));
+                                 files->window, files->cancellable, on_deleted,
+                                 g_strdup(ask->name));
         free(path);
     }
 }
@@ -629,6 +659,11 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     if (files->opened->len == 0 || files->asking || snapshot == NULL)
         return;
     status = &snapshot->status;
+    /* tailscaled starting up, as at the session's start, or connecting: the devices
+     * come once it's connected. One never logged in starts up till it is. */
+    if (snapshot->ok && (status->backend_state == TS_BACKEND_NO_STATE ||
+                         status->backend_state == TS_BACKEND_STARTING))
+        return;
     targets = g_ptr_array_new();
     for (size_t i = 0; snapshot->ok && status->backend_state == TS_BACKEND_RUNNING &&
                        i < status->n_peers;

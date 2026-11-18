@@ -424,7 +424,7 @@ static bool send_body(int fd, const ts_localapi_stream *s, ts_localapi_response 
         if (ok) {
             sent += (uint64_t)n;
             if (s->progress != NULL)
-                s->progress(sent, s->progress_data);
+                s->progress(sent, s->body_len, s->progress_data);
         }
     }
     free(buf);
@@ -481,7 +481,7 @@ static bool receive_body_to_fd(int fd, const ts_localapi_stream *s, const ts_htt
                                const char *data, size_t n, ts_localapi_response *resp)
 {
     bool by_length = head->framing == TS_HTTP_BODY_LENGTH;
-    uint64_t left = head->content_length, written = 0;
+    uint64_t total = by_length ? head->content_length : 0, left = total, written = 0;
     char *buf;
     bool ok = true;
 
@@ -498,7 +498,7 @@ static bool receive_body_to_fd(int fd, const ts_localapi_stream *s, const ts_htt
     written = n;
     left -= by_length ? n : 0;
     if (written > 0 && s->progress != NULL)
-        s->progress(written, s->progress_data);
+        s->progress(written, total, s->progress_data);
     buf = malloc(STREAM_CHUNK);
     if (buf == NULL) {
         resp->error = TS_LOCALAPI_ERR_NOMEM;
@@ -533,15 +533,48 @@ static bool receive_body_to_fd(int fd, const ts_localapi_stream *s, const ts_htt
         if (by_length)
             left -= (uint64_t)got;
         if (s->progress != NULL)
-            s->progress(written, s->progress_data);
+            s->progress(written, total, s->progress_data);
     }
     free(buf);
     return ok;
 }
 
 /*
+ * Keeps the response in buf[0, len), at most max bytes, in resp, as
+ * ts_localapi_request does, if it's whole: then buf is resp->body.
+ */
+static bool keep_response(char *buf, size_t len, size_t max, ts_localapi_response *resp)
+{
+    ts_http_response parsed;
+
+    if (len > max) {
+        resp->error = TS_LOCALAPI_ERR_TOO_LARGE;
+        return false;
+    }
+    if (ts_http_parse_response(buf, len, &parsed) != TS_HTTP_OK) {
+        resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+        return false;
+    }
+    memmove(buf, buf + parsed.body_off, parsed.body_len);
+    buf[parsed.body_len] = '\0';
+    resp->error = TS_LOCALAPI_OK;
+    resp->sys_errno = 0;
+    resp->status = parsed.status;
+    resp->body = buf;
+    resp->body_len = parsed.body_len;
+    return true;
+}
+
+/*
  * Reads the response: a 2xx one's body goes to s->response_fd, when it isn't
  * -1; any other, at most max bytes, into resp->body, as ts_localapi_request.
+ *
+ * tailscaled's server closes a connection whose request asked it to without
+ * reading what's left of the body, as it does after a refusal it answers
+ * first, and the system then resets the connection after the answer, over a
+ * Unix socket too, instead of ending it. So an answer with a length ends at
+ * its length, and a reset after the head ends one without, as the
+ * connection's end would.
  */
 static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
                            ts_localapi_response *resp)
@@ -550,7 +583,6 @@ static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
     size_t cap = limit < 4096 ? limit : 4096, len = 0;
     char *buf = malloc(cap + 1);
     ts_http_head head;
-    ts_http_response parsed;
     bool have_head = false;
 
     if (buf == NULL) {
@@ -579,6 +611,17 @@ static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
                 break;
             }
         }
+        if (have_head && head.framing == TS_HTTP_BODY_NONE) {
+            if (keep_response(buf, head.body_off, max, resp))
+                return;
+            break;
+        }
+        if (have_head && head.framing == TS_HTTP_BODY_LENGTH &&
+            len - head.body_off >= head.content_length) {
+            if (keep_response(buf, head.body_off + head.content_length, max, resp))
+                return;
+            break;
+        }
         if (len == cap) {
             size_t grown;
             char *bigger;
@@ -596,28 +639,23 @@ static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
             cap = grown;
         }
         got = stream_recv(fd, buf + len, cap - len, s, resp);
-        if (got < 0)
-            break;
         if (got > 0) {
             len += (size_t)got;
             continue;
         }
-        /* The end: an answer kept whole, as ts_localapi_request reads one. */
-        if (len > max) {
-            resp->error = TS_LOCALAPI_ERR_TOO_LARGE;
+        if (got < 0) {
+            ts_localapi_response failed = *resp;
+
+            if (!have_head || failed.error != TS_LOCALAPI_ERR_IO || failed.sys_errno != ECONNRESET)
+                break;
+            if (keep_response(buf, len, max, resp))
+                return;
+            *resp = failed; /* not a whole answer: the reset it is */
             break;
         }
-        if (ts_http_parse_response(buf, len, &parsed) != TS_HTTP_OK) {
-            resp->error = TS_LOCALAPI_ERR_PROTOCOL;
-            break;
-        }
-        memmove(buf, buf + parsed.body_off, parsed.body_len);
-        buf[parsed.body_len] = '\0';
-        resp->error = TS_LOCALAPI_OK;
-        resp->status = parsed.status;
-        resp->body = buf;
-        resp->body_len = parsed.body_len;
-        return;
+        if (keep_response(buf, len, max, resp))
+            return;
+        break;
     }
     free(buf);
 }

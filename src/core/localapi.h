@@ -85,16 +85,20 @@ typedef struct {
     int response_fd;     /* a 2xx response's body is written here; -1: kept in resp->body */
     int cancel_fd;       /* the request stops once this is readable; -1: never */
     int idle_timeout_ms; /* it stops when nothing moves for this long */
-    /* Bytes of the body sent, or of a 2xx response's body written, so far. */
-    void (*progress)(uint64_t done, void *data);
+    /* Bytes of the body sent, or of a 2xx response's body written, so far, of
+     * total: body_len, or the response's Content-Length, 0 when it has none. */
+    void (*progress)(uint64_t done, uint64_t total, void *data);
     void *progress_data;
 } ts_localapi_stream;
 
 /*
  * Sends one request as stream says, and reads its response: a 2xx one's body
  * to stream->response_fd unless it's -1, then with resp->body ""; any other
- * as ts_localapi_request reads one, at most max_response bytes. Returns
- * resp->error. Free resp with ts_localapi_response_free whatever the result.
+ * as ts_localapi_request reads one, at most max_response bytes. A response
+ * with a length ends there, without waiting for the connection's end, and an
+ * answer tailscaled gives before it reads the whole body still comes through,
+ * though it then resets the connection. Returns resp->error. Free resp with
+ * ts_localapi_response_free whatever the result.
  */
 ts_localapi_error ts_localapi_request_stream(const ts_localapi_addr *addr, const char *method,
                                              const char *path, const ts_localapi_stream *stream,

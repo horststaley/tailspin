@@ -63,8 +63,9 @@ ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
 
 void ts_client_response_free(ts_localapi_response *resp);
 
-/* How far a transfer is: done of total bytes. Called on the main loop, a few
- * times a second at most, and never after the transfer's own callback. */
+/* How far a transfer is: done of total bytes, total 0 when unknown. Called on
+ * the main loop, a few times a second at most, and never after the transfer's
+ * own callback. */
 typedef void (*TsClientProgress)(guint64 done, guint64 total, gpointer data);
 
 /* What a send or a save came to. */
@@ -78,11 +79,14 @@ typedef struct {
 void ts_transfer_free(TsTransfer *transfer);
 
 /*
- * Sends the file to the peer stable_id through Taildrop, under a name
- * tailscaled takes (ts_taildrop_send_name); a folder goes as NAME.tar, an
- * archive of its files, folders and links. Finish with ts_client_transfer_finish.
+ * Sends the file to the peer stable_id through Taildrop, from this device,
+ * whose stable ID is self_id, under a name the peer takes
+ * (ts_taildrop_send_name; to_windows when it runs Windows); a folder goes as
+ * NAME.tar, an archive of its files, folders and links. Finish with
+ * ts_client_transfer_finish.
  */
-void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id, GFile *file,
+void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
+                               const char *self_id, gboolean to_windows, GFile *file,
                                gpointer source, GCancellable *cancellable,
                                TsClientProgress progress, gpointer progress_data,
                                GAsyncReadyCallback callback, gpointer user_data);
