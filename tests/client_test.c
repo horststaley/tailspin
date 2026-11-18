@@ -655,8 +655,17 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(w.reports >= 1 && w.total == (1u << 20) && w.last_done <= w.total);
     ts_transfer_free(t);
 
-    /* Cancelled at the first report. */
-    CHECK(g_file_set_contents(big, data, 2u << 20, NULL));
+    /* Cancelled at the first report, while the body goes: 32 MiB, more than the
+     * sockets between hold, so the cancel comes before all of it went. */
+    {
+        FILE *f = fopen(big, "wb");
+
+        CHECK(f != NULL);
+        for (int i = 0; f != NULL && i < 16; i++)
+            CHECK(fwrite(data, 1, 2u << 20, f) == 2u << 20);
+        if (f != NULL)
+            CHECK(fclose(f) == 0);
+    }
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"put_delay\":0.05}") == 200);
     cancellable = g_cancellable_new();
     memset(&w, 0, sizeof w);

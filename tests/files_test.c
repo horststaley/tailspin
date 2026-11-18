@@ -340,6 +340,9 @@ static void test_sends(const char *dir)
         ts_files_cancel(the_files, transfer(0)->id);
     run_transfers();
     CHECK(toasted("Stopped waiting for laptop, which may still keep “a.txt”."));
+    for (int i = 0; i < 400 && sent_at("a.txt") < 0; i++)
+        g_usleep(10000);
+    CHECK(sent_at("a.txt") >= 0); /* the device took it all the same */
 
     /* tailscaled's own refusal goes to the window, which shows the operator's command. */
     scenario("{\"deny_writes\":true}");
