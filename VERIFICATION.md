@@ -93,12 +93,16 @@ Tailspin, which the run doesn't get, so the run assumes:
   and event names, event data and timestamps, and arrays of any length.
 - Everything happens on one thread: D-Bus calls, the change signals of the menu and its actions,
   the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`.
-- Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new`, once the
-  application is registered, with a menu model and, for the application's and the window's
-  actions, an action group or `NULL`;
+- Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new` with a menu
+  model and, for the application's and the window's actions, an action group or `NULL`;
   `ts_dbus_menu_export` at most once, with a connection and an object path GDBus accepts, and an
   error that is `NULL` or points to `NULL`; `ts_dbus_menu_get_layout` with a revision that is
   `NULL` or writable; and `ts_dbus_menu_free` once, and none of them after it.
+- The menu's whole life lies within the application's registration, as GLib 2.80 lets the
+  application's actions be queried or activated only while it's registered: the window makes the
+  tray icon, and with it the menu, once the application is registered, and frees them as it leaves
+  the application, which GTK keeps running while it has a window; GLib 2.80 unregisters the
+  application only as `g_application_run` returns.
 - The menu never holds the last reference to the menu model, a section or submenu that is or has
   been in it, an action group or the connection, so letting go of one, in a rebuild or in
   `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
