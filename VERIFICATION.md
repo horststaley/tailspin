@@ -25,15 +25,22 @@ rules that build the core.
 
 ## JSON
 
-Aristotle is to be asked, once the owner approves the run, to prove three properties of
 `ts_json_tokenize` in `src/core/json.c` and the twelve static functions it calls, directly or
-through each other. There's no result yet. The run gets `json.c`, `json.h` and the Makefile as
-[#6](https://github.com/horststaley/tailspin/pull/6) has them, the same as on `main` at 9b3f31f;
-`json.c` and `json.h` haven't changed since 35cea96 added them, nor have the Makefile's rules that
-build the core. The properties cover every input length, including 0, and every content of the
-input, including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised
-bytes, `tokens` is `NULL` or points to `cap` writable tokens, `ntokens` points to a writable
-`size_t`, and none of them overlap:
+through each other, at 90e3c43 in [#6](https://github.com/horststaley/tailspin/pull/6), where
+`json.c`, `json.h` and the Makefile are the same as on `main` at 9b3f31f: 15 of 15 properties
+proved. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/6#issuecomment-6975811143)
+says the three properties asked for, below, are proved for `json.c` exactly as it is at that
+commit, built with `-std=c11 -D_POSIX_C_SOURCE=200809L` for Linux x86-64, and that each proof
+covers calls that return: termination isn't claimed. Its text stops partway through the first of
+the three, before it says what the 15 cover; it links to the run's project on Aristotle's site.
+`json.c` and `json.h` haven't changed on `main` since 35cea96 added them, nor have the Makefile's
+rules that build the core.
+
+The three properties cover every input length, including 0, and every content of the input,
+including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised bytes,
+`tokens` is `NULL` or points to `cap` writable tokens, `ntokens` points to a writable `size_t`,
+and none of them overlap:
 
 1. **No undefined behaviour.** No out-of-bounds access, signed overflow, invalid pointer
    arithmetic or read of an uninitialised value. It reads the input only within `src[0, len)`
@@ -48,4 +55,4 @@ bytes, `tokens` is `NULL` or points to `cap` writable tokens, `ntokens` points t
    call without a token array fails, no call with one on the same input returns `TS_JSON_OK`.
 
 `ts_json_parse` relies on property 3: it counts the tokens, allocates that many, and writes
-them. It isn't part of the run itself.
+them. It wasn't part of the run itself.
