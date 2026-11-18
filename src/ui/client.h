@@ -8,6 +8,7 @@
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/status.h"
+#include "core/taildrop.h"
 
 /* tailscaled's status and prefs, or why they couldn't be read, and its accounts. */
 typedef struct {
@@ -22,6 +23,12 @@ typedef struct {
     ts_profile profile;
     ts_profile *profiles;
     size_t n_profiles;
+    /* The files tailscaled received for this device's user and keeps till
+     * they're saved or deleted, which it shows only to root and its operator. */
+    gboolean have_files;
+    gboolean files_refused; /* it answered 403 */
+    ts_waiting_file *files;
+    size_t n_files;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
@@ -55,6 +62,44 @@ void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
 
 void ts_client_response_free(ts_localapi_response *resp);
+
+/* How far a transfer is: done of total bytes. Called on the main loop, a few
+ * times a second at most, and never after the transfer's own callback. */
+typedef void (*TsClientProgress)(guint64 done, guint64 total, gpointer data);
+
+/* What a send or a save came to. */
+typedef struct {
+    ts_localapi_response response; /* tailscaled's last answer, or why it couldn't be asked */
+    char *local_error; /* why the file couldn't be read, or written, here, for people; else NULL */
+    char *name;        /* a send's: the name it went as */
+    char *path;        /* a save's: where the file is, once written */
+} TsTransfer;
+
+void ts_transfer_free(TsTransfer *transfer);
+
+/*
+ * Sends the file to the peer stable_id through Taildrop, under a name
+ * tailscaled takes (ts_taildrop_send_name); a folder goes as NAME.tar, an
+ * archive of its files, folders and links. Finish with ts_client_transfer_finish.
+ */
+void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id, GFile *file,
+                               gpointer source, GCancellable *cancellable,
+                               TsClientProgress progress, gpointer progress_data,
+                               GAsyncReadyCallback callback, gpointer user_data);
+
+/*
+ * Saves the file tailscaled received as name into the folder dir: as name,
+ * or "STEM (2).EXT" and on when that's taken, never over another file. Then
+ * tailscaled deletes its copy; if it can't, response says why, and path is
+ * still set. Finish with ts_client_transfer_finish.
+ */
+void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, GFile *dir,
+                               gpointer source, GCancellable *cancellable,
+                               TsClientProgress progress, gpointer progress_data,
+                               GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if the transfer was cancelled. Free with ts_transfer_free. */
+TsTransfer *ts_client_transfer_finish(GAsyncResult *result);
 
 /*
  * The application ID of a Tailspin that talks to tailscaled at addr: base_id

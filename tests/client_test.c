@@ -1,12 +1,15 @@
 /* The GLib client against the fake LocalAPI: run as `client PYTHON FAKE_SCRIPT`. */
 #include <arpa/inet.h>
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include "check.h"
+#include "core/json.h"
+#include "core/tar.h"
 #include "fake.h"
 #include "ui/client.h"
 
@@ -300,6 +303,350 @@ static void test_app_id(void)
         g_free(ids[i]);
 }
 
+/* ---- Taildrop ---- */
+
+typedef struct {
+    GMainLoop *loop;
+    gboolean done;
+    TsTransfer *transfer;
+    guint64 last_done, total;
+    int reports;
+    gboolean late_report;          /* a report came after the transfer's callback */
+    GCancellable *cancel_on_report; /* cancelled at the first report */
+} TransferWaiter;
+
+static void on_transfer_progress(guint64 done, guint64 total, gpointer data)
+{
+    TransferWaiter *w = data;
+
+    if (w->done)
+        w->late_report = TRUE;
+    w->reports++;
+    w->last_done = done;
+    w->total = total;
+    if (w->cancel_on_report != NULL)
+        g_cancellable_cancel(w->cancel_on_report);
+}
+
+static void on_transferred(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TransferWaiter *w = data;
+
+    (void)source;
+    w->transfer = ts_client_transfer_finish(result);
+    w->done = TRUE;
+    g_main_loop_quit(w->loop);
+}
+
+static gboolean on_transfer_timeout(gpointer data)
+{
+    g_main_loop_quit(((TransferWaiter *)data)->loop);
+    return G_SOURCE_REMOVE;
+}
+
+/* Waits for the transfer, then a little more, for any report that comes too late. */
+static void wait_transfer(TransferWaiter *w)
+{
+    guint timeout = g_timeout_add_seconds(30, on_transfer_timeout, w);
+
+    g_main_loop_run(w->loop);
+    CHECK(w->done);
+    if (w->done)
+        g_source_remove(timeout);
+    for (int i = 0; i < 20; i++) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(5000);
+    }
+    CHECK(!w->late_report);
+    g_main_loop_unref(w->loop);
+}
+
+static TsTransfer *send_file(const fake_daemon *fake, const char *peer, const char *path,
+                             TransferWaiter *w, GCancellable *cancellable)
+{
+    GFile *file = g_file_new_for_path(path);
+
+    w->loop = g_main_loop_new(NULL, FALSE);
+    ts_client_send_file_async(&fake->addr, peer, file, NULL, cancellable, on_transfer_progress, w,
+                              on_transferred, w);
+    g_object_unref(file);
+    wait_transfer(w);
+    return w->transfer;
+}
+
+static TsTransfer *save_file(const fake_daemon *fake, const char *name, const char *dir,
+                             TransferWaiter *w)
+{
+    GFile *folder = g_file_new_for_path(dir);
+
+    w->loop = g_main_loop_new(NULL, FALSE);
+    ts_client_save_file_async(&fake->addr, name, folder, NULL, NULL, on_transfer_progress, w,
+                              on_transferred, w);
+    g_object_unref(folder);
+    wait_transfer(w);
+    return w->transfer;
+}
+
+/* The last file the fake was sent: its peer, name and size; how many it was sent. */
+static size_t last_sent(const fake_daemon *fake, char **peer, char **name, gint64 *size)
+{
+    char *body = NULL;
+    ts_json_doc doc;
+    size_t count = 0;
+
+    *peer = *name = NULL;
+    *size = -1;
+    if (fake_control_body(fake, "GET", "/fake/sent", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        count = ts_json_count(&doc, 0);
+        if (count > 0) {
+            size_t item = ts_json_first(&doc, 0);
+            for (size_t k = 1; k < count; k++)
+                item = ts_json_skip(&doc, item);
+            *peer = ts_json_get_string(&doc, ts_json_object_get(&doc, item, "peer"));
+            *name = ts_json_get_string(&doc, ts_json_object_get(&doc, item, "name"));
+            CHECK(ts_json_get_int64(&doc, ts_json_object_get(&doc, item, "size"), size));
+        }
+        ts_json_free(&doc);
+    }
+    free(body);
+    return count;
+}
+
+static void check_last_sent(const fake_daemon *fake, size_t count, const char *peer,
+                            const char *name, gint64 size)
+{
+    char *got_peer, *got_name;
+    gint64 got_size;
+
+    CHECK(last_sent(fake, &got_peer, &got_name, &got_size) == count);
+    CHECK_STR(got_peer, peer);
+    CHECK_STR(got_name, name);
+    CHECK(got_size == size);
+    free(got_peer);
+    free(got_name);
+}
+
+static void write_text(const char *path, const char *text)
+{
+    CHECK(g_file_set_contents(path, text, -1, NULL));
+}
+
+static void remove_tree(const char *path)
+{
+    GDir *dir = g_dir_open(path, 0, NULL);
+
+    if (dir != NULL) {
+        const char *name;
+        while ((name = g_dir_read_name(dir)) != NULL) {
+            char *child = g_build_filename(path, name, NULL);
+            if (g_file_test(child, G_FILE_TEST_IS_DIR) && !g_file_test(child, G_FILE_TEST_IS_SYMLINK))
+                remove_tree(child);
+            else
+                CHECK(g_unlink(child) == 0);
+            g_free(child);
+        }
+        g_dir_close(dir);
+    }
+    CHECK(g_rmdir(path) == 0);
+}
+
+static void test_waiting_files(const fake_daemon *fake)
+{
+    TsSnapshot *s;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"a.txt\",\"data\":\"hello\"}]}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->have_files && !s->files_refused && s->n_files == 1);
+    if (s != NULL && s->n_files == 1) {
+        CHECK_STR(s->files[0].name, "a.txt");
+        CHECK(s->files[0].size == 5);
+    }
+    if (s != NULL)
+        ts_snapshot_free(s);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"deny_writes\":true}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->ok && !s->have_files && s->files_refused && s->n_files == 0);
+    if (s != NULL)
+        ts_snapshot_free(s);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->have_files && s->n_files == 0 && s->files == NULL);
+    if (s != NULL)
+        ts_snapshot_free(s);
+}
+
+static void test_send_files(const fake_daemon *fake, const char *dir)
+{
+    char *notes = g_build_filename(dir, "notes: draft.txt", NULL);
+    char *album = g_build_filename(dir, "Album", NULL);
+    char *sub = g_build_filename(album, "sub", NULL);
+    char *photo = g_build_filename(album, "a.jpg", NULL);
+    char *other = g_build_filename(sub, "b.jpg", NULL);
+    char *big = g_build_filename(dir, "big.bin", NULL);
+    char *missing = g_build_filename(dir, "missing.txt", NULL);
+    char *data = g_malloc0(2u << 20);
+    GCancellable *cancellable;
+    TransferWaiter w;
+    TsTransfer *t;
+    ts_tar *tar;
+    int err = 0;
+    uint64_t tar_size = 0;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    write_text(notes, "draft");
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nLaptop2CNTRL", notes, &w, NULL);
+    CHECK(t != NULL && t->local_error == NULL && ts_localapi_succeeded(&t->response));
+    CHECK(t != NULL && g_strcmp0(t->name, "notes_ draft.txt") == 0);
+    check_last_sent(fake, 1, "nLaptop2CNTRL", "notes_ draft.txt", 5);
+    ts_transfer_free(t);
+
+    /* A folder goes as an archive. */
+    CHECK(g_mkdir(album, 0755) == 0 && g_mkdir(sub, 0755) == 0);
+    write_text(photo, "jpg");
+    write_text(other, "jpeg");
+    tar = ts_tar_open(album, "Album", &err);
+    CHECK(tar != NULL);
+    if (tar != NULL) {
+        tar_size = ts_tar_size(tar);
+        ts_tar_free(tar);
+    }
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nExit3CNTRL", album, &w, NULL);
+    CHECK(t != NULL && t->local_error == NULL && ts_localapi_succeeded(&t->response));
+    CHECK(t != NULL && g_strcmp0(t->name, "Album.tar") == 0);
+    check_last_sent(fake, 2, "nExit3CNTRL", "Album.tar", (gint64)tar_size);
+    ts_transfer_free(t);
+
+    /* What can't be sent. */
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nLaptop2CNTRL", missing, &w, NULL);
+    CHECK(t != NULL && t->local_error != NULL && g_str_has_prefix(t->local_error, "The file couldn't be read"));
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nBackup4CNTRL", notes, &w, NULL);
+    CHECK(t != NULL && t->local_error == NULL && t->response.error == TS_LOCALAPI_OK &&
+          t->response.status == 404);
+    ts_transfer_free(t);
+
+    /* Reports come as it goes, and stop with it. */
+    CHECK(g_file_set_contents(big, data, 1u << 20, NULL));
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"put_delay\":0.02}") == 200);
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nLaptop2CNTRL", big, &w, NULL);
+    CHECK(t != NULL && ts_localapi_succeeded(&t->response));
+    CHECK(w.reports >= 1 && w.total == (1u << 20) && w.last_done <= w.total);
+    ts_transfer_free(t);
+
+    /* Cancelled at the first report. */
+    CHECK(g_file_set_contents(big, data, 2u << 20, NULL));
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"put_delay\":0.05}") == 200);
+    cancellable = g_cancellable_new();
+    memset(&w, 0, sizeof w);
+    w.cancel_on_report = cancellable;
+    t = send_file(fake, "nLaptop2CNTRL", big, &w, cancellable);
+    CHECK(t == NULL && w.reports >= 1);
+    ts_transfer_free(t);
+    g_object_unref(cancellable);
+
+    g_free(data);
+    g_free(notes);
+    g_free(album);
+    g_free(sub);
+    g_free(photo);
+    g_free(other);
+    g_free(big);
+    g_free(missing);
+}
+
+static char *contents(const char *path)
+{
+    char *text = NULL;
+
+    return g_file_get_contents(path, &text, NULL, NULL) ? text : NULL;
+}
+
+static void test_save_files(const fake_daemon *fake, const char *dir)
+{
+    char *out = g_build_filename(dir, "out", NULL), *text, *body = NULL;
+    TransferWaiter w;
+    TsTransfer *t;
+    GDir *listing;
+    const char *entry;
+    int entries = 0;
+
+    CHECK(g_mkdir(out, 0755) == 0);
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"a.txt\",\"data\":\"hello\"},"
+                       "{\"name\":\"big.bin\",\"size\":200000}]}") == 200);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "a.txt", out, &w);
+    CHECK(t != NULL && t->local_error == NULL && ts_localapi_succeeded(&t->response));
+    CHECK(t != NULL && t->path != NULL && g_str_has_suffix(t->path, "/out/a.txt"));
+    text = t != NULL && t->path != NULL ? contents(t->path) : NULL;
+    CHECK_STR(text, "hello");
+    g_free(text);
+    ts_transfer_free(t);
+    CHECK(fake_control_body(fake, "GET", "/fake/waiting", NULL, &body) == 200);
+    CHECK(body != NULL && strstr(body, "a.txt") == NULL && strstr(body, "big.bin") != NULL);
+    free(body);
+
+    /* A name taken here gets a number. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"a.txt\",\"data\":\"again\"}]}") == 200);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "a.txt", out, &w);
+    CHECK(t != NULL && t->path != NULL && g_str_has_suffix(t->path, "/out/a (2).txt"));
+    text = t != NULL && t->path != NULL ? contents(t->path) : NULL;
+    CHECK_STR(text, "again");
+    g_free(text);
+    ts_transfer_free(t);
+
+    /* Failures leave nothing behind. */
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "missing", out, &w);
+    CHECK(t != NULL && t->path == NULL && t->response.error == TS_LOCALAPI_OK &&
+          t->response.status == 500);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "../escape", out, &w);
+    CHECK(t != NULL && t->path == NULL && t->local_error != NULL);
+    ts_transfer_free(t);
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"deny_writes\":true,\"waiting\":[{\"name\":\"a.txt\",\"data\":\"x\"}]}") ==
+          200);
+    memset(&w, 0, sizeof w);
+    t = save_file(fake, "a.txt", out, &w);
+    CHECK(t != NULL && t->path == NULL && t->response.status == 403);
+    ts_transfer_free(t);
+    listing = g_dir_open(out, 0, NULL);
+    while (listing != NULL && (entry = g_dir_read_name(listing)) != NULL) {
+        CHECK(!g_str_has_prefix(entry, ".tailspin-"));
+        entries++;
+    }
+    if (listing != NULL)
+        g_dir_close(listing);
+    CHECK(entries == 2);
+    g_free(out);
+}
+
+static void test_taildrop(const fake_daemon *fake)
+{
+    char *dir = g_dir_make_tmp("tailspin-client-XXXXXX", NULL);
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+    test_waiting_files(fake);
+    test_send_files(fake, dir);
+    test_save_files(fake, dir);
+    remove_tree(dir);
+    g_free(dir);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -317,6 +664,7 @@ int main(int argc, char **argv)
     test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_stop_exit_node(&fake);
+    test_taildrop(&fake);
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);
