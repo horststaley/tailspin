@@ -5,6 +5,7 @@
 #include <netinet/in.h>
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -496,6 +497,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     char *big = g_build_filename(dir, "big.bin", NULL);
     char *missing = g_build_filename(dir, "missing.txt", NULL);
     char *device = g_build_filename(dir, "aux.c", NULL);
+    char *pipe_path = g_build_filename(dir, "pipe", NULL);
     char *data = g_malloc0(2u << 20);
     GCancellable *cancellable;
     TransferWaiter w;
@@ -545,6 +547,12 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(t != NULL && t->local_error == NULL && t->response.error == TS_LOCALAPI_OK &&
           t->response.status == 502);
     ts_transfer_free(t);
+    /* A named pipe isn't waited on: nothing would ever write to it. */
+    CHECK(mkfifo(pipe_path, 0600) == 0);
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "nLaptop2CNTRL", pipe_path, &w, NULL);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Only files and folders can be sent.") == 0);
+    ts_transfer_free(t);
 
     /* A device's name on Windows goes with a '_' there only. */
     write_text(device, "int main;");
@@ -587,6 +595,7 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     g_free(big);
     g_free(missing);
     g_free(device);
+    g_free(pipe_path);
 }
 
 static char *contents(const char *path)

@@ -649,22 +649,31 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
 
 /* ---- Files named on the command line ---- */
 
+static void ask_where(TsFiles *files, const TsSnapshot *snapshot);
+
 static void on_chooser_closed(AdwDialog *dialog, gpointer data)
 {
     TsFiles *files = ts_window_get_files(TS_WINDOW(data));
 
     (void)dialog;
-    if (files != NULL)
+    if (files != NULL) {
         files->asking = FALSE;
+        /* Files opened while it asked get a question of their own. */
+        ask_where(files, ts_window_get_snapshot(files->window));
+    }
 }
 
 /*
  * The device chosen, by a click or Enter on its row, gets the check mark, and
- * Send. The rows aren't selectable, as a list box selects the row that has
- * the focus, so the first would be chosen without being picked.
+ * Send, and the focus, so that Enter again sends: in a dialog within the
+ * window, Enter activates what has the focus. The rows aren't selectable, as
+ * a list box selects the row that has the focus, so the first would be chosen
+ * without being picked.
  */
 static void on_chooser_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
+    GtkWidget *send;
+
     for (GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(box)); child != NULL;
          child = gtk_widget_get_next_sibling(child)) {
         GtkWidget *mark = g_object_get_data(G_OBJECT(child), "mark");
@@ -678,18 +687,20 @@ static void on_chooser_activated(GtkListBox *box, GtkListBoxRow *row, gpointer d
     g_object_set_data_full(G_OBJECT(data), "chosen",
                            g_strdup(g_object_get_data(G_OBJECT(row), "peer-id")), g_free);
     adw_alert_dialog_set_response_enabled(ADW_ALERT_DIALOG(data), "send", TRUE);
+    send = adw_dialog_get_default_widget(ADW_DIALOG(data));
+    if (send != NULL)
+        gtk_widget_grab_focus(send);
 }
 
+/* Sends the files the dialog asked about, which it keeps, to the device chosen. */
 static void on_chooser_response(AdwAlertDialog *dialog, const char *response, gpointer data)
 {
     TsFiles *files = ts_window_get_files(TS_WINDOW(data));
     const char *chosen = g_object_get_data(G_OBJECT(dialog), "chosen");
+    GPtrArray *asked = g_object_get_data(G_OBJECT(dialog), "files");
 
-    if (files == NULL)
-        return;
-    if (strcmp(response, "send") == 0 && chosen != NULL)
-        ts_files_send(files, chosen, (GFile *const *)files->opened->pdata, files->opened->len);
-    g_ptr_array_set_size(files->opened, 0);
+    if (files != NULL && strcmp(response, "send") == 0 && chosen != NULL && asked != NULL)
+        ts_files_send(files, chosen, (GFile *const *)asked->pdata, asked->len);
 }
 
 static int compare_names(const void *a, const void *b)
@@ -703,7 +714,7 @@ static int compare_names(const void *a, const void *b)
 static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
 {
     const ts_status *status;
-    GPtrArray *targets;
+    GPtrArray *targets, *asked;
     GtkWidget *box;
     AdwDialog *dialog;
     char *heading;
@@ -749,6 +760,12 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
         heading = g_strdup_printf("Send %u Files", files->opened->len);
     }
     dialog = adw_alert_dialog_new(heading, "Choose the device to send to.");
+    /* The dialog keeps the files it asks about; ones opened meanwhile wait. */
+    asked = g_ptr_array_new_with_free_func(g_object_unref);
+    for (guint i = 0; i < files->opened->len; i++)
+        g_ptr_array_add(asked, g_object_ref(files->opened->pdata[i]));
+    g_ptr_array_set_size(files->opened, 0);
+    g_object_set_data_full(G_OBJECT(dialog), "files", asked, (GDestroyNotify)g_ptr_array_unref);
     box = gtk_list_box_new();
     gtk_widget_add_css_class(box, "boxed-list");
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(box), GTK_SELECTION_NONE);

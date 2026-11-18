@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "core/tar.h"
@@ -409,7 +410,8 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     Job *job = task_data;
     TsTransfer *result = g_new0(TsTransfer, 1);
     int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
-    char *base = g_file_get_basename(job->file), *local_name, *sent_name;
+    char *base = g_file_get_basename(job->file), *path = g_file_get_path(job->file);
+    char *local_name = NULL, *sent_name;
     ts_localapi_stream s = {
         .response_fd = -1,
         .cancel_fd = cancel_fd,
@@ -420,60 +422,85 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     };
     GFileInputStream *in = NULL;
     ts_tar *tar = NULL;
+    struct stat st;
+    int fd = -1;
 
     (void)source;
-    if (g_file_query_file_type(job->file, G_FILE_QUERY_INFO_NONE, NULL) == G_FILE_TYPE_DIRECTORY) {
-        char *path = g_file_get_path(job->file);
-        int err = 0;
+    if (base == NULL)
+        base = g_strdup("file");
+    if (path != NULL) {
+        /* Opened without waiting, as a named pipe waits for something to write
+         * to it: only a file or a folder is sent. */
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0 || fstat(fd, &st) != 0) {
+            result->local_error = g_strdup_printf("The file couldn't be read: %s.", g_strerror(errno));
+        } else if (S_ISDIR(st.st_mode)) {
+            int err = 0;
 
-        local_name = g_strconcat(base, ".tar", NULL);
-        if (path == NULL)
-            result->local_error = g_strdup("Only a folder on this computer's disks can be sent.");
-        else if ((tar = ts_tar_open(path, base, &err)) == NULL)
-            result->local_error = g_strdup_printf("The folder couldn't be read: %s.", g_strerror(err));
-        else {
-            s.read = ts_tar_read;
-            s.read_data = tar;
-            s.body_len = ts_tar_size(tar);
-        }
-        g_free(path);
-    } else {
-        GError *error = NULL;
-        GFileInfo *info = NULL;
-
-        local_name = g_strdup(base);
-        in = g_file_read(job->file, cancellable, &error);
-        if (in != NULL)
-            info = g_file_input_stream_query_info(in, G_FILE_ATTRIBUTE_STANDARD_SIZE, cancellable,
-                                                  &error);
-        if (info == NULL) {
-            result->local_error = g_strdup_printf("The file couldn't be read: %s.", error->message);
-            g_error_free(error);
+            local_name = g_strconcat(base, ".tar", NULL);
+            if ((tar = ts_tar_open(path, base, &err)) == NULL) {
+                result->local_error =
+                    g_strdup_printf("The folder couldn't be read: %s.", g_strerror(err));
+            } else {
+                s.read = ts_tar_read;
+                s.read_data = tar;
+                s.body_len = ts_tar_size(tar);
+            }
+        } else if (!S_ISREG(st.st_mode)) {
+            result->local_error = g_strdup("Only files and folders can be sent.");
         } else {
+            (void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+            s.read = ts_localapi_read_fd;
+            s.read_data = &fd;
+            s.body_len = (uint64_t)st.st_size;
+        }
+    } else {
+        /* Elsewhere, through GVfs: a file whose size is known. */
+        GError *error = NULL;
+        GFileInfo *info = g_file_query_info(
+            job->file, G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_STANDARD_SIZE,
+            G_FILE_QUERY_INFO_NONE, cancellable, &error);
+
+        if (info != NULL && g_file_info_get_file_type(info) == G_FILE_TYPE_REGULAR &&
+            g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_STANDARD_SIZE))
+            in = g_file_read(job->file, cancellable, &error);
+        if (in != NULL) {
             s.read = read_stream;
             s.read_data = in;
             s.body_len = (uint64_t)g_file_info_get_size(info);
-            g_object_unref(info);
+        } else if (error != NULL) {
+            result->local_error = g_strdup_printf("The file couldn't be read: %s.", error->message);
+        } else if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) {
+            result->local_error = g_strdup("Only a folder on this computer's disks can be sent.");
+        } else {
+            result->local_error = g_strdup("Only files of a known size, and folders, can be sent.");
         }
+        g_clear_error(&error);
+        g_clear_object(&info);
     }
+    if (local_name == NULL)
+        local_name = g_strdup(base);
     sent_name = ts_taildrop_send_name(local_name, job->self_id, job->to_windows);
     result->name = g_strdup(sent_name);
     if (s.read != NULL && sent_name != NULL) {
-        char *path = ts_taildrop_put_path(job->stable_id, sent_name);
+        char *put = ts_taildrop_put_path(job->stable_id, sent_name);
 
-        if (path != NULL)
-            ts_localapi_request_stream(&job->addr, "PUT", path, &s, TS_LOCALAPI_MAX_RESPONSE,
+        if (put != NULL)
+            ts_localapi_request_stream(&job->addr, "PUT", put, &s, TS_LOCALAPI_MAX_RESPONSE,
                                        &result->response);
         else
             result->response.error = TS_LOCALAPI_ERR_NOMEM;
-        free(path);
+        free(put);
     } else if (s.read != NULL) {
         result->response.error = TS_LOCALAPI_ERR_NOMEM;
     }
     free(sent_name);
     ts_tar_free(tar);
     g_clear_object(&in);
+    if (fd >= 0)
+        close(fd);
     g_free(local_name);
+    g_free(path);
     g_free(base);
     if (cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);
@@ -517,11 +544,42 @@ static int rename_new(const char *from, const char *to)
 }
 
 /*
- * Links the file at tmp into dir as name, or "STEM (N).EXT" for the first N
- * from 2 that's free, never over another file: the path it got, or NULL with
- * errno set. A file system without hard links gets a rename instead.
+ * Opens the file a save writes into, in dir: one without a name (O_TMPFILE),
+ * which goes with Tailspin should it end before the file is placed; or, where
+ * the file system can't make one, a hidden one, its path in *tmp.
  */
-static char *place(const char *tmp, const char *dir, const char *name)
+static int open_temp(const char *dir, char **tmp)
+{
+    *tmp = NULL;
+#ifdef O_TMPFILE
+    {
+        int fd = open(dir, O_TMPFILE | O_RDWR | O_CLOEXEC, 0644);
+        if (fd >= 0)
+            return fd;
+    }
+#endif
+    *tmp = g_build_filename(dir, ".tailspin-XXXXXX", NULL);
+    return g_mkstemp_full(*tmp, O_RDWR | O_CLOEXEC, 0644);
+}
+
+/* Links the file open as fd, at tmp unless it has no name, to path. */
+static int link_temp(int fd, const char *tmp, const char *path)
+{
+    char proc[32];
+
+    if (tmp != NULL)
+        return link(tmp, path);
+    snprintf(proc, sizeof proc, "/proc/self/fd/%d", fd);
+    return linkat(AT_FDCWD, proc, AT_FDCWD, path, AT_SYMLINK_FOLLOW);
+}
+
+/*
+ * Links the file a save wrote, open as fd, and at tmp unless it has no name,
+ * into dir as name, or "STEM (N).EXT" for the first N from 2 that's free,
+ * never over another file: the path it got, or NULL with errno set. A file
+ * system without hard links gets a rename instead.
+ */
+static char *place(int fd, const char *tmp, const char *dir, const char *name)
 {
     const char *dot = strrchr(name, '.');
     int stem = (int)(dot != NULL && dot != name ? (size_t)(dot - name) : strlen(name));
@@ -529,9 +587,9 @@ static char *place(const char *tmp, const char *dir, const char *name)
     for (int n = 1; n < 1000; n++) {
         char *candidate = n == 1 ? g_build_filename(dir, name, NULL)
                                  : g_strdup_printf("%s/%.*s (%d)%s", dir, stem, name, n, name + stem);
-        int err = link(tmp, candidate) == 0 ? 0 : errno;
+        int err = link_temp(fd, tmp, candidate) == 0 ? 0 : errno;
 
-        if (err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS)
+        if (tmp != NULL && (err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS))
             err = rename_new(tmp, candidate) == 0 ? 0 : errno;
         if (err == 0)
             return candidate;
@@ -589,14 +647,14 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
         goto done;
     }
     path = ts_taildrop_file_path(job->name);
-    tmp = g_build_filename(dir, ".tailspin-XXXXXX", NULL);
-    fd = g_mkstemp_full(tmp, O_RDWR | O_CLOEXEC, 0644);
+    fd = open_temp(dir, &tmp);
     if (fd < 0 || path == NULL) {
         result->local_error =
             g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
         if (fd >= 0) {
             close(fd);
-            g_unlink(tmp);
+            if (tmp != NULL)
+                g_unlink(tmp);
         }
         goto done;
     }
@@ -608,16 +666,15 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     if (ts_localapi_succeeded(&result->response) && fsync(fd) != 0)
         result->local_error =
             g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
-    if (close(fd) != 0 && result->local_error == NULL && ts_localapi_succeeded(&result->response))
-        result->local_error =
-            g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
     if (result->local_error == NULL && ts_localapi_succeeded(&result->response)) {
-        result->path = place(tmp, dir, job->name);
+        result->path = place(fd, tmp, dir, job->name);
         if (result->path == NULL)
             result->local_error =
                 g_strdup_printf("The file couldn't be saved in %s: %s.", dir, g_strerror(errno));
     }
-    g_unlink(tmp);
+    close(fd); /* what it wrote is synced, or not wanted */
+    if (tmp != NULL)
+        g_unlink(tmp);
     if (result->path != NULL && !sync_folder(dir))
         result->local_error =
             g_strdup_printf("The folder %s couldn't be written: %s.", dir, g_strerror(errno));

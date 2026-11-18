@@ -141,16 +141,19 @@ a large file with one it has; a send's cancel button stops it. A file goes under
 device takes: characters Taildrop refuses, such as `:` and `*`, become `_`, a long name is cut
 short, and for a Windows device, a name Windows keeps for its devices, such as `con` or
 `aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a character
-Unicode hasn't assigned, or one of its rarer format characters, is still refused. A folder goes
-as one archive, `FOLDER.tar`, of its files, folders and links, with their permissions, but not
-their owners, nor setuid, setgid or sticky bits. `./tailspin FILE...` asks which device to send
-the files to, waiting while Tailscale starts up and connects, and so does a Tailspin started
-again with files. Files sent to this device wait on its page till you save or delete them;
-saving never replaces a file, as one with the same name gets a number, and `tailscaled` deletes
-its copy once the file is on the disk. Save Them as They Come saves them into a folder you
-choose as they arrive; Tailspin keeps that folder in `~/.config/tailspin/settings.ini`. A file
-it couldn't save that way, or whose save you cancelled, isn't saved that way again while it
-waits on the page; turning it off drops the saves that haven't started.
+Unicode hasn't assigned, or one of its rarer format characters, is still refused. Only files
+and folders go, not named pipes or devices. A folder goes as one archive, `FOLDER.tar`, of its
+files, folders and links, with their permissions, but not their owners, nor setuid, setgid or
+sticky bits. `./tailspin FILE...` asks which device to send the files to, waiting while
+Tailscale starts up and connects, and so does a Tailspin started again with files. Files sent
+to this device wait on its page till you save or delete them; saving never replaces a file, as
+one with the same name gets a number, and `tailscaled` deletes its copy once the file is on the
+disk. A save cut short leaves nothing in the folder where its file system can hold a file
+without a name till it's whole, as ext4, XFS, Btrfs and tmpfs can. Save Them as They Come saves
+them into a folder you choose as they arrive; Tailspin keeps that folder in
+`~/.config/tailspin/settings.ini`. A file it couldn't save that way, or whose save you
+cancelled, isn't saved that way again while it waits on the page; turning it off drops the
+saves that haven't started.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as
