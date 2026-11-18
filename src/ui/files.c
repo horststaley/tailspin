@@ -590,7 +590,10 @@ static void on_chooser_closed(AdwDialog *dialog, gpointer data)
 static void on_chooser_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
     (void)box;
-    adw_alert_dialog_set_response_enabled(ADW_ALERT_DIALOG(data), "send", row != NULL);
+    /* No row comes as the dialog goes, its responses gone with it; and Send
+     * without a row sends nothing (on_chooser_response). */
+    if (row != NULL)
+        adw_alert_dialog_set_response_enabled(ADW_ALERT_DIALOG(data), "send", TRUE);
 }
 
 static void on_chooser_response(AdwAlertDialog *dialog, const char *response, gpointer data)
