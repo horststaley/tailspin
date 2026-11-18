@@ -32,10 +32,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the build dependencies
+      - name: Install the build dependencies, and dbus-daemon for the tray icon's test
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES
+          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES dbus-daemon
 
       - name: Build
         run: make
@@ -44,6 +44,7 @@ jobs:
         run: make check
         env:
           TAILSPIN_REQUIRE_UNIX_SOCKETS: 1
+          TAILSPIN_REQUIRE_DBUS: 1
 
       - name: Start a throwaway tailscaled
         run: |

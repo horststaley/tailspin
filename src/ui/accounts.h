@@ -16,8 +16,11 @@
 /* The heading of the dialog that says how to add an account. */
 #define TS_ADD_ACCOUNT_HEADING "Add an Account"
 
+/* Text as a menu shows it: underscores doubled, as a menu takes one for a mnemonic. */
+char *ts_menu_escape(const char *text);
+
 /* A profile's label in the menu: its name and, unless that's the same, its
- * tailnet, with underscores doubled, as a menu takes one for a mnemonic. */
+ * tailnet, escaped as ts_menu_escape does. */
 char *ts_account_label(const ts_profile *profile);
 
 /* Whether the menu offers to add an account while this profile is current:

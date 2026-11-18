@@ -217,6 +217,88 @@ static void test_exit_node(const fake_daemon *fake)
     ts_status_clear(&s);
 }
 
+/* Turns using an exit node on or off; on success parses the prefs tailscaled
+ * answers with, else describes the failure in text. Returns the status, or 0. */
+static int use_exit_node(const fake_daemon *fake, bool use, ts_prefs *after, char *text,
+                         size_t text_size)
+{
+    ts_localapi_response r;
+    int status;
+
+    memset(after, 0, sizeof *after);
+    request(fake, "POST", ts_prefs_use_exit_node_path(use), NULL, &r);
+    status = r.error == TS_LOCALAPI_OK ? r.status : 0;
+    if (ts_localapi_succeeded(&r))
+        CHECK(ts_prefs_parse(r.body, r.body_len, after));
+    else
+        ts_localapi_describe_failure(&fake->addr, &r, text, text_size);
+    ts_localapi_response_free(&r);
+    return status;
+}
+
+/* "Use Exit Node": off, tailscaled remembers the exit node, and on uses it again. */
+static void test_use_exit_node(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_prefs after;
+    ts_status s;
+    char text[256];
+
+    scenario(fake, "{}");
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200);
+    CHECK(!ts_prefs_uses_exit_node(&after) && ts_prefs_can_toggle_exit_node(&after));
+    CHECK_STR(after.exit_node_prior, "nExit3CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    for (size_t i = 0; i < s.n_peers; i++)
+        CHECK(!s.peers[i].exit_node);
+    ts_status_clear(&s);
+    /* Off again changes nothing. */
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200);
+    CHECK_STR(after.exit_node_prior, "nExit3CNTRL");
+    ts_prefs_clear(&after);
+
+    CHECK(use_exit_node(fake, true, &after, text, sizeof text) == 200);
+    CHECK_STR(after.exit_node_id, "nExit3CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    CHECK(ts_status_find_peer(&s, "nExit3CNTRL") != NULL &&
+          ts_status_find_peer(&s, "nExit3CNTRL")->exit_node);
+    ts_status_clear(&s);
+
+    /* Clearing the exit node with an edit forgets it, so there's none to turn on. */
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), &after));
+    CHECK(!ts_prefs_can_toggle_exit_node(&after));
+    ts_prefs_clear(&after);
+    CHECK(use_exit_node(fake, true, &after, text, sizeof text) == 500);
+    CHECK_STR(text, "tailscaled answered with status 500: no exit node IP to enable & prior exit "
+                    "node IP was never resolved an a node");
+
+    /* Clients can't set what tailscaled remembers themselves. */
+    request(fake, "PATCH", "/localapi/v0/prefs",
+            "{\"InternalExitNodePrior\":\"nExit3CNTRL\",\"InternalExitNodePriorSet\":true}", &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 400);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 400: can't set Internal fields");
+    ts_localapi_response_free(&r);
+
+    request(fake, "POST", "/localapi/v0/set-use-exit-node-enabled?enabled=maybe", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 400);
+    ts_localapi_response_free(&r);
+    request(fake, "GET", ts_prefs_use_exit_node_path(true), NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 405);
+    ts_localapi_response_free(&r);
+
+    /* Only root and the operator may. */
+    scenario(fake, "{\"deny_writes\":true}");
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 403);
+    CHECK_STR(text, "tailscaled answered with status 403: access denied");
+    CHECK(fetch_status(fake, &s));
+    CHECK(ts_status_find_peer(&s, "nExit3CNTRL") != NULL &&
+          ts_status_find_peer(&s, "nExit3CNTRL")->exit_node);
+    ts_status_clear(&s);
+}
+
 static void test_advertise_exit_node(const fake_daemon *fake)
 {
     ts_prefs before, after;
@@ -810,6 +892,7 @@ int main(int argc, char **argv)
     test_connect_and_disconnect(&fake);
     test_flags(&fake);
     test_exit_node(&fake);
+    test_use_exit_node(&fake);
     test_advertise_exit_node(&fake);
     test_exit_node_conflict(&fake);
     test_permission_denied(&fake);

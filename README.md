@@ -16,7 +16,8 @@ Tailspin is not made by or affiliated with Tailscale.
   other devices it also shows their operating system, owner, connection, traffic, when they
   were last seen, and the subnet routes they serve; for this device, the subnet routes it
   offers and whether they are approved.
-- Chooses an exit node or stops using one, and offers this device as an exit node.
+- Chooses an exit node or stops using one, and offers this device as an exit node. Use Exit
+  Node, in the main menu, turns off the exit node in use, and back on.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
@@ -26,13 +27,17 @@ Tailspin is not made by or affiliated with Tailscale.
 - Opens Tailscale's admin console in your browser, when the tailnet uses Tailscale's own
   control server.
 - Shows the warnings `tailscaled` reports.
+- Puts an icon in the desktop's tray, which shows whether Tailscale is connected, and through
+  an exit node; its menu shows the window, connects or disconnects, turns the exit node on or
+  off, shows this device and copies its address, switches accounts and quits. While a tray
+  shows the icon, closing the window leaves Tailspin running there.
 
 ## Requirements
 
 - A C compiler, `make` and `pkg-config`.
 - GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
-- Python 3, for the tests only.
+- Python 3 and `dbus-daemon`, for the tests only.
 
 ## Build
 
@@ -51,7 +56,9 @@ make check
 This builds everything, then runs unit tests of the core, of the device search, and of the
 accounts' menu labels and the commands the dialogs give, and tests that drive the core and its GLib client against
 `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
-AddressSanitizer and UndefinedBehaviorSanitizer.
+AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon of
+its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
+skips that part if `dbus-daemon` isn't installed.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -67,8 +74,10 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: connected, exit nodes, a peer, a search, the main menu, the Add an Account
-dialog, the switch to another account, logged out and needs login. It needs an X display. It
+`tailscaled`: the tray icon, connected, exit nodes, a peer, a search, the main menu, the Add
+an Account dialog, the tray icon's menu as GTK draws it, the switch to another account, logged
+out and needs login. It also checks the tray's menu, as it goes to the tray, in each state. It
+needs an X display, but no tray. It
 runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs
 `--socket`, so that it never saves your own tailnet's pages by mistake. Connected, the tests
@@ -107,16 +116,35 @@ That logs in to Tailscale's control server. For an account on another one, such 
 add `--login-server=URL`; the menu's Add an Account dialog does so when the account in use is
 on one.
 
+With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
+the icon, with a click in KDE's tray or a double click in GNOME's, or Open Tailspin in its
+menu, shows the window again, and Quit, in the main menu or the icon's menu, ends Tailspin.
+`./tailspin --hidden` starts it with the window hidden; if no tray shows the icon within 10
+seconds, the window shows. A tray that goes away, as GNOME's does while the screen is locked,
+leaves a hidden window hidden: starting Tailspin again shows it. The icon is a
+StatusNotifierItem, which KDE's tray shows, and GNOME's with the AppIndicator extension, which
+Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on this device's page
+while connected, and copies this device's address once the window has the focus, as a Wayland
+desktop lets only the window with the focus set the clipboard; if it doesn't get the focus
+within a few seconds, the page's copy buttons are there instead.
+
+Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
+Tailspin turned off, but forgets it when something else clears the exit node, such as
+`tailscale set --exit-node=`. That needs `tailscaled` 1.64 or newer; with an older one, Tailspin
+still stops using an exit node, but `tailscaled` forgets it.
+
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
 with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over TCP; the tests
-use that to reach the fake. Given an address
-either way, Tailspin runs as a separate instance, so it never hands over to a Tailspin that
-is already running and may be talking to another daemon.
+use that to reach the fake. Tailspin runs once for each address: started
+again with the same address, it shows the window of the Tailspin already running, hidden in
+the tray or not, and with another address, it runs on its own, so it never hands over to a
+Tailspin that talks to another daemon. With `--screenshot`, it always runs on its own.
 
 ## Layout
 
 - `src/core/`: the local API client, JSON and HTTP parsing, and the models, in plain C
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
-- `tests/`: the unit and integration tests, and the fake `tailscaled` they use.
+- `tests/`: the unit and integration tests, the fake `tailscaled` they use, and the D-Bus
+  daemon's config for the tray icon's test.

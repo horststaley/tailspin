@@ -41,9 +41,26 @@ void ts_client_send_async(const ts_localapi_addr *addr, const char *method, cons
                           GCancellable *cancellable, GAsyncReadyCallback callback,
                           gpointer user_data);
 
+/*
+ * Stops using the exit node so that tailscaled remembers it, for Use Exit Node
+ * to turn back on (ts_prefs_use_exit_node_path). tailscaled before 1.64 hasn't
+ * that request and answers 404: then it sends the prefs edit that stops using
+ * it, which forgets it. Finish with ts_client_send_finish.
+ */
+void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms, gpointer source,
+                                    GCancellable *cancellable, GAsyncReadyCallback callback,
+                                    gpointer user_data);
+
 /* NULL if the request was cancelled. Free with ts_client_response_free. */
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
 
 void ts_client_response_free(ts_localapi_response *resp);
+
+/*
+ * The application ID of a Tailspin that talks to tailscaled at addr: base_id
+ * for the default socket, else base_id, ".Socket_" and a checksum of the
+ * address, so that each tailscaled has a Tailspin of its own. Free with g_free.
+ */
+char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr);
 
 #endif

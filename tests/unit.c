@@ -1088,6 +1088,8 @@ static void test_prefs(void)
     CHECK(!p.logged_out);
     CHECK_STR(p.exit_node_id, "nExit3CNTRL");
     CHECK_STR(p.exit_node_ip, "");
+    CHECK_STR(p.exit_node_prior, "");
+    CHECK(ts_prefs_uses_exit_node(&p) && ts_prefs_can_toggle_exit_node(&p));
     CHECK_STR(p.operator_user, "alex");
     CHECK_STR(p.control_url, "https://controlplane.tailscale.com");
     CHECK_STR(ts_prefs_admin_console_url(&p), "https://login.tailscale.com/admin/machines");
@@ -1175,6 +1177,24 @@ static void test_prefs(void)
     CHECK(ts_prefs_parse(text, strlen(text), &p));
     CHECK_STR(p.control_url, "");
     ts_prefs_clear(&p);
+
+    /* "Use Exit Node": off, with an exit node remembered, which it can turn back on */
+    text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"nExit3CNTRL\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.exit_node_prior, "nExit3CNTRL");
+    CHECK(!ts_prefs_uses_exit_node(&p) && ts_prefs_can_toggle_exit_node(&p));
+    ts_prefs_clear(&p);
+    /* off, and nothing remembered: nothing to turn on */
+    CHECK(ts_prefs_parse("{}", 2, &p));
+    CHECK_STR(p.exit_node_prior, "");
+    CHECK(!ts_prefs_uses_exit_node(&p) && !ts_prefs_can_toggle_exit_node(&p));
+    ts_prefs_clear(&p);
+    memset(&p, 0, sizeof p); /* as after a failed parse */
+    CHECK(!ts_prefs_uses_exit_node(&p) && !ts_prefs_can_toggle_exit_node(&p));
+    CHECK_STR(ts_prefs_use_exit_node_path(true),
+              "/localapi/v0/set-use-exit-node-enabled?enabled=true");
+    CHECK_STR(ts_prefs_use_exit_node_path(false),
+              "/localapi/v0/set-use-exit-node-enabled?enabled=false");
 }
 
 static void test_admin_console(void)

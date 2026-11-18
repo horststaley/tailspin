@@ -22,6 +22,7 @@ bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out)
     ok = ts_json_type_at(&doc, 0) == TS_JSON_OBJECT &&
          ts_field_string(&doc, 0, "ExitNodeID", &out->exit_node_id) &&
          ts_field_string(&doc, 0, "ExitNodeIP", &out->exit_node_ip) &&
+         ts_field_string(&doc, 0, "InternalExitNodePrior", &out->exit_node_prior) &&
          ts_field_string(&doc, 0, "OperatorUser", &out->operator_user) &&
          ts_field_string(&doc, 0, "ControlURL", &out->control_url) &&
          /* "Config" is the login tailscaled keeps, its keys zeroed; null without one. */
@@ -45,6 +46,7 @@ void ts_prefs_clear(ts_prefs *prefs)
 {
     free(prefs->exit_node_id);
     free(prefs->exit_node_ip);
+    free(prefs->exit_node_prior);
     free(prefs->operator_user);
     free(prefs->control_url);
     free(prefs->node_id);
@@ -96,6 +98,23 @@ static bool has_route(const ts_prefs *prefs, const char *route)
 bool ts_prefs_advertises_exit_node(const ts_prefs *prefs)
 {
     return has_route(prefs, EXIT_ROUTE_V4) && has_route(prefs, EXIT_ROUTE_V6);
+}
+
+bool ts_prefs_uses_exit_node(const ts_prefs *prefs)
+{
+    return prefs->exit_node_id != NULL && prefs->exit_node_id[0] != '\0';
+}
+
+bool ts_prefs_can_toggle_exit_node(const ts_prefs *prefs)
+{
+    return ts_prefs_uses_exit_node(prefs) ||
+           (prefs->exit_node_prior != NULL && prefs->exit_node_prior[0] != '\0');
+}
+
+const char *ts_prefs_use_exit_node_path(bool use)
+{
+    return use ? "/localapi/v0/set-use-exit-node-enabled?enabled=true"
+               : "/localapi/v0/set-use-exit-node-enabled?enabled=false";
 }
 
 char *ts_prefs_edit_flag(ts_pref_flag flag, bool value)

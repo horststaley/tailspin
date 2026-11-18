@@ -168,6 +168,47 @@ static void test_send(const fake_daemon *fake)
         ts_client_response_free(r);
 }
 
+static ts_localapi_response *stop_exit_node(const ts_localapi_addr *addr)
+{
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+
+    ts_client_stop_exit_node_async(addr, TS_LOCALAPI_TIMEOUT_MS, NULL, NULL, on_sent, &w);
+    wait_for(&w);
+    g_main_loop_unref(w.loop);
+    return w.resp;
+}
+
+/* Stopping the exit node: tailscaled remembers it for Use Exit Node, unless
+ * it's from before 1.64 and answers 404, which then gets the edit instead. */
+static void test_stop_exit_node(const fake_daemon *fake)
+{
+    static const struct {
+        const char *scenario;
+        const char *remembered;
+    } cases[] = {
+        {"{}", "nExit3CNTRL"},
+        {"{\"old\":true}", ""},
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        ts_localapi_response *r;
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
+        r = stop_exit_node(&fake->addr);
+        CHECK(r != NULL && ts_localapi_succeeded(r));
+        if (r != NULL)
+            ts_client_response_free(r);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK_STR(s->prefs.exit_node_id, "");
+        CHECK_STR(s->prefs.exit_node_prior, cases[i].remembered);
+        ts_snapshot_free(s);
+    }
+}
+
 static void test_unreadable_status(const fake_daemon *fake)
 {
     TsSnapshot *s;
@@ -230,6 +271,35 @@ static void test_cancelled(const fake_daemon *fake)
     g_object_unref(cancellable);
 }
 
+/* Each tailscaled has a Tailspin of its own, the default socket's the plain ID. */
+static void test_app_id(void)
+{
+    static const char *const specs[] = {
+        NULL, TS_LOCALAPI_DEFAULT_SOCKET, "unix:" TS_LOCALAPI_DEFAULT_SOCKET,
+        "/run/tailspin-test.sock", "unix:/run/tailspin-test.sock",
+        "tcp:127.0.0.1:41112", "tcp:127.0.0.1:41113", "tcp:[::1]:41112",
+    };
+    static const size_t distinct[] = {0, 3, 5, 6, 7}; /* one for each tailscaled */
+    char *ids[G_N_ELEMENTS(specs)];
+
+    for (size_t i = 0; i < G_N_ELEMENTS(specs); i++) {
+        ts_localapi_addr addr;
+
+        CHECK(ts_localapi_addr_parse(specs[i], &addr));
+        ids[i] = ts_client_app_id("org.example.App", &addr);
+        CHECK(g_application_id_is_valid(ids[i]));
+    }
+    for (size_t i = 0; i < 3; i++)
+        CHECK_STR(ids[i], "org.example.App");
+    CHECK(g_str_has_prefix(ids[3], "org.example.App.Socket_"));
+    CHECK_STR(ids[4], ids[3]); /* the same socket, however it's written */
+    for (size_t i = 0; i < G_N_ELEMENTS(distinct); i++)
+        for (size_t j = i + 1; j < G_N_ELEMENTS(distinct); j++)
+            CHECK(strcmp(ids[distinct[i]], ids[distinct[j]]) != 0);
+    for (size_t i = 0; i < G_N_ELEMENTS(specs); i++)
+        g_free(ids[i]);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -246,10 +316,12 @@ int main(int argc, char **argv)
     test_fetch(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
+    test_stop_exit_node(&fake);
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);
     fake_stop(&fake);
     test_unreachable();
+    test_app_id();
     return check_report("client");
 }

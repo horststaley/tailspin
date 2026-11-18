@@ -14,6 +14,10 @@ typedef struct {
     bool logged_out;
     char *exit_node_id; /* stable ID of the chosen exit node, or "" */
     char *exit_node_ip;
+    /* The exit node tailscaled turns back on (InternalExitNodePrior), or "": it
+     * remembers one turned off through ts_prefs_use_exit_node_path, and forgets
+     * it when an edit clears the exit node. */
+    char *exit_node_prior;
     char *operator_user;
     char *control_url; /* the control server, "" for tailscaled's default */
     char *node_id;     /* the stable ID of the node logged in as, kept with the login, or "" */
@@ -37,6 +41,17 @@ bool ts_route_is_exit(const char *route);
 
 /* Whether this node offers to be an exit node: it advertises both default routes. */
 bool ts_prefs_advertises_exit_node(const ts_prefs *prefs);
+
+/* Whether this node uses an exit node. */
+bool ts_prefs_uses_exit_node(const ts_prefs *prefs);
+
+/* Whether ts_prefs_use_exit_node_path can change that: it turns off the exit
+ * node in use, or turns on the one tailscaled remembers. */
+bool ts_prefs_can_toggle_exit_node(const ts_prefs *prefs);
+
+/* The request path that turns using an exit node on or off (POST): off, tailscaled
+ * remembers it; on, it uses the one it remembers. */
+const char *ts_prefs_use_exit_node_path(bool use);
 
 typedef enum {
     TS_PREF_WANT_RUNNING,
