@@ -33,9 +33,10 @@ proved. The
 says the three properties asked for, below, are proved for `json.c` exactly as it is at that
 commit, built with `-std=c11 -D_POSIX_C_SOURCE=200809L` for Linux x86-64, and that each proof
 covers calls that return: termination isn't claimed. Its text stops partway through the first of
-the three, before it says what the 15 cover; it links to the run's project on Aristotle's site.
-`json.c` and `json.h` haven't changed on `main` since 35cea96 added them, nor have the Makefile's
-rules that build the core.
+the three and doesn't say what the 15 cover; it links to the run's project on Aristotle's site.
+It lists the run's files as `json.c`, with `json.h` and the Makefile as context. `json.c` and
+`json.h` haven't changed on `main` since 35cea96 added them, nor have the Makefile's rules that
+build the core.
 
 The three properties cover every input length, including 0, and every content of the input,
 including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised bytes,
