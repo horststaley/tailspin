@@ -44,6 +44,7 @@ typedef struct {
     gulong updated_handler;
     GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
     GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
+    guint frames_to_wait;   /* frames to let pass before saving: see draw_page */
     GdkFrameClock *clock;  /* the target's */
     gint64 shown_in_frame; /* the frame counter when the page was shown */
     gulong paint_handler;
@@ -375,8 +376,9 @@ static GtkWidget *popup_tray_menu(Screenshots *s)
     gtk_window_set_title(GTK_WINDOW(s->tray_window), "Tailspin's Tray Menu");
     gtk_widget_insert_action_group(s->tray_window, "win", G_ACTION_GROUP(s->window));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
-    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), ts_window_get_tray_menu(s->window));
+    /* The model after the button is in the window, whose actions its items then find. */
     gtk_window_set_child(GTK_WINDOW(s->tray_window), button);
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), ts_window_get_tray_menu(s->window));
     gtk_window_present(GTK_WINDOW(s->tray_window));
     gtk_menu_button_popup(GTK_MENU_BUTTON(button));
     return GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
@@ -496,7 +498,9 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
      * compositor paces frames, its after-paint can come after the page changed. */
     if (frame <= s->shown_in_frame)
         return;
-    if (!page_drawn(s)) {
+    if (s->frames_to_wait > 0 || !page_drawn(s)) {
+        if (s->frames_to_wait > 0)
+            s->frames_to_wait--;
         s->shown_in_frame = frame;
         gtk_widget_queue_draw(s->target);
         return;
@@ -539,6 +543,8 @@ static void draw_page(Screenshots *s)
         break;
     case SAVE_TRAY_MENU:
         s->target = popup_tray_menu(s);
+        /* A new menu sets its separators apart after it first lays out its items. */
+        s->frames_to_wait = 2;
         break;
     case SAVE_WINDOW:
     default:
