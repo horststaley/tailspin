@@ -870,6 +870,8 @@ static void test_unix_transport(void)
         ts_status_clear(&s);
         scenario(&fake, "{\"deny_writes\":true,\"refuse_delay\":0.2}");
         check_refusals(&fake);
+        scenario(&fake, "{\"deny_writes\":true,\"refuse_delay\":0.2,\"chunked\":true}");
+        check_refusals(&fake);
         fake_stop(&fake);
     } else if (started == 0) {
         skip_unix_tests("Unix sockets aren't available here");
@@ -947,8 +949,10 @@ static int stream_result(ts_localapi_response *r, char *text, size_t size)
     return result;
 }
 
-static int put_file(const fake_daemon *fake, const char *id, const char *name, body_reader *body,
-                    int cancel_fd, int idle_ms, progress_log *log, char *text, size_t size)
+/* Sends a file, waiting up to answer_ms for the answer once it's sent (0: as long as it takes). */
+static int put_file_answer(const fake_daemon *fake, const char *id, const char *name,
+                           body_reader *body, int cancel_fd, int idle_ms, int answer_ms,
+                           progress_log *log, char *text, size_t size)
 {
     char *path = ts_taildrop_put_path(id, name);
     ts_localapi_stream s = {
@@ -958,6 +962,7 @@ static int put_file(const fake_daemon *fake, const char *id, const char *name, b
         .response_fd = -1,
         .cancel_fd = cancel_fd,
         .idle_timeout_ms = idle_ms,
+        .answer_timeout_ms = answer_ms,
         .progress = on_progress,
         .progress_data = log,
     };
@@ -969,6 +974,12 @@ static int put_file(const fake_daemon *fake, const char *id, const char *name, b
     ts_localapi_request_stream(&fake->addr, "PUT", path, &s, TS_LOCALAPI_MAX_RESPONSE, &r);
     free(path);
     return stream_result(&r, text, size);
+}
+
+static int put_file(const fake_daemon *fake, const char *id, const char *name, body_reader *body,
+                    int cancel_fd, int idle_ms, progress_log *log, char *text, size_t size)
+{
+    return put_file_answer(fake, id, name, body, cancel_fd, idle_ms, idle_ms, log, text, size);
 }
 
 /* The i-th file the fake was sent: its peer, name, size and Adler-32. */
@@ -1161,6 +1172,27 @@ static void test_taildrop_send(const fake_daemon *fake)
     close(cancel[0]);
     close(cancel[1]);
 
+    /* Once the body is sent, the answer may take longer than the idle timeout, as
+     * the device compares the file; a limit for it still applies, and a cancel. */
+    scenario(fake, "{\"answer_delay\":1}");
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){"late", 0, 4};
+    CHECK(put_file_answer(fake, "nLaptop2CNTRL", "late.txt", &body, -1, 300, 0, &log, text,
+                          sizeof text) == 200);
+    body = (body_reader){"late", 0, 4};
+    CHECK(put_file_answer(fake, "nLaptop2CNTRL", "later.txt", &body, -1, 300, 300, &log, text,
+                          sizeof text) == -(int)TS_LOCALAPI_ERR_TIMEOUT);
+    CHECK(pipe(cancel) == 0);
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = cancel[1];
+    log.cancel_at = 4;
+    body = (body_reader){"late", 0, 4};
+    CHECK(put_file_answer(fake, "nLaptop2CNTRL", "never.txt", &body, cancel[0], 300, 0, &log, text,
+                          sizeof text) == -(int)TS_LOCALAPI_ERR_CANCELLED);
+    close(cancel[0]);
+    close(cancel[1]);
+
     /* Nothing moves for longer than the idle timeout: the fake reads a piece a second. */
     scenario(fake, "{\"put_delay\":1}");
     memset(&log, 0, sizeof log);
@@ -1193,6 +1225,7 @@ static int file_request(const fake_daemon *fake, const char *method, const char 
         .response_fd = fd,
         .cancel_fd = -1,
         .idle_timeout_ms = TIMEOUT_MS,
+        .answer_timeout_ms = TIMEOUT_MS,
         .progress = on_progress,
         .progress_data = log,
     };

@@ -74,6 +74,7 @@ typedef struct {
     GtkWidget *progress;
     GtkWidget *save;   /* a waiting file's */
     GtkWidget *remove; /* its delete button */
+    GtkWidget *cancel; /* its save's, while one is under way or waiting its turn */
 } FileRow;
 
 static void row_list_init(RowList *list, AdwPreferencesGroup *group)
@@ -346,6 +347,16 @@ static void on_delete_clicked(GtkButton *button, gpointer data)
 
     if (files != NULL)
         ts_files_delete(files, g_object_get_data(G_OBJECT(button), "name"));
+}
+
+static void on_cancel_save_clicked(GtkButton *button, gpointer data)
+{
+    TsFiles *files = page_files(data);
+    const TsFileTransfer *save =
+        files != NULL ? ts_files_find_save(files, g_object_get_data(G_OBJECT(button), "name")) : NULL;
+
+    if (save != NULL)
+        ts_files_cancel(files, save->id);
 }
 
 static void on_save_all_clicked(GtkButton *button, gpointer data)
@@ -725,6 +736,8 @@ static char *progress_text(const TsFileTransfer *t)
         return g_strdup("Waiting its turn");
     if (t->total == 0)
         return g_strdup("Starting");
+    if (t->peer_id != NULL && t->done >= t->total)
+        return g_strdup("Sent, waiting for the device to take it");
     done = g_format_size(t->done);
     total = g_format_size(t->total);
     text = g_strdup_printf("%s of %s", done, total);
@@ -791,21 +804,27 @@ static FileRow *file_row(TsPeerPage *page, const char *name)
     FileRow *r = g_new0(FileRow, 1);
     char *save_label = g_strdup_printf("Save %s", name);
     char *delete_label = g_strdup_printf("Delete %s", name);
+    char *cancel_label = g_strdup_printf("Cancel saving %s", name);
 
     r->row = text_row(name, FALSE);
     r->progress = progress_bar();
     r->save = icon_button("document-save-symbolic", "Save…", save_label);
     r->remove = icon_button("user-trash-symbolic", "Delete…", delete_label);
+    r->cancel = icon_button("process-stop-symbolic", "Cancel", cancel_label);
     g_object_set_data_full(G_OBJECT(r->save), "name", g_strdup(name), g_free);
     g_object_set_data_full(G_OBJECT(r->remove), "name", g_strdup(name), g_free);
+    g_object_set_data_full(G_OBJECT(r->cancel), "name", g_strdup(name), g_free);
     g_signal_connect(r->save, "clicked", G_CALLBACK(on_save_clicked), page);
     g_signal_connect(r->remove, "clicked", G_CALLBACK(on_delete_clicked), page);
+    g_signal_connect(r->cancel, "clicked", G_CALLBACK(on_cancel_save_clicked), page);
     adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->progress);
     adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->save);
     adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->remove);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->cancel);
     adw_preferences_group_add(page->received_group, r->row);
     g_free(save_label);
     g_free(delete_label);
+    g_free(cancel_label);
     return r;
 }
 
@@ -843,8 +862,9 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
         gtk_widget_set_visible(r->progress, save != NULL);
         if (save != NULL)
             set_progress(r->progress, save);
-        gtk_widget_set_sensitive(r->save, save == NULL);
-        gtk_widget_set_sensitive(r->remove, save == NULL);
+        gtk_widget_set_visible(r->save, save == NULL);
+        gtk_widget_set_visible(r->remove, save == NULL);
+        gtk_widget_set_visible(r->cancel, save != NULL);
     }
     g_hash_table_iter_init(&iter, page->file_rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
@@ -863,15 +883,18 @@ void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapsho
                               ? ts_status_find_peer(&snapshot->status, page->peer_id)
                               : NULL;
 
-    page->can_send = peer != NULL && ts_taildrop_can_send(peer->taildrop_target);
+    /* Without the operator's rights, tailscaled refuses to send files, as it refuses the list. */
+    page->can_send = peer != NULL && !snapshot->files_refused &&
+                     ts_taildrop_can_send(peer->taildrop_target);
     gtk_widget_set_visible(GTK_WIDGET(page->send_group), peer != NULL);
     /* A tailscaled without Taildrop, or without a folder for it, lists no files. */
     gtk_widget_set_visible(GTK_WIDGET(page->received_group),
                            is_self && (snapshot->have_files || snapshot->files_refused));
     if (peer != NULL) {
         adw_preferences_group_set_description(
-            page->send_group, page->can_send ? "Or drop them on this page."
-                                             : ts_taildrop_target_reason(peer->taildrop_target));
+            page->send_group, page->can_send          ? "Or drop them on this page."
+                              : snapshot->files_refused ? "Only root and Tailscale's operator can send files."
+                                                        : ts_taildrop_target_reason(peer->taildrop_target));
         gtk_widget_set_sensitive(page->send_files, page->can_send);
         gtk_widget_set_sensitive(page->send_folders, page->can_send);
     }

@@ -70,6 +70,16 @@ $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
+# The window's Taildrop is tested with a stand-in for its window: it builds with GTK's headers
+# and links GTK, but the test never starts GTK.
+$(BUILD)/test/ui/files.o: src/ui/files.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/tests/files_test.o: tests/files_test.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
 # The tray test waits out an activation token's time: half a second there, not 5.
 $(BUILD)/test/ui/tray.o $(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
 
@@ -87,6 +97,11 @@ $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake
 		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+$(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui/files.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o \
+		$(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS)
+
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
@@ -103,10 +118,12 @@ $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
-		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
+		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
+		$(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
+	$(BUILD)/test/files $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf

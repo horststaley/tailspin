@@ -16,6 +16,7 @@ typedef struct {
     char *peer_name;
     gboolean automatic; /* a save into the folder chosen beforehand */
     GCancellable *cancellable;
+    GApplication *app; /* held while it runs: quitting waits for it to clean up */
 } Transfer;
 
 /* Transfers that went well, told in one toast once the last of theirs ends. */
@@ -31,7 +32,8 @@ struct _TsFiles {
     GPtrArray *transfers; /* Transfer *s */
     guint next_id;
     GHashTable *done;        /* peer ID, "" for saves -> Done */
-    GHashTable *auto_failed; /* names whose save as they came failed: not tried again */
+    GHashTable *auto_failed; /* names whose save as they came failed, or was cancelled:
+                              * not tried again while their file waits */
     GPtrArray *opened;       /* GFile *s from the command line, waiting for the devices */
     gboolean asking;         /* which device to send them to */
     GCancellable *cancellable; /* requests besides the transfers: deletes */
@@ -62,6 +64,10 @@ TsFiles *ts_files_new(TsWindow *window, const ts_localapi_addr *addr, TsSettings
 
 static void transfer_free(Transfer *t)
 {
+    if (t->app != NULL) {
+        g_application_release(t->app);
+        g_object_unref(t->app);
+    }
     g_free(t->info.peer_id);
     g_free(t->info.name);
     g_clear_object(&t->file);
@@ -224,31 +230,35 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
     (void)source;
     if (files != NULL) {
         char *what = g_strdup_printf("Couldn't save “%s”", t->info.name);
-        gboolean failed = TRUE;
+        /* Not saved again as it came: failed, cancelled, or saved but kept by
+         * tailscaled, which saving it again would save twice, and on. */
+        gboolean not_again = TRUE;
 
         g_ptr_array_remove(files->transfers, t);
         if (done == NULL) {
-            failed = FALSE; /* cancelled */
+            /* cancelled */
+        } else if (done->path != NULL &&
+                   (done->local_error != NULL || !ts_localapi_succeeded(&done->response))) {
+            char reason[512], *text;
+            if (done->local_error != NULL)
+                g_strlcpy(reason, done->local_error, sizeof reason);
+            else
+                ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
+            text = g_strdup_printf("Saved “%s”, but Tailscale kept its copy: %s", t->info.name,
+                                   reason);
+            ts_window_toast(files->window, text);
+            g_free(text);
         } else if (done->local_error != NULL) {
             char *text = g_strdup_printf("%s: %s", what, done->local_error);
             ts_window_toast(files->window, text);
             g_free(text);
         } else if (done->path == NULL) {
             ts_window_report_failure(files->window, &done->response, what);
-        } else if (!ts_localapi_succeeded(&done->response)) {
-            char reason[512], *text;
-            ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
-            text = g_strdup_printf("Saved “%s”, but Tailscale kept its copy: %s", t->info.name,
-                                   reason);
-            ts_window_toast(files->window, text);
-            g_free(text);
-            /* Saved: saving it again as it came would save it twice, and on. */
-            failed = TRUE;
         } else {
             count_done(files, t);
-            failed = FALSE;
+            not_again = FALSE;
         }
-        if (failed && t->automatic)
+        if (not_again && t->automatic)
             g_hash_table_add(files->auto_failed, g_strdup(t->info.name));
         g_free(what);
         tell_done(files, t);
@@ -264,6 +274,12 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
 static void start(TsFiles *files, Transfer *t)
 {
     t->info.started = TRUE;
+    /* Quitting only closes the window: the transfer, cancelled, still cleans up. */
+    t->app = g_application_get_default();
+    if (t->app != NULL) {
+        g_object_ref(t->app);
+        g_application_hold(t->app);
+    }
     if (t->info.peer_id != NULL) {
         const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
         const ts_status *status = snapshot != NULL ? &snapshot->status : NULL;
@@ -345,6 +361,27 @@ static void save_into(TsFiles *files, const char *name, GFile *folder, gboolean 
     add(files, NULL, g_strdup(name), folder)->automatic = automatic;
 }
 
+/* Drops the saves into the folder chosen beforehand that haven't started, as
+ * that folder changed, or saving as they come stopped. */
+static void drop_automatic(TsFiles *files)
+{
+    Transfer *last = NULL;
+
+    for (guint i = files->transfers->len; i-- > 0;) {
+        Transfer *t = files->transfers->pdata[i];
+        if (t->automatic && !t->info.started) {
+            g_ptr_array_remove_index(files->transfers, i);
+            if (last != NULL)
+                transfer_free(last);
+            last = t;
+        }
+    }
+    if (last != NULL) {
+        tell_done(files, last); /* of the saves that ended before */
+        transfer_free(last);
+    }
+}
+
 void ts_files_cancel(TsFiles *files, guint id)
 {
     for (guint i = 0; i < files->transfers->len; i++) {
@@ -355,6 +392,8 @@ void ts_files_cancel(TsFiles *files, guint id)
             g_cancellable_cancel(t->cancellable);
         } else {
             g_ptr_array_remove_index(files->transfers, i);
+            if (t->automatic)
+                g_hash_table_add(files->auto_failed, g_strdup(t->info.name));
             tell_done(files, t);
             transfer_free(t);
             ts_window_files_changed(files->window);
@@ -568,6 +607,7 @@ static void on_chosen_receive_folder(GObject *source, GAsyncResult *result, gpoi
             g_free(text);
             g_error_free(error);
         } else if (path != NULL) {
+            drop_automatic(files);
             g_hash_table_remove_all(files->auto_failed);
             save_waiting(files, ts_window_get_snapshot(files->window), folder, TRUE);
         }
@@ -591,6 +631,7 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
             g_free(text);
             g_error_free(error);
         }
+        drop_automatic(files);
         ts_window_files_changed(files->window);
         return;
     }
@@ -617,26 +658,37 @@ static void on_chooser_closed(AdwDialog *dialog, gpointer data)
         files->asking = FALSE;
 }
 
-static void on_chooser_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
+/*
+ * The device chosen, by a click or Enter on its row, gets the check mark, and
+ * Send. The rows aren't selectable, as a list box selects the row that has
+ * the focus, so the first would be chosen without being picked.
+ */
+static void on_chooser_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
-    (void)box;
-    /* No row comes as the dialog goes, its responses gone with it; and Send
-     * without a row sends nothing (on_chooser_response). */
-    if (row != NULL)
-        adw_alert_dialog_set_response_enabled(ADW_ALERT_DIALOG(data), "send", TRUE);
+    for (GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(box)); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *mark = g_object_get_data(G_OBJECT(child), "mark");
+        gboolean chosen = child == GTK_WIDGET(row);
+        if (mark == NULL)
+            continue;
+        gtk_widget_set_visible(mark, chosen);
+        gtk_accessible_update_state(GTK_ACCESSIBLE(child), GTK_ACCESSIBLE_STATE_SELECTED, chosen,
+                                    -1);
+    }
+    g_object_set_data_full(G_OBJECT(data), "chosen",
+                           g_strdup(g_object_get_data(G_OBJECT(row), "peer-id")), g_free);
+    adw_alert_dialog_set_response_enabled(ADW_ALERT_DIALOG(data), "send", TRUE);
 }
 
 static void on_chooser_response(AdwAlertDialog *dialog, const char *response, gpointer data)
 {
     TsFiles *files = ts_window_get_files(TS_WINDOW(data));
-    GtkListBox *box = g_object_get_data(G_OBJECT(dialog), "devices");
-    GtkListBoxRow *row = box != NULL ? gtk_list_box_get_selected_row(box) : NULL;
+    const char *chosen = g_object_get_data(G_OBJECT(dialog), "chosen");
 
     if (files == NULL)
         return;
-    if (strcmp(response, "send") == 0 && row != NULL)
-        ts_files_send(files, g_object_get_data(G_OBJECT(row), "peer-id"),
-                      (GFile *const *)files->opened->pdata, files->opened->len);
+    if (strcmp(response, "send") == 0 && chosen != NULL)
+        ts_files_send(files, chosen, (GFile *const *)files->opened->pdata, files->opened->len);
     g_ptr_array_set_size(files->opened, 0);
 }
 
@@ -664,6 +716,11 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     if (snapshot->ok && (status->backend_state == TS_BACKEND_NO_STATE ||
                          status->backend_state == TS_BACKEND_STARTING))
         return;
+    if (snapshot->ok && snapshot->files_refused) {
+        ts_window_report_files_refused(files->window);
+        g_ptr_array_set_size(files->opened, 0);
+        return;
+    }
     targets = g_ptr_array_new();
     for (size_t i = 0; snapshot->ok && status->backend_state == TS_BACKEND_RUNNING &&
                        i < status->n_peers;
@@ -694,20 +751,24 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     dialog = adw_alert_dialog_new(heading, "Choose the device to send to.");
     box = gtk_list_box_new();
     gtk_widget_add_css_class(box, "boxed-list");
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(box), GTK_SELECTION_SINGLE);
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(box), GTK_SELECTION_NONE);
     for (guint i = 0; i < targets->len; i++) {
         const ts_peer *peer = targets->pdata[i];
         GtkWidget *row = adw_action_row_new();
+        GtkWidget *mark = gtk_image_new_from_icon_name("object-select-symbolic");
 
         /* Names and systems from tailscaled, not markup. */
         adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), peer->name);
         adw_action_row_set_subtitle(ADW_ACTION_ROW(row), peer->os);
+        gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
+        gtk_widget_set_visible(mark, FALSE);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(row), mark);
+        g_object_set_data(G_OBJECT(row), "mark", mark);
         g_object_set_data_full(G_OBJECT(row), "peer-id", g_strdup(peer->id), g_free);
         gtk_list_box_append(GTK_LIST_BOX(box), row);
     }
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), box);
-    g_object_set_data(G_OBJECT(dialog), "devices", box);
     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "send", "_Send",
                                    NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "send",
@@ -715,7 +776,7 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     adw_alert_dialog_set_response_enabled(ADW_ALERT_DIALOG(dialog), "send", FALSE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "send");
     adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
-    g_signal_connect(box, "row-selected", G_CALLBACK(on_chooser_selected), dialog);
+    g_signal_connect(box, "row-activated", G_CALLBACK(on_chooser_activated), dialog);
     g_signal_connect(dialog, "response", G_CALLBACK(on_chooser_response), files->window);
     g_signal_connect(dialog, "closed", G_CALLBACK(on_chooser_closed), files->window);
     files->asking = TRUE;
@@ -731,10 +792,33 @@ void ts_files_send_opened(TsFiles *files, GFile *const *list, guint n)
     ask_where(files, ts_window_get_snapshot(files->window));
 }
 
+/* Whether the snapshot lists a waiting file of this name. */
+static gboolean lists(const TsSnapshot *snapshot, const char *name)
+{
+    for (size_t i = 0; i < snapshot->n_files; i++) {
+        if (strcmp(snapshot->files[i].name, name) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
 {
     const char *folder = ts_settings_get_receive_folder(files->settings);
 
+    /* A name not to be saved again as it came, as its save failed or was
+     * cancelled, is once its file is gone, saved or deleted, and another comes
+     * under that name. */
+    if (snapshot != NULL && snapshot->have_files) {
+        GHashTableIter iter;
+        gpointer name;
+
+        g_hash_table_iter_init(&iter, files->auto_failed);
+        while (g_hash_table_iter_next(&iter, &name, NULL)) {
+            if (!lists(snapshot, name))
+                g_hash_table_iter_remove(&iter);
+        }
+    }
     if (folder != NULL && snapshot != NULL && snapshot->have_files && snapshot->n_files > 0) {
         GFile *dir = g_file_new_for_path(folder);
         save_waiting(files, snapshot, dir, TRUE);

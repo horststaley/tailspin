@@ -201,6 +201,9 @@ class Daemon:
         # body the sockets hold to be all sent first, as one is at once over
         # tailscaled's Unix socket.
         self.refuse_delay = float(options.get("refuse_delay", 0))
+        # How long file-put waits to answer once it has the whole body, as a device
+        # takes a while to compare a large file with one it has.
+        self.answer_delay = float(options.get("answer_delay", 0))
         self.requests = []
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -630,6 +633,7 @@ class Handler(BaseHTTPRequestHandler):
             refusal = self.file_put_refusal(method, path)
             sender_id = (d.status.get("Self") or {}).get("ID", "")
             delay, refuse_delay, chunked = d.put_delay, d.refuse_delay, d.chunked
+            answer_delay = d.answer_delay
         if refusal is None:
             peer_id, escaped = path[len("/localapi/v0/file-put/") :].split("/", 1)
             name = unquote(escaped)
@@ -649,6 +653,7 @@ class Handler(BaseHTTPRequestHandler):
             data += piece
             if delay > 0:
                 time.sleep(delay)
+        time.sleep(answer_delay)
         with d.lock:
             d.sent.append({"peer": peer_id, "name": name, "data": bytes(data)})
         self.send_json(200, {})

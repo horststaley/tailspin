@@ -12,7 +12,9 @@
 
 #include "core/tar.h"
 
-/* A transfer gives up when nothing moves for this long. */
+/* A transfer gives up when nothing moves for this long; a send waits for the
+ * device's answer as long as it takes, as the device may take minutes to
+ * compare a large file with one it has, till its cancel button stops it. */
 #define TRANSFER_IDLE_MS 60000
 
 typedef struct {
@@ -412,6 +414,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
         .response_fd = -1,
         .cancel_fd = cancel_fd,
         .idle_timeout_ms = TRANSFER_IDLE_MS,
+        .answer_timeout_ms = 0,
         .progress = on_progress,
         .progress_data = job->progress,
     };
@@ -542,6 +545,23 @@ static char *place(const char *tmp, const char *dir, const char *name)
     return NULL;
 }
 
+/* Puts the folder's entries on the disk: FALSE with errno set if that fails. A
+ * file system that can't sync a folder (EINVAL) has nothing more to put there. */
+static gboolean sync_folder(const char *dir)
+{
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int err;
+    gboolean ok;
+
+    if (fd < 0)
+        return FALSE;
+    ok = fsync(fd) == 0 || errno == EINVAL;
+    err = errno;
+    close(fd);
+    errno = err;
+    return ok;
+}
+
 static void save_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Job *job = task_data;
@@ -551,6 +571,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     ts_localapi_stream s = {
         .cancel_fd = cancel_fd,
         .idle_timeout_ms = TRANSFER_IDLE_MS,
+        .answer_timeout_ms = TRANSFER_IDLE_MS,
         .progress = on_progress,
         .progress_data = job->progress,
     };
@@ -582,7 +603,12 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     s.response_fd = fd;
     ts_localapi_request_stream(&job->addr, "GET", path, &s, TS_LOCALAPI_MAX_RESPONSE,
                                &result->response);
-    if (close(fd) != 0 && ts_localapi_succeeded(&result->response))
+    /* The file, then its name, on the disk before tailscaled deletes its copy,
+     * so that a crash meanwhile loses neither. */
+    if (ts_localapi_succeeded(&result->response) && fsync(fd) != 0)
+        result->local_error =
+            g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
+    if (close(fd) != 0 && result->local_error == NULL && ts_localapi_succeeded(&result->response))
         result->local_error =
             g_strdup_printf("The file couldn't be written in %s: %s.", dir, g_strerror(errno));
     if (result->local_error == NULL && ts_localapi_succeeded(&result->response)) {
@@ -592,7 +618,10 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
                 g_strdup_printf("The file couldn't be saved in %s: %s.", dir, g_strerror(errno));
     }
     g_unlink(tmp);
-    if (result->path != NULL) {
+    if (result->path != NULL && !sync_folder(dir))
+        result->local_error =
+            g_strdup_printf("The folder %s couldn't be written: %s.", dir, g_strerror(errno));
+    if (result->path != NULL && result->local_error == NULL) {
         /* Saved: tailscaled keeps its copy till it's deleted. */
         ts_localapi_response_free(&result->response);
         ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,

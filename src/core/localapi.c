@@ -353,9 +353,15 @@ ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *
 /* How much of a streamed body moves at a time. */
 #define STREAM_CHUNK (64 * 1024)
 
+/* When a wait of timeout_ms from now ends: never for 0 or less. */
+static int64_t deadline_after(int timeout_ms)
+{
+    return timeout_ms > 0 ? now_ms() + timeout_ms : INT64_MAX;
+}
+
 static int64_t idle_deadline(const ts_localapi_stream *s)
 {
-    return now_ms() + (s->idle_timeout_ms > 0 ? s->idle_timeout_ms : 0);
+    return deadline_after(s->idle_timeout_ms);
 }
 
 static bool is_cancelled(int cancel_fd)
@@ -431,9 +437,10 @@ static bool send_body(int fd, const ts_localapi_stream *s, ts_localapi_response 
     return ok;
 }
 
-/* Reads what's there, waiting up to the idle timeout: bytes read, 0 at the end, -1 with resp set. */
+/* Reads what's there, waiting up to timeout_ms (0 or less: as long as it takes) each time
+ * nothing is: bytes read, 0 at the end, -1 with resp set. */
 static ssize_t stream_recv(int fd, char *buf, size_t n, const ts_localapi_stream *s,
-                           ts_localapi_response *resp)
+                           int timeout_ms, ts_localapi_response *resp)
 {
     for (;;) {
         ssize_t got = recv(fd, buf, n, 0);
@@ -448,7 +455,7 @@ static ssize_t stream_recv(int fd, char *buf, size_t n, const ts_localapi_stream
             resp->sys_errno = errno;
             return -1;
         }
-        ready = wait_io(fd, POLLIN, s->cancel_fd, idle_deadline(s));
+        ready = wait_io(fd, POLLIN, s->cancel_fd, deadline_after(timeout_ms));
         if (ready <= 0) {
             wait_failed(resp, ready);
             return -1;
@@ -513,7 +520,7 @@ static bool receive_body_to_fd(int fd, const ts_localapi_stream *s, const ts_htt
             ok = false;
             break;
         }
-        got = stream_recv(fd, buf, want, s, resp);
+        got = stream_recv(fd, buf, want, s, s->idle_timeout_ms, resp);
         if (got < 0) {
             ok = false;
             break;
@@ -638,7 +645,9 @@ static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
             buf = bigger;
             cap = grown;
         }
-        got = stream_recv(fd, buf + len, cap - len, s, resp);
+        /* Till the answer's head has come, the receiver may still be busy with the body. */
+        got = stream_recv(fd, buf + len, cap - len, s,
+                          have_head ? s->idle_timeout_ms : s->answer_timeout_ms, resp);
         if (got > 0) {
             len += (size_t)got;
             continue;

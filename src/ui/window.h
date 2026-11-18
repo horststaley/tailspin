@@ -30,6 +30,10 @@ void ts_window_changed(TsWindow *self);
  */
 void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what);
 
+/* Tells the user that only root and the operator can send and receive files,
+ * with the command that makes them the operator. */
+void ts_window_report_files_refused(TsWindow *self);
+
 /* The window's Taildrop, NULL once it has left the application. */
 TsFiles *ts_window_get_files(TsWindow *self);
 

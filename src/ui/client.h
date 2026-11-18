@@ -93,9 +93,11 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
 
 /*
  * Saves the file tailscaled received as name into the folder dir: as name,
- * or "STEM (2).EXT" and on when that's taken, never over another file. Then
- * tailscaled deletes its copy; if it can't, response says why, and path is
- * still set. Finish with ts_client_transfer_finish.
+ * or "STEM (2).EXT" and on when that's taken, never over another file. Once
+ * the file and its name are on the disk, tailscaled deletes its copy. With
+ * path set, tailscaled keeps its copy if the folder couldn't be written to the
+ * disk (local_error says why) or it couldn't delete it (response says why).
+ * Finish with ts_client_transfer_finish.
  */
 void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name, GFile *dir,
                                gpointer source, GCancellable *cancellable,

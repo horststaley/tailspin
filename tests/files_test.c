@@ -1,0 +1,416 @@
+/*
+ * The window's Taildrop, src/ui/files.c, against the fake LocalAPI: run as
+ * `files PYTHON FAKE_SCRIPT`. A plain GObject stands in for the window, and
+ * the window's functions files.c calls record what they're told. GTK isn't
+ * started: nothing tested here opens a dialog.
+ */
+#include <gio/gio.h>
+#include <glib/gstdio.h>
+#include <stdlib.h>
+
+#include "check.h"
+#include "core/json.h"
+#include "fake.h"
+#include "ui/client.h"
+#include "ui/files.h"
+#include "ui/settings.h"
+#include "ui/window.h"
+
+/* ---- The window, stood in for ---- */
+
+static const fake_daemon *the_fake;
+static TsSnapshot *snapshot; /* what the window read last */
+static TsFiles *the_files;
+static GPtrArray *toasts;   /* char *s */
+static GPtrArray *failures; /* char *s: what, and tailscaled's status */
+static int refused;         /* times the operator's command was shown for files */
+static gboolean changed;    /* a change was made: the window reads again */
+static int overlaps;        /* times more ran at once than files.c means to */
+
+GType ts_window_get_type(void)
+{
+    return G_TYPE_OBJECT;
+}
+
+const TsSnapshot *ts_window_get_snapshot(TsWindow *self)
+{
+    (void)self;
+    return snapshot;
+}
+
+TsFiles *ts_window_get_files(TsWindow *self)
+{
+    (void)self;
+    return the_files;
+}
+
+/* At most two run at once, and one send to each device. */
+void ts_window_files_changed(TsWindow *self)
+{
+    const GPtrArray *transfers = ts_files_get_transfers(the_files);
+    guint running = 0;
+
+    (void)self;
+    for (guint i = 0; i < transfers->len; i++) {
+        const TsFileTransfer *t = transfers->pdata[i];
+        if (!t->started)
+            continue;
+        running++;
+        for (guint j = i + 1; t->peer_id != NULL && j < transfers->len; j++) {
+            const TsFileTransfer *other = transfers->pdata[j];
+            if (other->started && g_strcmp0(other->peer_id, t->peer_id) == 0)
+                overlaps++;
+        }
+    }
+    if (running > 2)
+        overlaps++;
+}
+
+void ts_window_toast(TsWindow *self, const char *text)
+{
+    (void)self;
+    g_ptr_array_add(toasts, g_strdup(text));
+}
+
+void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+{
+    (void)self;
+    g_ptr_array_add(failures, g_strdup_printf("%s: %d", what, resp->status));
+}
+
+void ts_window_report_files_refused(TsWindow *self)
+{
+    (void)self;
+    refused++;
+}
+
+void ts_window_changed(TsWindow *self)
+{
+    (void)self;
+    changed = TRUE;
+}
+
+/* ---- Helpers ---- */
+
+typedef struct {
+    GMainLoop *loop;
+    TsSnapshot *snapshot;
+} Fetch;
+
+static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Fetch *f = data;
+
+    (void)source;
+    f->snapshot = ts_client_fetch_finish(result);
+    g_main_loop_quit(f->loop);
+}
+
+/* Reads tailscaled's state, as the window does, and shows files.c what it read. */
+static void reread(void)
+{
+    Fetch f = {g_main_loop_new(NULL, FALSE), NULL};
+
+    ts_client_fetch_async(&the_fake->addr, NULL, NULL, on_fetched, &f);
+    g_main_loop_run(f.loop);
+    g_main_loop_unref(f.loop);
+    CHECK(f.snapshot != NULL && f.snapshot->ok);
+    if (snapshot != NULL)
+        ts_snapshot_free(snapshot);
+    snapshot = f.snapshot;
+    ts_files_update(the_files, snapshot);
+}
+
+static void scenario(const char *json)
+{
+    CHECK(fake_control(the_fake, "POST", "/fake/scenario", json) == 200);
+}
+
+static gboolean wake(gpointer data)
+{
+    (void)data;
+    return G_SOURCE_CONTINUE;
+}
+
+/* Runs the main loop till no transfer is left, reading again when a change was made. */
+static void run_transfers(void)
+{
+    gint64 end = g_get_monotonic_time() + 60 * G_USEC_PER_SEC;
+    guint ticker = g_timeout_add(50, wake, NULL);
+
+    for (;;) {
+        if (changed) {
+            changed = FALSE;
+            reread();
+            continue;
+        }
+        if (ts_files_get_transfers(the_files)->len == 0)
+            break;
+        if (g_get_monotonic_time() > end) {
+            CHECK(!"the transfers ended in time");
+            break;
+        }
+        g_main_context_iteration(NULL, TRUE);
+    }
+    g_source_remove(ticker);
+}
+
+static gboolean toasted(const char *text)
+{
+    for (guint i = 0; i < toasts->len; i++) {
+        if (strcmp(toasts->pdata[i], text) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean toasted_prefix(const char *prefix)
+{
+    for (guint i = 0; i < toasts->len; i++) {
+        if (g_str_has_prefix(toasts->pdata[i], prefix))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static const TsFileTransfer *transfer(guint i)
+{
+    const GPtrArray *transfers = ts_files_get_transfers(the_files);
+
+    return i < transfers->len ? transfers->pdata[i] : NULL;
+}
+
+/* Where the fake's list of what it was sent has name, or -1. */
+static int sent_at(const char *name)
+{
+    char *body = NULL;
+    ts_json_doc doc;
+    int at = -1;
+
+    if (fake_control_body(the_fake, "GET", "/fake/sent", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        size_t item = ts_json_first(&doc, 0);
+        for (int i = 0; item != TS_JSON_NONE && i < (int)ts_json_count(&doc, 0); i++) {
+            char *s = ts_json_get_string(&doc, ts_json_object_get(&doc, item, "name"));
+            if (at < 0 && g_strcmp0(s, name) == 0)
+                at = i;
+            free(s);
+            item = ts_json_skip(&doc, item);
+        }
+        ts_json_free(&doc);
+    }
+    free(body);
+    return at;
+}
+
+/* Whether the fake still keeps a waiting file called name. */
+static gboolean waiting(const char *name)
+{
+    char *body = NULL;
+    char *quoted = g_strdup_printf("\"%s\"", name);
+    gboolean found;
+
+    found = fake_control_body(the_fake, "GET", "/fake/waiting", NULL, &body) == 200 &&
+            body != NULL && strstr(body, quoted) != NULL;
+    free(body);
+    g_free(quoted);
+    return found;
+}
+
+static char *contents(const char *dir, const char *name)
+{
+    char *path = g_build_filename(dir, name, NULL);
+    char *text = NULL;
+
+    if (!g_file_get_contents(path, &text, NULL, NULL))
+        text = NULL;
+    g_free(path);
+    return text;
+}
+
+static GFile *new_file(const char *dir, const char *name, const char *text)
+{
+    char *path = g_build_filename(dir, name, NULL);
+    GFile *file = g_file_new_for_path(path);
+
+    CHECK(g_file_set_contents(path, text, -1, NULL));
+    g_free(path);
+    return file;
+}
+
+/* ---- Tests ---- */
+
+/* A device gets one file at a time, and two run at once, the rest waiting their turn. */
+static void test_sends(const char *dir)
+{
+    GFile *a = new_file(dir, "a.txt", "aaa"), *b = new_file(dir, "b.txt", "bbb");
+    GFile *c = new_file(dir, "c.txt", "ccc"), *d = new_file(dir, "d.txt", "ddd");
+    GFile *ab[] = {a, b};
+
+    scenario("{\"put_delay\":0.2,\"extra_peers\":3}");
+    reread();
+    g_ptr_array_set_size(toasts, 0);
+    ts_files_send(the_files, "nLaptop2CNTRL", ab, 2);
+    ts_files_send(the_files, "nExit3CNTRL", &c, 1);
+    ts_files_send(the_files, "nSynth1CNTRL", &d, 1);
+    CHECK(ts_files_get_transfers(the_files)->len == 4);
+    CHECK(transfer(0) != NULL && transfer(0)->started);  /* a, to laptop */
+    CHECK(transfer(1) != NULL && !transfer(1)->started); /* b, after a */
+    CHECK(transfer(2) != NULL && transfer(2)->started);  /* c, to exit-amsterdam */
+    CHECK(transfer(3) != NULL && !transfer(3)->started); /* d: two run already */
+    run_transfers();
+    CHECK(overlaps == 0);
+    CHECK(sent_at("a.txt") >= 0 && sent_at("b.txt") > sent_at("a.txt"));
+    CHECK(sent_at("c.txt") >= 0 && sent_at("d.txt") >= 0);
+    CHECK(toasted("Sent 2 files to laptop."));
+    CHECK(toasted("Sent “c.txt” to exit-amsterdam."));
+    CHECK(toasted("Sent “d.txt” to host-0001."));
+
+    /* tailscaled's own refusal goes to the window, which shows the operator's command. */
+    scenario("{\"deny_writes\":true}");
+    g_ptr_array_set_size(failures, 0);
+    ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
+    run_transfers();
+    CHECK(failures->len == 1 && strcmp(failures->pdata[0], "Couldn't send “a.txt” to laptop: 403") == 0);
+
+    g_object_unref(a);
+    g_object_unref(b);
+    g_object_unref(c);
+    g_object_unref(d);
+}
+
+/* Saving as they come: a failure isn't tried again while its file waits, but is
+ * once it's gone and another comes under its name. */
+static void test_auto_save(TsSettings *settings, const char *dir)
+{
+    char *inbox = g_build_filename(dir, "inbox", NULL), *text;
+
+    CHECK(ts_settings_set_receive_folder(settings, inbox, NULL));
+    g_ptr_array_set_size(toasts, 0);
+    scenario("{\"waiting\":[{\"name\":\"x.txt\",\"data\":\"one\"}]}");
+    reread(); /* no inbox yet */
+    run_transfers();
+    CHECK(toasted_prefix("Couldn't save “x.txt”: The file couldn't be written in "));
+    CHECK(waiting("x.txt"));
+    CHECK(g_mkdir(inbox, 0755) == 0);
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    scenario("{}");
+    reread();
+    scenario("{\"waiting\":[{\"name\":\"x.txt\",\"data\":\"two\"}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 1);
+    run_transfers();
+    text = contents(inbox, "x.txt");
+    CHECK_STR(text, "two");
+    g_free(text);
+    CHECK(!waiting("x.txt"));
+    CHECK(toasted("Saved “x.txt”."));
+
+    /* Turning it off drops the saves that haven't started. */
+    scenario("{\"waiting\":[{\"name\":\"p.txt\",\"data\":\"p\"},{\"name\":\"q.txt\",\"data\":\"q\"},"
+             "{\"name\":\"r.txt\",\"data\":\"r\"}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3);
+    ts_files_set_auto_save(the_files, FALSE);
+    CHECK(ts_settings_get_receive_folder(settings) == NULL);
+    CHECK(ts_files_get_transfers(the_files)->len == 2);
+    run_transfers();
+    CHECK(waiting("r.txt") && !waiting("p.txt") && !waiting("q.txt"));
+    text = contents(inbox, "r.txt");
+    CHECK(text == NULL);
+    g_free(text);
+
+    /* A save cancelled while it waits its turn isn't saved as it came again. */
+    CHECK(ts_settings_set_receive_folder(settings, inbox, NULL));
+    scenario("{\"waiting\":[{\"name\":\"s1.txt\",\"data\":\"1\"},{\"name\":\"s2.txt\",\"data\":\"2\"},"
+             "{\"name\":\"s3.txt\",\"data\":\"3\"}]}");
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL && !transfer(2)->started);
+    if (transfer(2) != NULL)
+        ts_files_cancel(the_files, transfer(2)->id);
+    CHECK(ts_files_get_transfers(the_files)->len == 2);
+    run_transfers();
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    CHECK(waiting("s3.txt") && !waiting("s1.txt") && !waiting("s2.txt"));
+    CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
+    g_free(inbox);
+}
+
+/* Files named on the command line, without the operator's rights, aren't asked about. */
+static void test_opened_refused(const char *dir)
+{
+    GFile *a = new_file(dir, "opened.txt", "o");
+
+    scenario("{\"deny_writes\":true}");
+    reread();
+    refused = 0;
+    ts_files_send_opened(the_files, &a, 1);
+    CHECK(refused == 1);
+    reread();
+    CHECK(refused == 1); /* they're forgotten */
+    g_object_unref(a);
+}
+
+static void remove_tree(const char *path)
+{
+    GDir *d = g_dir_open(path, 0, NULL);
+
+    if (d != NULL) {
+        const char *name;
+        while ((name = g_dir_read_name(d)) != NULL) {
+            char *child = g_build_filename(path, name, NULL);
+            if (g_file_test(child, G_FILE_TEST_IS_DIR) && !g_file_test(child, G_FILE_TEST_IS_SYMLINK))
+                remove_tree(child);
+            else
+                CHECK(g_unlink(child) == 0);
+            g_free(child);
+        }
+        g_dir_close(d);
+    }
+    CHECK(g_rmdir(path) == 0);
+}
+
+int main(int argc, char **argv)
+{
+    fake_daemon fake;
+    GObject *window;
+    TsSettings *settings;
+    char *dir;
+
+    setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
+    if (argc != 3) {
+        fprintf(stderr, "usage: %s PYTHON FAKE_SCRIPT\n", argv[0]);
+        return 2;
+    }
+    if (fake_start(&fake, argv[1], argv[2], "tcp:127.0.0.1:0") != 1) {
+        fprintf(stderr, "files: couldn't start the fake tailscaled\n");
+        return 1;
+    }
+    the_fake = &fake;
+    toasts = g_ptr_array_new_with_free_func(g_free);
+    failures = g_ptr_array_new_with_free_func(g_free);
+    window = g_object_new(G_TYPE_OBJECT, NULL);
+    settings = ts_settings_new(NULL);
+    the_files = ts_files_new((TsWindow *)window, &fake.addr, settings);
+    dir = g_dir_make_tmp("tailspin-files-XXXXXX", NULL);
+    CHECK(dir != NULL);
+    if (dir != NULL) {
+        test_sends(dir);
+        test_auto_save(settings, dir);
+        test_opened_refused(dir);
+        remove_tree(dir);
+        g_free(dir);
+    }
+    ts_files_free(the_files);
+    the_files = NULL;
+    ts_settings_free(settings);
+    g_object_unref(window);
+    if (snapshot != NULL)
+        ts_snapshot_free(snapshot);
+    g_ptr_array_unref(toasts);
+    g_ptr_array_unref(failures);
+    fake_stop(&fake);
+    return check_report("files");
+}

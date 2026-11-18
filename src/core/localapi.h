@@ -84,7 +84,10 @@ typedef struct {
     uint64_t body_len;
     int response_fd;     /* a 2xx response's body is written here; -1: kept in resp->body */
     int cancel_fd;       /* the request stops once this is readable; -1: never */
-    int idle_timeout_ms; /* it stops when nothing moves for this long */
+    int idle_timeout_ms; /* it stops when nothing moves for this long; 0 or less: never */
+    /* How long to wait for the answer once the body is sent, as the receiver may
+     * take a while to finish with it; 0 or less: as long as it takes. */
+    int answer_timeout_ms;
     /* Bytes of the body sent, or of a 2xx response's body written, so far, of
      * total: body_len, or the response's Content-Length, 0 when it has none. */
     void (*progress)(uint64_t done, uint64_t total, void *data);

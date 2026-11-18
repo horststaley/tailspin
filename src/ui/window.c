@@ -228,14 +228,21 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
         tell_failure(self, resp, what);
 }
 
+void ts_window_report_files_refused(TsWindow *self)
+{
+    show_operator_dialog(self, "Permission Needed",
+                         "Only root and Tailscale's operator can send and receive files, and each "
+                         "account on this device names its own operator. To make your user the "
+                         "operator of the account in use, run this command in a terminal:");
+}
+
 void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
 {
-    /* A 403 the receiving device answered, relayed through file-put, isn't about the operator. */
     if (resp->error == TS_LOCALAPI_OK && resp->status == 403 &&
-        !ts_taildrop_access_denied(resp->status, resp->body, resp->body_len))
+        ts_taildrop_access_denied(resp->status, resp->body, resp->body_len))
+        ts_window_report_files_refused(self);
+    else /* any other 403, as the receiving device's, relayed through file-put, too */
         tell_failure(self, resp, what);
-    else
-        report_failure(self, resp, what);
 }
 
 TsFiles *ts_window_get_files(TsWindow *self)
