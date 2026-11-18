@@ -342,35 +342,11 @@ static void show_next(Screenshots *s)
     draw_page(s);
 }
 
-static void add_page(Screenshots *s, const char *name, const char *peer_id, const char *search)
+/* Adds a page to save; takes its strings. */
+static void add_page(Screenshots *s, Page page)
 {
-    s->pages[s->n_pages].name = name;
-    s->pages[s->n_pages].peer_id = g_strdup(peer_id);
-    s->pages[s->n_pages].search = g_strdup(search);
-    s->n_pages++;
-}
-
-static void add_menu_page(Screenshots *s, const char *name)
-{
-    s->pages[s->n_pages].name = name;
-    s->pages[s->n_pages].menu = TRUE;
-    s->n_pages++;
-}
-
-static void add_switch_page(Screenshots *s, const char *name, const char *id)
-{
-    s->pages[s->n_pages].name = name;
-    s->pages[s->n_pages].switch_to = g_strdup(id);
-    s->n_pages++;
-}
-
-static void add_dialog_page(Screenshots *s, const char *name, const char *action,
-                            const char *heading)
-{
-    s->pages[s->n_pages].name = name;
-    s->pages[s->n_pages].dialog_action = action;
-    s->pages[s->n_pages].dialog_heading = heading;
-    s->n_pages++;
+    g_assert(s->n_pages < MAX_PAGES);
+    s->pages[s->n_pages++] = page;
 }
 
 /* The device listed first in a section of the sidebar, or NULL. */
@@ -388,9 +364,9 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  * The pages tailscaled's state lets the window show: the login page; or this
  * device, the exit node in use or else the first one listed, and the first
  * device listed online or else offline, then the search for that device's
- * name, the main menu open over it, the dialog that says how to add an
- * account, and then, if asked to switch accounts and another is saved, the
- * window switched to it.
+ * name, the main menu open over it, while the menu offers it the dialog that
+ * says how to add an account, and then, if asked to switch accounts and
+ * another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -400,7 +376,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     size_t n;
 
     if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
-        add_page(s, status->auth_url[0] != '\0' ? "needs-login" : "logged-out", NULL, NULL);
+        add_page(s, (Page){.name = status->auth_url[0] != '\0' ? "needs-login" : "logged-out"});
         return;
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
@@ -416,19 +392,22 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     peer = first_in_section(status, rows, n, TS_SECTION_ONLINE);
     if (peer == NULL)
         peer = first_in_section(status, rows, n, TS_SECTION_OFFLINE);
-    add_page(s, "connected", "", NULL);
+    add_page(s, (Page){.name = "connected", .peer_id = g_strdup("")});
     if (exit_node != NULL)
-        add_page(s, "exit-nodes", exit_node->id, NULL);
+        add_page(s, (Page){.name = "exit-nodes", .peer_id = g_strdup(exit_node->id)});
     if (peer != NULL) {
-        add_page(s, "peer", peer->id, NULL);
-        add_page(s, "search", NULL, peer->name);
+        add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
+        add_page(s, (Page){.name = "search", .search = g_strdup(peer->name)});
     }
-    add_menu_page(s, "menu");
-    add_dialog_page(s, "add-account", "add-account", TS_ADD_ACCOUNT_HEADING);
+    add_page(s, (Page){.name = "menu", .menu = TRUE});
+    if (snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile))
+        add_page(s, (Page){.name = "add-account",
+                           .dialog_action = "add-account",
+                           .dialog_heading = TS_ADD_ACCOUNT_HEADING});
     for (size_t i = 0; s->switch_account && snapshot->have_profiles && i < snapshot->n_profiles;
          i++) {
         if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0) {
-            add_switch_page(s, "switched", snapshot->profiles[i].id);
+            add_page(s, (Page){.name = "switched", .switch_to = g_strdup(snapshot->profiles[i].id)});
             break;
         }
     }

@@ -4,11 +4,11 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: connected, exit nodes, a peer, a search, the main menu, the Add an
-Account dialog and, with --screenshot-switch, the switch to another account;
-logged out; needs login. It fails if Tailspin fails, logs a GLib warning or
-critical, leaves out a page, or asks tailscaled for anything but reads and the
-changes its state allows.
+shows: connected, exit nodes, a peer, a search, the main menu and the Add an
+Account dialog; connected again with --screenshot-switch, which also switches
+to another account; logged out; needs login. It fails if Tailspin fails, logs
+a GLib warning or critical, leaves out a page, or asks tailscaled for anything
+but reads and the switch --screenshot-switch makes.
 """
 
 import hashlib
@@ -28,18 +28,19 @@ LOGGED_OUT = [
     ("PATCH", "/localapi/v0/prefs", '{"WantRunning": false, "WantRunningSet": true}'),
 ]
 
+# Connected, with a second account saved, whose settings don't name the client
+# its operator.
+CONNECTED = [("POST", "/fake/scenario", '{"work_operator": false}')]
+
 # The requests that put the fake in a state, Tailspin's arguments besides
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
-# tailscaled for meanwhile. Connected, it switches to the other account, whose
-# settings don't name the client its operator, so its picture shows the window
-# saying so.
+# tailscaled for meanwhile.
 STATES = [
-    (
-        [("POST", "/fake/scenario", '{"work_operator": false}')],
-        ["--screenshot-switch"],
-        ["connected", "exit-nodes", "peer", "search", "menu", "add-account", "switched"],
-        {("POST", "/localapi/v0/profiles/c3d4")},
-    ),
+    # --screenshot alone changes nothing, though another account is saved.
+    (CONNECTED, [], ["connected", "exit-nodes", "peer", "search", "menu", "add-account"], set()),
+    # It saves those pages again, then switches to the other account, whose
+    # picture shows the window saying the client isn't its operator.
+    (CONNECTED, ["--screenshot-switch"], ["switched"], {("POST", "/localapi/v0/profiles/c3d4")}),
     (LOGGED_OUT, [], ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),

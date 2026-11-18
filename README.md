@@ -48,8 +48,8 @@ This builds `./tailspin`.
 make check
 ```
 
-This builds everything, then runs unit tests of the core, of the device search and of the
-accounts' menu labels, and tests that drive the core and its GLib client against
+This builds everything, then runs unit tests of the core, of the device search, and of the
+accounts' menu labels and the commands the dialogs give, and tests that drive the core and its GLib client against
 `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
 AddressSanitizer and UndefinedBehaviorSanitizer.
 
@@ -71,9 +71,10 @@ This saves the window's pages as PNG files in `build/screenshots`, against the f
 dialog, the switch to another account, logged out and needs login. It needs an X display. It
 runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs
-`--socket`, so that it never saves your own tailnet's pages by mistake. The tests also pass
-`--screenshot-switch`, which switches `tailscaled` to another saved account, as the main menu
-does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
+`--socket`, so that it never saves your own tailnet's pages by mistake. Connected, the tests
+run it again with `--screenshot-switch`, which also switches `tailscaled` to another saved
+account, as the main menu does, saves that page, and leaves `tailscaled` on that account:
+don't use it on your own.
 
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.

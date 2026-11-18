@@ -56,7 +56,7 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client, the search and the accounts' labels are tested with GLib alone, without GTK.
+# The client, the search, and the accounts' labels and commands are tested with GLib alone.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
