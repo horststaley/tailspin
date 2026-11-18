@@ -3,8 +3,8 @@
 Aristotle, Harmonic's formal verification agent, is asked to prove properties of parts of
 Tailspin's core, in the C code as it is. It proves a property with a machine-checked proof,
 refutes it with a concrete counterexample, or leaves it unresolved, which means no result, not a
-bug. A proof holds for the code at the commit it names, under the assumptions it states, and in
-Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Aristotle
+bug. A proof holds for the code at the commit its run names, under the assumptions it states, and
+in Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Aristotle
 doesn't return its proofs of C code, so this note records what its reports say. A change to the
 code needs a new run.
 
@@ -19,8 +19,9 @@ the function reads and writes only `buf[0, len)` and `*resp`, plus its own local
 literals in `http.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
-page on Aristotle's site. `http.c`, `http.h`, `strbuf.c` and `strbuf.h` haven't changed on `main`
-since, nor have the Makefile's rules that build the core.
+page on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
+and the Makefile. The four C files haven't changed on `main` since, nor have the Makefile's rules
+that build the core.
 
 ## JSON
 
