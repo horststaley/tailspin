@@ -98,10 +98,10 @@ Tailspin, which the run doesn't get, so the run assumes:
   `ts_dbus_menu_export` at most once, with a connection and an object path GDBus accepts, and an
   error that is `NULL` or points to `NULL`; `ts_dbus_menu_get_layout` with a revision that is
   `NULL` or writable; and `ts_dbus_menu_free` once, and none of them after it.
-- The menu never holds the last reference to the menu model, a section or submenu in it, an
-  action group or the connection, so letting go of one, in a rebuild or in `ts_dbus_menu_free`,
-  runs no code: the window holds the models, and `main`, GTK and the tray icon hold the
-  application, the window and the connection, until the menu is freed.
+- The menu never holds the last reference to the menu model, a section or submenu that is or has
+  been in it, an action group or the connection, so letting go of one, in a rebuild or in
+  `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
+  icon hold the application, the window and the connection, until the menu is freed.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
