@@ -44,6 +44,8 @@ void ts_snapshot_free(TsSnapshot *snapshot)
     g_free(snapshot->error);
     ts_status_clear(&snapshot->status);
     ts_prefs_clear(&snapshot->prefs);
+    ts_profile_clear(&snapshot->profile);
+    ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
     g_free(snapshot);
 }
 
@@ -64,6 +66,29 @@ static gboolean get(const ts_localapi_addr *addr, const char *path, ts_localapi_
     ts_localapi_request(addr, "GET", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
                         TS_LOCALAPI_MAX_RESPONSE, resp);
     return ts_localapi_succeeded(resp);
+}
+
+/* Reads the current profile and the saved ones; tailscaled answers anyone but
+ * root and its operator with 403, and the snapshot then has none. */
+static void fetch_profiles(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+    gboolean ok;
+
+    ok = get(addr, "/localapi/v0/profiles/current", &resp) &&
+         ts_profile_parse(resp.body, resp.body_len, &snapshot->profile);
+    snapshot->profiles_refused = resp.error == TS_LOCALAPI_OK && resp.status == 403;
+    ts_localapi_response_free(&resp);
+    if (!ok)
+        return;
+    ok = get(addr, "/localapi/v0/profiles/", &resp) &&
+         ts_profiles_parse(resp.body, resp.body_len, &snapshot->profiles, &snapshot->n_profiles);
+    ts_localapi_response_free(&resp);
+    if (!ok) {
+        ts_profile_clear(&snapshot->profile);
+        return;
+    }
+    snapshot->have_profiles = TRUE;
 }
 
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
@@ -89,6 +114,8 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                 fetched->malformed = !ts_prefs_parse(resp.body, resp.body_len, &snapshot->prefs);
                 ts_localapi_response_free(&resp);
                 snapshot->ok = !fetched->malformed;
+                if (snapshot->ok)
+                    fetch_profiles(&request->addr, snapshot);
             }
         }
     }

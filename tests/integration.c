@@ -12,6 +12,7 @@
 #include "core/json.h"
 #include "core/localapi.h"
 #include "core/prefs.h"
+#include "core/profiles.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "fake.h"
@@ -446,6 +447,184 @@ static void test_logout(const fake_daemon *fake)
     ts_prefs_clear(&p);
 }
 
+/* Reads the current profile and the saved ones, as the window's fetch does. */
+static bool fetch_profiles(const fake_daemon *fake, ts_profile *current, ts_profile **profiles,
+                           size_t *n)
+{
+    ts_localapi_response r;
+    bool ok;
+
+    *profiles = NULL;
+    *n = 0;
+    request(fake, "GET", "/localapi/v0/profiles/current", NULL, &r);
+    ok = r.error == TS_LOCALAPI_OK && r.status == 200 &&
+         ts_profile_parse(r.body, r.body_len, current);
+    ts_localapi_response_free(&r);
+    if (!ok)
+        return false;
+    request(fake, "GET", "/localapi/v0/profiles/", NULL, &r);
+    ok = r.error == TS_LOCALAPI_OK && r.status == 200 &&
+         ts_profiles_parse(r.body, r.body_len, profiles, n);
+    ts_localapi_response_free(&r);
+    if (!ok)
+        ts_profile_clear(current);
+    return ok;
+}
+
+/* Asks tailscaled to switch to a profile; returns the status it answered, or 0. */
+static int switch_profile(const fake_daemon *fake, const char *id, char *text, size_t text_size)
+{
+    char *path = ts_profile_switch_path(id);
+    ts_localapi_response r;
+    int status;
+
+    if (path == NULL)
+        return 0;
+    request(fake, "POST", path, NULL, &r);
+    status = r.error == TS_LOCALAPI_OK ? r.status : 0;
+    if (text != NULL)
+        ts_localapi_describe_failure(&fake->addr, &r, text, text_size);
+    ts_localapi_response_free(&r);
+    free(path);
+    return status;
+}
+
+static void test_profiles(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_profile current;
+    ts_profile *profiles;
+    size_t n;
+    ts_status s;
+    ts_prefs p;
+    char text[256];
+
+    scenario(fake, "{}");
+    CHECK(fetch_profiles(fake, &current, &profiles, &n));
+    CHECK_STR(current.id, "a1b2");
+    CHECK_STR(current.name, "alex@example.com");
+    CHECK(n == 2);
+    if (n == 2) {
+        CHECK_STR(profiles[0].id, "a1b2");
+        CHECK_STR(profiles[0].tailnet, "example-tailnet.ts.net"); /* no display name: the domain */
+        CHECK_STR(profiles[1].id, "c3d4");
+        CHECK_STR(profiles[1].name, "alex_w@work.example");
+        CHECK_STR(profiles[1].tailnet, "Work");
+    }
+    ts_profile_clear(&current);
+    ts_profiles_free(profiles, n);
+
+    /* Switching loads the other account's own prefs and state. */
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_STOPPED && !p.want_running && s.n_peers == 0);
+    CHECK_STR(s.tailnet, "work.example");
+    CHECK_STR(p.node_id, "nWork1CNTRL");
+    CHECK_STR(p.exit_node_id, "");
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    CHECK(fetch_profiles(fake, &current, &profiles, &n));
+    CHECK_STR(current.id, "c3d4");
+    CHECK(n == 2);
+    ts_profile_clear(&current);
+    ts_profiles_free(profiles, n);
+    /* Switching to the current account changes nothing. */
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(backend_state(fake) == TS_BACKEND_STOPPED);
+    /* And back: the first account is as it was left. */
+    CHECK(switch_profile(fake, "a1b2", NULL, 0) == 204);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_RUNNING && s.n_peers > 0 && p.want_running);
+    CHECK_STR(s.tailnet, "example-tailnet.ts.net");
+    CHECK_STR(p.node_id, "nSelf1CNTRL");
+    CHECK_STR(p.exit_node_id, "nExit3CNTRL");
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+
+    CHECK(switch_profile(fake, "zz99", text, sizeof text) == 500);
+    CHECK_STR(text, "tailscaled answered with status 500: profile not found");
+    CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+
+    /* Only root and the operator may see the accounts or switch. */
+    scenario(fake, "{\"deny_writes\":true}");
+    request(fake, "GET", "/localapi/v0/profiles/", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 403: profiles access denied");
+    ts_localapi_response_free(&r);
+    request(fake, "GET", "/localapi/v0/profiles/current", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_response_free(&r);
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 403);
+    CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+
+    /* Each account names its own operator: switched to one that doesn't name
+     * the client, it may neither see the accounts nor switch back. */
+    scenario(fake, "{\"work_operator\":false}");
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK_STR(p.operator_user, "");
+    ts_prefs_clear(&p);
+    request(fake, "GET", "/localapi/v0/profiles/current", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_response_free(&r);
+    CHECK(switch_profile(fake, "a1b2", NULL, 0) == 403);
+    CHECK(backend_state(fake) == TS_BACKEND_STOPPED);
+
+    /* Logging in to another account begins with a new profile: unsaved, with the
+     * default prefs, so the client that was the operator may no longer write. */
+    scenario(fake, "{}");
+    request(fake, "PUT", "/localapi/v0/profiles/", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 201 && r.body_len == 0);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_status(fake, &s));
+    CHECK(fetch_prefs(fake, &p));
+    CHECK(s.backend_state == TS_BACKEND_NEEDS_LOGIN && p.logged_out);
+    CHECK_STR(p.node_id, "");
+    CHECK_STR(p.operator_user, "");
+    ts_status_clear(&s);
+    ts_prefs_clear(&p);
+    request(fake, "GET", "/localapi/v0/profiles/", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 403);
+    ts_localapi_response_free(&r);
+    /* Root still sees both saved accounts, and can switch back. */
+    scenario(fake, "{\"root\":true}");
+    request(fake, "PUT", "/localapi/v0/profiles/", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 201);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_profiles(fake, &current, &profiles, &n));
+    CHECK_STR(current.id, "");
+    CHECK(n == 2);
+    ts_profile_clear(&current);
+    ts_profiles_free(profiles, n);
+    CHECK(switch_profile(fake, "a1b2", NULL, 0) == 204);
+    CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
+
+    /* Logging out deletes the current account alone, and switches to a new profile. */
+    scenario(fake, "{\"root\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_profiles(fake, &current, &profiles, &n));
+    CHECK_STR(current.id, "");
+    CHECK(n == 1);
+    if (n == 1)
+        CHECK_STR(profiles[0].id, "c3d4");
+    ts_profile_clear(&current);
+    ts_profiles_free(profiles, n);
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(backend_state(fake) == TS_BACKEND_STOPPED);
+
+    /* A device that never logged in has no saved accounts. */
+    scenario(fake, "{\"state\":\"needs-login\"}");
+    CHECK(fetch_profiles(fake, &current, &profiles, &n));
+    CHECK_STR(current.id, "");
+    CHECK(n == 0 && profiles == NULL);
+    ts_profile_clear(&current);
+}
+
 static int64_t now_ms(void)
 {
     struct timespec ts;
@@ -636,6 +815,7 @@ int main(int argc, char **argv)
     test_permission_denied(&fake);
     test_login(&fake);
     test_logout(&fake);
+    test_profiles(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
     fake_stop(&fake);

@@ -11,6 +11,7 @@
 #include "check.h"
 #include "core/localapi.h"
 #include "core/prefs.h"
+#include "core/profiles.h"
 #include "core/status.h"
 #include "ui/client.h"
 
@@ -109,6 +110,36 @@ static void test_prefs(void)
     ts_prefs_clear(&prefs);
 }
 
+/*
+ * The accounts, which tailscaled shows only to root and its operator; CI's
+ * tailscaled runs as the test's own user, which it lets write too. Never
+ * logged in, it has saved none, and its current profile is the new one,
+ * without an ID.
+ */
+static void test_profiles(void)
+{
+    ts_localapi_response r;
+    ts_profile current;
+    ts_profile *profiles;
+    size_t n;
+    bool ok;
+
+    ok = get("/localapi/v0/profiles/current", &r) == TS_LOCALAPI_OK && ts_localapi_succeeded(&r) &&
+         ts_profile_parse(r.body, r.body_len, &current);
+    ts_localapi_response_free(&r);
+    CHECK(ok);
+    if (ok) {
+        CHECK_STR(current.id, "");
+        ts_profile_clear(&current);
+    }
+    ok = get("/localapi/v0/profiles/", &r) == TS_LOCALAPI_OK && ts_localapi_succeeded(&r) &&
+         ts_profiles_parse(r.body, r.body_len, &profiles, &n);
+    ts_localapi_response_free(&r);
+    CHECK(ok && n == 0);
+    if (ok)
+        ts_profiles_free(profiles, n);
+}
+
 /* An error tailscaled answers with, as the core reads it. */
 static void test_not_found(void)
 {
@@ -150,6 +181,9 @@ static void test_client_fetch(void)
         /* so the window has nothing to log out of */
         CHECK(!ts_logged_in(w.snapshot->status.backend_state, &w.snapshot->prefs));
         CHECK(!ts_can_log_out(w.snapshot->status.backend_state, &w.snapshot->prefs));
+        /* and no other account to switch to */
+        CHECK(w.snapshot->have_profiles && w.snapshot->n_profiles == 0);
+        CHECK_STR(w.snapshot->profile.id, "");
     }
     ts_snapshot_free(w.snapshot);
 }
@@ -181,6 +215,7 @@ int main(int argc, char **argv)
     test_logged_out(&status);
     ts_status_clear(&status);
     test_prefs();
+    test_profiles();
     test_not_found();
     test_client_fetch();
     return check_report("daemon");

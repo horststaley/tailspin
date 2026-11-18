@@ -4,9 +4,11 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: connected, exit nodes, a peer and a search; logged out; needs login.
-It fails if Tailspin fails, logs a GLib warning or critical, leaves out a
-page, or asks tailscaled for anything but reads.
+shows: connected, exit nodes, a peer, a search, the main menu and the Add an
+Account dialog; connected again with --screenshot-switch, which also switches
+to another account; logged out; needs login. It fails if Tailspin fails, logs
+a GLib warning or critical, leaves out a page, or asks tailscaled for anything
+but reads and the switch --screenshot-switch makes.
 """
 
 import hashlib
@@ -26,12 +28,22 @@ LOGGED_OUT = [
     ("PATCH", "/localapi/v0/prefs", '{"WantRunning": false, "WantRunningSet": true}'),
 ]
 
-# The requests that put the fake in a state, and the pages Tailspin then saves.
+# Connected, with a second account saved, whose settings don't name the client
+# its operator.
+CONNECTED = [("POST", "/fake/scenario", '{"work_operator": false}')]
+
+# The requests that put the fake in a state, Tailspin's arguments besides
+# --socket and --screenshot, the pages it then saves, and the changes it may ask
+# tailscaled for meanwhile.
 STATES = [
-    ([("POST", "/fake/scenario", "{}")], ["connected", "exit-nodes", "peer", "search"]),
-    (LOGGED_OUT, ["logged-out"]),
+    # --screenshot alone changes nothing, though another account is saved.
+    (CONNECTED, [], ["connected", "exit-nodes", "peer", "search", "menu", "add-account"], set()),
+    # It saves those pages again, then switches to the other account, whose
+    # picture shows the window saying the client isn't its operator.
+    (CONNECTED, ["--screenshot-switch"], ["switched"], {("POST", "/localapi/v0/profiles/c3d4")}),
+    (LOGGED_OUT, [], ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
-    (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], ["needs-login"]),
+    (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
@@ -86,13 +98,13 @@ def png_size(path):
     return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
-def screenshot(tailspin, address, folder, pages):
+def screenshot(tailspin, address, folder, arguments, pages):
     """Runs Tailspin once; returns the problems found."""
     for page in pages:
         path = os.path.join(folder, page + ".png")
         if os.path.exists(path):
             os.remove(path)
-    command = [tailspin, "--socket", address, "--screenshot", folder]
+    command = [tailspin, "--socket", address, "--screenshot", folder] + arguments
     try:
         result = subprocess.run(
             command,
@@ -143,15 +155,15 @@ def main():
         if not line.startswith("LISTENING tcp:"):
             sys.exit("the fake tailscaled didn't start: %r" % line)
         address = line[len("LISTENING ") :]
-        for setup, pages in STATES:
+        for setup, arguments, pages, allowed in STATES:
             for method, path, body in setup:
                 status, _ = request(address, method, path, body)
                 if status not in (200, 204):
                     sys.exit("the fake tailscaled answered %s %s with status %d" % (method, path, status))
             setup_requests = len(requests_made(address))
-            problems += screenshot(tailspin, address, folder, pages)
+            problems += screenshot(tailspin, address, folder, arguments, pages)
             for made in requests_made(address)[setup_requests:]:
-                if made["method"] != "GET":
+                if made["method"] != "GET" and (made["method"], made["path"]) not in allowed:
                     problems.append("Tailspin sent tailscaled %s %s" % (made["method"], made["path"]))
     finally:
         fake.stdin.close()
@@ -162,7 +174,7 @@ def main():
 
     # Pages that came out the same would mean one was saved before the window showed it.
     seen = {}
-    for _, pages in STATES:
+    for _, _, pages, _ in STATES:
         for page in pages:
             path = os.path.join(folder, page + ".png")
             if not os.path.exists(path):

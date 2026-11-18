@@ -6,19 +6,28 @@
 
 #include "core/localapi.h"
 #include "core/prefs.h"
+#include "core/profiles.h"
 #include "core/status.h"
 
-/* tailscaled's status and prefs, or why they couldn't be read. */
+/* tailscaled's status and prefs, or why they couldn't be read, and its accounts. */
 typedef struct {
     gboolean ok;
     char *error; /* for people, when !ok */
     ts_status status;
     ts_prefs prefs;
+    /* Whether tailscaled showed its profiles, which it shows only to root and
+     * its operator: then the current one, and those it saved. */
+    gboolean have_profiles;
+    gboolean profiles_refused; /* it answered 403: not root, nor this account's operator */
+    ts_profile profile;
+    ts_profile *profiles;
+    size_t n_profiles;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
 
-/* Reads status and prefs. source is the GTask's source object. */
+/* Reads status and prefs, then the profiles, whose absence isn't a failure.
+ * source is the GTask's source object. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
 

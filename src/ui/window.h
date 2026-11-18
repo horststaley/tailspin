@@ -34,6 +34,9 @@ void ts_window_show_peer(TsWindow *self, const char *id);
 /* Opens the search and searches for text at once, as if it was typed. */
 void ts_window_search(TsWindow *self, const char *text);
 
+/* Opens the main menu of the page shown and returns its popover. */
+GtkWidget *ts_window_popup_menu(TsWindow *self);
+
 void ts_window_toast(TsWindow *self, const char *text);
 
 #endif

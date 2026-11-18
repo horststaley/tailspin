@@ -21,6 +21,8 @@ Tailspin is not made by or affiliated with Tailscale.
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
   device out after asking.
+- Switches between the Tailscale accounts this device is logged in to, and says how to add
+  one.
 - Opens Tailscale's admin console in your browser, when the tailnet uses Tailscale's own
   control server.
 - Shows the warnings `tailscaled` reports.
@@ -46,9 +48,9 @@ This builds `./tailspin`.
 make check
 ```
 
-This builds everything, then runs unit tests of the core and of the device search, and tests
-that drive the core and its GLib client against `tests/fake_tailscaled.py`, a fake of
-`tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
+This builds everything, then runs unit tests of the core, of the device search, and of the
+accounts' menu labels and the commands the dialogs give, and tests that drive the core and its GLib client against
+`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
 AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ```sh
@@ -65,10 +67,14 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: connected, exit nodes, a peer, a search, logged out and needs login. It needs
-an X display. It runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the
-pages the window can show in `FOLDER`, then quits. `--screenshot` needs `--socket`, so that
-it never saves your own tailnet's pages by mistake.
+`tailscaled`: connected, exit nodes, a peer, a search, the main menu, the Add an Account
+dialog, the switch to another account, logged out and needs login. It needs an X display. It
+runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
+show in `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs
+`--socket`, so that it never saves your own tailnet's pages by mistake. Connected, the tests
+run it again with `--screenshot-switch`, which also switches `tailscaled` to another saved
+account, as the main menu does, saves that page, and leaves `tailscaled` on that account:
+don't use it on your own.
 
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
@@ -79,14 +85,27 @@ GitHub Actions runs all three on pull requests and pushes to `main`, with a thro
 ./tailspin
 ```
 
-Any user can see the status. Connecting, disconnecting, logging in and out, and changing
-settings need root or Tailscale's operator. To make your user the operator, run this once,
-and again after logging out, since `tailscaled` then resets its settings, the operator among
-them:
+Any user can see the status. Connecting, disconnecting, logging in and out, switching
+accounts and changing settings need root or Tailscale's operator, and only they see the
+accounts. To make your user the operator, run this once, and again after logging out, since
+`tailscaled` then resets its settings, the operator among them:
 
 ```sh
 sudo tailscale set --operator=$USER
 ```
+
+Each account keeps its own settings, its operator too. To add an account and stay its
+operator, log in to it with this command, which also switches to it; Tailspin's main menu then
+lists your accounts and switches between them. For an account added otherwise, run the first
+command while it's the current one.
+
+```sh
+sudo tailscale login --operator=$USER
+```
+
+That logs in to Tailscale's control server. For an account on another one, such as Headscale,
+add `--login-server=URL`; the menu's Add an Account dialog does so when the account in use is
+on one.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`

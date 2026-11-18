@@ -11,6 +11,7 @@
 
 static ts_localapi_addr daemon_addr;
 static char *screenshot_folder; /* --screenshot, or NULL */
+static gboolean screenshot_switch; /* --screenshot-switch */
 static int screenshot_status = EXIT_SUCCESS;
 
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
@@ -24,6 +25,11 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         spec = g_getenv("TAILSPIN_SOCKET");
     if (!ts_localapi_addr_parse(spec, &daemon_addr)) {
         g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);
+        return EXIT_FAILURE;
+    }
+    g_variant_dict_lookup(options, "screenshot-switch", "b", &screenshot_switch);
+    if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
+        g_printerr("tailspin: --screenshot-switch goes with --screenshot\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot", "^ay", &screenshot_folder)) {
@@ -54,7 +60,8 @@ static void on_activate(GApplication *app, gpointer data)
     if (window == NULL) {
         window = GTK_WINDOW(ts_window_new(ADW_APPLICATION(app), &daemon_addr));
         if (screenshot_folder != NULL)
-            ts_screenshot_start(TS_WINDOW(window), screenshot_folder, &screenshot_status);
+            ts_screenshot_start(TS_WINDOW(window), screenshot_folder, screenshot_switch,
+                                &screenshot_status);
     }
     gtk_window_present(window);
 }
@@ -94,8 +101,14 @@ int main(int argc, char **argv)
     g_application_add_main_option(G_APPLICATION(app), "screenshot", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_FILENAME,
                                   "With --socket, save the pages the window shows as PNG files in "
-                                  "FOLDER, then quit",
+                                  "FOLDER, then quit; it only reads tailscaled's state",
                                   "FOLDER");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-switch", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_NONE,
+                                  "With --screenshot, also switch tailscaled to another saved "
+                                  "account, as the menu does, and save that page; tailscaled stays "
+                                  "on that account. For tests against a fake tailscaled",
+                                  NULL);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
     g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
