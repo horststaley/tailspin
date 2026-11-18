@@ -80,12 +80,12 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
   GDBus drops calls still queued for an object it has unregistered; a string borrowed through
   `g_variant_iter_next` from an item of a GVariant container stays valid while the container
   lives, and if the container isn't serialized yet, as a menu item's properties aren't as built
-  and the events `EventGroup` gets aren't, only until it's serialized; `g_variant_lookup` and
-  `g_variant_get` serialize the value they're given before they borrow from it, as `has_toggle`
-  does to an item's properties on every click, so a string they borrow stays valid while that
-  value lives; `g_action_group_query_action` leaves its out-arguments alone for an action the
-  group hasn't; and the application's action group and the window's, which is GTK's, run an
-  action's handler at once.
+  and the events `EventGroup` gets aren't, only until it's serialized; `g_variant_lookup`, and
+  `g_variant_get` when its format string borrows with `&`, serialize the value they're given
+  before they borrow from it, as `has_toggle` does to an item's properties on every click, so a
+  string they borrow stays valid while that value lives; `g_action_group_query_action` leaves its
+  out-arguments alone for an action the group hasn't; and the application's action group and the
+  window's, which is GTK's, run an action's handler at once.
 - GDBus calls the menu's method handler only for the methods it declares, with arguments of their
   declared types, and its property handler only for the properties it declares; it answers any
   other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
