@@ -78,12 +78,14 @@ The menu is built on GLib and GDBus, which the repo doesn't hold, so the run ass
   fails: GLib ends the program instead. Where the menu relies on more than the documentation
   promises, the run assumes what GLib 2.80 and GTK 4.14 do, as on Ubuntu 24.04, which CI runs:
   GDBus drops calls still queued for an object it has unregistered; a string borrowed through
-  `g_variant_iter_next` from an item of a GVariant container that isn't serialized, such as a
-  menu item's properties as built or the events `EventGroup` gets, stays valid while the
-  container lives and isn't serialized, and one borrowed through `g_variant_lookup`, which
-  serializes the dictionary first, while the dictionary lives; `g_action_group_query_action`
-  leaves its out-arguments alone for an action the group hasn't; and the application's action
-  group and the window's, which is GTK's, run an action's handler at once.
+  `g_variant_iter_next` from an item of a GVariant container stays valid while the container
+  lives, and if the container isn't serialized yet, as a menu item's properties aren't as built
+  and the events `EventGroup` gets aren't, only until it's serialized; `g_variant_lookup` and
+  `g_variant_get` serialize the value they're given before they borrow from it, as `has_toggle`
+  does to an item's properties on every click, so a string they borrow stays valid while that
+  value lives; `g_action_group_query_action` leaves its out-arguments alone for an action the
+  group hasn't; and the application's action group and the window's, which is GTK's, run an
+  action's handler at once.
 - GDBus calls the menu's method handler only for the methods it declares, with arguments of their
   declared types, and its property handler only for the properties it declares; it answers any
   other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
