@@ -458,9 +458,6 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
         t->peer_name = g_strdup(peer_name(files, peer_id));
         t->self_id = g_strdup(status != NULL && status->have_self ? status->self.id : "");
         t->to_windows = peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0;
-    } else {
-        /* tailscaled keeps each account's files apart, under the same names. */
-        t->profile_id = current_profile(files);
     }
     g_ptr_array_add(files->transfers, t);
     return t;
@@ -474,11 +471,18 @@ void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guin
     ts_window_files_changed(files->window);
 }
 
-static void save_into(TsFiles *files, const char *name, GFile *folder, gboolean automatic)
+/* Queues the save of the file called name, listed on the account profile_id
+ * (tailscaled keeps each account's files apart, under the same names). */
+static void save_into(TsFiles *files, const char *name, GFile *folder, gboolean automatic,
+                      const char *profile_id)
 {
+    Transfer *t;
+
     if (ts_files_find_save(files, name) != NULL)
         return;
-    add(files, NULL, g_strdup(name), folder)->automatic = automatic;
+    t = add(files, NULL, g_strdup(name), folder);
+    t->automatic = automatic;
+    t->profile_id = g_strdup(profile_id);
 }
 
 /* Drops the saves into the folder chosen beforehand that haven't started, as
@@ -528,7 +532,8 @@ typedef struct {
     TsWindow *window; /* a reference, as the window may go meanwhile */
     char *peer_id;
     char *name;
-    char *profile_id; /* a delete's: the account its file was listed on, or NULL */
+    char *profile_id; /* a save's or a delete's: the account it was asked on, or NULL */
+    char **names;     /* Save All's: the files listed when it was asked */
     gboolean auto_save;
 } Ask;
 
@@ -548,6 +553,7 @@ static void ask_free(Ask *ask)
     g_free(ask->peer_id);
     g_free(ask->name);
     g_free(ask->profile_id);
+    g_strfreev(ask->names);
     g_free(ask);
 }
 
@@ -612,28 +618,38 @@ void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders)
 }
 
 /* Each waiting file not yet saved, or tried and failed, into the folder. */
-static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *folder,
-                         gboolean automatic)
+/* Saves the files the snapshot lists, as they came, into folder. */
+static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *folder)
 {
+    char *profile_id = current_profile(files);
+
     for (size_t i = 0; snapshot != NULL && i < snapshot->n_files; i++) {
         const char *name = snapshot->files[i].name;
-        if (automatic && g_hash_table_contains(files->auto_failed, name))
+        if (g_hash_table_contains(files->auto_failed, name))
             continue;
-        if (automatic && name[0] == '.') {
+        if (name[0] == '.') {
             /* Hidden, as a home folder's settings files are, which a sender
              * shouldn't put there unasked: saved with Save… alone. */
             char *text = g_strdup_printf("Didn't save “%s” as it came, as its name starts with a dot.",
                                          name);
-            char *profile_id = current_profile(files);
             hold(files, name, profile_id, g_strdup("Not saved as it came, as its name starts with a dot"),
                  FALSE);
-            g_free(profile_id);
             ts_window_toast(files->window, text);
             g_free(text);
             continue;
         }
-        save_into(files, name, folder, automatic);
+        save_into(files, name, folder, TRUE, profile_id);
     }
+    g_free(profile_id);
+    start_next(files);
+    ts_window_files_changed(files->window);
+}
+
+void ts_files_save_into(TsFiles *files, const char *const *names, GFile *folder,
+                        const char *profile_id)
+{
+    for (size_t i = 0; names != NULL && names[i] != NULL; i++)
+        save_into(files, names[i], folder, FALSE, profile_id);
     start_next(files);
     ts_window_files_changed(files->window);
 }
@@ -644,21 +660,15 @@ static void on_chosen_to_save(GObject *source, GAsyncResult *result, gpointer da
     TsFiles *files = ts_window_get_files(ask->window);
     GFile *folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), result, NULL);
 
-    if (folder != NULL && files != NULL) {
-        if (ask->name != NULL) {
-            save_into(files, ask->name, folder, FALSE);
-            start_next(files);
-            ts_window_files_changed(files->window);
-        } else {
-            save_waiting(files, ts_window_get_snapshot(files->window), folder, FALSE);
-        }
-    }
+    if (folder != NULL && files != NULL)
+        ts_files_save_into(files, (const char *const *)ask->names, folder, ask->profile_id);
     g_clear_object(&folder);
     ask_free(ask);
 }
 
 void ts_files_save(TsFiles *files, const char *name)
 {
+    Ask *ask;
     GtkFileDialog *dialog = gtk_file_dialog_new();
     GFile *folder = start_folder(files);
     char *title = name != NULL ? g_strdup_printf("Save “%s” To", name) : g_strdup("Save Files To");
@@ -667,8 +677,21 @@ void ts_files_save(TsFiles *files, const char *name)
     gtk_file_dialog_set_accept_label(dialog, "_Save");
     gtk_file_dialog_set_modal(dialog, TRUE);
     gtk_file_dialog_set_initial_folder(dialog, folder);
-    gtk_file_dialog_select_folder(dialog, GTK_WINDOW(files->window), NULL, on_chosen_to_save,
-                                  ask_new(files, NULL, name));
+    /* The files, and the account, it was asked for, as the account may switch meanwhile. */
+    ask = ask_new(files, NULL, name);
+    ask->profile_id = current_profile(files);
+    if (name != NULL) {
+        ask->names = g_new0(char *, 2);
+        ask->names[0] = g_strdup(name);
+    } else {
+        const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
+        size_t n = snapshot != NULL ? snapshot->n_files : 0;
+
+        ask->names = g_new0(char *, n + 1);
+        for (size_t i = 0; i < n; i++)
+            ask->names[i] = g_strdup(snapshot->files[i].name);
+    }
+    gtk_file_dialog_select_folder(dialog, GTK_WINDOW(files->window), NULL, on_chosen_to_save, ask);
     g_object_unref(folder);
     g_object_unref(dialog);
     g_free(title);
@@ -768,7 +791,7 @@ gboolean ts_files_set_receive_folder(TsFiles *files, const char *path)
             g_hash_table_iter_remove(&iter);
     }
     folder = g_file_new_for_path(path);
-    save_waiting(files, ts_window_get_snapshot(files->window), folder, TRUE);
+    save_waiting(files, ts_window_get_snapshot(files->window), folder);
     g_object_unref(folder);
     return TRUE;
 }
@@ -1025,7 +1048,7 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
     }
     if (folder != NULL && snapshot != NULL && snapshot->have_files && snapshot->n_files > 0) {
         GFile *dir = g_file_new_for_path(folder);
-        save_waiting(files, snapshot, dir, TRUE);
+        save_waiting(files, snapshot, dir);
         g_object_unref(dir);
     }
     ask_where(files, snapshot);

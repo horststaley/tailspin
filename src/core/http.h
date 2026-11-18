@@ -32,7 +32,7 @@ typedef struct {
     int status;            /* 100..599 */
     size_t body_off;       /* where the body starts, after the blank line */
     ts_http_framing framing;
-    size_t content_length; /* for TS_HTTP_BODY_LENGTH */
+    uint64_t content_length; /* for TS_HTTP_BODY_LENGTH: 64 bits on a 32-bit system too */
 } ts_http_head;
 
 /*

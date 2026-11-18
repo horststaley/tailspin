@@ -134,17 +134,21 @@ static bool equals_lower(const char *s, size_t n, const char *lower)
     return lower[i] == '\0';
 }
 
-static bool parse_decimal(const char *s, size_t n, size_t *out)
+/* A Content-Length, which a file saved to the disk may take past what a
+ * 32-bit system's size_t holds. */
+_Static_assert(sizeof(((ts_http_head *)0)->content_length) == 8, "a 64-bit Content-Length");
+
+static bool parse_decimal(const char *s, size_t n, uint64_t *out)
 {
-    size_t value = 0;
+    uint64_t value = 0;
 
     if (n == 0)
         return false;
     for (size_t i = 0; i < n; i++) {
         if (s[i] < '0' || s[i] > '9')
             return false;
-        size_t digit = (size_t)(s[i] - '0');
-        if (value > (SIZE_MAX - digit) / 10)
+        uint64_t digit = (uint64_t)(s[i] - '0');
+        if (value > (UINT64_MAX - digit) / 10)
             return false;
         value = value * 10 + digit;
     }
@@ -216,7 +220,8 @@ static ts_http_error decode_chunked(char *buf, size_t pos, size_t len, ts_http_r
 
 ts_http_error ts_http_parse_head(const char *buf, size_t len, ts_http_head *head)
 {
-    size_t line_end, pos, content_length = 0;
+    size_t line_end, pos;
+    uint64_t content_length = 0;
     bool have_length = false, have_coding = false, chunked = false;
     int status;
 
@@ -263,7 +268,7 @@ ts_http_error ts_http_parse_head(const char *buf, size_t len, ts_http_head *head
             value_len--;
 
         if (equals_lower(name, name_len, "content-length")) {
-            size_t n;
+            uint64_t n;
             if (!parse_decimal(value, value_len, &n) || (have_length && n != content_length))
                 return TS_HTTP_ERR_MALFORMED;
             content_length = n;
@@ -309,7 +314,7 @@ ts_http_error ts_http_parse_response(char *buf, size_t len, ts_http_response *re
     case TS_HTTP_BODY_LENGTH:
         if (len - head.body_off < head.content_length)
             return TS_HTTP_ERR_TRUNCATED;
-        resp->body_len = head.content_length;
+        resp->body_len = (size_t)head.content_length; /* within buf, so it fits */
         return TS_HTTP_OK;
     case TS_HTTP_BODY_CLOSE:
     default:

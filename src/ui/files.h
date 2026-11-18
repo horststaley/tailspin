@@ -55,6 +55,12 @@ gboolean ts_files_choosing_receive_folder(TsFiles *files);
  * while it waits, for its row; NULL if nothing did, or it was cancelled. */
 const char *ts_files_get_save_failure(TsFiles *files, const char *name);
 
+/* Saves the waiting files called names, a NULL-ended list, listed on the account
+ * profile_id (any when NULL), into folder, as Save… and Save All… do once a
+ * folder is chosen: on another account by then, they aren't fetched, and say so. */
+void ts_files_save_into(TsFiles *files, const char *const *names, GFile *folder,
+                        const char *profile_id);
+
 /* Asks for that folder and turns saving as they come on; or turns it off. */
 void ts_files_set_auto_save(TsFiles *files, gboolean on);
 

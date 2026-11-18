@@ -617,6 +617,36 @@ static void test_slots(TsSettings *settings, const char *dir)
     g_free(inbox);
 }
 
+/* Save… and Save All… save the files of the account they were asked on: on
+ * another by the time the folder is chosen, they aren't fetched, and say so. */
+static void test_save_into(const char *dir)
+{
+    char *out = g_build_filename(dir, "manual", NULL), *text;
+    const char *names[] = {"m.txt", NULL};
+    GFile *folder;
+
+    CHECK(g_mkdir(out, 0755) == 0);
+    folder = g_file_new_for_path(out);
+    scenario("{\"waiting\":[{\"name\":\"m.txt\",\"data\":\"m\"}]}");
+    reread();
+    g_ptr_array_set_size(toasts, 0);
+    ts_files_save_into(the_files, names, folder, "c3d4");
+    run_transfers();
+    CHECK(toasted("Couldn't save “m.txt”: Tailscale is on another account now."));
+    CHECK(waiting("m.txt"));
+    text = contents(out, "m.txt");
+    CHECK(text == NULL);
+    g_free(text);
+    ts_files_save_into(the_files, names, folder, "a1b2");
+    run_transfers();
+    CHECK(!waiting("m.txt"));
+    text = contents(out, "m.txt");
+    CHECK_STR(text, "m");
+    g_free(text);
+    g_object_unref(folder);
+    g_free(out);
+}
+
 /* Files named on the command line, without the operator's rights, aren't asked about. */
 static void test_opened_refused(const char *dir)
 {
@@ -679,6 +709,7 @@ int main(int argc, char **argv)
         test_sends(dir);
         test_auto_save(settings, dir);
         test_slots(settings, dir);
+        test_save_into(dir);
         test_opened_refused(dir);
         remove_tree(dir);
         g_free(dir);

@@ -1315,6 +1315,19 @@ static void test_http_head(void)
     CHECK(head.framing == TS_HTTP_BODY_CLOSE);
     CHECK(ts_http_parse_head(until_close, strlen(until_close), &head) == TS_HTTP_OK);
     CHECK(head.status == 403 && head.framing == TS_HTTP_BODY_CLOSE);
+    /* A file of 5 GB, past what a 32-bit system's size_t holds; the largest
+     * length 64 bits hold, and one past it. */
+    {
+        static const char big[] = "HTTP/1.1 200 OK\r\nContent-Length: 5000000000\r\n\r\n";
+        static const char most[] = "HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551615\r\n\r\n";
+        static const char past[] = "HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551616\r\n\r\n";
+
+        CHECK(ts_http_parse_head(big, strlen(big), &head) == TS_HTTP_OK);
+        CHECK(head.framing == TS_HTTP_BODY_LENGTH && head.content_length == 5000000000ULL);
+        CHECK(ts_http_parse_head(most, strlen(most), &head) == TS_HTTP_OK);
+        CHECK(head.content_length == UINT64_MAX);
+        CHECK(ts_http_parse_head(past, strlen(past), &head) == TS_HTTP_ERR_MALFORMED);
+    }
     /* Not there yet: the head ends with a blank line. */
     for (size_t n = 0; n < strlen(length) - 3; n++)
         CHECK(ts_http_parse_head(length, n, &head) == TS_HTTP_ERR_TRUNCATED);

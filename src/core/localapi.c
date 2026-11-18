@@ -627,7 +627,8 @@ static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
         }
         if (have_head && head.framing == TS_HTTP_BODY_LENGTH &&
             len - head.body_off >= head.content_length) {
-            if (keep_response(buf, head.body_off + head.content_length, max, resp))
+            /* within buf, so it fits a size_t */
+            if (keep_response(buf, head.body_off + (size_t)head.content_length, max, resp))
                 return;
             break;
         }
