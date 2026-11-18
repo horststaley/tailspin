@@ -65,12 +65,12 @@ them. It wasn't part of the run itself.
 Aristotle is to be asked, once the owner approves the run, to prove three properties of all of
 `src/ui/dbusmenu.c`, which shows the tray icon's menu to the desktop's tray over D-Bus, as
 `com.canonical.dbusmenu`. It's one of the ways other programs on the session bus reach Tailspin.
-The others aren't part of this run: the tray icon itself, in `src/ui/tray.c`, and the interfaces
-GLib and GTK export for the application and its window, through which other programs can also
-activate the application's actions and the window's, the menu's among them; property 2 below is
-about the menu alone. There's no result yet. The run gets `dbusmenu.c`, `dbusmenu.h` and the
-Makefile from the pull request that adds this section, where they're the same as on `main` at
-256a690; [#5](https://github.com/horststaley/tailspin/pull/5) added the menu.
+Others aren't part of this run, among them the tray icon itself, in `src/ui/tray.c`, and the
+interfaces GLib and GTK export for the application and its window, through which other programs
+can also activate the application's actions and the window's, the menu's among them; property 2
+below is about the menu alone. There's no result yet. The run gets `dbusmenu.c`, `dbusmenu.h`
+and the Makefile from the pull request that adds this section, where they're the same as on
+`main` at 256a690; [#5](https://github.com/horststaley/tailspin/pull/5) added the menu.
 
 The menu is built on GLib and GDBus, which the repo doesn't hold, so the run assumes:
 
