@@ -1948,15 +1948,21 @@ static void test_release_order(void)
 }
 
 /*
- * A menu model whose first count of its items after it's set to reads the
- * menu's layout, as code a model runs might: the menu rebuilds inside its own
- * rebuild, and both let go of the models they no longer show once each.
+ * A menu model of one item, "Inner", whose first count of its items after
+ * it's armed reads the menu's layout, and clicks an item, as code a model runs
+ * might, while the menu reads it in a rebuild.
  */
 G_DECLARE_FINAL_TYPE(Reentrant, reentrant, TEST, REENTRANT, GMenuModel)
 
 struct _Reentrant {
     GMenuModel parent;
     TsDbusMenu *menu; /* read once, then NULL */
+    GMenu *append_to;   /* first appends "Late" to this menu then, if not NULL */
+    GMenu *remove_from; /* first takes the item at remove_at out of this menu then, if not NULL */
+    int remove_at;
+    gint32 click;     /* the ID clicked then, if any */
+    GVariant *layout; /* what the read got */
+    gboolean clicked; /* what the click returned */
 };
 
 G_DEFINE_TYPE(Reentrant, reentrant, G_TYPE_MENU_MODEL)
@@ -1974,7 +1980,12 @@ static gint reentrant_get_n_items(GMenuModel *model)
 
     if (m != NULL) {
         r->menu = NULL;
-        g_variant_unref(ts_dbus_menu_get_layout(m, NULL));
+        if (r->append_to != NULL)
+            g_menu_append(r->append_to, "Late", "app.late");
+        if (r->remove_from != NULL)
+            g_menu_remove(r->remove_from, r->remove_at);
+        r->layout = ts_dbus_menu_get_layout(m, NULL);
+        r->clicked = r->click > 0 && ts_dbus_menu_click(m, r->click);
     }
     return 1;
 }
@@ -1995,10 +2006,17 @@ static void reentrant_get_item_links(GMenuModel *model, gint i, GHashTable **tab
     *table = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, g_object_unref);
 }
 
+static void reentrant_finalize(GObject *object)
+{
+    g_clear_pointer(&TEST_REENTRANT(object)->layout, g_variant_unref);
+    G_OBJECT_CLASS(reentrant_parent_class)->finalize(object);
+}
+
 static void reentrant_class_init(ReentrantClass *klass)
 {
     GMenuModelClass *model_class = G_MENU_MODEL_CLASS(klass);
 
+    G_OBJECT_CLASS(klass)->finalize = reentrant_finalize;
     model_class->is_mutable = reentrant_is_mutable;
     model_class->get_n_items = reentrant_get_n_items;
     model_class->get_item_attributes = reentrant_get_item_attributes;
@@ -2010,27 +2028,319 @@ static void reentrant_init(Reentrant *r)
     (void)r;
 }
 
+/*
+ * Code a model runs as a rebuild reads it, reading the layout and clicking an
+ * item, gets the layout from before and clicks nothing: the menu doesn't
+ * rebuild inside its own rebuild, whose tree would then overwrite the inner
+ * one's. The rebuild after is current.
+ */
 static void test_reentrant_rebuild(void)
 {
     GMenu *menu = g_menu_new();
     Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
     GSimpleActionGroup *group = g_simple_action_group_new();
+    GSimpleAction *item = g_simple_action_new("item", NULL);
     TsDbusMenu *m;
     GVariant *layout;
+    int activations = 0;
 
+    g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
+    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+    g_menu_append(menu, "Item", "app.item");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(inner));
     m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
     layout = ts_dbus_menu_get_layout(m, NULL);
-    CHECK(find_label(layout, "Inner") > 0);
+    inner->click = find_label(layout, "Item");
+    CHECK(inner->click > 0 && find_label(layout, "Inner") > 0);
     g_variant_unref(layout);
     inner->menu = m;
     g_menu_append(menu, "Added", "app.added"); /* stale: the next read rebuilds, and the walk reads */
     layout = ts_dbus_menu_get_layout(m, NULL);
     CHECK(inner->menu == NULL && find_label(layout, "Inner") > 0 && find_label(layout, "Added") > 0);
     g_variant_unref(layout);
+    /* the layout from before */
+    CHECK(inner->layout != NULL && find_label(inner->layout, "Added") == -1);
+    CHECK(!inner->clicked && activations == 0);
     ts_dbus_menu_free(m);
+    g_object_unref(item);
     g_object_unref(group);
     g_object_unref(inner);
+    g_object_unref(menu);
+}
+
+/*
+ * A rebuild whose read runs code that changes the menu and reads it, while a
+ * section the menu let go of takes an item out of the menu as it ends, before
+ * or after the section the read runs in: the read doesn't rebuild inside the
+ * rebuild, whose tree, read before that change, would then go over the
+ * current one, so a click on the item finds it gone.
+ */
+static void test_release_in_reentrant_rebuild(void)
+{
+    for (int after = 0; after <= 1; after++) {
+        GMenu *menu = g_menu_new(), *section = g_menu_new();
+        Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
+        GSimpleActionGroup *group = g_simple_action_group_new();
+        GSimpleAction *item = g_simple_action_new("item", NULL);
+        TsDbusMenu *m;
+        GVariant *layout;
+        gint32 item_id_before;
+        int activations = 0;
+
+        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
+        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        if (!after)
+            g_menu_append(menu, "Item", "app.item");
+        g_menu_append_section(menu, NULL, G_MENU_MODEL(inner));
+        g_menu_append(section, "Other", "app.item");
+        g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
+        if (after)
+            g_menu_append(menu, "Item", "app.item");
+        m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        item_id_before = find_label(layout, "Item");
+        CHECK(item_id_before > 0);
+        g_variant_unref(layout);
+        /* the section leaves the menu, whose next rebuild holds its last reference; its end takes Item
+         * out, the item at 0, or at 1 once the section has gone */
+        g_object_weak_ref(G_OBJECT(section),
+                          after ? on_section_gone_remove_second : on_section_gone_remove, menu);
+        g_menu_remove(menu, after ? 1 : 2);
+        g_object_unref(section);
+        inner->append_to = menu;
+        inner->menu = m;
+        CHECK(!ts_dbus_menu_click(m, item_id_before));
+        CHECK(activations == 0 && inner->menu == NULL);
+        check_after_release(m, FALSE, item_id_before);
+        flush();
+        check_after_release(m, FALSE, item_id_before);
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        CHECK(find_label(layout, "Late") > 0 && find_label(layout, "Inner") > 0);
+        g_variant_unref(layout);
+        ts_dbus_menu_free(m);
+        g_object_unref(item);
+        g_object_unref(group);
+        g_object_unref(inner);
+        g_object_unref(menu);
+    }
+}
+
+/*
+ * A menu model over a GMenu that checks every item asked for is in it, as
+ * GMenu itself doesn't, and passes on the GMenu's changes.
+ */
+G_DECLARE_FINAL_TYPE(Bounded, bounded, TEST, BOUNDED, GMenuModel)
+
+struct _Bounded {
+    GMenuModel parent;
+    GMenu *inner;
+};
+
+G_DEFINE_TYPE(Bounded, bounded, G_TYPE_MENU_MODEL)
+
+static gboolean bounded_is_mutable(GMenuModel *model)
+{
+    (void)model;
+    return TRUE;
+}
+
+static gint bounded_get_n_items(GMenuModel *model)
+{
+    return g_menu_model_get_n_items(G_MENU_MODEL(TEST_BOUNDED(model)->inner));
+}
+
+static gboolean bounded_has(GMenuModel *model, gint i)
+{
+    gboolean in = i >= 0 && i < bounded_get_n_items(model);
+
+    CHECK(in);
+    return in;
+}
+
+static void bounded_get_item_attributes(GMenuModel *model, gint i, GHashTable **table)
+{
+    GMenuModel *inner = G_MENU_MODEL(TEST_BOUNDED(model)->inner);
+
+    if (bounded_has(model, i))
+        G_MENU_MODEL_GET_CLASS(inner)->get_item_attributes(inner, i, table);
+    else
+        *table = g_hash_table_new(g_str_hash, g_str_equal);
+}
+
+static void bounded_get_item_links(GMenuModel *model, gint i, GHashTable **table)
+{
+    GMenuModel *inner = G_MENU_MODEL(TEST_BOUNDED(model)->inner);
+
+    if (bounded_has(model, i))
+        G_MENU_MODEL_GET_CLASS(inner)->get_item_links(inner, i, table);
+    else
+        *table = g_hash_table_new(g_str_hash, g_str_equal);
+}
+
+static void on_bounded_inner_changed(GMenuModel *inner, gint position, gint removed, gint added,
+                                     gpointer self)
+{
+    (void)inner;
+    g_menu_model_items_changed(G_MENU_MODEL(self), position, removed, added);
+}
+
+static void bounded_finalize(GObject *object)
+{
+    Bounded *b = TEST_BOUNDED(object);
+
+    g_signal_handlers_disconnect_by_data(b->inner, b);
+    g_object_unref(b->inner);
+    G_OBJECT_CLASS(bounded_parent_class)->finalize(object);
+}
+
+static void bounded_class_init(BoundedClass *klass)
+{
+    GMenuModelClass *model_class = G_MENU_MODEL_CLASS(klass);
+
+    G_OBJECT_CLASS(klass)->finalize = bounded_finalize;
+    model_class->is_mutable = bounded_is_mutable;
+    model_class->get_n_items = bounded_get_n_items;
+    model_class->get_item_attributes = bounded_get_item_attributes;
+    model_class->get_item_links = bounded_get_item_links;
+}
+
+static void bounded_init(Bounded *b)
+{
+    b->inner = g_menu_new();
+    g_signal_connect(b->inner, "items-changed", G_CALLBACK(on_bounded_inner_changed), b);
+}
+
+/*
+ * Code a model runs as a rebuild reads it, taking an item out of the menu:
+ * before the model, an item the rebuild has read, which leaves the menu stale
+ * for the rebuild after, and the read the model makes gets the layout from
+ * before, rather than rebuilding inside the rebuild; or after the model, where
+ * the rebuild counts the menu's items again and doesn't read past its end. A
+ * click on the item finds it gone either way.
+ */
+static void test_change_in_walk(void)
+{
+    for (int after = 0; after <= 1; after++) {
+        Bounded *menu = g_object_new(bounded_get_type(), NULL);
+        Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
+        GSimpleActionGroup *group = g_simple_action_group_new();
+        GSimpleAction *item = g_simple_action_new("item", NULL);
+        TsDbusMenu *m;
+        GVariant *layout;
+        gint32 item_id_before;
+        int activations = 0;
+
+        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
+        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        if (!after)
+            g_menu_append(menu->inner, "Item", "app.item");
+        g_menu_append_section(menu->inner, NULL, G_MENU_MODEL(inner));
+        if (after)
+            g_menu_append(menu->inner, "Item", "app.item");
+        m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        item_id_before = find_label(layout, "Item");
+        CHECK(item_id_before > 0);
+        g_variant_unref(layout);
+        inner->remove_from = menu->inner;
+        inner->remove_at = after ? 1 : 0;
+        inner->menu = m;
+        g_menu_append(menu->inner, "Added", "app.added"); /* stale: the next rebuild reads Inner */
+        CHECK(!ts_dbus_menu_click(m, item_id_before));
+        CHECK(activations == 0 && inner->menu == NULL);
+        /* the layout from before */
+        CHECK(inner->layout != NULL && find_label(inner->layout, "Item") == item_id_before);
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        CHECK(find_label(layout, "Item") == -1 && find_label(layout, "Added") > 0 &&
+              find_label(layout, "Inner") > 0);
+        g_variant_unref(layout);
+        ts_dbus_menu_free(m);
+        g_object_unref(item);
+        g_object_unref(group);
+        g_object_unref(inner);
+        g_object_unref(menu);
+    }
+}
+
+/* A rebuild stops following the models it no longer shows: a change to one that left the menu, but
+ * lives on, doesn't reach the menu. */
+static void test_unfollowed(void)
+{
+    GMenu *menu = g_menu_new(), *section = g_menu_new();
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    guint items_changed = g_signal_lookup("items-changed", G_TYPE_MENU_MODEL), revision, before;
+    TsDbusMenu *m;
+    GVariant *layout;
+
+    g_menu_append(menu, "Item", "app.item");
+    g_menu_append(section, "Other", "app.other");
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
+    m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+    CHECK(g_signal_has_handler_pending(section, items_changed, 0, TRUE));
+    g_menu_remove(menu, 1);
+    layout = ts_dbus_menu_get_layout(m, &before);
+    g_variant_unref(layout);
+    CHECK(!g_signal_has_handler_pending(section, items_changed, 0, TRUE));
+    g_menu_append(section, "Later", "app.other");
+    flush();
+    layout = ts_dbus_menu_get_layout(m, &revision);
+    CHECK(revision == before && find_label(layout, "Later") == -1);
+    g_variant_unref(layout);
+    ts_dbus_menu_free(m);
+    g_object_unref(section);
+    g_object_unref(group);
+    g_object_unref(menu);
+}
+
+static void on_target_gone(gpointer menu)
+{
+    g_menu_remove(G_MENU(menu), 0);
+}
+
+/*
+ * The old tree too is let go of last, once the menu follows its new models:
+ * the target of an item gone from the menu, whose last reference the old tree
+ * holds, may run code as it goes, here taking another item out of the menu,
+ * which a click on that item then finds gone.
+ */
+static void test_target_release(void)
+{
+    static const char target[] = "gone";
+    GMenu *menu = g_menu_new();
+    GMenuItem *gone = g_menu_item_new("Gone", NULL);
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    GSimpleAction *item = g_simple_action_new("item", NULL);
+    GSimpleAction *pick = g_simple_action_new("pick", G_VARIANT_TYPE_STRING);
+    TsDbusMenu *m;
+    GVariant *layout;
+    gint32 item_id_before;
+    int activations = 0;
+
+    g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
+    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(pick));
+    g_menu_append(menu, "Item", "app.item");
+    g_menu_item_set_action_and_target_value(
+        gone, "app.pick",
+        g_variant_new_from_data(G_VARIANT_TYPE_STRING, target, sizeof target, TRUE, on_target_gone, menu));
+    g_menu_append_item(menu, gone);
+    g_object_unref(gone);
+    m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+    layout = ts_dbus_menu_get_layout(m, NULL);
+    item_id_before = find_label(layout, "Item");
+    CHECK(item_id_before > 0 && find_label(layout, "Gone") > 0);
+    g_variant_unref(layout);
+    /* Gone leaves the menu; the menu's old tree holds its target's last reference */
+    g_menu_remove(menu, 1);
+    CHECK(!ts_dbus_menu_click(m, item_id_before));
+    CHECK(activations == 0);
+    layout = ts_dbus_menu_get_layout(m, NULL);
+    CHECK(find_label(layout, "Item") == -1 && find_label(layout, "Gone") == -1);
+    g_variant_unref(layout);
+    ts_dbus_menu_free(m);
+    g_object_unref(item);
+    g_object_unref(pick);
+    g_object_unref(group);
     g_object_unref(menu);
 }
 
@@ -2048,6 +2358,10 @@ int main(int argc, char **argv)
     test_free_order();
     test_release_order();
     test_reentrant_rebuild();
+    test_release_in_reentrant_rebuild();
+    test_change_in_walk();
+    test_unfollowed();
+    test_target_release();
     test_icons();
     test_status();
     test_bus(argv[1]);
