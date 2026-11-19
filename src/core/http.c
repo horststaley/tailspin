@@ -37,35 +37,64 @@ static bool valid_path(const char *path)
     return true;
 }
 
+/* Appends a request's head: its body, if has_length, is length bytes of content_type, or none. */
+static bool append_head(ts_strbuf *b, const char *method, const char *path,
+                        const char *content_type, bool has_length, uint64_t length)
+{
+    char number[32];
+
+    if (!valid_method(method) || !valid_path(path))
+        return false;
+    ts_strbuf_append_str(b, method);
+    ts_strbuf_append_str(b, " ");
+    ts_strbuf_append_str(b, path);
+    ts_strbuf_append_str(b, " HTTP/1.1\r\n"
+                            "Host: " TS_HTTP_LOCALAPI_HOST "\r\n"
+                            "User-Agent: tailspin\r\n"
+                            "Connection: close\r\n");
+    if (content_type != NULL) {
+        ts_strbuf_append_str(b, "Content-Type: ");
+        ts_strbuf_append_str(b, content_type);
+        ts_strbuf_append_str(b, "\r\n");
+    }
+    if (has_length) {
+        snprintf(number, sizeof number, "%llu", (unsigned long long)length);
+        ts_strbuf_append_str(b, "Content-Length: ");
+        ts_strbuf_append_str(b, number);
+        ts_strbuf_append_str(b, "\r\n");
+    }
+    ts_strbuf_append_str(b, "\r\n");
+    return true;
+}
+
 char *ts_http_build_request(const char *method, const char *path, const char *body,
                             size_t body_len, size_t *len)
 {
     ts_strbuf b;
-    char number[32];
     bool has_payload = body != NULL || strcmp(method, "POST") == 0 ||
                        strcmp(method, "PUT") == 0 || strcmp(method, "PATCH") == 0;
 
-    if (!valid_method(method) || !valid_path(path))
-        return NULL;
     ts_strbuf_init(&b);
-    ts_strbuf_append_str(&b, method);
-    ts_strbuf_append_str(&b, " ");
-    ts_strbuf_append_str(&b, path);
-    ts_strbuf_append_str(&b, " HTTP/1.1\r\n"
-                             "Host: " TS_HTTP_LOCALAPI_HOST "\r\n"
-                             "User-Agent: tailspin\r\n"
-                             "Connection: close\r\n");
-    if (body != NULL)
-        ts_strbuf_append_str(&b, "Content-Type: application/json\r\n");
-    if (has_payload) {
-        snprintf(number, sizeof number, "%zu", body != NULL ? body_len : 0);
-        ts_strbuf_append_str(&b, "Content-Length: ");
-        ts_strbuf_append_str(&b, number);
-        ts_strbuf_append_str(&b, "\r\n");
+    if (!append_head(&b, method, path, body != NULL ? "application/json" : NULL, has_payload,
+                     body != NULL ? body_len : 0)) {
+        ts_strbuf_free(&b);
+        return NULL;
     }
-    ts_strbuf_append_str(&b, "\r\n");
     if (body != NULL)
         ts_strbuf_append(&b, body, body_len);
+    return ts_strbuf_finish(&b, len);
+}
+
+char *ts_http_build_upload_head(const char *method, const char *path, uint64_t length,
+                                size_t *len)
+{
+    ts_strbuf b;
+
+    ts_strbuf_init(&b);
+    if (!append_head(&b, method, path, "application/octet-stream", true, length)) {
+        ts_strbuf_free(&b);
+        return NULL;
+    }
     return ts_strbuf_finish(&b, len);
 }
 
@@ -105,17 +134,21 @@ static bool equals_lower(const char *s, size_t n, const char *lower)
     return lower[i] == '\0';
 }
 
-static bool parse_decimal(const char *s, size_t n, size_t *out)
+/* A Content-Length, which a file saved to the disk may take past what a
+ * 32-bit system's size_t holds. */
+_Static_assert(sizeof(((ts_http_head *)0)->content_length) == 8, "a 64-bit Content-Length");
+
+static bool parse_decimal(const char *s, size_t n, uint64_t *out)
 {
-    size_t value = 0;
+    uint64_t value = 0;
 
     if (n == 0)
         return false;
     for (size_t i = 0; i < n; i++) {
         if (s[i] < '0' || s[i] > '9')
             return false;
-        size_t digit = (size_t)(s[i] - '0');
-        if (value > (SIZE_MAX - digit) / 10)
+        uint64_t digit = (uint64_t)(s[i] - '0');
+        if (value > (UINT64_MAX - digit) / 10)
             return false;
         value = value * 10 + digit;
     }
@@ -185,9 +218,10 @@ static ts_http_error decode_chunked(char *buf, size_t pos, size_t len, ts_http_r
     }
 }
 
-ts_http_error ts_http_parse_response(char *buf, size_t len, ts_http_response *resp)
+ts_http_error ts_http_parse_head(const char *buf, size_t len, ts_http_head *head)
 {
-    size_t line_end, pos, content_length = 0;
+    size_t line_end, pos;
+    uint64_t content_length = 0;
     bool have_length = false, have_coding = false, chunked = false;
     int status;
 
@@ -234,7 +268,7 @@ ts_http_error ts_http_parse_response(char *buf, size_t len, ts_http_response *re
             value_len--;
 
         if (equals_lower(name, name_len, "content-length")) {
-            size_t n;
+            uint64_t n;
             if (!parse_decimal(value, value_len, &n) || (have_length && n != content_length))
                 return TS_HTTP_ERR_MALFORMED;
             content_length = n;
@@ -246,23 +280,45 @@ ts_http_error ts_http_parse_response(char *buf, size_t len, ts_http_response *re
         pos = line_end + 2;
     }
 
-    resp->status = status;
-    resp->body_off = pos;
-    resp->body_len = 0;
+    head->status = status;
+    head->body_off = pos;
+    head->content_length = 0;
     if (status < 200 || status == 204 || status == 304)
-        return TS_HTTP_OK;
-    if (have_coding) {
-        if (chunked)
-            return decode_chunked(buf, pos, len, resp);
-        resp->body_len = len - pos;
-        return TS_HTTP_OK;
+        head->framing = TS_HTTP_BODY_NONE;
+    else if (have_coding)
+        head->framing = chunked ? TS_HTTP_BODY_CHUNKED : TS_HTTP_BODY_CLOSE;
+    else if (have_length) {
+        head->framing = TS_HTTP_BODY_LENGTH;
+        head->content_length = content_length;
+    } else {
+        head->framing = TS_HTTP_BODY_CLOSE;
     }
-    if (have_length) {
-        if (len - pos < content_length)
-            return TS_HTTP_ERR_TRUNCATED;
-        resp->body_len = content_length;
-        return TS_HTTP_OK;
-    }
-    resp->body_len = len - pos;
     return TS_HTTP_OK;
+}
+
+ts_http_error ts_http_parse_response(char *buf, size_t len, ts_http_response *resp)
+{
+    ts_http_head head;
+    ts_http_error err = ts_http_parse_head(buf, len, &head);
+
+    if (err != TS_HTTP_OK)
+        return err;
+    resp->status = head.status;
+    resp->body_off = head.body_off;
+    resp->body_len = 0;
+    switch (head.framing) {
+    case TS_HTTP_BODY_NONE:
+        return TS_HTTP_OK;
+    case TS_HTTP_BODY_CHUNKED:
+        return decode_chunked(buf, head.body_off, len, resp);
+    case TS_HTTP_BODY_LENGTH:
+        if (len - head.body_off < head.content_length)
+            return TS_HTTP_ERR_TRUNCATED;
+        resp->body_len = (size_t)head.content_length; /* within buf, so it fits */
+        return TS_HTTP_OK;
+    case TS_HTTP_BODY_CLOSE:
+    default:
+        resp->body_len = len - head.body_off;
+        return TS_HTTP_OK;
+    }
 }

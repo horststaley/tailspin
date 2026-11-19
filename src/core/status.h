@@ -8,6 +8,7 @@
 
 #include "format.h"
 #include "prefs.h"
+#include "taildrop.h"
 
 typedef enum {
     TS_BACKEND_UNKNOWN,
@@ -45,6 +46,7 @@ typedef struct {
     bool active;
     bool exit_node;        /* this node is the exit node in use */
     bool exit_node_option; /* this node offers to be an exit node */
+    ts_taildrop_target taildrop_target; /* whether it can be sent files */
 } ts_peer;
 
 /* Strings are never NULL; self is all zeros unless have_self. */

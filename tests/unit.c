@@ -1,5 +1,10 @@
 /* Unit tests of the core: run as `unit FIXTURES_DIR`. */
+#define _XOPEN_SOURCE 700 /* nftw */
 #include <errno.h>
+#include <fcntl.h>
+#include <ftw.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -13,6 +18,8 @@
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/strbuf.h"
+#include "core/taildrop.h"
+#include "core/tar.h"
 
 static const char *fixtures;
 
@@ -1286,6 +1293,596 @@ static void test_sidebar(void)
     CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline Devices");
 }
 
+static void test_http_head(void)
+{
+    static const char length[] = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel";
+    static const char none[] = "HTTP/1.1 204 No Content\r\nContent-Length: 3\r\n\r\n";
+    static const char chunked[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+    static const char raw[] = "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n";
+    static const char until_close[] = "HTTP/1.0 403 Forbidden\r\nX-A: b\r\n\r\nfile access denied";
+    ts_http_head head;
+    size_t len = 0;
+    char *built;
+
+    CHECK(ts_http_parse_head(length, strlen(length), &head) == TS_HTTP_OK);
+    CHECK(head.status == 200 && head.framing == TS_HTTP_BODY_LENGTH && head.content_length == 5);
+    CHECK(head.body_off == strlen(length) - 3);
+    CHECK(ts_http_parse_head(none, strlen(none), &head) == TS_HTTP_OK);
+    CHECK(head.status == 204 && head.framing == TS_HTTP_BODY_NONE && head.body_off == strlen(none));
+    CHECK(ts_http_parse_head(chunked, strlen(chunked), &head) == TS_HTTP_OK);
+    CHECK(head.framing == TS_HTTP_BODY_CHUNKED);
+    CHECK(ts_http_parse_head(raw, strlen(raw), &head) == TS_HTTP_OK);
+    CHECK(head.framing == TS_HTTP_BODY_CLOSE);
+    CHECK(ts_http_parse_head(until_close, strlen(until_close), &head) == TS_HTTP_OK);
+    CHECK(head.status == 403 && head.framing == TS_HTTP_BODY_CLOSE);
+    /* A file of 5 GB, past what a 32-bit system's size_t holds; the largest
+     * length 64 bits hold, and one past it. */
+    {
+        static const char big[] = "HTTP/1.1 200 OK\r\nContent-Length: 5000000000\r\n\r\n";
+        static const char most[] = "HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551615\r\n\r\n";
+        static const char past[] = "HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551616\r\n\r\n";
+
+        CHECK(ts_http_parse_head(big, strlen(big), &head) == TS_HTTP_OK);
+        CHECK(head.framing == TS_HTTP_BODY_LENGTH && head.content_length == 5000000000ULL);
+        CHECK(ts_http_parse_head(most, strlen(most), &head) == TS_HTTP_OK);
+        CHECK(head.content_length == UINT64_MAX);
+        CHECK(ts_http_parse_head(past, strlen(past), &head) == TS_HTTP_ERR_MALFORMED);
+    }
+    /* Not there yet: the head ends with a blank line. */
+    for (size_t n = 0; n < strlen(length) - 3; n++)
+        CHECK(ts_http_parse_head(length, n, &head) == TS_HTTP_ERR_TRUNCATED);
+    CHECK(ts_http_parse_head("HTTP/2 200 OK\r\n\r\n", 17, &head) == TS_HTTP_ERR_MALFORMED);
+    CHECK(ts_http_parse_head("SSH-2.0-x", 9, &head) == TS_HTTP_ERR_MALFORMED);
+
+    built = ts_http_build_upload_head("PUT", "/localapi/v0/file-put/n1/a%20b.txt", 5000000000ULL,
+                                      &len);
+    CHECK_STR(built, "PUT /localapi/v0/file-put/n1/a%20b.txt HTTP/1.1\r\n"
+                     "Host: " TS_HTTP_LOCALAPI_HOST "\r\n"
+                     "User-Agent: tailspin\r\n"
+                     "Connection: close\r\n"
+                     "Content-Type: application/octet-stream\r\n"
+                     "Content-Length: 5000000000\r\n\r\n");
+    CHECK(built != NULL && len == strlen(built));
+    free(built);
+    CHECK(ts_http_build_upload_head("PUT", "/a b", 1, &len) == NULL);
+    CHECK(ts_http_build_upload_head("P T", "/ab", 1, &len) == NULL);
+}
+
+static void test_taildrop_target(void)
+{
+    CHECK(ts_taildrop_target_from_int(0) == TS_TAILDROP_UNKNOWN);
+    CHECK(ts_taildrop_target_from_int(1) == TS_TAILDROP_AVAILABLE);
+    CHECK(ts_taildrop_target_from_int(5) == TS_TAILDROP_OFFLINE);
+    CHECK(ts_taildrop_target_from_int(9) == TS_TAILDROP_OTHER_USER);
+    CHECK(ts_taildrop_target_from_int(10) == TS_TAILDROP_UNKNOWN);
+    CHECK(ts_taildrop_target_from_int(-1) == TS_TAILDROP_UNKNOWN);
+    CHECK(ts_taildrop_can_send(TS_TAILDROP_AVAILABLE) && ts_taildrop_can_send(TS_TAILDROP_UNKNOWN));
+    CHECK_STR(ts_taildrop_target_reason(TS_TAILDROP_AVAILABLE), "");
+    CHECK_STR(ts_taildrop_target_reason(TS_TAILDROP_UNKNOWN), "");
+    for (int64_t n = 2; n <= 9; n++) {
+        ts_taildrop_target target = ts_taildrop_target_from_int(n);
+        CHECK(!ts_taildrop_can_send(target));
+        CHECK(ts_taildrop_target_reason(target)[0] != '\0');
+    }
+    CHECK_STR(ts_taildrop_target_reason(TS_TAILDROP_OFFLINE), "The device is offline.");
+}
+
+static void check_path(char *path, const char *want)
+{
+    CHECK_STR(path, want);
+    free(path);
+}
+
+static void test_taildrop_paths(void)
+{
+    check_path(ts_taildrop_put_path("nAbc1CNTRL", "report 2024.pdf"),
+               "/localapi/v0/file-put/nAbc1CNTRL/report%202024.pdf");
+    check_path(ts_taildrop_put_path("n/1", "a/b?c#d%e+f~g_h-i.j"),
+               "/localapi/v0/file-put/n%2F1/a%2Fb%3Fc%23d%25e%2Bf~g_h-i.j");
+    check_path(ts_taildrop_file_path("na\xC3\xAFve.txt"), "/localapi/v0/files/na%C3%AFve.txt");
+    check_path(ts_taildrop_file_path(""), "/localapi/v0/files/");
+}
+
+/* A sender's stable ID as long as Tailscale's are: a name takes 255 - 26 = 229 bytes. */
+#define SENDER "nAbCdEfGhIj1CNTRL"
+
+static void check_send_name_to(const char *local, bool windows, const char *want)
+{
+    char *name = ts_taildrop_send_name(local, SENDER, windows);
+
+    CHECK_STR(name, want);
+    free(name);
+}
+
+static void check_send_name(const char *local, const char *want)
+{
+    check_send_name_to(local, false, want);
+}
+
+static void test_taildrop_send_name(void)
+{
+    char long_name[410], want[300];
+    char *name;
+
+    check_send_name("report.pdf", "report.pdf");
+    check_send_name("Screenshot from 2020-01-01 12:00:00.png", "Screenshot from 2020-01-01 12_00_00.png");
+    check_send_name("a\\b*c\"d<e>f|g", "a_b_c_d_e_f_g");
+    check_send_name("  spaced  ", "spaced");
+    check_send_name("\xC2\xA0nbsp\xE3\x80\x80", "nbsp");
+    check_send_name("tab\there\x7F", "tab_here_");
+    check_send_name("bad\xFF" "byte\xC3", "bad_byte_");
+    check_send_name("zero\xE2\x80\x8Bwidth\xEF\xBB\xBF", "zero_width_");
+    /* Unicode 17's other format characters: U+0600, U+110BD, U+13430, U+1D173, and the
+     * tag characters of a subdivision flag, U+E0067 and U+E007F. */
+    check_send_name("a\xD8\x80" "b\xF0\x91\x82\xBD" "c\xF0\x93\x90\xB0" "d\xF0\x9D\x85\xB3" "e",
+                    "a_b_c_d_e");
+    check_send_name("flag \xF0\x9F\x8F\xB4\xF3\xA0\x81\xA7\xF3\xA0\x81\xBF.png",
+                    "flag \xF0\x9F\x8F\xB4__.png");
+    check_send_name("caf\xC3\xA9 \xF0\x9F\x8E\x89.txt", "caf\xC3\xA9 \xF0\x9F\x8E\x89.txt");
+    check_send_name("", "file");
+    check_send_name(".", "file");
+    check_send_name("..", "file");
+    check_send_name("   ", "file");
+    check_send_name("x.partial", "x.partial_");
+    check_send_name("y.deleted", "y.deleted_");
+    check_send_name(".hidden", ".hidden");
+
+    /* Cut so that NAME.SENDER.partial takes 255 bytes, before the extension. */
+    memset(long_name, 'a', 300);
+    strcpy(long_name + 300, ".txt");
+    memset(want, 'a', 225);
+    strcpy(want + 225, ".txt");
+    check_send_name(long_name, want);
+    long_name[229] = '\0';
+    check_send_name(long_name, long_name); /* 229 bytes fit */
+
+    for (int i = 0; i < 200; i++)
+        memcpy(long_name + 2 * i, "\xC3\xA9", 2);
+    strcpy(long_name + 400 - 4, ".jpg"); /* 198 e-acutes, then .jpg: 400 bytes */
+    name = ts_taildrop_send_name(long_name, SENDER, false);
+    CHECK(name != NULL && strlen(name) == 228 && strcmp(name + 224, ".jpg") == 0);
+    CHECK(name != NULL && memcmp(name, long_name, 224) == 0);
+    free(name);
+
+    memset(long_name, 'b', 221);
+    strcpy(long_name + 221, ".partial"); /* 229 bytes */
+    name = ts_taildrop_send_name(long_name, SENDER, false);
+    CHECK(name != NULL && strlen(name) == 229 && strcmp(name + 221, ".partia_") == 0);
+    free(name);
+
+    /* A cut leaves no space at the end, nor before the extension. */
+    memset(long_name, 'a', 228);
+    long_name[228] = ' ';
+    memset(long_name + 229, 'b', 40);
+    long_name[269] = '\0';
+    memset(want, 'a', 228);
+    want[228] = '\0';
+    check_send_name(long_name, want);
+    memcpy(long_name + 227, "\xC2\xA0", 2); /* a no-break space where the cut falls */
+    want[227] = '\0';
+    check_send_name(long_name, want);
+    memset(long_name, 'a', 224);
+    long_name[224] = ' ';
+    memset(long_name + 225, 'b', 50);
+    strcpy(long_name + 275, ".txt");
+    memset(want, 'a', 224);
+    strcpy(want + 224, ".txt");
+    check_send_name(long_name, want);
+
+    /* Without a sender's ID the receiver adds ".partial" only; a long one leaves 16 bytes. */
+    memset(long_name, 'c', 300);
+    long_name[300] = '\0';
+    name = ts_taildrop_send_name(long_name, "", false);
+    CHECK(name != NULL && strlen(name) == 247);
+    free(name);
+    memset(want, 'n', 299);
+    want[299] = '\0';
+    name = ts_taildrop_send_name("abcdefghijklmnopqrstuvwxyz.txt", want, false);
+    CHECK_STR(name, "abcdefghijklmnop");
+    free(name);
+
+    /* Windows keeps devices' names, before any extension, in any case. */
+    check_send_name_to("con", true, "con_");
+    check_send_name_to("CON.txt", true, "CON_.txt");
+    check_send_name_to("aux.c", true, "aux_.c");
+    check_send_name_to("Nul .tar.gz", true, "Nul_ .tar.gz");
+    check_send_name_to("prn", true, "prn_");
+    check_send_name_to("com1.log", true, "com1_.log");
+    check_send_name_to("LPT9", true, "LPT9_");
+    check_send_name_to("COM\xC2\xB9.txt", true, "COM\xC2\xB9_.txt");
+    check_send_name_to("conin$", true, "conin$_");
+    check_send_name_to("CONOUT$.x", true, "CONOUT$_.x");
+    check_send_name_to("com0", true, "com0");
+    check_send_name_to("console.txt", true, "console.txt");
+    check_send_name_to("aux:c", true, "aux_c");
+    check_send_name_to(".con", true, ".con");
+    check_send_name_to("con", false, "con");
+    check_send_name_to("aux.c", false, "aux.c");
+    /* Windows refuses '?' too, where tailscaled doesn't. */
+    check_send_name_to("report.pdf?dl=1", true, "report.pdf_dl=1");
+    check_send_name_to("Why?.txt", true, "Why_.txt");
+    check_send_name_to("Why?.txt", false, "Why?.txt");
+    memcpy(long_name, "con.", 4);
+    memset(long_name + 4, 'x', 300);
+    long_name[304] = '\0';
+    name = ts_taildrop_send_name(long_name, SENDER, true);
+    CHECK(name != NULL && strlen(name) == 229 && strncmp(name, "con_.xxx", 8) == 0);
+    free(name);
+    memcpy(long_name, "con", 3); /* the cut leaves the device's name alone */
+    memset(long_name + 3, ' ', 300);
+    strcpy(long_name + 303, "x");
+    check_send_name_to(long_name, true, "con_");
+}
+
+static void test_taildrop_access_denied(void)
+{
+    CHECK(ts_taildrop_access_denied(403, "file access denied\n", 19));
+    CHECK(ts_taildrop_access_denied(403, "file access denied", 18));
+    CHECK(!ts_taildrop_access_denied(403, "Taildrop disabled; no storage directory\n", 40));
+    CHECK(!ts_taildrop_access_denied(500, "file access denied\n", 19));
+    CHECK(!ts_taildrop_access_denied(403, "file access denied, and more\n", 29));
+    CHECK(!ts_taildrop_access_denied(403, NULL, 0));
+    CHECK(!ts_taildrop_access_denied(403, "", 0));
+}
+
+static void test_taildrop_waiting(void)
+{
+    static const char two[] = "[{\"Name\":\"a.txt\",\"Size\":12},{\"Name\":\"b c.pdf\",\"Size\":3000000000}]";
+    ts_waiting_file *files;
+    size_t n;
+
+    CHECK(ts_taildrop_parse_waiting("null", 4, &files, &n) && files == NULL && n == 0);
+    CHECK(ts_taildrop_parse_waiting("[]\n", 3, &files, &n) && files == NULL && n == 0);
+    CHECK(ts_taildrop_parse_waiting(two, strlen(two), &files, &n) && n == 2);
+    if (files != NULL && n == 2) {
+        CHECK_STR(files[0].name, "a.txt");
+        CHECK(files[0].size == 12);
+        CHECK_STR(files[1].name, "b c.pdf");
+        CHECK(files[1].size == 3000000000LL);
+    }
+    ts_waiting_files_free(files, n);
+    CHECK(!ts_taildrop_parse_waiting("{}", 2, &files, &n) && files == NULL && n == 0);
+    CHECK(!ts_taildrop_parse_waiting("[1]", 3, &files, &n) && files == NULL);
+    CHECK(!ts_taildrop_parse_waiting("[{\"Size\":1}]", 12, &files, &n) && files == NULL);
+    CHECK(!ts_taildrop_parse_waiting("nope", 4, &files, &n) && files == NULL);
+}
+
+static void test_status_taildrop(void)
+{
+    const char *json = "{\"BackendState\":\"Running\",\"Peer\":{"
+                       "\"a\":{\"ID\":\"n1\",\"HostName\":\"a\",\"TaildropTarget\":1},"
+                       "\"b\":{\"ID\":\"n2\",\"HostName\":\"b\",\"TaildropTarget\":5},"
+                       "\"c\":{\"ID\":\"n3\",\"HostName\":\"c\",\"TaildropTarget\":9},"
+                       "\"d\":{\"ID\":\"n4\",\"HostName\":\"d\",\"TaildropTarget\":42},"
+                       "\"e\":{\"ID\":\"n5\",\"HostName\":\"e\"}}}";
+    ts_status s;
+
+    CHECK(ts_status_parse(json, strlen(json), &s));
+    CHECK(ts_status_find_peer(&s, "n1") != NULL &&
+          ts_status_find_peer(&s, "n1")->taildrop_target == TS_TAILDROP_AVAILABLE);
+    CHECK(ts_status_find_peer(&s, "n2") != NULL &&
+          ts_status_find_peer(&s, "n2")->taildrop_target == TS_TAILDROP_OFFLINE);
+    CHECK(ts_status_find_peer(&s, "n3") != NULL &&
+          ts_status_find_peer(&s, "n3")->taildrop_target == TS_TAILDROP_OTHER_USER);
+    CHECK(ts_status_find_peer(&s, "n4") != NULL &&
+          ts_status_find_peer(&s, "n4")->taildrop_target == TS_TAILDROP_UNKNOWN);
+    CHECK(ts_status_find_peer(&s, "n5") != NULL &&
+          ts_status_find_peer(&s, "n5")->taildrop_target == TS_TAILDROP_UNKNOWN);
+    ts_status_clear(&s);
+}
+
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static void write_file(const char *path, const char *data, size_t len)
+{
+    FILE *f = fopen(path, "wb");
+
+    CHECK(f != NULL);
+    if (f == NULL)
+        return;
+    CHECK(fwrite(data, 1, len, f) == len);
+    fclose(f);
+}
+
+/* The file's bytes, malloc'd, or NULL. */
+static char *slurp(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    char *buf = malloc(1 << 20);
+    size_t n = 0;
+
+    if (f == NULL || buf == NULL) {
+        if (f != NULL)
+            fclose(f);
+        free(buf);
+        return NULL;
+    }
+    n = fread(buf, 1, 1 << 20, f);
+    fclose(f);
+    *len = n;
+    return buf;
+}
+
+/* The mode the archive at path gives the entry called name, or -1. */
+static long archive_mode(const char *path, const char *name)
+{
+    size_t len = 0;
+    char *buf = slurp(path, &len);
+    long mode = -1;
+
+    for (size_t off = 0; buf != NULL && off + 512 <= len; off += 512) {
+        if (strncmp(buf + off, name, 100) == 0) {
+            mode = strtol(buf + off + 100, NULL, 8);
+            break;
+        }
+    }
+    free(buf);
+    return mode;
+}
+
+/* Reads the whole archive into path, in pieces of changing sizes: how many bytes. */
+static uint64_t read_archive(ts_tar *t, const char *path)
+{
+    static const size_t steps[] = {1, 7, 513, 4096, 100000};
+    FILE *f = fopen(path, "wb");
+    char *buf = malloc(100000);
+    uint64_t total = 0;
+
+    CHECK(f != NULL && buf != NULL);
+    for (size_t i = 0; f != NULL && buf != NULL; i++) {
+        ssize_t got = ts_tar_read(t, buf, steps[i % 5]);
+        CHECK(got >= 0);
+        if (got <= 0)
+            break;
+        CHECK(fwrite(buf, 1, (size_t)got, f) == (size_t)got);
+        total += (uint64_t)got;
+    }
+    if (f != NULL)
+        fclose(f);
+    free(buf);
+    return total;
+}
+
+static void test_tar(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    char root[256], path[1024], other[1024], command[2200], long_dir[121], long_file[151];
+    char long_target[151], data[1000];
+    size_t len = 0;
+    char *got, *where = NULL;
+    ts_tar *t;
+    int err = 0;
+    uint64_t size, total;
+
+    snprintf(root, sizeof root, "%s/tailspin-tar-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    CHECK(mkdtemp(root) != NULL);
+    memset(long_dir, 'd', 120);
+    long_dir[120] = '\0';
+    memset(long_file, 'f', 150);
+    long_file[150] = '\0';
+    memset(long_target, 't', 150);
+    long_target[150] = '\0';
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (char)(i * 7);
+
+    snprintf(path, sizeof path, "%s/Photos", root);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/Photos/a.txt", root);
+    write_file(path, "hello", 5);
+    snprintf(path, sizeof path, "%s/Photos/empty", root);
+    write_file(path, "", 0);
+    snprintf(path, sizeof path, "%s/Photos/sub", root);
+    CHECK(mkdir(path, 0700) == 0);
+    snprintf(path, sizeof path, "%s/Photos/sub/b.bin", root);
+    write_file(path, data, sizeof data);
+    snprintf(path, sizeof path, "%s/Photos/%s", root, long_dir);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/Photos/%s/%s", root, long_dir, long_file);
+    write_file(path, "long", 4);
+    /* Photos/DIR/short.txt: past 100 bytes, it goes in the prefix and name fields. */
+    snprintf(path, sizeof path, "%s/Photos/%s/short.txt", root, long_dir);
+    write_file(path, "short", 5);
+    snprintf(path, sizeof path, "%s/Photos/link", root);
+    CHECK(symlink("sub/b.bin", path) == 0);
+    snprintf(path, sizeof path, "%s/Photos/long-link", root);
+    CHECK(symlink(long_target, path) == 0);
+    snprintf(path, sizeof path, "%s/Photos/pipe", root);
+    CHECK(mkfifo(path, 0600) == 0);
+    snprintf(path, sizeof path, "%s/Photos/run", root);
+    write_file(path, "#!/bin/sh\n", 10);
+    CHECK(chmod(path, 04755) == 0);
+    snprintf(path, sizeof path, "%s/Photos/shared", root);
+    CHECK(mkdir(path, 0755) == 0 && chmod(path, 03775) == 0);
+
+    snprintf(path, sizeof path, "%s/Photos", root);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
+    CHECK(t != NULL && err == 0 && where == NULL);
+    if (t != NULL) {
+        size = ts_tar_size(t);
+        CHECK(size % 512 == 0);
+        snprintf(other, sizeof other, "%s/Photos.tar", root);
+        total = read_archive(t, other);
+        CHECK(total == size);
+        CHECK(ts_tar_read(t, data, sizeof data) == 0);
+        CHECK(ts_tar_failed(t) == NULL);
+        ts_tar_free(t);
+        /* No setuid, setgid or sticky bit, for files that say they're root's. */
+        CHECK(archive_mode(other, "Photos/run") == 0755);
+        CHECK(archive_mode(other, "Photos/shared/") == 0775);
+
+        snprintf(path, sizeof path, "%s/out", root);
+        CHECK(mkdir(path, 0755) == 0);
+        snprintf(command, sizeof command, "tar -xf '%s' -C '%s'", other, path);
+        CHECK(system(command) == 0);
+        snprintf(path, sizeof path, "%s/out/Photos/a.txt", root);
+        got = slurp(path, &len);
+        CHECK(got != NULL && len == 5 && memcmp(got, "hello", 5) == 0);
+        free(got);
+        snprintf(path, sizeof path, "%s/out/Photos/empty", root);
+        got = slurp(path, &len);
+        CHECK(got != NULL && len == 0);
+        free(got);
+        snprintf(path, sizeof path, "%s/out/Photos/sub/b.bin", root);
+        got = slurp(path, &len);
+        for (size_t i = 0; i < sizeof data; i++)
+            data[i] = (char)(i * 7);
+        CHECK(got != NULL && len == sizeof data && memcmp(got, data, sizeof data) == 0);
+        free(got);
+        snprintf(path, sizeof path, "%s/out/Photos/%s/%s", root, long_dir, long_file);
+        got = slurp(path, &len);
+        CHECK(got != NULL && len == 4 && memcmp(got, "long", 4) == 0);
+        free(got);
+        snprintf(path, sizeof path, "%s/out/Photos/%s/short.txt", root, long_dir);
+        got = slurp(path, &len);
+        CHECK(got != NULL && len == 5 && memcmp(got, "short", 5) == 0);
+        free(got);
+        snprintf(path, sizeof path, "%s/out/Photos/link", root);
+        len = (size_t)readlink(path, other, sizeof other - 1);
+        CHECK(len == 9 && memcmp(other, "sub/b.bin", 9) == 0);
+        snprintf(path, sizeof path, "%s/out/Photos/long-link", root);
+        len = (size_t)readlink(path, other, sizeof other - 1);
+        CHECK(len == 150 && memcmp(other, long_target, 150) == 0);
+        snprintf(path, sizeof path, "%s/out/Photos/pipe", root);
+        CHECK(access(path, F_OK) != 0);
+    }
+
+    /* A file that shrinks after the listing ends the archive early. */
+    snprintf(path, sizeof path, "%s/Photos/pipe", root);
+    CHECK(unlink(path) == 0);
+    snprintf(path, sizeof path, "%s/Photos", root);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        size = ts_tar_size(t);
+        snprintf(path, sizeof path, "%s/Photos/sub/b.bin", root);
+        CHECK(truncate(path, 10) == 0);
+        snprintf(other, sizeof other, "%s/short.tar", root);
+        total = read_archive(t, other);
+        CHECK(total < size);
+        CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
+        ts_tar_free(t);
+    }
+
+    /* A file gone since the listing fails the archive, which names it. */
+    snprintf(path, sizeof path, "%s/Photos", root);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        ssize_t piece;
+
+        snprintf(path, sizeof path, "%s/Photos/a.txt", root);
+        snprintf(other, sizeof other, "%s/a.txt", root);
+        CHECK(rename(path, other) == 0);
+        do
+            piece = ts_tar_read(t, data, sizeof data);
+        while (piece > 0);
+        CHECK(piece == -1 && errno == ENOENT);
+        CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
+        ts_tar_free(t);
+        CHECK(rename(other, path) == 0);
+    }
+
+    snprintf(path, sizeof path, "%s/missing", root);
+    CHECK(ts_tar_open(path, "missing", -1, &err, &where) == NULL && err == ENOENT);
+    CHECK(where != NULL && strcmp(where, path) == 0);
+    free(where);
+    snprintf(path, sizeof path, "%s/Photos/a.txt", root);
+    CHECK(ts_tar_open(path, "a.txt", -1, &err, &where) == NULL && err == ENOTDIR && where == NULL);
+
+    /* What can't be read fails it at once, and is named: a file, and a folder. */
+    if (geteuid() != 0) {
+        snprintf(path, sizeof path, "%s/Photos/sub/secret", root);
+        write_file(path, "no", 2);
+        CHECK(chmod(path, 0) == 0);
+        snprintf(other, sizeof other, "%s/Photos", root);
+        CHECK(ts_tar_open(other, "Photos", -1, &err, &where) == NULL && err == EACCES);
+        CHECK(where != NULL && strcmp(where, path) == 0);
+        free(where);
+        CHECK(chmod(path, 0600) == 0 && unlink(path) == 0);
+        snprintf(path, sizeof path, "%s/Photos/locked", root);
+        CHECK(mkdir(path, 0) == 0);
+        CHECK(ts_tar_open(other, "Photos", -1, &err, &where) == NULL && err == EACCES);
+        CHECK(where != NULL && strcmp(where, path) == 0);
+        free(where);
+        CHECK(rmdir(path) == 0);
+    }
+
+    /* Cancelled, the listing stops. */
+    {
+        int fds[2];
+
+        CHECK(pipe(fds) == 0 && write(fds[1], "x", 1) == 1);
+        snprintf(path, sizeof path, "%s/Photos", root);
+        CHECK(ts_tar_open(path, "Photos", fds[0], &err, &where) == NULL && err == ECANCELED);
+        CHECK(where == NULL);
+        close(fds[0]);
+        close(fds[1]);
+    }
+
+    /* A pipe where a file was listed ends the archive early, without waiting on it. */
+    snprintf(path, sizeof path, "%s/Photos", root);
+    t = ts_tar_open(path, "Photos", -1, &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        size = ts_tar_size(t);
+        snprintf(path, sizeof path, "%s/Photos/sub/b.bin", root);
+        CHECK(unlink(path) == 0 && mkfifo(path, 0600) == 0);
+        snprintf(other, sizeof other, "%s/piped.tar", root);
+        total = read_archive(t, other);
+        CHECK(total < size);
+        CHECK(ts_tar_failed(t) != NULL && strcmp(ts_tar_failed(t), path) == 0);
+        ts_tar_free(t);
+        CHECK(unlink(path) == 0);
+    }
+
+    /* A file of 8 GiB, past what a ustar size field holds, gets a pax size
+     * record; sparse, it takes no room, and only the headers are read. */
+    snprintf(path, sizeof path, "%s/Big", root);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/Big/huge.bin", root);
+    {
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        CHECK(fd >= 0 && ftruncate(fd, (off_t)8 << 30) == 0);
+        if (fd >= 0)
+            close(fd);
+    }
+    snprintf(path, sizeof path, "%s/Big", root);
+    t = ts_tar_open(path, "Big", -1, &err, &where);
+    CHECK(t != NULL);
+    if (t != NULL) {
+        char head[3 * 512];
+        size_t have = 0;
+
+        /* Big/, then huge.bin's pax header and its records, then its ustar header and data. */
+        CHECK(ts_tar_size(t) == 512 + 3 * 512 + ((uint64_t)8 << 30) + 2 * 512);
+        while (have < sizeof head) {
+            ssize_t piece = ts_tar_read(t, head + have, sizeof head - have);
+            CHECK(piece > 0);
+            if (piece <= 0)
+                break;
+            have += (size_t)piece;
+        }
+        CHECK(have == sizeof head && head[512 + 156] == 'x');
+        {
+            static const char record[] = "size=8589934592\n";
+            int found = 0;
+
+            for (size_t i = 1024; i + sizeof record - 1 <= sizeof head && !found; i++)
+                found = memcmp(head + i, record, sizeof record - 1) == 0;
+            CHECK(found);
+        }
+        ts_tar_free(t);
+    }
+
+    CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -1317,5 +1914,13 @@ int main(int argc, char **argv)
     test_logged_in();
     test_profiles();
     test_sidebar();
+    test_http_head();
+    test_taildrop_target();
+    test_taildrop_paths();
+    test_taildrop_send_name();
+    test_taildrop_access_denied();
+    test_taildrop_waiting();
+    test_status_taildrop();
+    test_tar();
     return check_report("unit");
 }

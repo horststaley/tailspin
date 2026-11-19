@@ -4,6 +4,9 @@
 #include <string.h>
 
 #include "core/format.h"
+#include "core/taildrop.h"
+#include "ui/accounts.h"
+#include "ui/files.h"
 
 /* Rows of one group that are rebuilt together when their contents change. */
 typedef struct {
@@ -49,8 +52,31 @@ struct _TsPeerPage {
     RowList routes;
     RowList health;
 
+    /* Taildrop: sending to another device, and this device's received files. */
+    AdwPreferencesGroup *send_group;
+    GtkWidget *send_files;
+    GtkWidget *send_folders;
+    GHashTable *send_rows; /* transfer ID -> FileRow, sends to the peer shown */
+    gboolean can_send;     /* the peer shown takes files, dropped ones too */
+    AdwPreferencesGroup *received_group;
+    GtkWidget *save_all;
+    GtkWidget *auto_save;
+    GtkWidget *refused_row;
+    GtkWidget *none_row;
+    GHashTable *file_rows; /* waiting file's name -> FileRow */
+
     char *peer_id; /* "" for this device; NULL before the first update */
 };
+
+/* A transfer's row, or a waiting file's; the group owns the widgets. */
+typedef struct {
+    GtkWidget *row;
+    GtkWidget *progress;
+    GtkWidget *save;   /* a waiting file's */
+    GtkWidget *remove; /* its delete button */
+    GtkWidget *cancel; /* its send's; or its save's, while one is under way or waiting its turn */
+    gboolean waiting;  /* a send's: all of it went, and the device's answer is awaited */
+} FileRow;
 
 static void row_list_init(RowList *list, AdwPreferencesGroup *group)
 {
@@ -162,15 +188,20 @@ static void on_copy_dns_name_clicked(GtkButton *button, gpointer data)
 }
 
 /* A flat button with a copy icon; label says what it copies, for screen readers. */
+static GtkWidget *icon_button(const char *icon, const char *tooltip, const char *label)
+{
+    GtkWidget *button = gtk_button_new_from_icon_name(icon);
+
+    gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class(button, "flat");
+    gtk_widget_set_tooltip_text(button, tooltip);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    return button;
+}
+
 static GtkWidget *copy_button(const char *label)
 {
-    GtkWidget *copy = gtk_button_new_from_icon_name("edit-copy-symbolic");
-
-    gtk_widget_set_valign(copy, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class(copy, "flat");
-    gtk_widget_set_tooltip_text(copy, "Copy");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(copy), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-    return copy;
+    return icon_button("edit-copy-symbolic", "Copy", label);
 }
 
 static GtkWidget *address_row(TsPeerPage *page, const char *address)
@@ -284,6 +315,173 @@ static void build_details(TsPeerPage *page, GtkWidget *box)
     value_row(page->details, "Sent", &page->sent);
 }
 
+/* ---- Taildrop ---- */
+
+static TsFiles *page_files(TsPeerPage *page)
+{
+    return ts_window_get_files(page->window);
+}
+
+static void on_send_activated(AdwActionRow *row, gpointer data)
+{
+    TsPeerPage *page = data;
+    TsFiles *files = page_files(page);
+
+    if (files != NULL && page->peer_id != NULL && page->can_send)
+        ts_files_choose(files, page->peer_id, g_object_get_data(G_OBJECT(row), "folders") != NULL);
+}
+
+static void on_cancel_clicked(GtkButton *button, gpointer data)
+{
+    TsFiles *files = page_files(data);
+
+    if (files != NULL)
+        ts_files_cancel(files, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "id")));
+}
+
+static void on_save_clicked(GtkButton *button, gpointer data)
+{
+    TsFiles *files = page_files(data);
+
+    if (files != NULL)
+        ts_files_save(files, g_object_get_data(G_OBJECT(button), "name"));
+}
+
+static void on_delete_clicked(GtkButton *button, gpointer data)
+{
+    TsFiles *files = page_files(data);
+
+    if (files != NULL)
+        ts_files_delete(files, g_object_get_data(G_OBJECT(button), "name"));
+}
+
+static void on_cancel_save_clicked(GtkButton *button, gpointer data)
+{
+    TsFiles *files = page_files(data);
+    const TsFileTransfer *save =
+        files != NULL ? ts_files_find_save(files, g_object_get_data(G_OBJECT(button), "name")) : NULL;
+
+    if (save != NULL)
+        ts_files_cancel(files, save->id);
+}
+
+static void on_save_all_clicked(GtkButton *button, gpointer data)
+{
+    TsFiles *files = page_files(data);
+
+    (void)button;
+    if (files != NULL)
+        ts_files_save(files, NULL);
+}
+
+static void on_auto_save_toggled(GObject *row, GParamSpec *pspec, gpointer data)
+{
+    TsPeerPage *page = data;
+    TsFiles *files = page_files(page);
+
+    (void)pspec;
+    if (files != NULL && !ts_window_is_updating(page->window))
+        ts_files_set_auto_save(files, adw_switch_row_get_active(ADW_SWITCH_ROW(row)));
+}
+
+static void on_copy_operator_clicked(GtkButton *button, gpointer data)
+{
+    char *command = ts_operator_command(g_get_user_name());
+
+    copy_text(data, GTK_WIDGET(button), command);
+    g_free(command);
+}
+
+static GtkWidget *activatable_row(AdwPreferencesGroup *group, const char *title, const char *icon,
+                                  GCallback handler, gpointer data)
+{
+    GtkWidget *row = adw_action_row_new();
+
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(row), gtk_image_new_from_icon_name(icon));
+    gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
+    g_signal_connect(row, "activated", handler, data);
+    adw_preferences_group_add(group, row);
+    return row;
+}
+
+/* A flat icon button; label says what it does, for screen readers. */
+static GtkWidget *progress_bar(void)
+{
+    GtkWidget *bar = gtk_progress_bar_new();
+
+    gtk_widget_set_valign(bar, GTK_ALIGN_CENTER);
+    gtk_widget_set_size_request(bar, 96, -1);
+    return bar;
+}
+
+static gboolean on_drop_accept(GtkDropTarget *target, GdkDrop *drop, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    (void)target;
+    return page->can_send && gdk_content_formats_contain_gtype(gdk_drop_get_formats(drop),
+                                                               GDK_TYPE_FILE_LIST);
+}
+
+static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+                        gpointer data)
+{
+    TsPeerPage *page = data;
+    TsFiles *files = page_files(page);
+    GSList *list;
+    GFile **array;
+    guint n, i = 0;
+
+    (void)target;
+    (void)x;
+    (void)y;
+    if (files == NULL || !page->can_send || page->peer_id == NULL || !G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
+        return FALSE;
+    list = gdk_file_list_get_files(g_value_get_boxed(value));
+    n = g_slist_length(list);
+    array = g_new0(GFile *, n + 1);
+    for (GSList *l = list; l != NULL; l = l->next)
+        array[i++] = l->data;
+    ts_files_send(files, page->peer_id, array, n);
+    g_free(array);
+    g_slist_free(list);
+    return TRUE;
+}
+
+static void build_files(TsPeerPage *page, GtkWidget *box)
+{
+    char *command = ts_operator_command(g_get_user_name());
+    GtkWidget *copy = copy_button("Copy the command");
+
+    page->send_group = add_group(box, "Send Files");
+    page->send_files = activatable_row(page->send_group, "Send Files…", "document-send-symbolic",
+                                       G_CALLBACK(on_send_activated), page);
+    page->send_folders = activatable_row(page->send_group, "Send Folders…", "folder-symbolic",
+                                         G_CALLBACK(on_send_activated), page);
+    g_object_set_data(G_OBJECT(page->send_folders), "folders", GINT_TO_POINTER(1));
+    page->send_rows = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+
+    page->received_group = add_group(box, "Received Files");
+    page->save_all = gtk_button_new_with_mnemonic("Save _All…");
+    gtk_widget_add_css_class(page->save_all, "flat");
+    g_signal_connect(page->save_all, "clicked", G_CALLBACK(on_save_all_clicked), page);
+    adw_preferences_group_set_header_suffix(page->received_group, page->save_all);
+    page->auto_save = switch_row(page, page->received_group, "Save Them as They Come", "",
+                                 G_CALLBACK(on_auto_save_toggled));
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(page->auto_save), FALSE);
+    page->refused_row = text_row("Only root and Tailscale's operator can receive files", FALSE);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(page->refused_row), command);
+    g_signal_connect(copy, "clicked", G_CALLBACK(on_copy_operator_clicked), page);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(page->refused_row), copy);
+    adw_preferences_group_add(page->received_group, page->refused_row);
+    page->none_row = text_row("No files waiting", FALSE);
+    gtk_widget_add_css_class(page->none_row, "dim-label");
+    adw_preferences_group_add(page->received_group, page->none_row);
+    page->file_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    g_free(command);
+}
+
 TsPeerPage *ts_peer_page_new(TsWindow *window)
 {
     TsPeerPage *page = g_new0(TsPeerPage, 1);
@@ -322,6 +520,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     row_list_init(&page->addresses, add_group(box, "Tailscale Addresses"));
     build_settings(page, box);
     build_details(page, box);
+    build_files(page, box);
     row_list_init(&page->routes, add_group(box, "Subnet Routes"));
     row_list_init(&page->health, add_group(box, "Warnings"));
 
@@ -330,6 +529,13 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(page->scroller), GTK_POLICY_NEVER,
                                    GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(page->scroller), clamp);
+    {
+        GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
+
+        g_signal_connect(drop, "accept", G_CALLBACK(on_drop_accept), page);
+        g_signal_connect(drop, "drop", G_CALLBACK(on_drop), page);
+        gtk_widget_add_controller(page->scroller, GTK_EVENT_CONTROLLER(drop));
+    }
     return page;
 }
 
@@ -339,6 +545,8 @@ void ts_peer_page_free(TsPeerPage *page)
     row_list_finalize(&page->addresses);
     row_list_finalize(&page->routes);
     row_list_finalize(&page->health);
+    g_hash_table_unref(page->send_rows);
+    g_hash_table_unref(page->file_rows);
     g_free(page->exit_node_id);
     g_free(page->peer_id);
     g_free(page);
@@ -513,4 +721,200 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
                                   peer->exit_node || strcmp(prefs->exit_node_id, peer->id) == 0);
         update_routes(page, peer, peer->routes, peer->n_routes, FALSE);
     }
+}
+
+static char *progress_text(const TsFileTransfer *t)
+{
+    char done[32], total[32];
+
+    if (!t->started)
+        return g_strdup("Waiting its turn");
+    if (t->peer_id != NULL && t->reported && t->done >= t->total)
+        return g_strdup("Sent, waiting for the device to take it");
+    if (t->total == 0)
+        return g_strdup("Starting");
+    if (t->done >= t->total)
+        return g_strdup("Received, writing it to the disk");
+    ts_format_bytes((int64_t)MIN(t->done, (guint64)G_MAXINT64), done, sizeof done);
+    ts_format_bytes((int64_t)MIN(t->total, (guint64)G_MAXINT64), total, sizeof total);
+    return g_strdup_printf("%s of %s", done, total);
+}
+
+static void set_progress(GtkWidget *bar, const TsFileTransfer *t)
+{
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(bar),
+                                  t->total > 0 ? (double)t->done / (double)t->total : 0.0);
+}
+
+/* Rows for the sends to the peer shown, updated in place, so a cancel button keeps its focus. */
+static void update_sends(TsPeerPage *page, TsFiles *files)
+{
+    const GPtrArray *transfers = ts_files_get_transfers(files);
+    GHashTable *seen = g_hash_table_new(NULL, NULL);
+    GHashTableIter iter;
+    gpointer key, value;
+
+    for (guint i = 0; i < transfers->len; i++) {
+        const TsFileTransfer *t = transfers->pdata[i];
+        FileRow *r;
+        char *text;
+
+        if (t->peer_id == NULL || g_strcmp0(t->peer_id, page->peer_id) != 0)
+            continue;
+        g_hash_table_add(seen, GUINT_TO_POINTER(t->id));
+        r = g_hash_table_lookup(page->send_rows, GUINT_TO_POINTER(t->id));
+        if (r == NULL) {
+            char *label = g_strdup_printf("Cancel sending %s", t->name);
+            GtkWidget *cancel = icon_button("process-stop-symbolic", "Cancel", label);
+
+            r = g_new0(FileRow, 1);
+            r->row = text_row(t->name, FALSE);
+            r->progress = progress_bar();
+            r->cancel = cancel;
+            g_object_set_data(G_OBJECT(cancel), "id", GUINT_TO_POINTER(t->id));
+            g_signal_connect(cancel, "clicked", G_CALLBACK(on_cancel_clicked), page);
+            adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->progress);
+            adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), cancel);
+            adw_preferences_group_add(page->send_group, r->row);
+            g_hash_table_insert(page->send_rows, GUINT_TO_POINTER(t->id), r);
+            g_free(label);
+        }
+        text = progress_text(t);
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
+        set_progress(r->progress, t);
+        g_free(text);
+        if (t->started && t->reported && t->done >= t->total && !r->waiting) {
+            /* All of it went: the button stops the wait, as the device may still take it. */
+            char *label = g_strdup_printf("Stop waiting for the device to take %s", t->name);
+            gtk_widget_set_tooltip_text(r->cancel, "Stop Waiting");
+            gtk_accessible_update_property(GTK_ACCESSIBLE(r->cancel), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                           label, -1);
+            r->waiting = TRUE;
+            g_free(label);
+        }
+    }
+    g_hash_table_iter_init(&iter, page->send_rows);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        if (!g_hash_table_contains(seen, key)) {
+            adw_preferences_group_remove(page->send_group, ((FileRow *)value)->row);
+            g_hash_table_iter_remove(&iter);
+        }
+    }
+    g_hash_table_unref(seen);
+}
+
+static FileRow *file_row(TsPeerPage *page, const char *name)
+{
+    FileRow *r = g_new0(FileRow, 1);
+    char *save_label = g_strdup_printf("Save %s", name);
+    char *delete_label = g_strdup_printf("Delete %s", name);
+    char *cancel_label = g_strdup_printf("Cancel saving %s", name);
+
+    r->row = text_row(name, FALSE);
+    r->progress = progress_bar();
+    r->save = icon_button("document-save-symbolic", "Save…", save_label);
+    r->remove = icon_button("user-trash-symbolic", "Delete…", delete_label);
+    r->cancel = icon_button("process-stop-symbolic", "Cancel", cancel_label);
+    g_object_set_data_full(G_OBJECT(r->save), "name", g_strdup(name), g_free);
+    g_object_set_data_full(G_OBJECT(r->remove), "name", g_strdup(name), g_free);
+    g_object_set_data_full(G_OBJECT(r->cancel), "name", g_strdup(name), g_free);
+    g_signal_connect(r->save, "clicked", G_CALLBACK(on_save_clicked), page);
+    g_signal_connect(r->remove, "clicked", G_CALLBACK(on_delete_clicked), page);
+    g_signal_connect(r->cancel, "clicked", G_CALLBACK(on_cancel_save_clicked), page);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->progress);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->save);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->remove);
+    adw_action_row_add_suffix(ADW_ACTION_ROW(r->row), r->cancel);
+    adw_preferences_group_add(page->received_group, r->row);
+    g_free(save_label);
+    g_free(delete_label);
+    g_free(cancel_label);
+    return r;
+}
+
+/* This device's received files, rows updated in place; a save shows its progress. */
+static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot)
+{
+    const char *folder = ts_files_get_receive_folder(files);
+    GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+    GHashTableIter iter;
+    gpointer key, value;
+    char *where;
+
+    gtk_widget_set_visible(page->refused_row, snapshot->files_refused);
+    gtk_widget_set_visible(page->auto_save, snapshot->have_files);
+    gtk_widget_set_visible(page->none_row, snapshot->have_files && snapshot->n_files == 0);
+    gtk_widget_set_visible(page->save_all, snapshot->have_files && snapshot->n_files > 1);
+    /* On while its folder is asked for, as the user turned it on. */
+    adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save),
+                              folder != NULL || ts_files_choosing_receive_folder(files));
+    where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
+    g_free(where);
+    for (size_t i = 0; snapshot->have_files && i < snapshot->n_files; i++) {
+        const ts_waiting_file *w = &snapshot->files[i];
+        const TsFileTransfer *save = ts_files_find_save(files, w->name);
+        FileRow *r = g_hash_table_lookup(page->file_rows, w->name);
+        char *text;
+
+        if (r == NULL) {
+            r = file_row(page, w->name);
+            g_hash_table_insert(page->file_rows, g_strdup(w->name), r);
+        }
+        g_hash_table_add(seen, w->name);
+        if (save != NULL) {
+            text = progress_text(save);
+        } else {
+            /* Why it wasn't saved as it came stays here, as a toast may have come
+             * while the window was hidden. */
+            const char *failure = ts_files_get_save_failure(files, w->name);
+            char size[32];
+
+            ts_format_bytes(w->size, size, sizeof size);
+            text = failure != NULL ? g_strdup_printf("%s — %s", size, failure) : g_strdup(size);
+        }
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
+        g_free(text);
+        gtk_widget_set_visible(r->progress, save != NULL);
+        if (save != NULL)
+            set_progress(r->progress, save);
+        gtk_widget_set_visible(r->save, save == NULL);
+        gtk_widget_set_visible(r->remove, save == NULL);
+        gtk_widget_set_visible(r->cancel, save != NULL);
+    }
+    g_hash_table_iter_init(&iter, page->file_rows);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        if (!g_hash_table_contains(seen, key)) {
+            adw_preferences_group_remove(page->received_group, ((FileRow *)value)->row);
+            g_hash_table_iter_remove(&iter);
+        }
+    }
+    g_hash_table_unref(seen);
+}
+
+void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot)
+{
+    gboolean is_self = page->peer_id != NULL && page->peer_id[0] == '\0';
+    const ts_peer *peer = page->peer_id != NULL && !is_self
+                              ? ts_status_find_peer(&snapshot->status, page->peer_id)
+                              : NULL;
+
+    /* Without the operator's rights, tailscaled refuses to send files, as it refuses the list. */
+    page->can_send = peer != NULL && !snapshot->files_refused &&
+                     ts_taildrop_can_send(peer->taildrop_target);
+    gtk_widget_set_visible(GTK_WIDGET(page->send_group), peer != NULL);
+    /* A tailscaled without Taildrop, or without a folder for it, lists no files. */
+    gtk_widget_set_visible(GTK_WIDGET(page->received_group),
+                           is_self && (snapshot->have_files || snapshot->files_refused));
+    if (peer != NULL) {
+        adw_preferences_group_set_description(
+            page->send_group, page->can_send          ? "Or drop them on this page."
+                              : snapshot->files_refused ? "Only root and Tailscale's operator can send files."
+                                                        : ts_taildrop_target_reason(peer->taildrop_target));
+        gtk_widget_set_sensitive(page->send_files, page->can_send);
+        gtk_widget_set_sensitive(page->send_folders, page->can_send);
+    }
+    update_sends(page, files);
+    if (is_self)
+        update_received(page, files, snapshot);
 }

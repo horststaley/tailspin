@@ -63,6 +63,12 @@ static const char introspection_xml[] =
     "  </interface>"
     "</node>";
 
+/* The largest ID an item gets; the tests give a smaller one, to see IDs start
+ * again from 1. */
+#ifndef TS_DBUS_MENU_MAX_ID
+#define TS_DBUS_MENU_MAX_ID G_MAXINT32
+#endif
+
 /* An item of the menu as dbusmenu shows it. */
 typedef struct Node {
     gint32 id;
@@ -81,7 +87,7 @@ struct _TsDbusMenu {
     GActionGroup *groups[2]; /* app's actions, then win's */
     GPtrArray *watched;      /* the models whose items it follows: the menu, its sections, submenus */
     GHashTable *ids;         /* an item's key -> its ID, so it keeps it while in the menu */
-    gint32 last_id;
+    gint32 last_id;          /* the last ID given to a new item */
     Node *root;
     GHashTable *nodes; /* ID -> Node in root's tree */
     /* IDs whose items changed since a tray last read them, with GetLayout, or
@@ -130,6 +136,39 @@ typedef struct {
     GPtrArray *watched;
 } Build;
 
+/* Whether a key in ids, a key -> ID map, has this ID. */
+static gboolean id_taken(GHashTable *ids, gint32 id)
+{
+    GHashTableIter iter;
+    gpointer value;
+
+    if (ids == NULL)
+        return FALSE;
+    g_hash_table_iter_init(&iter, ids);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        if (GPOINTER_TO_INT(value) == id)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/*
+ * An ID for a new item: the one after the last given, and after
+ * TS_DBUS_MENU_MAX_ID, 1 again, past those items have, in the menu as it was,
+ * which an item yet to come in this rebuild may keep, and in this rebuild. So
+ * each item's ID stays its own, positive, and the same while it's in the
+ * menu, however long the menu lives: a menu has far fewer items than IDs.
+ */
+static gint32 new_id(Build *b)
+{
+    TsDbusMenu *m = b->menu;
+
+    do {
+        m->last_id = m->last_id < TS_DBUS_MENU_MAX_ID ? m->last_id + 1 : 1;
+    } while (id_taken(m->ids, m->last_id) || id_taken(b->ids, m->last_id));
+    return m->last_id;
+}
+
 /* The ID the item with this key had, or a new one. */
 static gint32 item_id(Build *b, const char *base)
 {
@@ -142,7 +181,7 @@ static gint32 item_id(Build *b, const char *base)
     if (b->menu->ids != NULL && g_hash_table_lookup_extended(b->menu->ids, key, NULL, &old))
         id = GPOINTER_TO_INT(old);
     else
-        id = ++b->menu->last_id;
+        id = new_id(b);
     g_hash_table_replace(b->ids, key, GINT_TO_POINTER(id));
     return id;
 }
@@ -581,18 +620,23 @@ void ts_dbus_menu_free(TsDbusMenu *m)
 {
     if (m == NULL)
         return;
+    /* It stops following everything before it lets go of anything, as letting
+     * go of an action group or a model may run code that changes another,
+     * which would have it rebuild itself once freed. */
+    for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++) {
+        if (m->groups[i] != NULL)
+            g_signal_handlers_disconnect_by_data(m->groups[i], m);
+    }
+    for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
+        g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
+    g_clear_handle_id(&m->rebuild_id, g_source_remove);
     if (m->registration != 0)
         g_dbus_connection_unregister_object(m->connection, m->registration);
     g_clear_object(&m->connection);
     g_free(m->path);
-    g_clear_handle_id(&m->rebuild_id, g_source_remove);
-    for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++) {
-        if (m->groups[i] != NULL) {
-            g_signal_handlers_disconnect_by_data(m->groups[i], m);
-            g_object_unref(m->groups[i]);
-        }
-    }
-    unwatch(m);
+    for (size_t i = 0; i < G_N_ELEMENTS(m->groups); i++)
+        g_clear_object(&m->groups[i]);
+    g_clear_pointer(&m->watched, g_ptr_array_unref);
     node_free(m->root);
     g_clear_pointer(&m->nodes, g_hash_table_unref);
     g_clear_pointer(&m->ids, g_hash_table_unref);

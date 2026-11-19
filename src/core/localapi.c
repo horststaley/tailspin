@@ -108,17 +108,23 @@ static int64_t now_ms(void)
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-/* Waits until fd is ready: 1 when ready, 0 at the deadline, -1 on error. */
-static int wait_ready(int fd, short events, int64_t deadline)
+/*
+ * Waits until fd is ready, or cancel_fd, unless -1, is readable: 1 when ready,
+ * 0 at the deadline, -1 on error, -2 when cancelled.
+ */
+static int wait_io(int fd, short events, int cancel_fd, int64_t deadline)
 {
     for (;;) {
-        struct pollfd pfd = {.fd = fd, .events = events, .revents = 0};
+        struct pollfd pfd[2] = {{.fd = fd, .events = events, .revents = 0},
+                                {.fd = cancel_fd, .events = POLLIN, .revents = 0}};
         int64_t left = deadline - now_ms();
         int r;
 
         if (left <= 0)
             return 0;
-        r = poll(&pfd, 1, left > INT_MAX ? INT_MAX : (int)left);
+        r = poll(pfd, cancel_fd >= 0 ? 2 : 1, left > INT_MAX ? INT_MAX : (int)left);
+        if (r > 0 && cancel_fd >= 0 && (pfd[1].revents & POLLIN) != 0)
+            return -2;
         if (r > 0)
             return 1;
         if (r == 0)
@@ -126,6 +132,21 @@ static int wait_ready(int fd, short events, int64_t deadline)
         if (errno != EINTR)
             return -1;
     }
+}
+
+/* When a wait starting now ends: idle_ms from now, if more than 0, else at the deadline. */
+static int64_t wait_deadline(int64_t deadline, int idle_ms)
+{
+    return idle_ms > 0 ? now_ms() + idle_ms : deadline;
+}
+
+/* Sets resp's error after a wait that didn't find the socket ready. */
+static void wait_failed(ts_localapi_response *resp, int ready)
+{
+    resp->error = ready == 0    ? TS_LOCALAPI_ERR_TIMEOUT
+                  : ready == -2 ? TS_LOCALAPI_ERR_CANCELLED
+                                : TS_LOCALAPI_ERR_IO;
+    resp->sys_errno = ready == -1 ? errno : 0;
 }
 
 static int fail_socket(ts_localapi_response *resp, ts_localapi_error error, int err, int fd)
@@ -137,7 +158,8 @@ static int fail_socket(ts_localapi_response *resp, ts_localapi_error error, int 
     return -1;
 }
 
-static int open_socket(const ts_localapi_addr *addr, int64_t deadline, ts_localapi_response *resp)
+static int open_socket(const ts_localapi_addr *addr, int64_t deadline, int cancel_fd,
+                       ts_localapi_response *resp)
 {
     struct sockaddr_storage storage;
     socklen_t storage_len;
@@ -177,11 +199,13 @@ static int open_socket(const ts_localapi_addr *addr, int64_t deadline, ts_locala
         return fd;
     if (errno != EINPROGRESS)
         return fail_socket(resp, TS_LOCALAPI_ERR_SOCKET, errno, fd);
-    switch (wait_ready(fd, POLLOUT, deadline)) {
+    switch (wait_io(fd, POLLOUT, cancel_fd, deadline)) {
     case 0:
         return fail_socket(resp, TS_LOCALAPI_ERR_TIMEOUT, 0, fd);
     case -1:
         return fail_socket(resp, TS_LOCALAPI_ERR_SOCKET, errno, fd);
+    case -2:
+        return fail_socket(resp, TS_LOCALAPI_ERR_CANCELLED, 0, fd);
     default:
         break;
     }
@@ -192,8 +216,13 @@ static int open_socket(const ts_localapi_addr *addr, int64_t deadline, ts_locala
     return fd;
 }
 
-static bool send_all(int fd, const char *data, size_t len, int64_t deadline,
-                     ts_localapi_response *resp)
+/*
+ * Sends len bytes, waiting each time the socket is full till the deadline, or,
+ * when idle_ms is more than 0, that long; a wait stops, cancelled, once
+ * cancel_fd, unless -1, is readable.
+ */
+static bool send_all(int fd, const char *data, size_t len, int cancel_fd, int64_t deadline,
+                     int idle_ms, ts_localapi_response *resp)
 {
     size_t off = 0;
 
@@ -206,11 +235,10 @@ static bool send_all(int fd, const char *data, size_t len, int64_t deadline,
         if (n < 0 && errno == EINTR)
             continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            int ready = wait_ready(fd, POLLOUT, deadline);
+            int ready = wait_io(fd, POLLOUT, cancel_fd, wait_deadline(deadline, idle_ms));
             if (ready > 0)
                 continue;
-            resp->error = ready == 0 ? TS_LOCALAPI_ERR_TIMEOUT : TS_LOCALAPI_ERR_IO;
-            resp->sys_errno = ready == 0 ? 0 : errno;
+            wait_failed(resp, ready);
             return false;
         }
         resp->error = TS_LOCALAPI_ERR_IO;
@@ -220,7 +248,57 @@ static bool send_all(int fd, const char *data, size_t len, int64_t deadline,
     return true;
 }
 
-/* Reads until the server closes the connection. The buffer has a spare byte for a NUL. */
+/* Reads what's there, waiting as send_all does each time nothing is: bytes read, 0 at the
+ * end, -1 with resp set. */
+static ssize_t recv_some(int fd, char *buf, size_t n, int cancel_fd, int64_t deadline,
+                         int idle_ms, ts_localapi_response *resp)
+{
+    for (;;) {
+        ssize_t got = recv(fd, buf, n, 0);
+        int ready;
+
+        if (got >= 0)
+            return got;
+        if (errno == EINTR)
+            continue;
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            resp->error = TS_LOCALAPI_ERR_IO;
+            resp->sys_errno = errno;
+            return -1;
+        }
+        ready = wait_io(fd, POLLIN, cancel_fd, wait_deadline(deadline, idle_ms));
+        if (ready <= 0) {
+            wait_failed(resp, ready);
+            return -1;
+        }
+    }
+}
+
+/* Doubles a buffer of *cap bytes, and a spare one for a NUL, up to limit bytes. */
+static bool grow_buffer(char **buf, size_t *cap, size_t limit, ts_localapi_response *resp)
+{
+    size_t grown;
+    char *bigger;
+
+    if (*cap >= limit) {
+        resp->error = TS_LOCALAPI_ERR_TOO_LARGE;
+        return false;
+    }
+    grown = *cap <= limit / 2 ? *cap * 2 : limit;
+    bigger = realloc(*buf, grown + 1);
+    if (bigger == NULL) {
+        resp->error = TS_LOCALAPI_ERR_NOMEM;
+        return false;
+    }
+    *buf = bigger;
+    *cap = grown;
+    return true;
+}
+
+/*
+ * Reads until the server closes the connection, at most one byte past max, so
+ * that a response too large shows. The buffer has a spare byte for a NUL.
+ */
 static char *receive_all(int fd, int64_t deadline, size_t max, size_t *out_len,
                          ts_localapi_response *resp)
 {
@@ -236,53 +314,45 @@ static char *receive_all(int fd, int64_t deadline, size_t max, size_t *out_len,
     for (;;) {
         ssize_t n;
 
-        if (len == cap) {
-            size_t grown;
-            char *bigger;
-            if (cap >= limit) {
-                resp->error = TS_LOCALAPI_ERR_TOO_LARGE;
-                free(buf);
-                return NULL;
-            }
-            grown = cap <= limit / 2 ? cap * 2 : limit;
-            bigger = realloc(buf, grown + 1);
-            if (bigger == NULL) {
-                resp->error = TS_LOCALAPI_ERR_NOMEM;
-                free(buf);
-                return NULL;
-            }
-            buf = bigger;
-            cap = grown;
-        }
-        n = recv(fd, buf + len, cap - len, 0);
-        if (n > 0) {
-            len += (size_t)n;
-            continue;
-        }
-        if (n == 0)
+        if (len == cap && !grow_buffer(&buf, &cap, limit, resp))
             break;
-        if (errno == EINTR)
-            continue;
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            int ready = wait_ready(fd, POLLIN, deadline);
-            if (ready > 0)
-                continue;
-            resp->error = ready == 0 ? TS_LOCALAPI_ERR_TIMEOUT : TS_LOCALAPI_ERR_IO;
-            resp->sys_errno = ready == 0 ? 0 : errno;
-        } else {
-            resp->error = TS_LOCALAPI_ERR_IO;
-            resp->sys_errno = errno;
+        n = recv_some(fd, buf + len, cap - len, -1, deadline, 0, resp);
+        if (n < 0)
+            break;
+        if (n == 0) {
+            *out_len = len;
+            return buf;
         }
-        free(buf);
-        return NULL;
+        len += (size_t)n;
     }
+    free(buf);
+    return NULL;
+}
+
+/*
+ * Keeps the response in buf[0, len), at most max bytes, in resp, if it's
+ * whole: then buf is resp->body.
+ */
+static bool keep_response(char *buf, size_t len, size_t max, ts_localapi_response *resp)
+{
+    ts_http_response parsed;
+
     if (len > max) {
         resp->error = TS_LOCALAPI_ERR_TOO_LARGE;
-        free(buf);
-        return NULL;
+        return false;
     }
-    *out_len = len;
-    return buf;
+    if (ts_http_parse_response(buf, len, &parsed) != TS_HTTP_OK) {
+        resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+        return false;
+    }
+    memmove(buf, buf + parsed.body_off, parsed.body_len);
+    buf[parsed.body_len] = '\0';
+    resp->error = TS_LOCALAPI_OK;
+    resp->sys_errno = 0;
+    resp->status = parsed.status;
+    resp->body = buf;
+    resp->body_len = parsed.body_len;
+    return true;
 }
 
 ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *method,
@@ -294,7 +364,6 @@ ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *
     size_t request_len = 0, len = 0;
     char *request, *buf = NULL;
     int fd;
-    ts_http_response parsed;
 
     memset(resp, 0, sizeof *resp);
     request = ts_http_build_request(method, path, body, body_len, &request_len);
@@ -302,28 +371,284 @@ ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *
         resp->error = TS_LOCALAPI_ERR_REQUEST;
         return resp->error;
     }
-    fd = open_socket(addr, deadline, resp);
+    fd = open_socket(addr, deadline, -1, resp);
     if (fd >= 0) {
-        if (send_all(fd, request, request_len, deadline, resp))
+        if (send_all(fd, request, request_len, -1, deadline, 0, resp))
             buf = receive_all(fd, deadline, max_response, &len, resp);
         close(fd);
     }
     free(request);
-    if (buf == NULL)
-        return resp->error;
-
-    if (ts_http_parse_response(buf, len, &parsed) != TS_HTTP_OK) {
+    if (buf != NULL && !keep_response(buf, len, max_response, resp))
         free(buf);
+    return resp->error;
+}
+
+/* How much of a streamed body moves at a time. */
+#define STREAM_CHUNK (64 * 1024)
+
+static bool is_cancelled(int cancel_fd)
+{
+    struct pollfd pfd = {.fd = cancel_fd, .events = POLLIN, .revents = 0};
+
+    return cancel_fd >= 0 && poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN) != 0;
+}
+
+/* Sends the body s->read gives, body_len bytes of it. */
+static bool send_body(int fd, const ts_localapi_stream *s, ts_localapi_response *resp)
+{
+    char *buf = malloc(STREAM_CHUNK);
+    uint64_t sent = 0;
+    bool ok = true;
+
+    if (buf == NULL) {
+        resp->error = TS_LOCALAPI_ERR_NOMEM;
+        return false;
+    }
+    if (s->body_len == 0 && s->progress != NULL)
+        s->progress(0, 0, s->progress_data); /* all of an empty body went with the head */
+    while (ok && sent < s->body_len) {
+        size_t want = s->body_len - sent < STREAM_CHUNK ? (size_t)(s->body_len - sent) : STREAM_CHUNK;
+        ssize_t n;
+
+        if (is_cancelled(s->cancel_fd)) {
+            resp->error = TS_LOCALAPI_ERR_CANCELLED;
+            ok = false;
+            break;
+        }
+        n = s->read(s->read_data, buf, want);
+        if (n <= 0 || (size_t)n > want) {
+            resp->error = TS_LOCALAPI_ERR_READ;
+            resp->sys_errno = n < 0 ? errno : 0; /* 0: the body ended early */
+            ok = false;
+            break;
+        }
+        ok = send_all(fd, buf, (size_t)n, s->cancel_fd, INT64_MAX, s->idle_timeout_ms, resp);
+        if (ok) {
+            sent += (uint64_t)n;
+            if (s->progress != NULL)
+                s->progress(sent, s->body_len, s->progress_data);
+        }
+    }
+    free(buf);
+    return ok;
+}
+
+static bool write_all(int fd, const char *data, size_t len, ts_localapi_response *resp)
+{
+    while (len > 0) {
+        ssize_t n = write(fd, data, len);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            resp->error = TS_LOCALAPI_ERR_WRITE;
+            resp->sys_errno = n < 0 ? errno : EIO;
+            return false;
+        }
+        data += n;
+        len -= (size_t)n;
+    }
+    return true;
+}
+
+/*
+ * Writes a 2xx response's body to s->response_fd: the data bytes already read
+ * after the head, then the rest, up to its length or the connection's end.
+ */
+static bool receive_body_to_fd(int fd, const ts_localapi_stream *s, const ts_http_head *head,
+                               const char *data, size_t n, ts_localapi_response *resp)
+{
+    bool by_length = head->framing == TS_HTTP_BODY_LENGTH;
+    uint64_t total = by_length ? head->content_length : 0, left = total, written = 0;
+    char *buf;
+    bool ok = true;
+
+    if (head->framing == TS_HTTP_BODY_NONE)
+        return true;
+    if (head->framing == TS_HTTP_BODY_CHUNKED) { /* tailscaled sends files with a length */
         resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+        return false;
+    }
+    if (by_length && n > left)
+        n = (size_t)left;
+    if (!write_all(s->response_fd, data, n, resp))
+        return false;
+    written = n;
+    left -= by_length ? n : 0;
+    if (written > 0 && s->progress != NULL)
+        s->progress(written, total, s->progress_data);
+    buf = malloc(STREAM_CHUNK);
+    if (buf == NULL) {
+        resp->error = TS_LOCALAPI_ERR_NOMEM;
+        return false;
+    }
+    while (!by_length || left > 0) {
+        size_t want = by_length && left < STREAM_CHUNK ? (size_t)left : STREAM_CHUNK;
+        ssize_t got;
+
+        if (is_cancelled(s->cancel_fd)) {
+            resp->error = TS_LOCALAPI_ERR_CANCELLED;
+            ok = false;
+            break;
+        }
+        got = recv_some(fd, buf, want, s->cancel_fd, INT64_MAX, s->idle_timeout_ms, resp);
+        if (got < 0) {
+            ok = false;
+            break;
+        }
+        if (got == 0) {
+            if (by_length) { /* it ended before its length */
+                resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+                ok = false;
+            }
+            break;
+        }
+        if (!write_all(s->response_fd, buf, (size_t)got, resp)) {
+            ok = false;
+            break;
+        }
+        written += (uint64_t)got;
+        if (by_length)
+            left -= (uint64_t)got;
+        if (s->progress != NULL)
+            s->progress(written, total, s->progress_data);
+    }
+    free(buf);
+    return ok;
+}
+
+/*
+ * Reads the response: a 2xx one's body goes to s->response_fd, when it isn't
+ * -1; any other, at most max bytes, into resp->body, as ts_localapi_request.
+ *
+ * tailscaled's server closes a connection whose request asked it to without
+ * reading what's left of the body, as it does after a refusal it answers
+ * first, and the system then resets the connection after the answer, over a
+ * Unix socket too, instead of ending it. So an answer with a length ends at
+ * its length, and a reset after the head ends one without, as the
+ * connection's end would.
+ */
+static void stream_receive(int fd, const ts_localapi_stream *s, size_t max,
+                           ts_localapi_response *resp)
+{
+    size_t limit = max < SIZE_MAX - 2 ? max + 1 : SIZE_MAX - 1;
+    size_t cap = limit < 4096 ? limit : 4096, len = 0;
+    char *buf = malloc(cap + 1);
+    ts_http_head head;
+    bool have_head = false;
+
+    if (buf == NULL) {
+        resp->error = TS_LOCALAPI_ERR_NOMEM;
+        return;
+    }
+    for (;;) {
+        ssize_t got;
+
+        if (!have_head) {
+            ts_http_error err = ts_http_parse_head(buf, len, &head);
+            if (err == TS_HTTP_ERR_MALFORMED) {
+                resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+                break;
+            }
+            have_head = err == TS_HTTP_OK;
+            if (have_head && s->response_fd >= 0 && head.status >= 200 && head.status <= 299) {
+                if (receive_body_to_fd(fd, s, &head, buf + head.body_off, len - head.body_off,
+                                       resp)) {
+                    buf[0] = '\0';
+                    resp->error = TS_LOCALAPI_OK;
+                    resp->status = head.status;
+                    resp->body = buf;
+                    return;
+                }
+                break;
+            }
+        }
+        if (have_head && head.framing == TS_HTTP_BODY_NONE) {
+            if (keep_response(buf, head.body_off, max, resp))
+                return;
+            break;
+        }
+        if (have_head && head.framing == TS_HTTP_BODY_LENGTH &&
+            len - head.body_off >= head.content_length) {
+            /* within buf, so it fits a size_t */
+            if (keep_response(buf, head.body_off + (size_t)head.content_length, max, resp))
+                return;
+            break;
+        }
+        if (len == cap && !grow_buffer(&buf, &cap, limit, resp))
+            break;
+        /* Till the answer's head has come, the receiver may still be busy with the body. */
+        got = recv_some(fd, buf + len, cap - len, s->cancel_fd, INT64_MAX,
+                        have_head ? s->idle_timeout_ms : s->answer_timeout_ms, resp);
+        if (got > 0) {
+            len += (size_t)got;
+            continue;
+        }
+        if (got < 0) {
+            ts_localapi_response failed = *resp;
+
+            if (!have_head || failed.error != TS_LOCALAPI_ERR_IO || failed.sys_errno != ECONNRESET)
+                break;
+            if (keep_response(buf, len, max, resp))
+                return;
+            *resp = failed; /* not a whole answer: the reset it is */
+            break;
+        }
+        if (keep_response(buf, len, max, resp))
+            return;
+        break;
+    }
+    free(buf);
+}
+
+ts_localapi_error ts_localapi_request_stream(const ts_localapi_addr *addr, const char *method,
+                                             const char *path, const ts_localapi_stream *s,
+                                             size_t max_response, ts_localapi_response *resp)
+{
+    size_t head_len = 0;
+    char *head;
+    int fd;
+
+    memset(resp, 0, sizeof *resp);
+    head = s->read != NULL ? ts_http_build_upload_head(method, path, s->body_len, &head_len)
+                           : ts_http_build_request(method, path, NULL, 0, &head_len);
+    if (head == NULL) {
+        resp->error = TS_LOCALAPI_ERR_REQUEST;
         return resp->error;
     }
-    memmove(buf, buf + parsed.body_off, parsed.body_len);
-    buf[parsed.body_len] = '\0';
-    resp->error = TS_LOCALAPI_OK;
-    resp->status = parsed.status;
-    resp->body = buf;
-    resp->body_len = parsed.body_len;
-    return TS_LOCALAPI_OK;
+    fd = open_socket(addr, wait_deadline(INT64_MAX, s->idle_timeout_ms), s->cancel_fd, resp);
+    if (fd >= 0) {
+        bool sent =
+            send_all(fd, head, head_len, s->cancel_fd, INT64_MAX, s->idle_timeout_ms, resp) &&
+            (s->read == NULL || send_body(fd, s, resp));
+        /* tailscaled may answer, a refusal, and close before it reads the whole body. */
+        bool answered_early = !sent && resp->error == TS_LOCALAPI_ERR_IO &&
+                              (resp->sys_errno == EPIPE || resp->sys_errno == ECONNRESET);
+
+        if (sent || answered_early) {
+            ts_localapi_response failed = *resp;
+
+            memset(resp, 0, sizeof *resp);
+            stream_receive(fd, s, max_response, resp);
+            if (answered_early && resp->error != TS_LOCALAPI_OK) {
+                ts_localapi_response_free(resp);
+                *resp = failed;
+            }
+        }
+        close(fd);
+    }
+    free(head);
+    return resp->error;
+}
+
+ssize_t ts_localapi_read_fd(void *data, char *buf, size_t n)
+{
+    int fd = *(const int *)data;
+
+    for (;;) {
+        ssize_t got = read(fd, buf, n);
+        if (got >= 0 || errno != EINTR)
+            return got;
+    }
 }
 
 void ts_localapi_response_free(ts_localapi_response *resp)
@@ -418,6 +743,18 @@ void ts_localapi_describe_failure(const ts_localapi_addr *addr, const ts_localap
         break;
     case TS_LOCALAPI_ERR_REQUEST:
         snprintf(buf, size, "The request to tailscaled couldn't be built.");
+        break;
+    case TS_LOCALAPI_ERR_CANCELLED:
+        snprintf(buf, size, "Cancelled.");
+        break;
+    case TS_LOCALAPI_ERR_READ:
+        if (resp->sys_errno == 0)
+            snprintf(buf, size, "The file changed while it was being sent.");
+        else
+            snprintf(buf, size, "The file couldn't be read: %s.", strerror(resp->sys_errno));
+        break;
+    case TS_LOCALAPI_ERR_WRITE:
+        snprintf(buf, size, "The file couldn't be written: %s.", strerror(resp->sys_errno));
         break;
     case TS_LOCALAPI_ERR_NOMEM:
     default:

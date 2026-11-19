@@ -1,7 +1,56 @@
+#define _GNU_SOURCE /* renameat2 */
+
 #include "ui/client.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <glib/gstdio.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "core/tar.h"
+
+#ifdef TS_SAVE_FALLBACK
+/*
+ * The tests build the client again as on a file system without O_TMPFILE or
+ * hard links, as some USB disks have, to run its saves' other paths; and, with
+ * TS_SAVE_FALLBACK 2, as on one that can't refuse a rename's replacing a file
+ * either.
+ */
+#undef O_TMPFILE
+static int no_link(const char *from, const char *to)
+{
+    (void)from;
+    (void)to;
+    errno = EPERM;
+    return -1;
+}
+#define link no_link
+#if TS_SAVE_FALLBACK > 1
+static int no_renameat2(int from_dir, const char *from, int to_dir, const char *to, unsigned flags)
+{
+    (void)from_dir;
+    (void)from;
+    (void)to_dir;
+    (void)to;
+    (void)flags;
+    errno = EINVAL;
+    return -1;
+}
+#define renameat2 no_renameat2
+#endif
+#endif
+
+/* Files of 2 GiB and more, which a 32-bit system's off_t can't hold without it. */
+G_STATIC_ASSERT(sizeof(off_t) == 8);
+
+/* A transfer gives up when nothing moves for this long; a send waits for the
+ * device's answer as long as it takes, as the device may take minutes to
+ * compare a large file with one it has, till its cancel button stops it. */
+#define TRANSFER_IDLE_MS 60000
 
 typedef struct {
     ts_localapi_addr addr;
@@ -49,6 +98,7 @@ void ts_snapshot_free(TsSnapshot *snapshot)
     ts_prefs_clear(&snapshot->prefs);
     ts_profile_clear(&snapshot->profile);
     ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
+    ts_waiting_files_free(snapshot->files, snapshot->n_files);
     g_free(snapshot);
 }
 
@@ -94,6 +144,19 @@ static void fetch_profiles(const ts_localapi_addr *addr, TsSnapshot *snapshot)
     snapshot->have_profiles = TRUE;
 }
 
+/* Reads the files waiting for this device's user; tailscaled answers anyone but
+ * root and its operator with 403. */
+static void fetch_files(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+
+    snapshot->have_files =
+        get(addr, TS_TAILDROP_FILES_PATH, &resp) &&
+        ts_taildrop_parse_waiting(resp.body, resp.body_len, &snapshot->files, &snapshot->n_files);
+    snapshot->files_refused = resp.error == TS_LOCALAPI_OK && resp.status == 403;
+    ts_localapi_response_free(&resp);
+}
+
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Request *request = task_data;
@@ -117,8 +180,10 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                 fetched->malformed = !ts_prefs_parse(resp.body, resp.body_len, &snapshot->prefs);
                 ts_localapi_response_free(&resp);
                 snapshot->ok = !fetched->malformed;
-                if (snapshot->ok)
+                if (snapshot->ok) {
                     fetch_profiles(&request->addr, snapshot);
+                    fetch_files(&request->addr, snapshot);
+                }
             }
         }
     }
@@ -221,6 +286,657 @@ void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms
 }
 
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result)
+{
+    return g_task_propagate_pointer(G_TASK(result), NULL);
+}
+
+/* ---- Taildrop transfers ---- */
+
+/* Hands a worker's progress to the main loop: shared by the worker and the reports on their way. */
+typedef struct {
+    GMainContext *context;
+    TsClientProgress callback;
+    gpointer data;
+    GMutex lock;
+    guint64 done, total;
+    gboolean posted;   /* a report is on its way */
+    gboolean reported; /* the core reported how far it is: an empty body's head went, or bytes */
+    gboolean finished; /* the transfer is over: no more reports */
+    gint64 last;       /* when the last report was posted */
+} Progress;
+
+static void progress_clear(gpointer data)
+{
+    Progress *p = data;
+
+    g_main_context_unref(p->context);
+    g_mutex_clear(&p->lock);
+}
+
+static void progress_release(gpointer data)
+{
+    g_atomic_rc_box_release_full(data, progress_clear);
+}
+
+static gboolean report_progress(gpointer data)
+{
+    Progress *p = data;
+    guint64 done, total;
+    gboolean finished;
+
+    g_mutex_lock(&p->lock);
+    done = p->done;
+    total = p->total;
+    finished = p->finished;
+    p->posted = FALSE;
+    g_mutex_unlock(&p->lock);
+    if (!finished && p->callback != NULL)
+        p->callback(done, total, p->data);
+    return G_SOURCE_REMOVE;
+}
+
+/* The core's progress callback, on the worker. */
+static void on_progress(uint64_t done, uint64_t total, void *data)
+{
+    Progress *p = data;
+    gint64 now = g_get_monotonic_time();
+    gboolean post = FALSE;
+
+    g_mutex_lock(&p->lock);
+    p->done = done;
+    p->total = total;
+    p->reported = TRUE;
+    if (!p->posted && !p->finished && (now - p->last >= 100000 || done == p->total)) {
+        p->posted = TRUE;
+        p->last = now;
+        post = TRUE;
+    }
+    g_mutex_unlock(&p->lock);
+    if (post) {
+        GSource *idle = g_idle_source_new();
+
+        g_source_set_priority(idle, G_PRIORITY_DEFAULT);
+        g_source_set_callback(idle, report_progress, g_atomic_rc_box_acquire(p), progress_release);
+        g_source_attach(idle, p->context);
+        g_source_unref(idle);
+    }
+}
+
+/* Whether the last report was of all of it. */
+static gboolean progress_whole(Progress *p)
+{
+    gboolean whole;
+
+    g_mutex_lock(&p->lock);
+    whole = p->reported && p->done >= p->total;
+    g_mutex_unlock(&p->lock);
+    return whole;
+}
+
+/* Reports stop once the worker is done, before its callback runs. */
+static void progress_finish(Progress *p)
+{
+    g_mutex_lock(&p->lock);
+    p->finished = TRUE;
+    g_mutex_unlock(&p->lock);
+}
+
+typedef struct {
+    ts_localapi_addr addr;
+    char *stable_id; /* a send's peer */
+    char *self_id;   /* a send's sender, this device */
+    gboolean to_windows; /* whether a send's peer runs Windows */
+    char *name;      /* a save's file, as tailscaled names it */
+    char *profile_id; /* a save's or a delete's: the account its file was listed on, or NULL */
+    GFile *file;     /* what a send sends, or the folder a save saves into */
+    Progress *progress;
+} Job;
+
+static void job_free(gpointer data)
+{
+    Job *job = data;
+
+    g_free(job->stable_id);
+    g_free(job->self_id);
+    g_free(job->name);
+    g_free(job->profile_id);
+    g_clear_object(&job->file);
+    if (job->progress != NULL)
+        progress_release(job->progress);
+    g_free(job);
+}
+
+/*
+ * Why a save or a delete of a file listed on the account profile_id can't go
+ * on, or NULL when it can: tailscaled is still on that account, or profile_id
+ * is NULL. After a switch, tailscaled keeps the other account's waiting files
+ * apart, under the same names.
+ */
+static char *account_error(const ts_localapi_addr *addr, const char *profile_id)
+{
+    ts_localapi_response resp;
+    ts_profile current = {0};
+    const char *error = "Tailscale's account couldn't be read.";
+
+    if (profile_id == NULL)
+        return NULL;
+    if (get(addr, "/localapi/v0/profiles/current", &resp) &&
+        ts_profile_parse(resp.body, resp.body_len, &current)) {
+        error = strcmp(current.id, profile_id) == 0 ? NULL : "Tailscale is on another account now.";
+        ts_profile_clear(&current);
+    }
+    ts_localapi_response_free(&resp);
+    return g_strdup(error);
+}
+
+void ts_transfer_free(TsTransfer *transfer)
+{
+    if (transfer == NULL)
+        return;
+    ts_localapi_response_free(&transfer->response);
+    g_free(transfer->local_error);
+    g_free(transfer->name);
+    g_free(transfer->path);
+    g_free(transfer);
+}
+
+static void transfer_free(gpointer data)
+{
+    ts_transfer_free(data);
+}
+
+static void start_job(Job *job, const ts_localapi_addr *addr, GFile *file, gpointer source,
+                      GCancellable *cancellable, TsClientProgress progress, gpointer progress_data,
+                      GAsyncReadyCallback callback, gpointer user_data, GTaskThreadFunc thread)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+
+    /* The worker tells whether it was cancelled: a send the device took, or a
+     * save placed in its folder, went, though a cancel came after. */
+    g_task_set_check_cancellable(task, FALSE);
+    job->addr = *addr;
+    job->file = g_object_ref(file);
+    job->progress = g_atomic_rc_box_new0(Progress);
+    g_mutex_init(&job->progress->lock);
+    job->progress->context = g_main_context_ref_thread_default();
+    job->progress->callback = progress;
+    job->progress->data = progress_data;
+    g_task_set_task_data(task, job, job_free);
+    g_task_run_in_thread(task, thread);
+    g_object_unref(task);
+}
+
+/* Returns what a transfer came to, or that it was cancelled. */
+static void return_transfer(GTask *task, TsTransfer *result, gboolean cancelled)
+{
+    if (cancelled) {
+        ts_transfer_free(result);
+        g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Cancelled");
+    } else {
+        g_task_return_pointer(task, result, transfer_free);
+    }
+}
+
+/* A GIO stream to send, and the transfer's cancellable, which its reads heed. */
+typedef struct {
+    GInputStream *in;
+    GCancellable *cancellable;
+} StreamReader;
+
+/* A ts_localapi_read_fn for a StreamReader. */
+static ssize_t read_stream(void *data, char *buf, size_t n)
+{
+    StreamReader *r = data;
+    GError *error = NULL;
+    gssize got = g_input_stream_read(r->in, buf, n, r->cancellable, &error);
+
+    if (got < 0) {
+        g_error_free(error);
+        errno = EIO;
+        return -1;
+    }
+    return got;
+}
+
+static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
+                             GCancellable *cancellable)
+{
+    Job *job = task_data;
+    TsTransfer *result = g_new0(TsTransfer, 1);
+    int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
+    char *base = g_file_get_basename(job->file), *path = g_file_get_path(job->file);
+    char *local_name = NULL, *sent_name;
+    ts_localapi_stream s = {
+        .response_fd = -1,
+        .cancel_fd = cancel_fd,
+        .idle_timeout_ms = TRANSFER_IDLE_MS,
+        .answer_timeout_ms = 0,
+        .progress = on_progress,
+        .progress_data = job->progress,
+    };
+    GFileInputStream *in = NULL;
+    StreamReader reader = {NULL, cancellable};
+    ts_tar *tar = NULL;
+    struct stat st;
+    int fd = -1;
+
+    (void)source;
+    if (base == NULL)
+        base = g_strdup("file");
+    if (path != NULL) {
+        /* Opened without waiting, as a named pipe waits for something to write
+         * to it: only a file or a folder is sent. */
+        fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0 && errno == ENXIO) { /* a socket */
+            result->local_error = g_strdup("Only files and folders can be sent.");
+        } else if (fd < 0 || fstat(fd, &st) != 0) {
+            result->local_error = g_strdup_printf("The file couldn't be read: %s.", g_strerror(errno));
+        } else if (S_ISDIR(st.st_mode)) {
+            char *where = NULL;
+            int err = 0;
+
+            local_name = g_strconcat(base, ".tar", NULL);
+            if ((tar = ts_tar_open(path, base, cancel_fd, &err, &where)) == NULL) {
+                char *shown = where != NULL ? g_filename_display_name(where) : NULL;
+                result->local_error =
+                    shown != NULL ? g_strdup_printf("%s couldn't be read: %s.", shown, g_strerror(err))
+                                  : g_strdup_printf("The folder couldn't be read: %s.", g_strerror(err));
+                g_free(shown);
+                free(where);
+            } else {
+                s.read = ts_tar_read;
+                s.read_data = tar;
+                s.body_len = ts_tar_size(tar);
+            }
+        } else if (!S_ISREG(st.st_mode)) {
+            result->local_error = g_strdup("Only files and folders can be sent.");
+        } else {
+            (void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
+            s.read = ts_localapi_read_fd;
+            s.read_data = &fd;
+            s.body_len = (uint64_t)st.st_size;
+        }
+    } else {
+        /* Elsewhere, through GVfs: a file whose size is known. */
+        GError *error = NULL;
+        GFileInfo *info = g_file_query_info(
+            job->file, G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_STANDARD_SIZE,
+            G_FILE_QUERY_INFO_NONE, cancellable, &error);
+
+        if (info != NULL && g_file_info_get_file_type(info) == G_FILE_TYPE_REGULAR &&
+            g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_STANDARD_SIZE))
+            in = g_file_read(job->file, cancellable, &error);
+        if (in != NULL) {
+            reader.in = G_INPUT_STREAM(in);
+            s.read = read_stream;
+            s.read_data = &reader;
+            s.body_len = (uint64_t)g_file_info_get_size(info);
+        } else if (error != NULL) {
+            result->local_error = g_strdup_printf("The file couldn't be read: %s.", error->message);
+        } else if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) {
+            result->local_error = g_strdup("Only a folder on this computer's disks can be sent.");
+        } else {
+            result->local_error = g_strdup("Only files of a known size, and folders, can be sent.");
+        }
+        g_clear_error(&error);
+        g_clear_object(&info);
+    }
+    if (local_name == NULL)
+        local_name = g_strdup(base);
+    sent_name = ts_taildrop_send_name(local_name, job->self_id, job->to_windows);
+    result->name = g_strdup(sent_name);
+    if (s.read != NULL && sent_name != NULL) {
+        char *put = ts_taildrop_put_path(job->stable_id, sent_name);
+
+        if (put != NULL)
+            ts_localapi_request_stream(&job->addr, "PUT", put, &s, TS_LOCALAPI_MAX_RESPONSE,
+                                       &result->response);
+        else
+            result->response.error = TS_LOCALAPI_ERR_NOMEM;
+        free(put);
+    } else if (s.read != NULL) {
+        result->response.error = TS_LOCALAPI_ERR_NOMEM;
+    }
+    if (result->response.error == TS_LOCALAPI_ERR_READ && tar != NULL &&
+        ts_tar_failed(tar) != NULL) {
+        /* A file in the folder, named, as the listing names one. */
+        char *shown = g_filename_display_name(ts_tar_failed(tar));
+
+        if (result->response.sys_errno != 0)
+            result->local_error = g_strdup_printf("%s couldn't be read: %s.", shown,
+                                                  g_strerror(result->response.sys_errno));
+        else
+            result->local_error = g_strdup_printf("%s changed while it was being sent.", shown);
+        g_free(shown);
+    }
+    free(sent_name);
+    ts_tar_free(tar);
+    if (in != NULL)
+        g_input_stream_close(G_INPUT_STREAM(in), cancellable, NULL);
+    g_clear_object(&in);
+    if (fd >= 0)
+        close(fd);
+    g_free(local_name);
+    g_free(path);
+    g_free(base);
+    if (cancel_fd >= 0)
+        g_cancellable_release_fd(cancellable);
+    progress_finish(job->progress);
+    /* Sent once the device took it, though a cancel came after; cancelled once
+     * all of it went, while the device's answer was awaited, which the device
+     * may still take. */
+    if (!ts_localapi_succeeded(&result->response) && g_cancellable_is_cancelled(cancellable)) {
+        result->unanswered = progress_whole(job->progress);
+        return_transfer(task, result, !result->unanswered);
+        return;
+    }
+    return_transfer(task, result, FALSE);
+}
+
+void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
+                               const char *self_id, gboolean to_windows, GFile *file,
+                               gpointer source, GCancellable *cancellable,
+                               TsClientProgress progress, gpointer progress_data,
+                               GAsyncReadyCallback callback, gpointer user_data)
+{
+    Job *job = g_new0(Job, 1);
+
+    job->stable_id = g_strdup(stable_id);
+    job->self_id = g_strdup(self_id != NULL ? self_id : "");
+    job->to_windows = to_windows;
+    start_job(job, addr, file, source, cancellable, progress, progress_data, callback, user_data,
+              send_file_thread);
+}
+
+/*
+ * Renames from to to, failing with EEXIST if to is there. A file system that
+ * can't refuse to replace a file gets a check that to is free first, which
+ * a file made in between would get past.
+ */
+static int rename_new(const char *from, const char *to)
+{
+#ifdef RENAME_NOREPLACE
+    if (renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) == 0)
+        return 0;
+    if (errno != EINVAL && errno != ENOSYS)
+        return -1;
+#endif
+    if (g_file_test(to, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_SYMLINK)) {
+        errno = EEXIST;
+        return -1;
+    }
+    return rename(from, to);
+}
+
+/*
+ * Opens the file a save writes into, in dir: one without a name (O_TMPFILE),
+ * which goes with Tailspin should it end before the file is placed; or, where
+ * the file system can't make one, a hidden one, its path in *tmp.
+ */
+static int open_temp(const char *dir, char **tmp)
+{
+    *tmp = NULL;
+#ifdef O_TMPFILE
+    {
+        int fd = open(dir, O_TMPFILE | O_RDWR | O_CLOEXEC, 0644);
+        if (fd >= 0)
+            return fd;
+    }
+#endif
+    *tmp = g_build_filename(dir, ".tailspin-XXXXXX", NULL);
+    return g_mkstemp_full(*tmp, O_RDWR | O_CLOEXEC, 0644);
+}
+
+/* Links the file open as fd, at tmp unless it has no name, to path. */
+static int link_temp(int fd, const char *tmp, const char *path)
+{
+    char proc[32];
+
+    if (tmp != NULL)
+        return link(tmp, path);
+    snprintf(proc, sizeof proc, "/proc/self/fd/%d", fd);
+    return linkat(AT_FDCWD, proc, AT_FDCWD, path, AT_SYMLINK_FOLLOW);
+}
+
+/*
+ * Whether the regular file at path holds just what the file open as fd does,
+ * or -1 with errno ECANCELED once cancellable is.
+ */
+static int same_contents(int fd, const char *path, GCancellable *cancellable)
+{
+    int other = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    struct stat ours, theirs;
+    char *a, *b;
+    off_t at = 0;
+    int same;
+
+    if (other < 0)
+        return 0;
+    if (fstat(fd, &ours) != 0 || fstat(other, &theirs) != 0 || !S_ISREG(theirs.st_mode) ||
+        ours.st_size != theirs.st_size) {
+        close(other);
+        return 0;
+    }
+    a = g_malloc(65536);
+    b = g_malloc(65536);
+    same = 1;
+    while (same == 1 && at < ours.st_size) {
+        size_t want = (size_t)MIN((off_t)65536, ours.st_size - at);
+        ssize_t got_a, got_b;
+
+        if (g_cancellable_is_cancelled(cancellable)) {
+            same = -1;
+            break;
+        }
+        got_a = pread(fd, a, want, at);
+        got_b = pread(other, b, want, at);
+        if (got_a != (ssize_t)want || got_b != (ssize_t)want || memcmp(a, b, want) != 0)
+            same = 0;
+        at += (off_t)want;
+    }
+    g_free(a);
+    g_free(b);
+    close(other);
+    if (same < 0)
+        errno = ECANCELED;
+    return same;
+}
+
+/*
+ * Links the file a save wrote, open as fd, and at tmp unless it has no name,
+ * into dir as name, or "STEM (N).EXT" for the first N from 2 that's free,
+ * never over another file: the path it got, or NULL with errno set. A file
+ * system without hard links gets a rename instead. A file there already that
+ * holds just what this one does is this one, which then isn't placed again,
+ * as when tailscaled kept its copy of a file saved before.
+ */
+static char *place(int fd, const char *tmp, const char *dir, const char *name,
+                   GCancellable *cancellable)
+{
+    const char *dot = strrchr(name, '.');
+    int stem = (int)(dot != NULL && dot != name ? (size_t)(dot - name) : strlen(name));
+
+    for (int n = 1; n < 1000; n++) {
+        char *candidate = n == 1 ? g_build_filename(dir, name, NULL)
+                                 : g_strdup_printf("%s/%.*s (%d)%s", dir, stem, name, n, name + stem);
+        int err = link_temp(fd, tmp, candidate) == 0 ? 0 : errno;
+
+        if (tmp != NULL && (err == EPERM || err == EOPNOTSUPP || err == EMLINK || err == ENOSYS))
+            err = rename_new(tmp, candidate) == 0 ? 0 : errno;
+        if (err == EEXIST) {
+            int same = same_contents(fd, candidate, cancellable);
+            if (same != 0) {
+                if (same > 0)
+                    return candidate;
+                err = errno;
+            }
+        }
+        if (err == 0)
+            return candidate;
+        g_free(candidate);
+        if (err != EEXIST) {
+            errno = err;
+            return NULL;
+        }
+    }
+    errno = EEXIST;
+    return NULL;
+}
+
+/* Puts the folder's entries on the disk: FALSE with errno set if that fails. A
+ * file system that can't sync a folder (EINVAL) has nothing more to put there. */
+static gboolean sync_folder(const char *dir)
+{
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int err;
+    gboolean ok;
+
+    if (fd < 0)
+        return FALSE;
+    ok = fsync(fd) == 0 || errno == EINVAL;
+    err = errno;
+    close(fd);
+    errno = err;
+    return ok;
+}
+
+static void save_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
+{
+    Job *job = task_data;
+    TsTransfer *result = g_new0(TsTransfer, 1);
+    int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
+    char *dir = g_file_get_path(job->file), *tmp = NULL, *path = NULL;
+    /* The folder's name in messages, as text whatever its bytes. */
+    char *shown = dir != NULL ? g_filename_display_name(dir) : NULL;
+    ts_localapi_stream s = {
+        .cancel_fd = cancel_fd,
+        .idle_timeout_ms = TRANSFER_IDLE_MS,
+        .answer_timeout_ms = TRANSFER_IDLE_MS,
+        .progress = on_progress,
+        .progress_data = job->progress,
+    };
+    int fd;
+
+    (void)source;
+    if (dir == NULL) {
+        result->local_error = g_strdup("Files can be saved only to this computer's disks.");
+        goto done;
+    }
+    /* tailscaled keeps names to one path segment; this one gets no chance to leave dir. */
+    if (job->name[0] == '\0' || strchr(job->name, '/') != NULL || strcmp(job->name, ".") == 0 ||
+        strcmp(job->name, "..") == 0) {
+        result->local_error = g_strdup_printf("tailscaled named a file \"%s\".", job->name);
+        goto done;
+    }
+    /* Fetched only from, and deleted only on, the account it was listed on. */
+    if ((result->local_error = account_error(&job->addr, job->profile_id)) != NULL) {
+        result->other_account = TRUE;
+        goto done;
+    }
+    path = ts_taildrop_file_path(job->name);
+    fd = open_temp(dir, &tmp);
+    if (fd < 0 || path == NULL) {
+        result->local_error =
+            g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
+        if (fd >= 0) {
+            close(fd);
+            if (tmp != NULL)
+                g_unlink(tmp);
+        }
+        goto done;
+    }
+    s.response_fd = fd;
+    ts_localapi_request_stream(&job->addr, "GET", path, &s, TS_LOCALAPI_MAX_RESPONSE,
+                               &result->response);
+    /* The file, then its name, on the disk before tailscaled deletes its copy,
+     * so that a crash meanwhile loses neither. A cancel stops it till the file
+     * is placed, after which it's saved. */
+    if (ts_localapi_succeeded(&result->response) && !g_cancellable_is_cancelled(cancellable) &&
+        fsync(fd) != 0)
+        result->local_error =
+            g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
+    if (result->local_error == NULL && ts_localapi_succeeded(&result->response) &&
+        !g_cancellable_is_cancelled(cancellable)) {
+        result->path = place(fd, tmp, dir, job->name, cancellable);
+        if (result->path == NULL)
+            result->local_error =
+                g_strdup_printf("The file couldn't be saved in %s: %s.", shown, g_strerror(errno));
+    }
+    close(fd); /* what it wrote is synced, or not wanted */
+    if (tmp != NULL)
+        g_unlink(tmp);
+    if (result->path != NULL && !sync_folder(dir))
+        result->local_error =
+            g_strdup_printf("The folder %s couldn't be written: %s.", shown, g_strerror(errno));
+    if (result->path != NULL && result->local_error == NULL)
+        result->local_error = account_error(&job->addr, job->profile_id); /* its copy is kept */
+    if (result->path != NULL && result->local_error == NULL) {
+        /* Saved: tailscaled keeps its copy till it's deleted. */
+        ts_localapi_response_free(&result->response);
+        ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
+                            TS_LOCALAPI_MAX_RESPONSE, &result->response);
+    }
+
+done:
+    free(path);
+    g_free(tmp);
+    g_free(shown);
+    g_free(dir);
+    if (cancel_fd >= 0)
+        g_cancellable_release_fd(cancellable);
+    progress_finish(job->progress);
+    return_transfer(task, result, result->path == NULL && g_cancellable_is_cancelled(cancellable));
+}
+
+void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name,
+                               const char *profile_id, GFile *dir, gpointer source,
+                               GCancellable *cancellable, TsClientProgress progress,
+                               gpointer progress_data, GAsyncReadyCallback callback,
+                               gpointer user_data)
+{
+    Job *job = g_new0(Job, 1);
+
+    job->name = g_strdup(name);
+    job->profile_id = g_strdup(profile_id);
+    start_job(job, addr, dir, source, cancellable, progress, progress_data, callback, user_data,
+              save_thread);
+}
+
+static void delete_thread(GTask *task, gpointer source, gpointer task_data,
+                          GCancellable *cancellable)
+{
+    Job *job = task_data;
+    TsTransfer *result = g_new0(TsTransfer, 1);
+    char *path = ts_taildrop_file_path(job->name);
+
+    (void)source;
+    (void)cancellable;
+    if (path == NULL)
+        result->response.error = TS_LOCALAPI_ERR_NOMEM;
+    else if ((result->local_error = account_error(&job->addr, job->profile_id)) == NULL)
+        ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
+                            TS_LOCALAPI_MAX_RESPONSE, &result->response);
+    free(path);
+    g_task_return_pointer(task, result, transfer_free);
+}
+
+void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
+                                 const char *profile_id, gpointer source,
+                                 GCancellable *cancellable, GAsyncReadyCallback callback,
+                                 gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    Job *job = g_new0(Job, 1);
+
+    job->addr = *addr;
+    job->name = g_strdup(name);
+    job->profile_id = g_strdup(profile_id);
+    g_task_set_task_data(task, job, job_free);
+    g_task_run_in_thread(task, delete_thread);
+    g_object_unref(task);
+}
+
+TsTransfer *ts_client_transfer_finish(GAsyncResult *result)
 {
     return g_task_propagate_pointer(G_TASK(result), NULL);
 }

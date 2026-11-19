@@ -11,7 +11,34 @@
 #define TS_TYPE_WINDOW (ts_window_get_type())
 G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
 
-TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr);
+typedef struct _TsFiles TsFiles;       /* ui/files.h */
+typedef struct _TsSettings TsSettings; /* ui/settings.h */
+
+/* A window talking to tailscaled at addr; settings outlive it. */
+TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings);
+
+/* Reads tailscaled's state again after a change Taildrop made, such as a file
+ * saved and deleted: a read begun before it, which may predate it, is dropped. */
+void ts_window_changed(TsWindow *self);
+
+/*
+ * Tells the user why a Taildrop request, what, didn't happen: on tailscaled's
+ * own 403, how to become the operator; another device's 403, relayed, as it is.
+ */
+void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what);
+
+/* Tells the user that only root and the operator can send and receive files,
+ * with the command that makes them the operator. */
+void ts_window_report_files_refused(TsWindow *self);
+
+/* The window's Taildrop, NULL once it has left the application. */
+TsFiles *ts_window_get_files(TsWindow *self);
+
+/* Shows what Taildrop's transfers or settings changed to. */
+void ts_window_files_changed(TsWindow *self);
+
+/* Files named on the command line, to send: asks which device to. */
+void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n);
 
 /*
  * Puts Tailspin's icon in the desktop's tray, on connection, the session bus,

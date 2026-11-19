@@ -30,8 +30,15 @@ LOGGED_OUT = [
 ]
 
 # Connected, with a second account saved, whose settings don't name the client
-# its operator.
-CONNECTED = [("POST", "/fake/scenario", '{"work_operator": false}')]
+# its operator, and two files received for this device.
+CONNECTED = [
+    (
+        "POST",
+        "/fake/scenario",
+        '{"work_operator": false, "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
+        ' {"name": "notes.txt", "data": "Bring the charger."}]}',
+    )
+]
 
 # The requests that put the fake in a state, Tailspin's arguments besides
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
@@ -41,7 +48,17 @@ STATES = [
     (
         CONNECTED,
         [],
-        ["tray-icons", "connected", "exit-nodes", "peer", "search", "menu", "add-account", "tray-menu"],
+        [
+            "tray-icons",
+            "connected",
+            "exit-nodes",
+            "peer",
+            "search",
+            "menu",
+            "add-account",
+            "send-to",
+            "tray-menu",
+        ],
         set(),
     ),
     # It saves those pages again, then switches to the other account, whose

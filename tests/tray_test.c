@@ -430,6 +430,78 @@ static gboolean near(guint8 value, int want)
     return abs((int)value - want) <= 2;
 }
 
+/*
+ * However long a menu lives, each item's ID stays its own, positive, and the
+ * same while it's in the menu: past TS_DBUS_MENU_MAX_ID, new IDs start again
+ * from 1, past those items have. An item whose target changes each time is a
+ * new item each time, while three others stay.
+ */
+static void test_ids_wrap(void)
+{
+    Actions a;
+    GMenu *menu = g_menu_new();
+    TsDbusMenu *m;
+    GVariant *layout;
+    gint32 kept[3] = {-1, -1, -1}, last = 0;
+    gboolean wrapped = FALSE, distinct = TRUE, stable = TRUE, positive = TRUE;
+
+    actions_init(&a);
+    g_menu_append(menu, "_Open Tailspin", "win.present");
+    g_menu_append(menu, "_Connected", "win.connected");
+    add_account(menu, "account", g_variant_new_string("n0"));
+    g_menu_append(menu, "_Quit", "app.quit");
+    m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app), G_ACTION_GROUP(a.win));
+    for (int i = 0; i <= TS_DBUS_MENU_MAX_ID + 20; i++) {
+        gint32 ids[4];
+        char target[16];
+
+        if (i > 0) {
+            GMenuItem *item = g_menu_item_new("account", NULL);
+            snprintf(target, sizeof target, "n%d", i);
+            g_menu_item_set_action_and_target_value(item, "win.account",
+                                                    g_variant_new_string(target));
+            g_menu_remove(menu, 2);
+            g_menu_insert_item(menu, 2, item);
+            g_object_unref(item);
+            flush();
+        }
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        CHECK(n_children(layout) == 4);
+        for (gsize k = 0; k < 4; k++) {
+            GVariant *it = child(layout, k);
+            ids[k] = it != NULL ? item_id(it) : -1;
+            if (it != NULL)
+                g_variant_unref(it);
+        }
+        g_variant_unref(layout);
+        for (gsize k = 0; k < 4; k++) {
+            positive = positive && ids[k] > 0 && ids[k] <= TS_DBUS_MENU_MAX_ID;
+            for (gsize j = k + 1; j < 4; j++)
+                distinct = distinct && ids[k] != ids[j];
+        }
+        if (i == 0) {
+            kept[0] = ids[0];
+            kept[1] = ids[1];
+            kept[2] = ids[3];
+        }
+        stable = stable && ids[0] == kept[0] && ids[1] == kept[1] && ids[3] == kept[2];
+        wrapped = wrapped || ids[2] < last;
+        last = ids[2];
+        /* A click on the changing item picks what it shows now. */
+        if (i == TS_DBUS_MENU_MAX_ID + 20) {
+            CHECK(ts_dbus_menu_click(m, ids[2]));
+            CHECK_STR(a.account, target);
+        }
+    }
+    CHECK(wrapped);
+    CHECK(distinct);
+    CHECK(positive);
+    CHECK(stable);
+    ts_dbus_menu_free(m);
+    g_object_unref(menu);
+    actions_clear(&a);
+}
+
 static void test_icons(void)
 {
     static const int sizes[] = {16, 22, 24, 32, 44, 48, 64};
@@ -1702,6 +1774,39 @@ out:
     g_free(address);
 }
 
+static void on_group_gone(gpointer data, GObject *gone)
+{
+    (void)gone;
+    g_menu_append(G_MENU(data), "Late", "app.late");
+}
+
+/*
+ * Freeing the menu stops following everything before it lets go of anything:
+ * an action group whose end changes the menu, as the last reference to it
+ * goes, doesn't reach the menu, which would rebuild itself once freed.
+ */
+static void test_free_order(void)
+{
+    GMenu *menu = g_menu_new();
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    TsDbusMenu *m;
+
+    g_menu_append(menu, "Item", "app.item");
+    m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+    g_object_weak_ref(G_OBJECT(group), on_group_gone, menu);
+    g_object_unref(group); /* the menu holds the last reference */
+    ts_dbus_menu_free(m);
+    /* Whatever the menu set to run on itself runs now, which AddressSanitizer
+     * catches if it was freed. */
+    for (int i = 0; i < 10; i++) {
+        while (g_main_context_iteration(NULL, FALSE))
+            ;
+        g_usleep(1000);
+    }
+    CHECK(g_menu_model_get_n_items(G_MENU_MODEL(menu)) == 2); /* the group went, changing the menu */
+    g_object_unref(menu);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -1712,6 +1817,8 @@ int main(int argc, char **argv)
     /* A GLib warning or critical ends the test, as it fails CI's window run. */
     g_log_set_always_fatal(G_LOG_FATAL_MASK | G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL);
     test_layout();
+    test_ids_wrap();
+    test_free_order();
     test_icons();
     test_status();
     test_bus(argv[1]);

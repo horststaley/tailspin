@@ -22,4 +22,8 @@ GtkWidget *ts_peer_page_get_widget(TsPeerPage *page);
 void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs,
                          const ts_peer *peer, gboolean is_self, gint64 now);
 
+/* Shows Taildrop on the page: sending files to the peer shown, or this
+ * device's received files, and the transfers under way. */
+void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot);
+
 #endif

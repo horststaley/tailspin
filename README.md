@@ -31,13 +31,16 @@ Tailspin is not made by or affiliated with Tailscale.
   an exit node; its menu shows the window, connects or disconnects, turns the exit node on or
   off, shows this device and copies its address, switches accounts and quits. While a tray
   shows the icon, closing the window leaves Tailspin running there.
+- Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
+  naming them on Tailspin's command line. Files sent to this device wait on its page to be
+  saved or deleted, or are saved as they come into a folder you choose.
 
 ## Requirements
 
 - A C compiler, `make` and `pkg-config`.
 - GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
-- Python 3 and `dbus-daemon`, for the tests only.
+- Python 3, `dbus-daemon` and `tar`, for the tests only.
 
 ## Build
 
@@ -54,11 +57,15 @@ make check
 ```
 
 This builds everything, then runs unit tests of the core, of the device search, and of the
-accounts' menu labels and the commands the dialogs give, and tests that drive the core and its GLib client against
-`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real `tailscaled`. They are built with
-AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon of
-its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
-skips that part if `dbus-daemon` isn't installed.
+accounts' menu labels and the commands the dialogs give, and tests that drive the core, its
+GLib client (built three times: the second time saving files as on a file system without
+`O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
+either) and the window's Taildrop, with a stand-in for the window, against
+`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real
+`tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer. The tray
+icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and stands
+in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
+core's test makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -74,16 +81,16 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: the tray icon, connected, exit nodes, a peer, a search, the main menu, the Add
-an Account dialog, the tray icon's menu as GTK draws it, the switch to another account, logged
-out and needs login. It also checks the tray's menu, as it goes to the tray, in each state. It
-needs an X display, but no tray. It
-runs `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
-show in `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs
-`--socket`, so that it never saves your own tailnet's pages by mistake. Connected, the tests
-run it again with `--screenshot-switch`, which also switches `tailscaled` to another saved
-account, as the main menu does, saves that page, and leaves `tailscaled` on that account:
-don't use it on your own.
+`tailscaled`: the tray icon, connected, with two files received, exit nodes, a peer, a search,
+the main menu, the Add an Account dialog, the question of which device to send a file named on
+the command line to, the tray icon's menu as GTK draws it, the switch to another account,
+logged out and needs login. It also checks the tray's menu, as it goes to the tray, in each
+state. It needs an X display, but no tray. It runs
+`./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
+`FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs `--socket`, so
+that it never saves your own tailnet's pages by mistake. Connected, the tests run it again with
+`--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
+menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
 GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
@@ -97,10 +104,11 @@ the core, and the results.
 ./tailspin
 ```
 
-Any user can see the status. Connecting, disconnecting, logging in and out, switching
-accounts and changing settings need root or Tailscale's operator, and only they see the
-accounts. To make your user the operator, run this once, and again after logging out, since
-`tailscaled` then resets its settings, the operator among them:
+Any user can see the status. Connecting, disconnecting, logging in and out, switching accounts,
+changing settings, and sending and receiving files need root or Tailscale's operator, and only
+they see the accounts and the files received. To make your user the operator, run this once,
+and again after logging out, since `tailscaled` then resets its settings, the operator among
+them:
 
 ```sh
 sudo tailscale set --operator=$USER
@@ -130,6 +138,36 @@ Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on thi
 while connected, and copies this device's address once the window has the focus, as a Wayland
 desktop lets only the window with the focus set the clipboard; if it doesn't get the focus
 within a few seconds, the page's copy buttons are there instead.
+
+Taildrop sends files to your own devices, and to others' when your tailnet's access controls
+let you; a device's page says when it can't take files, and why. Each device gets one file at a
+time, and Tailspin waits for its answer as long as it takes, as it may take minutes to compare
+a large file with one it has; a send's cancel button stops it, or, once all of it has gone,
+stops the wait, though the device may still keep the file. A file goes under a name the device
+takes: characters Taildrop refuses, such as `:` and `*`, become `_`, a long name is cut short,
+and for a Windows device, `?` becomes `_` too, and a name Windows keeps for its devices, such
+as `con` or `aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a
+character Unicode hasn't assigned is still refused. Only files and folders go, not named pipes,
+sockets or devices. A folder goes as one archive, `FOLDER.tar`, of its files, folders and
+links, with their permissions, but not their owners, nor setuid, setgid or sticky bits; one
+holding something Tailspin can't read isn't sent, and the message names it.
+`./tailspin FILE...` asks which device to send the files to, waiting while Tailscale starts up
+and connects, and so does a Tailspin started again with files. Files sent to this device wait
+on its page till you save or delete them; saving never replaces a file, as one with the same
+name gets a number, nor saves one twice, as one the same to the byte is taken for it, and
+`tailscaled` deletes its copy once the file is on the disk. `tailscaled` keeps each account's
+files apart, under the same names, so a file is saved, and deleted, only while Tailscale is on
+the account it came to: if Tailscale switches meanwhile, a save keeps `tailscaled`'s copy, and
+a delete isn't made. A save cut short leaves nothing in the folder where its file system can
+hold a file without a name till it's whole, as ext4, XFS, Btrfs and tmpfs can. Save Them as
+They Come saves them into a folder you choose as they arrive, but for those whose names start
+with a dot, hidden as a home folder's settings files are, which Save… saves; Tailspin keeps
+that folder in `~/.config/tailspin/settings.ini`, as a `file:` URI if its name isn't UTF-8, and
+leaves a file there it can't read as it is. A file it couldn't save that way isn't saved that
+way again while it waits on the page, which says why, till you choose the folder again; nor is
+one whose save you cancelled, which Tailspin forgets when it starts again or switches accounts,
+nor one it saved but whose copy `tailscaled` kept; turning it off drops the saves that haven't
+started.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

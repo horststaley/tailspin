@@ -20,7 +20,8 @@ SCREENSHOTS ?= $(BUILD)/screenshots
 
 WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes
 CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
-COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -Isrc -MMD -MP
+# _FILE_OFFSET_BITS: files of 2 GiB and more, on 32-bit systems too.
+COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc -MMD -MP
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 TEST_CFLAGS := -O1 -g $(SANITIZE)
 
@@ -70,8 +71,21 @@ $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The tray test waits out an activation token's time: half a second there, not 5.
-$(BUILD)/test/ui/tray.o $(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
+# The window's Taildrop is tested with a stand-in for its window: it builds with GTK's headers
+# and links GTK, but the test never starts GTK.
+$(BUILD)/test/ui/files.o: src/ui/files.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/tests/files_test.o: tests/files_test.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+# The tray test waits out an activation token's time: half a second there, not 5; and its
+# menus' item IDs start again from 1 after 200, not after 2^31 - 1.
+$(BUILD)/test/ui/tray.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
+$(BUILD)/test/ui/dbusmenu.o: TEST_DEFINES := -DTS_DBUS_MENU_MAX_ID=200
+$(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500 -DTS_DBUS_MENU_MAX_ID=200
 
 $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
@@ -84,8 +98,31 @@ $(BUILD)/test/integration: $(BUILD)/test/tests/integration.o $(BUILD)/test/tests
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^
 
 $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+# The client again, saving as on a file system without O_TMPFILE or hard links, and as on one
+# that can't refuse a rename's replacing a file either, so that the saves' other paths run too.
+$(BUILD)/test/ui-fallback/client.o: src/ui/client.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) -DTS_SAVE_FALLBACK=1 $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/ui-rename/client.o: src/ui/client.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) -DTS_SAVE_FALLBACK=2 $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/client-fallback: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui-fallback/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+$(BUILD)/test/client-rename: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui-rename/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+$(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui/files.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o \
+		$(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS)
 
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
@@ -103,10 +140,14 @@ $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
+		$(BUILD)/test/client-fallback $(BUILD)/test/client-rename $(BUILD)/test/files \
 		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
+	$(BUILD)/test/client-fallback $(PYTHON) $(FAKE)
+	$(BUILD)/test/client-rename $(PYTHON) $(FAKE)
+	$(BUILD)/test/files $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf
@@ -121,4 +162,5 @@ clean:
 	rm -rf $(BUILD) tailspin
 
 -include $(APP_OBJ:.o=.d) $(TEST_CORE_OBJ:.o=.d) $(wildcard $(BUILD)/test/tests/*.d) \
-	$(wildcard $(BUILD)/test/ui/*.d)
+	$(wildcard $(BUILD)/test/ui/*.d) $(wildcard $(BUILD)/test/ui-fallback/*.d) \
+	$(wildcard $(BUILD)/test/ui-rename/*.d)

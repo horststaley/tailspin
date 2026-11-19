@@ -5,8 +5,10 @@
 
 #include "core/sidebar.h"
 #include "core/status.h"
+#include "core/taildrop.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
+#include "ui/files.h"
 #include "ui/peer-page.h"
 #include "ui/search.h"
 #include "ui/tray-status.h"
@@ -64,6 +66,7 @@ struct _TsWindow {
     GMenu *tray_accounts; /* its section with the accounts as a submenu, while the main menu has them */
     char *device_label;   /* the This Device item's label */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without a session bus */
+    TsFiles *files;       /* Taildrop: NULL once the window left the application */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
     gboolean close_on_logout; /* closed while a logout waits, and not into the tray */
     guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
@@ -204,21 +207,54 @@ static void show_permission_dialog(TsWindow *self)
                          "operator of the account in use, run this command in a terminal:");
 }
 
-/* Tells the user why a change didn't happen. */
-static void report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+/* Tells the user why something, what, didn't happen, as tailscaled says. */
+static void tell_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
 {
     char reason[512];
     char *text;
 
-    if (resp->error == TS_LOCALAPI_OK && resp->status == 403) {
-        show_permission_dialog(self);
-        return;
-    }
     reveal(self);
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
     text = g_strdup_printf("%s: %s", what, reason);
     ts_window_toast(self, text);
     g_free(text);
+}
+
+/* Tells the user why a change didn't happen. */
+static void report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+{
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
+        show_permission_dialog(self);
+    else
+        tell_failure(self, resp, what);
+}
+
+void ts_window_report_files_refused(TsWindow *self)
+{
+    show_operator_dialog(self, "Permission Needed",
+                         "Only root and Tailscale's operator can send and receive files, and each "
+                         "account on this device names its own operator. To make your user the "
+                         "operator of the account in use, run this command in a terminal:");
+}
+
+void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
+{
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403 &&
+        ts_taildrop_access_denied(resp->status, resp->body, resp->body_len))
+        ts_window_report_files_refused(self);
+    else /* any other 403, as the receiving device's, relayed through file-put, too */
+        tell_failure(self, resp, what);
+}
+
+TsFiles *ts_window_get_files(TsWindow *self)
+{
+    return self->files;
+}
+
+void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n)
+{
+    if (self->files != NULL)
+        ts_files_send_opened(self->files, files, n);
 }
 
 /*
@@ -711,6 +747,17 @@ static void update_content(TsWindow *self)
     self->updating = TRUE;
     ts_peer_page_update(self->page, status, &self->snapshot->prefs, peer, is_self,
                         g_get_real_time() / G_USEC_PER_SEC);
+    if (self->files != NULL)
+        ts_peer_page_update_files(self->page, self->files, self->snapshot);
+    self->updating = FALSE;
+}
+
+void ts_window_files_changed(TsWindow *self)
+{
+    if (self->snapshot == NULL || self->files == NULL)
+        return;
+    self->updating = TRUE;
+    ts_peer_page_update_files(self->page, self->files, self->snapshot);
     self->updating = FALSE;
 }
 
@@ -950,6 +997,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
         update_actions(self);
         update_accounts(self);
         update_tray(self, snapshot);
+        if (self->files != NULL)
+            ts_files_update(self->files, snapshot);
         ts_snapshot_free(snapshot);
         return;
     }
@@ -997,6 +1046,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
                      "Waiting for tailscaled to start.", TRUE, FALSE);
         break;
     }
+    if (self->files != NULL)
+        ts_files_update(self->files, snapshot);
     /* A switch loads the other account's settings, its operator among them. If
      * they don't name the user, tailscaled now hides the accounts, and the
      * menu with them, so say why, and how to switch from Tailspin again. */
@@ -1040,6 +1091,12 @@ static void ts_window_refresh(TsWindow *self)
     self->fetching = TRUE;
     ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
                           GUINT_TO_POINTER(self->edit_changes));
+}
+
+void ts_window_changed(TsWindow *self)
+{
+    self->edit_changes++;
+    ts_window_refresh(self);
 }
 
 static gboolean on_poll(gpointer data)
@@ -1470,6 +1527,7 @@ static gboolean on_start_timeout(gpointer data)
  * its icon. */
 static void stop_work(TsWindow *self)
 {
+    g_clear_pointer(&self->files, ts_files_free);
     g_cancellable_cancel(self->cancellable);
     g_clear_handle_id(&self->poll_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
@@ -1856,11 +1914,12 @@ static void ts_window_init(TsWindow *self)
     update_tray(self, NULL);
 }
 
-TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr)
+TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings)
 {
     TsWindow *self = g_object_new(TS_TYPE_WINDOW, "application", app, NULL);
 
     self->addr = *addr;
+    self->files = ts_files_new(self, addr, settings);
     g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
     schedule_poll(self, POLL_SECONDS);

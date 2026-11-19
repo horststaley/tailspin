@@ -12,7 +12,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 8
+#define MAX_PAGES 10
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -31,6 +31,7 @@ typedef struct {
     char *switch_to;  /* the account to switch to first, through the window's action, or NULL */
     const char *dialog_action;  /* a window action that presents a dialog first, or NULL */
     const char *dialog_heading; /* that dialog's heading */
+    gboolean send_opened;       /* shows the device chooser for report.pdf, named on the command line */
 } Page;
 
 typedef struct {
@@ -610,7 +611,7 @@ static void show_next(Screenshots *s)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
-    if (page->switch_to != NULL || page->dialog_action != NULL) {
+    if (page->switch_to != NULL || page->dialog_action != NULL || page->send_opened) {
         /* The dialog the page before opened goes, as the user would close it. */
         AdwDialog *open =
             adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
@@ -631,6 +632,17 @@ static void show_next(Screenshots *s)
         g_action_group_activate_action(G_ACTION_GROUP(s->window), page->dialog_action, NULL);
         if (!dialog_shown(s->window, page->dialog_heading)) {
             fail(s, "the window didn't show the dialog its action presents");
+            return;
+        }
+    }
+    if (page->send_opened) {
+        /* Nothing is read or sent unless Send is pressed, which it isn't. */
+        GFile *file = g_file_new_for_path("report.pdf");
+
+        ts_window_send_opened(s->window, &file, 1);
+        g_object_unref(file);
+        if (!dialog_shown(s->window, "Send “report.pdf”")) {
+            fail(s, "the window didn't ask which device to send a file to");
             return;
         }
     }
@@ -699,6 +711,12 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "add-account",
                            .dialog_action = "add-account",
                            .dialog_heading = TS_ADD_ACCOUNT_HEADING});
+    for (size_t i = 0; i < status->n_peers; i++) {
+        if (ts_taildrop_can_send(status->peers[i].taildrop_target)) {
+            add_page(s, (Page){.name = "send-to", .send_opened = TRUE});
+            break;
+        }
+    }
     /* Late, as its window takes the focus for a while. */
     add_page(s, (Page){.name = "tray-menu", .saved = SAVE_TRAY_MENU});
     for (size_t i = 0; s->switch_account && snapshot->have_profiles && i < snapshot->n_profiles;

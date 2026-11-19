@@ -8,6 +8,7 @@
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/status.h"
+#include "core/taildrop.h"
 
 /* tailscaled's status and prefs, or why they couldn't be read, and its accounts. */
 typedef struct {
@@ -22,6 +23,12 @@ typedef struct {
     ts_profile profile;
     ts_profile *profiles;
     size_t n_profiles;
+    /* The files tailscaled received for this device's user and keeps till
+     * they're saved or deleted, which it shows only to root and its operator. */
+    gboolean have_files;
+    gboolean files_refused; /* it answered 403 */
+    ts_waiting_file *files;
+    size_t n_files;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
@@ -55,6 +62,69 @@ void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
 
 void ts_client_response_free(ts_localapi_response *resp);
+
+/* How far a transfer is: done of total bytes, total 0 when unknown. Called on
+ * the main loop, a few times a second at most, and never after the transfer's
+ * own callback. */
+typedef void (*TsClientProgress)(guint64 done, guint64 total, gpointer data);
+
+/* What a send or a save came to. */
+typedef struct {
+    ts_localapi_response response; /* tailscaled's last answer, or why it couldn't be asked */
+    char *local_error; /* why the file couldn't be read, or written, here, for people; else NULL */
+    char *name;        /* a send's: the name it went as */
+    char *path;        /* a save's: where the file is, once written */
+    gboolean unanswered; /* a send's: cancelled once all of it went, so the device may keep it */
+    gboolean other_account; /* a save's: not fetched, as tailscaled was on another account than
+                             * the file's, or its account couldn't be read */
+} TsTransfer;
+
+void ts_transfer_free(TsTransfer *transfer);
+
+/*
+ * Sends the file to the peer stable_id through Taildrop, from this device,
+ * whose stable ID is self_id, under a name the peer takes
+ * (ts_taildrop_send_name; to_windows when it runs Windows); a folder goes as
+ * NAME.tar, an archive of its files, folders and links. Finish with
+ * ts_client_transfer_finish.
+ */
+void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
+                               const char *self_id, gboolean to_windows, GFile *file,
+                               gpointer source, GCancellable *cancellable,
+                               TsClientProgress progress, gpointer progress_data,
+                               GAsyncReadyCallback callback, gpointer user_data);
+
+/*
+ * Saves the file tailscaled received as name into the folder dir: as name,
+ * or "STEM (2).EXT" and on when that's taken, never over another file; one
+ * there that holds just the same is taken as this one, path then naming it.
+ * With profile_id, the account it was listed on, it's fetched only from, and
+ * deleted only on, that account, as tailscaled keeps each account's files
+ * apart, under the same names: local_error says so if tailscaled switched. Once
+ * the file and its name are on the disk, tailscaled deletes its copy. With
+ * path set, tailscaled keeps its copy if the folder couldn't be written to the
+ * disk (local_error says why) or it couldn't delete it (response says why).
+ * Finish with ts_client_transfer_finish.
+ */
+void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name,
+                               const char *profile_id, GFile *dir, gpointer source,
+                               GCancellable *cancellable, TsClientProgress progress,
+                               gpointer progress_data, GAsyncReadyCallback callback,
+                               gpointer user_data);
+
+/* Deletes the file tailscaled received as name, unasked to save it; with
+ * profile_id, only on that account, as a save deletes. Finish with
+ * ts_client_transfer_finish, NULL if it was cancelled. */
+void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
+                                 const char *profile_id, gpointer source,
+                                 GCancellable *cancellable, GAsyncReadyCallback callback,
+                                 gpointer user_data);
+
+/* NULL if the transfer was cancelled before it went: a send the device took,
+ * or a save placed in its folder, is told as it went, though a cancel came
+ * after, and a send cancelled once all of it went, while the device's answer
+ * was awaited, as `unanswered`. Free with ts_transfer_free. */
+TsTransfer *ts_client_transfer_finish(GAsyncResult *result);
 
 /*
  * The application ID of a Tailspin that talks to tailscaled at addr: base_id
