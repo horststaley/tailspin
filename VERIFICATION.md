@@ -22,10 +22,11 @@ literals in `http.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
 project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile. They stayed so on `main` until [#7](https://github.com/horststaley/tailspin/pull/7),
-merged as 95af029, rewrote the parser in `http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64`
-to the flags that build the core, so this proof covers the parser as it was before, not `main`'s.
-CDT-40 has asked Aristotle to check the new parser; its results will be on that pull request.
+and the Makefile. The four source files, and the Makefile's rules that build the core, stayed as
+they were on `main` until [#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029,
+rewrote the parser in `http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64` to the flags every
+compile rule uses, so this proof covers the parser as it was before, not `main`'s. CDT-40 has
+asked Aristotle to check the new parser; its results will be on that pull request.
 
 ## JSON
 
@@ -41,7 +42,8 @@ the three and doesn't say what the 15 cover; it links to the run's project on Ar
 It lists the run's files as `json.c`, with `json.h` and the Makefile as context. `json.c` and
 `json.h` haven't changed on `main` since 35cea96 added them. The Makefile's rules that build the
 core hadn't either until [#7](https://github.com/horststaley/tailspin/pull/7) added
-`-D_FILE_OFFSET_BITS=64` to their flags, as 95af029; `json.c` uses nothing that flag affects.
+`-D_FILE_OFFSET_BITS=64` to the flags every compile rule uses, as 95af029; `json.c` uses nothing
+that flag affects.
 
 The three properties cover every input length, including 0, and every content of the input,
 including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised bytes,
@@ -67,15 +69,17 @@ them. It wasn't part of the run itself.
 
 All of `src/ui/dbusmenu.c` at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8),
 where `dbusmenu.c`, `dbusmenu.h` and the Makefile are the same as on `main` at 256a690, before
-[#7](https://github.com/horststaley/tailspin/pull/7) changed `dbusmenu.c`: 40 of 40 properties
-proved. The
+[#7](https://github.com/horststaley/tailspin/pull/7) changed `dbusmenu.c` and the Makefile: 40 of
+40 properties proved. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
 says the three properties asked for, below, are proved for the code as submitted, and that they
 cover calls that return: termination isn't claimed. Its text stops partway through the first of
 the three and doesn't say what the 40 cover; it links to the run's project on Aristotle's site.
 It lists the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context. During
-the run, Aristotle said it had only GLib 2.84.4's headers and compiled the file against them;
-what the run assumes of GLib's behaviour, below, is about GLib 2.80.
+the run, in a question the comment doesn't record, Aristotle said it had only GLib 2.84.4's
+headers and compiled the file against them; what the run assumes of GLib's behaviour, below, is
+about GLib 2.80. Since #7, the flags every compile rule uses, `dbusmenu.c`'s among them, include
+`-D_FILE_OFFSET_BITS=64`; `dbusmenu.c` uses nothing that flag affects.
 
 `dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
 `com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
