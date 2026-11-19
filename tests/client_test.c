@@ -1221,10 +1221,12 @@ static void test_netcheck_cancel(const fake_daemon *fake)
 static void test_netcheck_failure(const fake_daemon *fake)
 {
     CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    ts_netcheck_options o;
     guint timeout;
 
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"netcheck\":{\"derp_map_status\":500}}") == 200);
-    ts_client_netcheck_async(&fake->addr, NULL, NULL, NULL, on_network_checked, &w);
+    fake_netcheck_options(fake, &o); /* were the map read, still nothing goes to this machine's router */
+    ts_client_netcheck_async(&fake->addr, &o, NULL, NULL, on_network_checked, &w);
     timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
     g_main_loop_run(w.loop);
     CHECK(w.done);

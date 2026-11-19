@@ -1065,8 +1065,9 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     self->snapshot = snapshot;
     status = &snapshot->status;
     /* Another account, however it came: the last network check measured its tailnet's DERP servers,
-     * which this one's may not be. */
-    if (status->have_self && g_strcmp0(self->self_node, status->self.id) != 0) {
+     * which this one's may not be. Not a node without an ID, as before a netmap. */
+    if (status->have_self && status->self.id[0] != '\0' &&
+        g_strcmp0(self->self_node, status->self.id) != 0) {
         g_free(self->self_node);
         self->self_node = g_strdup(status->self.id);
         self->node_changes++;

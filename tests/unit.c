@@ -2274,6 +2274,62 @@ static void test_netcheck_helpers(void)
     CHECK_STR(route_gateway("eth0\t00000000\tZZZZZZZZ\t0003\t0\t0\t1\t00000000\n", got, sizeof got), "");
 }
 
+/*
+ * The default route from route table files read whole, however long: IPv6's
+ * lists each table's ::/0 after the table's other routes, which a system with
+ * many addresses has more than 16 kB of.
+ */
+static void test_route_files(void)
+{
+    static const char zero[] = "00000000000000000000000000000000";
+    static const char header[] =
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+    const char *tmp = getenv("TMPDIR");
+    char root[256], route[512], route6[512], missing[512], table[512], line[256];
+    char ifname[TS_NETCHECK_IFNAME] = "";
+    uint8_t gw[4] = {9, 9, 9, 9};
+    size_t len = 0, size = 600 * 160;
+    char *v6 = malloc(size);
+
+    CHECK(v6 != NULL);
+    if (v6 == NULL)
+        return;
+    snprintf(root, sizeof root, "%s/tailspin-routes-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    CHECK(mkdtemp(root) != NULL);
+    snprintf(route, sizeof route, "%s/route", root);
+    snprintf(route6, sizeof route6, "%s/ipv6_route", root);
+    snprintf(missing, sizeof missing, "%s/missing", root);
+    /* 500 routes to an address each, as the local table's, then the main table's ::/0 */
+    for (int i = 0; i < 500; i++)
+        len += (size_t)snprintf(v6 + len, size - len,
+                                "fd000000000000000000000000%06x 80 %s 00 %s 00000000 00000001 00000000 80200001"
+                                "       lo\n",
+                                i, zero, zero);
+    len += (size_t)snprintf(v6 + len, size - len,
+                            "%s 00 %s 00 fe800000000000000000000000000001 00000400 00000001 00000000 00450003"
+                            "     eth0\n",
+                            zero, zero);
+    CHECK(len > 4 * 16384);
+    write_file(route6, v6, len);
+    write_file(route, header, strlen(header)); /* IPv4 with no default route */
+    CHECK(ts_netcheck_default_route_files(route, route6, ifname, gw));
+    CHECK_STR(ifname, "eth0");
+    CHECK(gw[0] == 0 && gw[1] == 0 && gw[2] == 0 && gw[3] == 0);
+
+    /* IPv4's, where it has one */
+    route_line_on(line, sizeof line, "wlan0", "0.0.0.0", "192.168.1.1", 0x3, 600, "0.0.0.0");
+    snprintf(table, sizeof table, "%s%s", header, line);
+    write_file(route, table, strlen(table));
+    CHECK(ts_netcheck_default_route_files(route, route6, ifname, gw));
+    CHECK_STR(ifname, "wlan0");
+    CHECK(gw[0] == 192 && gw[1] == 168 && gw[2] == 1 && gw[3] == 1);
+
+    /* Neither file: none. */
+    CHECK(!ts_netcheck_default_route_files(missing, missing, ifname, gw));
+    CHECK(unlink(route) == 0 && unlink(route6) == 0 && rmdir(root) == 0);
+    free(v6);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -2316,5 +2372,6 @@ int main(int argc, char **argv)
     test_stun();
     test_derp_map();
     test_netcheck_helpers();
+    test_route_files();
     return check_report("unit");
 }

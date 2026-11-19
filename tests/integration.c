@@ -1744,31 +1744,16 @@ static void test_netcheck(const fake_daemon *fake)
         ts_netcheck_report_clear(&report);
     }
 
-    /* No router: none of the port mapping protocols found. */
-    scenario(fake, "{}");
-    {
-        ts_localapi_response r;
-        ts_derp_map map;
-        ts_netcheck_options o;
-
-        memset(&map, 0, sizeof map);
-        request(fake, "GET", TS_DERP_MAP_PATH, NULL, &r);
-        CHECK(ts_localapi_succeeded(&r) && ts_derp_map_parse(r.body, r.body_len, &map));
-        ts_localapi_response_free(&r);
-        CHECK(fake_netcheck(fake, &where));
-        memset(&o, 0, sizeof o);
-        o.gateway = "not an address";
-        o.upnp_group = "127.0.0.1";
-        o.pxp_port = where.pxp_port;
-        o.upnp_port = where.upnp_port;
-        o.http_port = where.http_port;
-        netcheck_fake_clear(&where);
-        CHECK(ts_netcheck_run(&map, &o, -1, &report) == TS_NETCHECK_OK);
-        CHECK(report.upnp == TS_FOUND_NO && report.nat_pmp == TS_FOUND_NO && report.pcp == TS_FOUND_NO);
-        CHECK(report.udp);
-        ts_netcheck_report_clear(&report);
-        ts_derp_map_clear(&map);
-    }
+    /* A router that answers none of them, the fake's: none of the port mapping protocols found,
+     * though it was asked. */
+    scenario(fake, "{\"netcheck\":{\"pmp\":false,\"pcp\":false,\"upnp\":false}}");
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(report.upnp == TS_FOUND_NO && report.nat_pmp == TS_FOUND_NO && report.pcp == TS_FOUND_NO);
+    CHECK(report.udp);
+    ts_netcheck_report_clear(&report);
+    CHECK(fake_netcheck(fake, &where));
+    CHECK(where.pcp_client != NULL && where.pcp_client[0] != '\0'); /* PCP's request came */
+    netcheck_fake_clear(&where);
 }
 
 int main(int argc, char **argv)

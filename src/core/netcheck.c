@@ -483,14 +483,28 @@ bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAM
     return found;
 }
 
-/* A file's text, cut to size, or "". */
-static void read_text(const char *path, char *text, size_t size)
+/* A file's whole text, however long, in memory the caller frees: "" if it can't be opened, NULL if
+ * memory runs out. */
+static char *read_text(const char *path)
 {
-    size_t len = 0;
+    size_t len = 0, size = 16384;
+    char *text = malloc(size);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
 
-    while (fd >= 0 && len < size - 1) {
-        ssize_t n = read(fd, text + len, size - 1 - len);
+    while (text != NULL && fd >= 0) {
+        ssize_t n;
+
+        if (len == size - 1) {
+            char *grown = size <= SIZE_MAX / 2 ? realloc(text, size * 2) : NULL;
+            if (grown == NULL) {
+                free(text);
+                text = NULL;
+                break;
+            }
+            text = grown;
+            size *= 2;
+        }
+        n = read(fd, text + len, size - 1 - len);
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
@@ -499,7 +513,25 @@ static void read_text(const char *path, char *text, size_t size)
     }
     if (fd >= 0)
         close(fd);
-    text[len] = '\0';
+    if (text != NULL)
+        text[len] = '\0';
+    return text;
+}
+
+bool ts_netcheck_default_route_files(const char *route, const char *route6, char ifname[TS_NETCHECK_IFNAME],
+                                     uint8_t gateway[4])
+{
+    char *table = read_text(route);
+    bool found = table != NULL && ts_netcheck_default_route(table, ifname, gateway);
+
+    free(table);
+    if (found)
+        return true;
+    memset(gateway, 0, 4);
+    table = read_text(route6);
+    found = table != NULL && ts_netcheck_default_route6(table, ifname);
+    free(table);
+    return found;
 }
 
 /*
@@ -510,16 +542,11 @@ static void read_text(const char *path, char *text, size_t size)
  */
 static void default_route(check *c)
 {
-    char table[16384];
-
-    read_text("/proc/net/route", table, sizeof table);
-    if (ts_netcheck_default_route(table, c->device, c->route_gateway))
-        return;
-    c->device[0] = '\0';
-    memset(c->route_gateway, 0, sizeof c->route_gateway);
-    read_text("/proc/net/ipv6_route", table, sizeof table);
-    if (!ts_netcheck_default_route6(table, c->device))
+    if (!ts_netcheck_default_route_files("/proc/net/route", "/proc/net/ipv6_route", c->device,
+                                         c->route_gateway)) {
         c->device[0] = '\0';
+        memset(c->route_gateway, 0, sizeof c->route_gateway);
+    }
 }
 
 static bool is_loopback(const struct sockaddr *sa)

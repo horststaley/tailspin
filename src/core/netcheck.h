@@ -108,6 +108,15 @@ bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME
  */
 bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAME]);
 
+/*
+ * The default route from route table files, as /proc/net/route and
+ * /proc/net/ipv6_route are, read whole however long, as IPv6's lists every
+ * table's ::/0 after the table's other routes: IPv4's interface and gateway,
+ * else IPv6's interface and 0.0.0.0. False if neither file has one.
+ */
+bool ts_netcheck_default_route_files(const char *route, const char *route6, char ifname[TS_NETCHECK_IFNAME],
+                                     uint8_t gateway[4]);
+
 /* Whether an IPv4 address is private, as a home router's is: 10/8, 172.16/12 or 192.168/16. */
 bool ts_netcheck_private_ipv4(const uint8_t addr[4]);
 
