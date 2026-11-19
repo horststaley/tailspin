@@ -69,6 +69,8 @@ struct _TsWindow {
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
     TsNetcheck *netcheck; /* the last network check's result, or NULL */
     gboolean netchecking; /* a network check is under way */
+    char *self_node;      /* this device's node ID, as the last fetch that had it said, or NULL */
+    guint node_changes;   /* bumped as it changes, as another account's node has another ID */
     ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go */
     gboolean netcheck_options_set;
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
@@ -763,12 +765,16 @@ static void on_network_checked(GObject *source, GAsyncResult *result, gpointer d
     TsWindow *self = TS_WINDOW(source);
     TsNetcheck *check = ts_client_netcheck_finish(result);
 
-    (void)data;
     if (check == NULL) /* cancelled: the window has gone */
         return;
     self->netchecking = FALSE;
-    ts_netcheck_free(self->netcheck);
-    self->netcheck = check;
+    /* Begun on another account, it measured that tailnet's DERP servers: not shown on this one's. */
+    if (GPOINTER_TO_UINT(data) != self->node_changes) {
+        ts_netcheck_free(check);
+    } else {
+        ts_netcheck_free(self->netcheck);
+        self->netcheck = check;
+    }
     if (self->page != NULL)
         ts_peer_page_update_network(self->page, self->netcheck, FALSE);
     g_signal_emit(self, network_checked_signal, 0);
@@ -781,7 +787,13 @@ void ts_window_check_network(TsWindow *self)
     self->netchecking = TRUE;
     ts_peer_page_update_network(self->page, self->netcheck, TRUE);
     ts_client_netcheck_async(&self->addr, self->netcheck_options_set ? &self->netcheck_options : NULL,
-                             self, self->cancellable, on_network_checked, NULL);
+                             self, self->cancellable, on_network_checked,
+                             GUINT_TO_POINTER(self->node_changes));
+}
+
+gboolean ts_window_has_network_check(TsWindow *self)
+{
+    return self->netcheck != NULL;
 }
 
 void ts_window_set_netcheck_options(TsWindow *self, const ts_netcheck_options *options)
@@ -1052,6 +1064,14 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     }
     self->snapshot = snapshot;
     status = &snapshot->status;
+    /* Another account, however it came: the last network check measured its tailnet's DERP servers,
+     * which this one's may not be. */
+    if (status->have_self && g_strcmp0(self->self_node, status->self.id) != 0) {
+        g_free(self->self_node);
+        self->self_node = g_strdup(status->self.id);
+        self->node_changes++;
+        g_clear_pointer(&self->netcheck, ts_netcheck_free);
+    }
     /* Whether this is the first fetch read since a switch; one that failed
      * left that to this one, for the dialog below. */
     switched = self->switched;
@@ -1883,6 +1903,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_object(&self->cancellable);
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
+    g_free(self->self_node);
     g_free((char *)self->netcheck_options.gateway);
     g_free((char *)self->netcheck_options.upnp_group);
     g_free(self->selected_id);

@@ -67,13 +67,13 @@ GLib client (built three times: the second time saving files as on a file system
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either) and the window's Taildrop, with a stand-in for the window, against
 `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The network check's tests run
-against the fake's STUN servers, router and HTTP server, on 127.0.0.1, and look names up with a
-resolver of their own: they never probe your network's router or Tailscale's servers, nor ask
-DNS. The tests never talk to a real `tailscaled`. They are built with AddressSanitizer and
-UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon of its own with
-`tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it skips that part
-if `dbus-daemon` isn't installed. The core's test makes a folder's archive, as Taildrop sends
-one, and unpacks it with `tar`.
+against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and
+::1), and look names up with a resolver of their own: they never probe your network's router or
+Tailscale's servers, nor ask DNS. The tests never talk to a real `tailscaled`. They are built
+with AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon
+of its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
+skips that part if `dbus-daemon` isn't installed. The core's test makes a folder's archive, as
+Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -192,13 +192,14 @@ as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers answ
 the page says nothing of captive portals. If no region answers over UDP, each region's latency
 is the round trip of such a request to one of its servers, counted only if the server's own
 answer comes back, where `tailscale netcheck` times an HTTPS request; else the time a TCP
-connection to its DERP server takes, which a box on the way may answer instead, so the page
-says it's the time to connect, and names no nearest region by it. All of it goes out by the
-default route's interface, IPv4's, else IPv6's, as `tailscale netcheck` does, so that with an
-exit node in use it measures this device's network, not the exit node's; that needs Linux 5.7
-or newer, and a default route in the main routing table, and otherwise the probes go where the
-routes take them. DERP servers the map names without an address are looked up first, all at
-once, for at most two seconds. Tailspin checks only when you ask.
+connection to its DERP server takes, over IPv4 or IPv6, which a box on the way may answer
+instead, so the page says it's the time to connect, and names no nearest region by it. All of it
+goes out by the default route's interface, IPv4's, else IPv6's, as `tailscale netcheck` does, so
+that with an exit node in use it measures this device's network, not the exit node's; that needs
+Linux 5.7 or newer, and a default route in the main routing table, and otherwise the probes go
+where the routes take them. DERP servers the map names without an address are looked up first,
+all at once, for at most two seconds. Tailspin checks only when you ask, and drops the result
+when you switch to another account, whose tailnet may have other DERP servers.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

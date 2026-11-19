@@ -53,6 +53,9 @@ void ts_window_set_netcheck_options(TsWindow *self, const ts_netcheck_options *o
 /* For --screenshot: scrolls this device's page to the network check's result, its latencies listed. */
 void ts_window_show_network(TsWindow *self);
 
+/* Whether the window has a network check's result to show, for --screenshot's checks. */
+gboolean ts_window_has_network_check(TsWindow *self);
+
 /*
  * Puts Tailspin's icon in the desktop's tray, on connection, the session bus,
  * with id as its ID. While a tray shows it, closing the window hides it, and

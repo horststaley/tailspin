@@ -606,6 +606,12 @@ static void on_switched(TsWindow *window, gpointer data)
         fail(s, "the window didn't show the switch to another account");
         return;
     }
+    /* The network check measured the account switched from, whose tailnet's DERP servers this one's
+     * may not be. */
+    if (ts_window_has_network_check(window)) {
+        fail(s, "the window kept the network check of the account it switched from");
+        return;
+    }
     draw_page(s);
 }
 

@@ -1672,6 +1672,19 @@ static void test_netcheck(const fake_daemon *fake)
     CHECK(where.http_requests == 0);
     netcheck_fake_clear(&where);
 
+    /* As on a network with IPv6 alone: a DERP server that takes TCP over IPv6 but not IPv4 is
+     * connected to over both at once, and the connection over IPv6 timed. */
+    CHECK(fake_netcheck(fake, &where));
+    if (where.ipv6) {
+        scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\","
+                       "\"answer\":\"none\",\"answer6\":\"none\",\"can_port80\":false,\"derp_ipv6_only\":true}]}}");
+        CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+        CHECK(report.over_tcp && report.n_latencies == 1 && report.latencies[0].latency_us >= 0 &&
+              report.latencies[0].by_connect);
+        ts_netcheck_report_clear(&report);
+    }
+    netcheck_fake_clear(&where);
+
     /* UDP blocked and the DERP servers refusing TCP: nothing measured, nothing preferred; a
      * captive portal check whose server never answers finds none, in its three seconds; and the
      * latency's request, never answered either, waits out the check's five. */

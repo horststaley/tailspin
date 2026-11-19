@@ -67,8 +67,14 @@ STATES = [
         set(),
     ),
     # It saves those pages again, then switches to the other account, whose
-    # picture shows the window saying the client isn't its operator.
-    (CONNECTED, ["--screenshot-switch"], ["switched"], {("POST", "/localapi/v0/profiles/c3d4")}),
+    # picture shows the window saying the client isn't its operator; Tailspin
+    # fails if the window still has the network check of the account it left.
+    (
+        CONNECTED,
+        [NETCHECK, "--screenshot-switch"],
+        ["network", "switched"],
+        {("POST", "/localapi/v0/profiles/c3d4")},
+    ),
     (LOGGED_OUT, [], ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),

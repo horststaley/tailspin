@@ -101,7 +101,7 @@ typedef struct {
     int64_t pm_deadline_us;
     struct sockaddr_in gateway;
     uint16_t pxp_port;
-    conn *conns; /* the captive portal check's, then two for each region's latency over TCP */
+    conn *conns; /* the captive portal check's, then up to three for each region's latency over TCP */
     size_t n_conns, cap_conns;
     int64_t *connect_us; /* each latency's slot's connection time over TCP, or -1 */
     bool captive_decided;
@@ -413,6 +413,12 @@ bool ts_netcheck_private_ipv4(const uint8_t a[4])
     return a[0] == 10 || (a[0] == 172 && (a[1] & 0xF0) == 16) || (a[0] == 192 && a[1] == 168);
 }
 
+/* Tailscale's or WireGuard's interfaces, whose default routes tailscale's netmon doesn't take. */
+static bool tunnel_interface(const char *name)
+{
+    return strncmp(name, "tailscale", 9) == 0 || strncmp(name, "wg", 2) == 0;
+}
+
 bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME], uint8_t gateway[4])
 {
     unsigned long best_metric = ULONG_MAX;
@@ -432,9 +438,8 @@ bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME
             if (sscanf(text, "%63s %15s %15s %x %u %u %lu %15s", iface, dest, gw, &flags, &refcnt, &use,
                        &metric, mask) == 8 &&
                 strcmp(dest, "00000000") == 0 && strcmp(mask, "00000000") == 0 && (flags & 0x1) != 0 &&
-                strlen(iface) < TS_NETCHECK_IFNAME && strncmp(iface, "tailscale", 9) != 0 &&
-                strncmp(iface, "wg", 2) != 0 && strlen(gw) == 8 && strspn(gw, "0123456789abcdefABCDEF") == 8 &&
-                metric < best_metric) {
+                strlen(iface) < TS_NETCHECK_IFNAME && !tunnel_interface(iface) && strlen(gw) == 8 &&
+                strspn(gw, "0123456789abcdefABCDEF") == 8 && metric < best_metric) {
                 /* the gateway's bytes, as the kernel holds them, if RTF_GATEWAY says there's one */
                 uint32_t held = (flags & 0x2) != 0 ? (uint32_t)strtoul(gw, NULL, 16) : 0;
                 best_metric = metric;
@@ -467,8 +472,7 @@ bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAM
                        next_hop, &metric, &refcnt, &use, &flags, iface) == 10 &&
                 strcmp(dest, "00000000000000000000000000000000") == 0 && strcmp(dest_len, "00") == 0 &&
                 (flags & 0x1) != 0 && (flags & 0x200) == 0 && strlen(iface) < TS_NETCHECK_IFNAME &&
-                strcmp(iface, "lo") != 0 && strncmp(iface, "tailscale", 9) != 0 &&
-                strncmp(iface, "wg", 2) != 0 && metric < best_metric) {
+                strcmp(iface, "lo") != 0 && !tunnel_interface(iface) && metric < best_metric) {
                 best_metric = metric;
                 memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
                 found = true;
@@ -820,7 +824,8 @@ static void answered(check *c, conn *k, int status, bool challenge_answered)
         if (status != 0 && (status != 204 || !challenge_answered))
             c->report->captive_portal = TS_FOUND_YES;
     } else if (status == 204 && challenge_answered) {
-        /* from the request's going to the answer's first bytes, as tailscale's httpstat times it */
+        /* from the request's going to the answer's first bytes: tailscale times its request likewise, on a
+         * connection it has made */
         min_latency(&c->report->latencies[k->slot].latency_us, k->first_us - k->sent_us);
     }
 }
@@ -881,10 +886,13 @@ static bool conn_step(check *c, conn *k)
  * request for /generate_204 to its first server that answers plain HTTP, as
  * tailscale times a request over HTTPS, which needs TLS, which the core has
  * not; counted only when the server answers the challenge, as a captive
- * portal, or another box on the way, may answer for it. Each region's first
- * DERP server is also connected to, and the connection timed, for a region
- * whose request isn't answered: such a box may answer that too, so the report
- * marks the latency as a connection's, and doesn't prefer a region by it.
+ * portal, or another box on the way, may answer for it. That's over IPv4, as
+ * the challenge can't name an IPv6 address. Each region's first DERP server
+ * that can be reached is also connected to, over IPv4 and IPv6 at once, as
+ * tailscale's DERP client dials both, and the faster connection timed, for a
+ * region whose request isn't answered: such a box may answer that too, so the
+ * report marks the latency as a connection's, and doesn't prefer a region by
+ * it.
  */
 static void tcp_start(check *c)
 {
@@ -901,19 +909,25 @@ static void tcp_start(check *c)
         }
         for (size_t i = 0; i < region->n_nodes; i++) {
             const ts_derp_node *n = &region->nodes[i];
-            struct sockaddr_storage sa;
-            socklen_t len;
-            conn *k;
+            bool opened = false;
 
-            if (n->stun_only || !(node_address(n, false, &sa, &len) || node_address(n, true, &sa, &len)))
-                continue;
-            set_port(&sa, n->derp_port > 0 && n->derp_port <= 65535 ? (uint16_t)n->derp_port : DERP_PORT);
-            k = conn_open(c, &sa, len, REPORT_US);
-            if (k != NULL) {
-                k->kind = CONN_CONNECT;
-                k->slot = slot;
+            for (int v6 = 0; v6 <= 1 && !n->stun_only; v6++) {
+                struct sockaddr_storage sa;
+                socklen_t len;
+                conn *k;
+
+                if (!node_address(n, v6 != 0, &sa, &len))
+                    continue;
+                set_port(&sa, n->derp_port > 0 && n->derp_port <= 65535 ? (uint16_t)n->derp_port : DERP_PORT);
+                k = conn_open(c, &sa, len, REPORT_US);
+                if (k != NULL) {
+                    k->kind = CONN_CONNECT;
+                    k->slot = slot;
+                    opened = true;
+                }
             }
-            break;
+            if (opened) /* else, as no route goes to it, the next */
+                break;
         }
     }
 }
@@ -999,7 +1013,7 @@ static bool plan(check *c)
     c->report->latencies = calloc(c->report->n_latencies + 1, sizeof *c->report->latencies);
     c->sets = calloc(c->report->n_latencies * 2 + 1, sizeof *c->sets);
     c->pending = calloc(c->report->n_latencies * 2 * TRIES + 1, sizeof *c->pending);
-    c->cap_conns = CAPTIVE_MAX + 2 * c->report->n_latencies;
+    c->cap_conns = CAPTIVE_MAX + 3 * c->report->n_latencies;
     c->conns = calloc(c->cap_conns, sizeof *c->conns);
     c->connect_us = calloc(c->report->n_latencies + 1, sizeof *c->connect_us);
     c->pfd = calloc(c->cap_conns + 4, sizeof *c->pfd);

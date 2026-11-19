@@ -260,6 +260,12 @@ class Netcheck:
         self.derp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.derp.bind(("127.0.0.1", 0))
         self.derp.listen(64)
+        # A DERP server reached over IPv6 alone, where loopback has it: its port is closed on 127.0.0.1.
+        self.derp6 = None
+        if self.ipv6:
+            self.derp6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            self.derp6.bind(("::1", 0))
+            self.derp6.listen(64)
         closed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         closed.bind(("127.0.0.1", 0))
         self.closed_port = closed.getsockname()[1]  # nothing listens there: refused
@@ -270,7 +276,9 @@ class Netcheck:
         threading.Thread(target=self.serve_pxp, daemon=True).start()
         threading.Thread(target=self.serve_upnp, daemon=True).start()
         threading.Thread(target=self.serve_http, daemon=True).start()
-        threading.Thread(target=self.serve_derp, daemon=True).start()
+        threading.Thread(target=self.serve_derp, args=(self.derp,), daemon=True).start()
+        if self.derp6 is not None:
+            threading.Thread(target=self.serve_derp, args=(self.derp6,), daemon=True).start()
 
     def reset(self, options):
         with self.lock:
@@ -313,7 +321,13 @@ class Netcheck:
                     "IPv4": ("127.0.0.1" if r.get("test_node", True) else "127.0.0.2") if addresses else "",
                     "IPv6": ("::1" if self.ipv6 and r.get("ipv6", True) else "none") if addresses else "",
                     "STUNPort": self.stun4[slot].getsockname()[1],
-                    "DERPPort": self.derp.getsockname()[1] if self.derp_tcp else self.closed_port,
+                    # "derp_ipv6_only": its DERP server takes TCP over IPv6 alone, as on a network
+                    # without IPv4.
+                    "DERPPort": (
+                        self.derp6.getsockname()[1]
+                        if r.get("derp_ipv6_only") and self.derp6 is not None
+                        else self.derp.getsockname()[1] if self.derp_tcp else self.closed_port
+                    ),
                     "CanPort80": r.get("can_port80", True),
                 }
                 regions[str(r["id"])] = {
@@ -458,10 +472,10 @@ class Netcheck:
             except OSError:
                 pass
 
-    def serve_derp(self):
+    def serve_derp(self, listener):
         while True:
             try:
-                conn, _ = self.derp.accept()
+                conn, _ = listener.accept()
             except OSError:
                 return
             conn.close()
