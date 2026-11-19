@@ -97,7 +97,7 @@ struct _TsDbusMenu {
      * it at once, so their states all go out again, though unchanged. */
     gboolean resend_toggles;
     guint revision;
-    gboolean stale;   /* the menu or the actions changed since root's rebuild began reading them */
+    gboolean stale;   /* the menu or the actions changed since the latest rebuild began reading them */
     gboolean walking; /* a rebuild is reading the menu, so it can't rebuild, nor be clicked, meanwhile */
     guint rebuild_id;
     GDBusConnection *connection;
