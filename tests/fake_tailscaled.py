@@ -253,6 +253,9 @@ class Netcheck:
         self.pxp.bind(("127.0.0.1", 0))
         self.upnp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.upnp.bind(("127.0.0.1", 0))
+        # UPnP's multicast group, as a test names it: 127.0.0.2, on the same port.
+        self.upnp_group = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.upnp_group.bind(("127.0.0.2", self.upnp.getsockname()[1]))
         self.http = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.http.bind(("127.0.0.1", 0))
@@ -274,7 +277,8 @@ class Netcheck:
         for slot, s in enumerate(self.stun4 + self.stun4b + self.stun6):
             threading.Thread(target=self.serve_stun, args=(s, slot % MAX_REGIONS), daemon=True).start()
         threading.Thread(target=self.serve_pxp, daemon=True).start()
-        threading.Thread(target=self.serve_upnp, daemon=True).start()
+        threading.Thread(target=self.serve_upnp, args=(self.upnp, False), daemon=True).start()
+        threading.Thread(target=self.serve_upnp, args=(self.upnp_group, True), daemon=True).start()
         threading.Thread(target=self.serve_http, daemon=True).start()
         threading.Thread(target=self.serve_derp, args=(self.derp,), daemon=True).start()
         if self.derp6 is not None:
@@ -291,6 +295,8 @@ class Netcheck:
             self.pmp = bool(options.get("pmp", True))
             self.pcp = bool(options.get("pcp", False))
             self.upnp_on = bool(options.get("upnp", True))
+            # Whether UPnP's discovery is answered only at its multicast group, as some routers do.
+            self.upnp_group_only = bool(options.get("upnp_group_only", False))
             # The plain HTTP server's answers to /generate_204, the captive portal check's and the
             # latency's over TCP: "ok", "portal", "no_header", or "silent"; "lf", the right answer
             # with lines ended by line feeds alone and the header's name in lower case;
@@ -371,9 +377,10 @@ class Netcheck:
                 if slot >= len(self.regions):
                     continue
                 r = self.regions[slot]
-                # The first requests a region drops, over each IP version, as lost packets.
+                # The first requests a region drops, over each IP version, as lost packets: "drop" for
+                # both, or "drop4" and "drop6" for one.
                 dropped = "dropped6" if v6 else "dropped4"
-                if r.get(dropped, 0) < int(r.get("drop", 0)):
+                if r.get(dropped, 0) < int(r.get("drop6" if v6 else "drop4", r.get("drop", 0))):
                     r[dropped] = r.get(dropped, 0) + 1
                     continue
                 kind = r.get("answer6" if v6 else "answer", "xor")
@@ -399,16 +406,16 @@ class Netcheck:
             elif len(data) == 24 and data[0] == 2 and data[1] == 0 and pcp:  # PCP: ANNOUNCE
                 self.pxp.sendto(b"\x02\x80\x00\x00" + bytes(4) + (1234).to_bytes(4, "big") + bytes(12), addr)
 
-    def serve_upnp(self):
+    def serve_upnp(self, sock, group):
         while True:
             try:
-                data, addr = self.upnp.recvfrom(2048)
+                data, addr = sock.recvfrom(2048)
             except OSError:
                 return
             with self.lock:
-                on = self.upnp_on
+                on = self.upnp_on and (group or not self.upnp_group_only)
             if on and data.startswith(b"M-SEARCH") and b":InternetGatewayDevice:" in data:
-                self.upnp.sendto(
+                sock.sendto(
                     b"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\n"
                     b"ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
                     b"USN: uuid:fake-router::urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"

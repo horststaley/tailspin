@@ -181,25 +181,26 @@ nor one it saved but whose copy `tailscaled` kept; turning it off drops the save
 started.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
-does, in at most about five seconds, after up to two seconds looking up the DERP servers the
-tailnet's map names without an address: Tailspin sends STUN requests to the DERP servers of the
-tailnet's map, up to three to each region over IPv4 and IPv6, a tenth of a second apart, and
-waits up to three seconds for every region to answer; meanwhile it asks your router, the default
-route's gateway if it and this device's address are private, whether it offers NAT-PMP, PCP or
-UPnP, which UPnP's discovery also asks of the local network's multicast group. Unless three
-regions, or all of them, have answered after a fifth of a second, it also asks up to five DERP
-servers that answer plain HTTP for a page: an answer other than theirs means a captive portal,
-as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers answers plain HTTP,
-the page says nothing of captive portals. If no region answers over UDP, each region's latency
-is the round trip of such a request to one of its servers, counted only if the server's own
-answer comes back, where `tailscale netcheck` times an HTTPS request; else the time a TCP
-connection to its DERP server takes, over IPv4 or IPv6, which a box on the way may answer
-instead, so the page says it's the time to connect, and names no nearest region by it. All of it
-goes out by the default route's interface, IPv4's, else IPv6's, as `tailscale netcheck` does, so
-that with an exit node in use it measures this device's network, not the exit node's; that needs
-Linux 5.7 or newer, and a default route in the main routing table, and otherwise the probes go
-where the routes take them. Those lookups go all at once. Tailspin checks only when you ask, and
-drops the result when you switch to another account, whose tailnet may have other DERP servers.
+does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP
+servers the tailnet's map names without an address: Tailspin sends STUN requests to the DERP
+servers of the tailnet's map, up to three to each region over IPv4 and IPv6, a tenth of a second
+apart, and waits up to three seconds for every region to answer; meanwhile it asks your router,
+the default route's gateway if it and this device's address are private, whether it offers
+NAT-PMP, PCP or UPnP, which UPnP's discovery also asks of the local network's multicast group.
+Unless three regions, or all of them, have answered after a fifth of a second, it also asks up
+to five DERP servers that answer plain HTTP for a page: an answer other than theirs means a
+captive portal, as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers
+answers plain HTTP, the page says nothing of captive portals. If no region answers over UDP,
+each region's latency is the round trip of such a request to one of its servers, counted only if
+the server's own answer comes back, where `tailscale netcheck` times an HTTPS request; else the
+time a TCP connection to its DERP server takes, over IPv4 or IPv6, which a box on the way may
+answer instead, so the page says it's the time to connect, and names no nearest region by it.
+All of it goes out by the default route's interface, IPv4's, else IPv6's, as
+`tailscale netcheck` does, so that with an exit node in use it measures this device's network,
+not the exit node's; that needs Linux 5.7 or newer, and a default route in the main routing
+table, and otherwise the probes go where the routes take them. Tailspin checks only when you
+ask, and drops the result when you switch to another account, whose tailnet may have other DERP
+servers.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as
