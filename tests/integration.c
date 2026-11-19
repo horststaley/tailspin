@@ -1536,12 +1536,27 @@ static void test_netcheck(const fake_daemon *fake)
     CHECK(report.captive_portal == TS_FOUND_NO); /* the fake answers as a DERP server does */
     ts_netcheck_report_clear(&report);
     CHECK(fake_netcheck(fake, &where));
-    CHECK(where.http_requests >= 1 && where.http_requests <= 5);
+    CHECK(where.http_requests == 3); /* B's, C's and E's servers: not A's, avoided, nor D's, not measured */
     if (where.challenge != NULL) {
         char want[64];
         snprintf(want, sizeof want, "ts_127.0.0.1:%u", (unsigned)where.http_port);
         CHECK_STR(where.challenge, want);
     }
+    netcheck_fake_clear(&where);
+
+    /* Six regions, none answering 200 ms in: the captive portal check asks five of their servers. */
+    scenario(fake, "{\"netcheck\":{\"regions\":["
+                   "{\"id\":1,\"code\":\"a\",\"name\":\"A\",\"delay\":0.4},"
+                   "{\"id\":2,\"code\":\"b\",\"name\":\"B\",\"delay\":0.4},"
+                   "{\"id\":3,\"code\":\"c\",\"name\":\"C\",\"delay\":0.4},"
+                   "{\"id\":4,\"code\":\"d\",\"name\":\"D\",\"delay\":0.4},"
+                   "{\"id\":5,\"code\":\"e\",\"name\":\"E\",\"delay\":0.4},"
+                   "{\"id\":6,\"code\":\"f\",\"name\":\"F\",\"delay\":0.4}]}}");
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(report.udp && report.n_latencies == 6 && report.captive_portal == TS_FOUND_NO);
+    ts_netcheck_report_clear(&report);
+    CHECK(fake_netcheck(fake, &where));
+    CHECK(where.http_requests == 5);
     netcheck_fake_clear(&where);
 
     /* A region measured over IPv4, while another answered over IPv6, gets no more IPv6 requests,
