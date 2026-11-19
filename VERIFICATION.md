@@ -22,8 +22,10 @@ literals in `http.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
 project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile. The four source files haven't changed on `main` since, nor have the Makefile's
-rules that build the core.
+and the Makefile. They stayed so on `main` until [#7](https://github.com/horststaley/tailspin/pull/7),
+merged as 95af029, rewrote the parser in `http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64`
+to the flags that build the core, so this proof covers the parser as it was before, not `main`'s.
+CDT-40 has asked Aristotle to check the new parser; its results will be on that pull request.
 
 ## JSON
 
@@ -37,8 +39,9 @@ commit, built with `-std=c11 -D_POSIX_C_SOURCE=200809L` for Linux x86-64, and th
 covers calls that return: termination isn't claimed. Its text stops partway through the first of
 the three and doesn't say what the 15 cover; it links to the run's project on Aristotle's site.
 It lists the run's files as `json.c`, with `json.h` and the Makefile as context. `json.c` and
-`json.h` haven't changed on `main` since 35cea96 added them, nor have the Makefile's rules that
-build the core.
+`json.h` haven't changed on `main` since 35cea96 added them. The Makefile's rules that build the
+core hadn't either until [#7](https://github.com/horststaley/tailspin/pull/7) added
+`-D_FILE_OFFSET_BITS=64` to their flags, as 95af029; `json.c` uses nothing that flag affects.
 
 The three properties cover every input length, including 0, and every content of the input,
 including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised bytes,
@@ -62,15 +65,24 @@ them. It wasn't part of the run itself.
 
 ## The tray's menu
 
-Aristotle is to be asked, once the owner approves the run, to prove three properties of all of
-`src/ui/dbusmenu.c`, which shows the tray icon's menu to the desktop's tray over D-Bus, as
-`com.canonical.dbusmenu`. It's one of the ways other programs on the session bus reach Tailspin.
-Others aren't part of this run, among them the tray icon itself, in `src/ui/tray.c`, and the
-interfaces GLib and GTK export for the application and its window, through which other programs
-can also activate the application's actions and the window's, the menu's among them; property 2
-below is about the menu alone. There's no result yet. The run gets `dbusmenu.c`, `dbusmenu.h`
-and the Makefile from the pull request that adds this section, where they're the same as on
-`main` at 256a690; [#5](https://github.com/horststaley/tailspin/pull/5) added the menu.
+All of `src/ui/dbusmenu.c` at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8),
+where `dbusmenu.c`, `dbusmenu.h` and the Makefile are the same as on `main` at 256a690, before
+[#7](https://github.com/horststaley/tailspin/pull/7) changed `dbusmenu.c`: 40 of 40 properties
+proved. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
+says the three properties asked for, below, are proved for the code as submitted, and that they
+cover calls that return: termination isn't claimed. Its text stops partway through the first of
+the three and doesn't say what the 40 cover; it links to the run's project on Aristotle's site.
+It lists the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context. During
+the run, Aristotle said it had only GLib 2.84.4's headers and compiled the file against them;
+what the run assumes of GLib's behaviour, below, is about GLib 2.80.
+
+`dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
+`com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
+of the ways other programs on the session bus reach Tailspin. Others weren't part of this run,
+among them the tray icon itself, in `src/ui/tray.c`, and the interfaces GLib and GTK export for
+the application and its window, through which other programs can also activate the application's
+actions and the window's, the menu's among them; property 2 below is about the menu alone.
 
 The menu is built on GLib and GDBus, which the repo doesn't hold, and is used by the rest of
 Tailspin, which the run doesn't get, so the run assumes:
@@ -110,20 +122,20 @@ Tailspin, which the run doesn't get, so the run assumes:
   been in it, an action group or the connection, so letting go of one, in a rebuild or in
   `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
   icon hold the application, the window and the connection, until the menu is freed; the
-  screenshot's menu has no connection. CDT-40 is
-  changing `ts_dbus_menu_free` in [#7](https://github.com/horststaley/tailspin/pull/7) to stop
-  following everything before it lets go of anything; a later run, on that code, narrows this
-  assumption to code that calls a function in `dbusmenu.h` or runs the main loop.
+  screenshot's menu has no connection. [#7](https://github.com/horststaley/tailspin/pull/7)
+  changed `ts_dbus_menu_free` on `main`, as 95af029, to stop following everything before it lets
+  go of anything; a later run, on that code, narrows this assumption to code that calls a function
+  in `dbusmenu.h` or runs the main loop.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
   loop. Tailspin's click function only notes the time.
 - A menu gives out at most 2^31 − 1 new IDs in its life. New IDs come from a `gint32` counter that
   only grows, and one more would overflow it, which is undefined behaviour; a session would need
-  billions of changes to its menu to get there. CDT-40 is fixing that in
-  [#7](https://github.com/horststaley/tailspin/pull/7), where new IDs start again from 1, past
-  those items still have; a later run, on the fixed code, drops this assumption, and with it
-  property 3's last sentence, as an ID can then be given again.
+  billions of changes to its menu to get there. [#7](https://github.com/horststaley/tailspin/pull/7)
+  fixed that on `main`, as 95af029: new IDs start again from 1, past those items still have; a
+  later run, on that code, drops this assumption, and with it property 3's last sentence, as an ID
+  can then be given again.
 
 For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`,
 and after it:
