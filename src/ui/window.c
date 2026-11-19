@@ -100,6 +100,7 @@ G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 
 static guint updated_signal;
 
+static void ts_window_refresh(TsWindow *self);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -1081,7 +1082,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     }
 }
 
-void ts_window_refresh(TsWindow *self)
+static void ts_window_refresh(TsWindow *self)
 {
     if (self->fetching) {
         self->fetch_again = TRUE;

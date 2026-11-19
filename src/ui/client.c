@@ -407,30 +407,26 @@ static void job_free(gpointer data)
 }
 
 /*
- * Whether tailscaled is on the account profile_id still: 1; 0 on another, as
- * after a switch, whose waiting files tailscaled keeps apart, under the same
- * names; -1 if it couldn't be read.
+ * Why a save or a delete of a file listed on the account profile_id can't go
+ * on, or NULL when it can: tailscaled is still on that account, or profile_id
+ * is NULL. After a switch, tailscaled keeps the other account's waiting files
+ * apart, under the same names.
  */
-static int on_account(const ts_localapi_addr *addr, const char *profile_id)
+static char *account_error(const ts_localapi_addr *addr, const char *profile_id)
 {
     ts_localapi_response resp;
     ts_profile current = {0};
-    int on = -1;
+    const char *error = "Tailscale's account couldn't be read.";
 
+    if (profile_id == NULL)
+        return NULL;
     if (get(addr, "/localapi/v0/profiles/current", &resp) &&
         ts_profile_parse(resp.body, resp.body_len, &current)) {
-        on = strcmp(current.id, profile_id) == 0;
+        error = strcmp(current.id, profile_id) == 0 ? NULL : "Tailscale is on another account now.";
         ts_profile_clear(&current);
     }
     ts_localapi_response_free(&resp);
-    return on;
-}
-
-/* Why a save or a delete didn't go on: on_account's answer, not 1. */
-static char *account_changed(int on)
-{
-    return g_strdup(on < 0 ? "Tailscale's account couldn't be read." :
-                             "Tailscale is on another account now.");
+    return g_strdup(error);
 }
 
 void ts_transfer_free(TsTransfer *transfer)
@@ -810,7 +806,6 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     TsTransfer *result = g_new0(TsTransfer, 1);
     int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     char *dir = g_file_get_path(job->file), *tmp = NULL, *path = NULL;
-    int on;
     /* The folder's name in messages, as text whatever its bytes. */
     char *shown = dir != NULL ? g_filename_display_name(dir) : NULL;
     ts_localapi_stream s = {
@@ -834,8 +829,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
         goto done;
     }
     /* Fetched only from, and deleted only on, the account it was listed on. */
-    if (job->profile_id != NULL && (on = on_account(&job->addr, job->profile_id)) != 1) {
-        result->local_error = account_changed(on);
+    if ((result->local_error = account_error(&job->addr, job->profile_id)) != NULL) {
         result->other_account = TRUE;
         goto done;
     }
@@ -874,9 +868,8 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     if (result->path != NULL && !sync_folder(dir))
         result->local_error =
             g_strdup_printf("The folder %s couldn't be written: %s.", shown, g_strerror(errno));
-    if (result->path != NULL && result->local_error == NULL && job->profile_id != NULL &&
-        (on = on_account(&job->addr, job->profile_id)) != 1)
-        result->local_error = account_changed(on); /* its copy is kept */
+    if (result->path != NULL && result->local_error == NULL)
+        result->local_error = account_error(&job->addr, job->profile_id); /* its copy is kept */
     if (result->path != NULL && result->local_error == NULL) {
         /* Saved: tailscaled keeps its copy till it's deleted. */
         ts_localapi_response_free(&result->response);
@@ -915,15 +908,12 @@ static void delete_thread(GTask *task, gpointer source, gpointer task_data,
     Job *job = task_data;
     TsTransfer *result = g_new0(TsTransfer, 1);
     char *path = ts_taildrop_file_path(job->name);
-    int on;
 
     (void)source;
     (void)cancellable;
     if (path == NULL)
         result->response.error = TS_LOCALAPI_ERR_NOMEM;
-    else if (job->profile_id != NULL && (on = on_account(&job->addr, job->profile_id)) != 1)
-        result->local_error = account_changed(on);
-    else
+    else if ((result->local_error = account_error(&job->addr, job->profile_id)) == NULL)
         ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
                             TS_LOCALAPI_MAX_RESPONSE, &result->response);
     free(path);

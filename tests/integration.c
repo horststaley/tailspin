@@ -3,9 +3,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -933,6 +935,34 @@ static void on_progress(uint64_t done, uint64_t total, void *data)
     }
 }
 
+/* The cancel pipe's write end, which the timer cancel_after sets writes to, unless -1. */
+static volatile sig_atomic_t alarm_cancel_fd = -1;
+
+static void on_alarm(int sig)
+{
+    ssize_t n;
+
+    (void)sig;
+    if (alarm_cancel_fd >= 0) {
+        n = write(alarm_cancel_fd, "x", 1);
+        (void)n;
+    }
+}
+
+/* Writes to fd in ms milliseconds, as a cancel comes while a request waits. */
+static void cancel_after(int fd, int ms)
+{
+    struct sigaction sa;
+    struct itimerval timer = {.it_value = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000}};
+
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_alarm;
+    sigemptyset(&sa.sa_mask);
+    CHECK(sigaction(SIGALRM, &sa, NULL) == 0);
+    alarm_cancel_fd = fd;
+    CHECK(setitimer(ITIMER_REAL, &timer, NULL) == 0);
+}
+
 /* The status tailscaled answered, or minus the error; its body's first line goes to text. */
 static int stream_result(ts_localapi_response *r, char *text, size_t size)
 {
@@ -1169,6 +1199,21 @@ static void test_taildrop_send(const fake_daemon *fake)
     CHECK(put_file(fake, "nLaptop2CNTRL", "cancelled.bin", &body, cancel[0], TIMEOUT_MS, &log,
                    text, sizeof text) == -(int)TS_LOCALAPI_ERR_CANCELLED);
     CHECK(log.last < (8u << 20));
+    close(cancel[0]);
+    close(cancel[1]);
+
+    /* Cancelled while the device takes none of it: the fake reads none of the
+     * body for a second, then refuses it; the cancel, which comes while the
+     * sockets are full, ends the wait for room at once. */
+    scenario(fake, "{\"deny_writes\":true,\"refuse_delay\":1}");
+    CHECK(pipe(cancel) == 0);
+    memset(&log, 0, sizeof log);
+    log.cancel_fd = -1;
+    body = (body_reader){NULL, 0, 32u << 20};
+    cancel_after(cancel[1], 200);
+    CHECK(put_file(fake, "nLaptop2CNTRL", "stuck.bin", &body, cancel[0], TIMEOUT_MS, &log, text,
+                   sizeof text) == -(int)TS_LOCALAPI_ERR_CANCELLED);
+    alarm_cancel_fd = -1;
     close(cancel[0]);
     close(cancel[1]);
 

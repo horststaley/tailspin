@@ -17,9 +17,6 @@ typedef struct _TsSettings TsSettings; /* ui/settings.h */
 /* A window talking to tailscaled at addr; settings outlive it. */
 TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings);
 
-/* Reads tailscaled's state again now, or once the read under way ends. */
-void ts_window_refresh(TsWindow *self);
-
 /* Reads tailscaled's state again after a change Taildrop made, such as a file
  * saved and deleted: a read begun before it, which may predate it, is dropped. */
 void ts_window_changed(TsWindow *self);

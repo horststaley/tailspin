@@ -1,6 +1,7 @@
 #include "ui/files.h"
 
 #include <adwaita.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -191,6 +192,20 @@ static const char *peer_name(TsFiles *files, const char *peer_id)
 
 static void start_next(TsFiles *files);
 
+static void toastf(TsWindow *window, const char *format, ...) G_GNUC_PRINTF(2, 3);
+
+static void toastf(TsWindow *window, const char *format, ...)
+{
+    va_list args;
+    char *text;
+
+    va_start(args, format);
+    text = g_strdup_vprintf(format, args);
+    va_end(args);
+    ts_window_toast(window, text);
+    g_free(text);
+}
+
 static void on_progress(guint64 done, guint64 total, gpointer data)
 {
     Transfer *t = data;
@@ -219,25 +234,26 @@ static void count_done(TsFiles *files, Transfer *t, const char *as)
     d->as = as != NULL && strcmp(as, t->info.name) != 0 ? g_strdup(as) : NULL;
 }
 
-static void tell_done(TsFiles *files, Transfer *t)
+/* Tells what went well of the peer's transfers, NULL for saves, once the last has ended. */
+static void tell_done(TsFiles *files, const char *peer_id, const char *peer_name)
 {
-    const char *key = t->info.peer_id != NULL ? t->info.peer_id : "";
+    const char *key = peer_id != NULL ? peer_id : "";
     Done *d = g_hash_table_lookup(files->done, key);
     char *text;
 
     for (guint i = 0; i < files->transfers->len; i++) {
         Transfer *other = files->transfers->pdata[i];
-        if (g_strcmp0(other->info.peer_id, t->info.peer_id) == 0)
+        if (g_strcmp0(other->info.peer_id, peer_id) == 0)
             return; /* more to come */
     }
     if (d == NULL)
         return;
-    if (t->info.peer_id != NULL && d->count == 1 && d->as != NULL)
-        text = g_strdup_printf("Sent “%s” to %s as “%s”.", d->name, t->peer_name, d->as);
-    else if (t->info.peer_id != NULL && d->count == 1)
-        text = g_strdup_printf("Sent “%s” to %s.", d->name, t->peer_name);
-    else if (t->info.peer_id != NULL)
-        text = g_strdup_printf("Sent %u files to %s.", d->count, t->peer_name);
+    if (peer_id != NULL && d->count == 1 && d->as != NULL)
+        text = g_strdup_printf("Sent “%s” to %s as “%s”.", d->name, peer_name, d->as);
+    else if (peer_id != NULL && d->count == 1)
+        text = g_strdup_printf("Sent “%s” to %s.", d->name, peer_name);
+    else if (peer_id != NULL)
+        text = g_strdup_printf("Sent %u files to %s.", d->count, peer_name);
     else if (d->count == 1 && d->as != NULL)
         text = g_strdup_printf("Saved “%s” as “%s”.", d->name, d->as);
     else if (d->count == 1)
@@ -263,21 +279,17 @@ static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
         if (done == NULL) {
             /* cancelled */
         } else if (done->unanswered) {
-            char *text = g_strdup_printf("Stopped waiting for %s, which may still keep “%s”.",
-                                         t->peer_name, t->info.name);
-            ts_window_toast(files->window, text);
-            g_free(text);
+            toastf(files->window, "Stopped waiting for %s, which may still keep “%s”.", t->peer_name,
+                   t->info.name);
         } else if (done->local_error != NULL) {
-            char *text = g_strdup_printf("%s: %s", what, done->local_error);
-            ts_window_toast(files->window, text);
-            g_free(text);
+            toastf(files->window, "%s: %s", what, done->local_error);
         } else if (!ts_localapi_succeeded(&done->response)) {
             ts_window_report_failure(files->window, &done->response, what);
         } else {
             count_done(files, t, done->name);
         }
         g_free(what);
-        tell_done(files, t);
+        tell_done(files, t->info.peer_id, t->peer_name);
         start_next(files);
         ts_window_files_changed(files->window);
     }
@@ -310,29 +322,24 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             not_again = FALSE;
         } else if (done->path != NULL &&
                    (done->local_error != NULL || !ts_localapi_succeeded(&done->response))) {
-            char reason[512], *text;
-            char *base = g_path_get_basename(done->path), *saved = g_filename_display_name(base);
+            char reason[512];
+            char *saved = g_filename_display_basename(done->path);
             if (done->local_error != NULL)
                 g_strlcpy(reason, done->local_error, sizeof reason);
             else
                 ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             if (strcmp(saved, t->info.name) != 0)
-                text = g_strdup_printf("Saved “%s” as “%s”, but Tailscale kept its copy: %s",
-                                       t->info.name, saved, reason);
+                toastf(files->window, "Saved “%s” as “%s”, but Tailscale kept its copy: %s",
+                       t->info.name, saved, reason);
             else
-                text = g_strdup_printf("Saved “%s”, but Tailscale kept its copy: %s",
-                                       t->info.name, reason);
+                toastf(files->window, "Saved “%s”, but Tailscale kept its copy: %s", t->info.name,
+                       reason);
             row = g_strdup_printf("Saved as “%s”, but Tailscale kept its copy: %s", saved, reason);
-            ts_window_toast(files->window, text);
-            g_free(text);
             g_free(saved);
-            g_free(base);
         } else if (done->local_error != NULL) {
-            char *text = g_strdup_printf("%s: %s", what, done->local_error);
             retry = TRUE;
             row = g_strdup_printf("Not saved: %s", done->local_error);
-            ts_window_toast(files->window, text);
-            g_free(text);
+            toastf(files->window, "%s: %s", what, done->local_error);
         } else if (done->path == NULL) {
             char reason[512];
             ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
@@ -341,24 +348,21 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             if (t->automatic && !ts_taildrop_access_denied(done->response.status, done->response.body,
                                                            done->response.body_len)) {
                 /* As it came, while the window may be hidden: told without bringing it up. */
-                char *text = g_strdup_printf("%s: %s", what, reason);
-                ts_window_toast(files->window, text);
-                g_free(text);
+                toastf(files->window, "%s: %s", what, reason);
             } else {
                 ts_window_report_failure(files->window, &done->response, what);
             }
         } else {
-            char *base = g_path_get_basename(done->path), *saved = g_filename_display_name(base);
+            char *saved = g_filename_display_basename(done->path);
             count_done(files, t, saved);
             g_free(saved);
-            g_free(base);
             not_again = FALSE;
         }
         if (not_again && t->automatic)
             hold(files, t->info.name, t->profile_id, g_steal_pointer(&row), retry);
         g_free(row);
         g_free(what);
-        tell_done(files, t);
+        tell_done(files, NULL, NULL);
         start_next(files);
         ts_window_files_changed(files->window);
         /* A read begun before tailscaled deleted its copy may list it, to save again. */
@@ -485,25 +489,29 @@ static void save_into(TsFiles *files, const char *name, GFile *folder, gboolean 
     t->profile_id = g_strdup(profile_id);
 }
 
-/* Drops the saves into the folder chosen beforehand that haven't started, as
- * that folder changed, or saving as they come stopped. */
-static void drop_automatic(TsFiles *files)
+/*
+ * Drops the saves into the folder chosen beforehand that haven't started: all
+ * of them, as that folder changed, or saving as they come stopped; or, given
+ * an account tailscaled switched to, those listed on another, which come again
+ * with their account. Whether any were.
+ */
+static gboolean drop_automatic(TsFiles *files, const char *unless_profile)
 {
-    Transfer *last = NULL;
+    gboolean dropped = FALSE;
 
     for (guint i = files->transfers->len; i-- > 0;) {
         Transfer *t = files->transfers->pdata[i];
-        if (t->automatic && !t->info.started) {
+        if (t->automatic && !t->info.started &&
+            (unless_profile == NULL ||
+             (t->profile_id != NULL && strcmp(t->profile_id, unless_profile) != 0))) {
             g_ptr_array_remove_index(files->transfers, i);
-            if (last != NULL)
-                transfer_free(last);
-            last = t;
+            transfer_free(t);
+            dropped = TRUE;
         }
     }
-    if (last != NULL) {
-        tell_done(files, last); /* of the saves that ended before */
-        transfer_free(last);
-    }
+    if (dropped)
+        tell_done(files, NULL, NULL); /* of the saves that ended before */
+    return dropped;
 }
 
 void ts_files_cancel(TsFiles *files, guint id)
@@ -518,7 +526,7 @@ void ts_files_cancel(TsFiles *files, guint id)
             g_ptr_array_remove_index(files->transfers, i);
             if (t->automatic)
                 hold(files, t->info.name, t->profile_id, NULL, FALSE);
-            tell_done(files, t);
+            tell_done(files, t->info.peer_id, t->peer_name);
             transfer_free(t);
             ts_window_files_changed(files->window);
         }
@@ -534,7 +542,6 @@ typedef struct {
     char *name;
     char *profile_id; /* a save's or a delete's: the account it was asked on, or NULL */
     char **names;     /* Save All's: the files listed when it was asked */
-    gboolean auto_save;
 } Ask;
 
 static Ask *ask_new(TsFiles *files, const char *peer_id, const char *name)
@@ -617,11 +624,10 @@ void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders)
     g_free(title);
 }
 
-/* Each waiting file not yet saved, or tried and failed, into the folder. */
 /* Saves the files the snapshot lists, as they came, into folder. */
 static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *folder)
 {
-    char *profile_id = current_profile(files);
+    const char *profile_id = snapshot != NULL && snapshot->have_profiles ? snapshot->profile.id : NULL;
 
     for (size_t i = 0; snapshot != NULL && i < snapshot->n_files; i++) {
         const char *name = snapshot->files[i].name;
@@ -630,17 +636,13 @@ static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *fold
         if (name[0] == '.') {
             /* Hidden, as a home folder's settings files are, which a sender
              * shouldn't put there unasked: saved with Save… alone. */
-            char *text = g_strdup_printf("Didn't save “%s” as it came, as its name starts with a dot.",
-                                         name);
             hold(files, name, profile_id, g_strdup("Not saved as it came, as its name starts with a dot"),
                  FALSE);
-            ts_window_toast(files->window, text);
-            g_free(text);
+            toastf(files->window, "Didn't save “%s” as it came, as its name starts with a dot.", name);
             continue;
         }
         save_into(files, name, folder, TRUE, profile_id);
     }
-    g_free(profile_id);
     start_next(files);
     ts_window_files_changed(files->window);
 }
@@ -705,13 +707,10 @@ static void on_deleted(GObject *source, GAsyncResult *result, gpointer data)
 
     if (done != NULL) { /* else cancelled: the window is closing */
         char *what = g_strdup_printf("Couldn't delete “%s”", name);
-        if (done->local_error != NULL) {
-            char *text = g_strdup_printf("%s: %s", what, done->local_error);
-            ts_window_toast(window, text);
-            g_free(text);
-        } else if (!ts_localapi_succeeded(&done->response)) {
+        if (done->local_error != NULL)
+            toastf(window, "%s: %s", what, done->local_error);
+        else if (!ts_localapi_succeeded(&done->response))
             ts_window_report_failure(window, &done->response, what);
-        }
         g_free(what);
         ts_transfer_free(done);
         ts_window_changed(window);
@@ -770,21 +769,27 @@ static void on_chosen_receive_folder(GObject *source, GAsyncResult *result, gpoi
     ask_free(ask);
 }
 
-gboolean ts_files_set_receive_folder(TsFiles *files, const char *path)
+/* Keeps the folder to save files into as they come, NULL for none, saying so if it can't. */
+static gboolean keep_receive_folder(TsFiles *files, const char *path)
 {
     GError *error = NULL;
+
+    if (ts_settings_set_receive_folder(files->settings, path, &error))
+        return TRUE;
+    toastf(files->window, "Couldn't keep the setting: %s", error->message);
+    g_error_free(error);
+    return FALSE;
+}
+
+gboolean ts_files_set_receive_folder(TsFiles *files, const char *path)
+{
     GHashTableIter iter;
     gpointer value;
     GFile *folder;
 
-    if (!ts_settings_set_receive_folder(files->settings, path, &error)) {
-        char *text = g_strdup_printf("Couldn't keep the setting: %s", error->message);
-        ts_window_toast(files->window, text);
-        g_free(text);
-        g_error_free(error);
+    if (!keep_receive_folder(files, path))
         return FALSE;
-    }
-    drop_automatic(files);
+    drop_automatic(files, NULL);
     g_hash_table_iter_init(&iter, files->auto_failed);
     while (g_hash_table_iter_next(&iter, NULL, &value)) {
         if (((Held *)value)->retry)
@@ -802,14 +807,8 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
     GFile *folder;
 
     if (!on) {
-        GError *error = NULL;
-        if (!ts_settings_set_receive_folder(files->settings, NULL, &error)) {
-            char *text = g_strdup_printf("Couldn't keep the setting: %s", error->message);
-            ts_window_toast(files->window, text);
-            g_free(text);
-            g_error_free(error);
-        }
-        drop_automatic(files);
+        keep_receive_folder(files, NULL);
+        drop_automatic(files, NULL);
         ts_window_files_changed(files->window);
         return;
     }
@@ -1001,59 +1000,30 @@ static gboolean lists(const TsSnapshot *snapshot, const char *name)
 void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
 {
     const char *folder = ts_settings_get_receive_folder(files->settings);
+    const char *profile_id = snapshot != NULL && snapshot->have_profiles ? snapshot->profile.id : NULL;
+    gboolean forgot = FALSE;
+    GHashTableIter iter;
+    gpointer name, value;
 
-    /* Saves as they came on an account tailscaled switched from wouldn't find
-     * their files on this one: dropped, they come again with their account;
-     * and what isn't saved again, of that account's files, is forgotten. */
-    if (snapshot != NULL && snapshot->have_profiles) {
-        Transfer *last = NULL;
-        GHashTableIter held;
-        gpointer value;
-        gboolean forgot = FALSE;
-
-        g_hash_table_iter_init(&held, files->auto_failed);
-        while (g_hash_table_iter_next(&held, NULL, &value)) {
-            const Held *h = value;
-            if (h->profile_id != NULL && strcmp(h->profile_id, snapshot->profile.id) != 0) {
-                g_hash_table_iter_remove(&held);
-                forgot = TRUE;
-            }
-        }
-
-        for (guint i = files->transfers->len; i-- > 0;) {
-            Transfer *t = files->transfers->pdata[i];
-            if (t->automatic && !t->info.started && t->profile_id != NULL &&
-                strcmp(t->profile_id, snapshot->profile.id) != 0) {
-                g_ptr_array_remove_index(files->transfers, i);
-                if (last != NULL)
-                    transfer_free(last);
-                last = t;
-            }
-        }
-        if (last != NULL) {
-            tell_done(files, last);
-            transfer_free(last);
+    /* What isn't saved as it came again is forgotten once its file is gone,
+     * saved or deleted, and another may come under its name; and, as are
+     * saves as they came waiting their turn, which come again with their
+     * account, once tailscaled switched from the account it was listed on. */
+    g_hash_table_iter_init(&iter, files->auto_failed);
+    while (snapshot != NULL && g_hash_table_iter_next(&iter, &name, &value)) {
+        const Held *h = value;
+        if ((profile_id != NULL && h->profile_id != NULL && strcmp(h->profile_id, profile_id) != 0) ||
+            (snapshot->have_files && !lists(snapshot, name))) {
+            g_hash_table_iter_remove(&iter);
             forgot = TRUE;
         }
-        /* The window drew this snapshot's rows before it came here, so they'd
-         * tell of what's forgotten, another account's, till the next. */
-        if (forgot)
-            ts_window_files_changed(files->window);
     }
-
-    /* A name not to be saved again as it came, as its save failed or was
-     * cancelled, is once its file is gone, saved or deleted, and another comes
-     * under that name. */
-    if (snapshot != NULL && snapshot->have_files) {
-        GHashTableIter iter;
-        gpointer name;
-
-        g_hash_table_iter_init(&iter, files->auto_failed);
-        while (g_hash_table_iter_next(&iter, &name, NULL)) {
-            if (!lists(snapshot, name))
-                g_hash_table_iter_remove(&iter);
-        }
-    }
+    if (profile_id != NULL && drop_automatic(files, profile_id))
+        forgot = TRUE;
+    /* The window drew this snapshot's rows before it came here, so they'd
+     * tell of what's forgotten till the next. */
+    if (forgot)
+        ts_window_files_changed(files->window);
     if (folder != NULL && snapshot != NULL && snapshot->have_files && snapshot->n_files > 0) {
         GFile *dir = g_file_new_for_path(folder);
         save_waiting(files, snapshot, dir);

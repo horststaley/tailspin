@@ -188,15 +188,20 @@ static void on_copy_dns_name_clicked(GtkButton *button, gpointer data)
 }
 
 /* A flat button with a copy icon; label says what it copies, for screen readers. */
+static GtkWidget *icon_button(const char *icon, const char *tooltip, const char *label)
+{
+    GtkWidget *button = gtk_button_new_from_icon_name(icon);
+
+    gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class(button, "flat");
+    gtk_widget_set_tooltip_text(button, tooltip);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    return button;
+}
+
 static GtkWidget *copy_button(const char *label)
 {
-    GtkWidget *copy = gtk_button_new_from_icon_name("edit-copy-symbolic");
-
-    gtk_widget_set_valign(copy, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class(copy, "flat");
-    gtk_widget_set_tooltip_text(copy, "Copy");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(copy), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-    return copy;
+    return icon_button("edit-copy-symbolic", "Copy", label);
 }
 
 static GtkWidget *address_row(TsPeerPage *page, const char *address)
@@ -401,17 +406,6 @@ static GtkWidget *activatable_row(AdwPreferencesGroup *group, const char *title,
 }
 
 /* A flat icon button; label says what it does, for screen readers. */
-static GtkWidget *icon_button(const char *icon, const char *tooltip, const char *label)
-{
-    GtkWidget *button = gtk_button_new_from_icon_name(icon);
-
-    gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class(button, "flat");
-    gtk_widget_set_tooltip_text(button, tooltip);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
-    return button;
-}
-
 static GtkWidget *progress_bar(void)
 {
     GtkWidget *bar = gtk_progress_bar_new();
@@ -731,7 +725,7 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
 
 static char *progress_text(const TsFileTransfer *t)
 {
-    char *done, *total, *text;
+    char done[32], total[32];
 
     if (!t->started)
         return g_strdup("Waiting its turn");
@@ -741,12 +735,9 @@ static char *progress_text(const TsFileTransfer *t)
         return g_strdup("Starting");
     if (t->done >= t->total)
         return g_strdup("Received, writing it to the disk");
-    done = g_format_size(t->done);
-    total = g_format_size(t->total);
-    text = g_strdup_printf("%s of %s", done, total);
-    g_free(done);
-    g_free(total);
-    return text;
+    ts_format_bytes((int64_t)MIN(t->done, (guint64)G_MAXINT64), done, sizeof done);
+    ts_format_bytes((int64_t)MIN(t->total, (guint64)G_MAXINT64), total, sizeof total);
+    return g_strdup_printf("%s of %s", done, total);
 }
 
 static void set_progress(GtkWidget *bar, const TsFileTransfer *t)
@@ -877,9 +868,10 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
             /* Why it wasn't saved as it came stays here, as a toast may have come
              * while the window was hidden. */
             const char *failure = ts_files_get_save_failure(files, w->name);
-            char *size = g_format_size((guint64)MAX(w->size, 0));
+            char size[32];
+
+            ts_format_bytes(w->size, size, sizeof size);
             text = failure != NULL ? g_strdup_printf("%s — %s", size, failure) : g_strdup(size);
-            g_free(size);
         }
         adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
         g_free(text);
