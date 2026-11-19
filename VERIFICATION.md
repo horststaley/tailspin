@@ -67,23 +67,29 @@ them. It wasn't part of the run itself.
 
 ## The tray's menu
 
-All of `src/ui/dbusmenu.c` at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8),
-where `dbusmenu.c`, `dbusmenu.h` and the Makefile are the same as on `main` at 256a690, before
-[#7](https://github.com/horststaley/tailspin/pull/7) changed `dbusmenu.c` and the Makefile: 40 of
-40 properties proved. The
-[comment that reports the run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
-says the three properties asked for, below, are proved for the code as submitted, and that they
-cover calls that return: termination isn't claimed. Its text stops partway through the first of
-the three and doesn't say what the 40 cover; it links to the run's project on Aristotle's site.
-It lists the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context. During
-the run, in a question the comment doesn't record, Aristotle said it had only GLib 2.84.4's
-headers and compiled the file against them; what the run assumes of GLib's behaviour, below, is
-about GLib 2.80. Since #7, the flags every compile rule uses, `dbusmenu.c`'s among them, include
-`-D_FILE_OFFSET_BITS=64`; `dbusmenu.c` uses nothing that flag affects.
+Aristotle is to be asked again, once the owner approves the run, to prove three properties of all
+of `src/ui/dbusmenu.c`, as [#7](https://github.com/horststaley/tailspin/pull/7) left it on `main`,
+as 95af029, with two fixes: new IDs start again from 1 after 2^31 − 1, past those items still
+have, and `ts_dbus_menu_free` stops following everything before it lets go of anything. There's
+no result yet. The run gets `dbusmenu.c`, `dbusmenu.h` and the Makefile from the pull request that
+changes this section, where they're the same as on `main` at 8446879.
+
+The run before, at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8), had
+`dbusmenu.c` as it was before #7: 40 of 40 properties proved. It assumed two things this run
+doesn't: that a menu gives out at most 2^31 − 1 new IDs, as one more would overflow the counter,
+which only grew; and that the menu never holds the last reference to what it follows or to the
+connection, so letting go of one runs no code, where this run assumes only that such code calls
+no function in `dbusmenu.h` and doesn't run the main loop. Its property 3 also said that an ID
+whose key is gone from the menu is never given to an item again. The
+[comment that reports that run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
+says the three properties asked for are proved for the code as submitted, and that they cover
+calls that return: termination isn't claimed. Its text stops partway through the first of the
+three and doesn't say what the 40 cover. During that run, in a question the comment doesn't
+record, Aristotle said it had only GLib 2.84.4's headers and compiled the file against them.
 
 `dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
 `com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
-of the ways other programs on the session bus reach Tailspin. Others weren't part of this run,
+of the ways other programs on the session bus reach Tailspin. Others aren't part of this run,
 among them the tray icon itself, in `src/ui/tray.c`, and the interfaces GLib and GTK export for
 the application and its window, through which other programs can also activate the application's
 actions and the window's, the menu's among them; property 2 below is about the menu alone.
@@ -122,24 +128,14 @@ Tailspin, which the run doesn't get, so the run assumes:
   makes no tray icon, `src/ui/screenshot.c` instead makes a menu to check the tray menu's layout
   and frees it in the same call, while the window is in the application; and GLib 2.80
   unregisters the application only as `g_application_run` returns.
-- The menu never holds the last reference to the menu model, a section or submenu that is or has
-  been in it, an action group or the connection, so letting go of one, in a rebuild or in
-  `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
-  icon hold the application, the window and the connection, until the menu is freed; the
-  screenshot's menu has no connection. [#7](https://github.com/horststaley/tailspin/pull/7)
-  changed `ts_dbus_menu_free` on `main`, as 95af029, to stop following everything before it lets
-  go of anything; a later run, on that code, narrows this assumption to code that calls a function
-  in `dbusmenu.h` or runs the main loop.
+- Letting go of the menu model, a section or submenu that is or has been in it, an action group
+  or the connection, in a rebuild or in `ts_dbus_menu_free`, may run code, such as a finalizer,
+  that changes the menu model and the actions, but none that calls a function in `dbusmenu.h` or
+  runs the main loop.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
   loop. Tailspin's click function only notes the time.
-- A menu gives out at most 2^31 − 1 new IDs in its life. New IDs come from a `gint32` counter that
-  only grows, and one more would overflow it, which is undefined behaviour; a session would need
-  billions of changes to its menu to get there. [#7](https://github.com/horststaley/tailspin/pull/7)
-  fixed that on `main`, as 95af029: new IDs start again from 1, past those items still have; a
-  later run, on that code, drops this assumption, and with it property 3's last sentence, as an ID
-  can then be given again.
 
 For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`,
 and after it:
@@ -157,10 +153,10 @@ and after it:
    separator, a submenu or the root, and any other event, activates nothing.
 3. **Every item has its own ID, and keeps it.** In every layout the root's ID is 0 and every other
    item's is a distinct positive number. Across a rebuild an item keeps its ID while the menu
-   still has an item with its key. An item's key is the word `action`, its action attribute (such
-   as `app.quit`) and its target as GLib prints it, joined by spaces, which for action names GLib
-   accepts, as Tailspin's are, means the same action and the same printed target; a submenu's is
-   the word `submenu` and its label; a separator's is the word `separator`. Keys of different
-   kinds never match. Each key also counts the earlier items with the same key, in the order a
-   rebuild gives out IDs: a submenu after its items, and a separator that opens a section after
-   that section's items. An ID whose key is gone from the menu is never given to an item again.
+   still has an item with its key, and otherwise gets an ID no item had in the menu before the
+   rebuild. An item's key is the word `action`, its action attribute (such as `app.quit`) and its
+   target as GLib prints it, joined by spaces, which for action names GLib accepts, as Tailspin's
+   are, means the same action and the same printed target; a submenu's is the word `submenu` and
+   its label; a separator's is the word `separator`. Keys of different kinds never match. Each key
+   also counts the earlier items with the same key, in the order a rebuild gives out IDs: a
+   submenu after its items, and a separator that opens a section after that section's items.
