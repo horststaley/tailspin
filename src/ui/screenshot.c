@@ -553,9 +553,9 @@ static void draw_page(Screenshots *s)
     case SAVE_WINDOW:
     default:
         s->target = GTK_WIDGET(s->window);
-        /* Scrolled to the network check, the page lays out again first. */
+        /* The network check's list lays out, then the page scrolls to it, two frames on. */
         if (page->check_network)
-            s->frames_to_wait = 2;
+            s->frames_to_wait = 4;
         break;
     }
     /* A popover draws on a surface of its own; GDK's X11 backend gives it its

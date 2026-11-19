@@ -80,6 +80,8 @@ struct _TsPeerPage {
     GtkWidget *latency_row;
     GPtrArray *latency_rows; /* its rows, one for each region */
     gint64 network_shown;    /* when the check shown ended */
+    guint network_tick;      /* scrolls to the network check once it's laid out, or 0 */
+    guint network_frames;
 
     char *peer_id; /* "" for this device; NULL before the first update */
 };
@@ -660,13 +662,34 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     show_latencies(page, check);
 }
 
+/* Two frames on, once the list is laid out, puts the network check at the top of the page. */
+static gboolean on_network_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
+{
+    TsPeerPage *page = data;
+    GtkWidget *viewport = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(page->scroller));
+    graphene_point_t at;
+
+    (void)widget;
+    (void)clock;
+    if (++page->network_frames < 2)
+        return G_SOURCE_CONTINUE;
+    page->network_tick = 0;
+    if (GTK_IS_VIEWPORT(viewport) &&
+        gtk_widget_compute_point(GTK_WIDGET(page->network_group),
+                                 gtk_viewport_get_child(GTK_VIEWPORT(viewport)), &GRAPHENE_POINT_INIT(0, 0),
+                                 &at))
+        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(page->scroller)),
+                                 at.y);
+    return G_SOURCE_REMOVE;
+}
+
 void ts_peer_page_show_network(TsPeerPage *page)
 {
-    GtkWidget *viewport = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(page->scroller));
-
     adw_expander_row_set_expanded(ADW_EXPANDER_ROW(page->latency_row), TRUE);
-    if (GTK_IS_VIEWPORT(viewport))
-        gtk_viewport_scroll_to(GTK_VIEWPORT(viewport), GTK_WIDGET(page->network_group), NULL);
+    if (page->network_tick == 0) {
+        page->network_frames = 0;
+        page->network_tick = gtk_widget_add_tick_callback(page->scroller, on_network_tick, page, NULL);
+    }
 }
 
 TsPeerPage *ts_peer_page_new(TsWindow *window)
@@ -729,6 +752,8 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
 
 void ts_peer_page_free(TsPeerPage *page)
 {
+    if (page->network_tick != 0)
+        gtk_widget_remove_tick_callback(page->scroller, page->network_tick);
     g_object_unref(page->scroller);
     row_list_finalize(&page->addresses);
     row_list_finalize(&page->routes);

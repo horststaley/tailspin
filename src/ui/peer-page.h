@@ -30,7 +30,7 @@ void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapsho
  * NULL for none yet, and whether one is under way. */
 void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboolean checking);
 
-/* Scrolls the page to the network check, its latencies listed. */
+/* Lists the network check's latencies, and scrolls the page to it once they're laid out. */
 void ts_peer_page_show_network(TsPeerPage *page);
 
 #endif
