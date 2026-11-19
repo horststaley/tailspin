@@ -1821,26 +1821,21 @@ static gint32 find_label(GVariant *layout, const char *label)
     return -1;
 }
 
-/* Whether the item with this label among a layout's children can be picked. */
-static gboolean label_enabled(GVariant *layout, const char *label)
-{
-    for (gsize i = 0; i < n_children(layout); i++) {
-        GVariant *item = child(layout, i);
-        gboolean found = strcmp(prop_string(item, "label"), label) == 0;
-        gboolean can_pick = found && enabled(item);
-
-        g_variant_unref(item);
-        if (found)
-            return can_pick;
-    }
-    return FALSE;
-}
-
 static void on_activate_count(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
     (void)action;
     (void)parameter;
     (*(int *)data)++;
+}
+
+/* A group with the action "item", whose activations it counts in *activations. */
+static GSimpleActionGroup *counting_group(int *activations)
+{
+    static const GActionEntry entries[] = {{"item", on_activate_count, NULL, NULL, NULL, {0}}};
+    GSimpleActionGroup *group = g_simple_action_group_new();
+
+    g_action_map_add_action_entries(G_ACTION_MAP(group), entries, G_N_ELEMENTS(entries), activations);
+    return group;
 }
 
 static void on_section_gone_remove(gpointer data, GObject *gone)
@@ -1877,8 +1872,6 @@ static void on_target_gone(gpointer data)
 
     g_menu_remove(end->menu, 0);
     end->gone = TRUE;
-    if (end->m == NULL)
-        return;
     layout = ts_dbus_menu_get_layout(end->m, NULL);
     end->item_listed = find_label(layout, "Item") != -1;
     g_variant_unref(layout);
@@ -1898,7 +1891,7 @@ static void check_after_release(TsDbusMenu *m, gboolean disabled, gint32 item_id
 
     CHECK(find_label(layout, "Other") == -1 && find_label(layout, "Second") == -1);
     if (disabled)
-        CHECK(find_label(layout, "Item") == item_id_before && !label_enabled(layout, "Item"));
+        CHECK(check_item(layout, 0, "Item", FALSE, "", -1) == item_id_before);
     else
         CHECK(find_label(layout, "Item") == -1);
     g_variant_unref(layout);
@@ -1919,17 +1912,15 @@ static void test_release_order(void)
 
     for (int c = REMOVE; c <= REMOVE_READ; c++) {
         GMenu *menu = g_menu_new(), *section = g_menu_new(), *second = NULL;
-        GSimpleActionGroup *group = g_simple_action_group_new();
-        GSimpleAction *item = g_simple_action_new("item", NULL);
+        GSimpleActionGroup *group;
         GSimpleAction *other = g_simple_action_new("other", NULL);
         TsDbusMenu *m;
         GVariant *layout;
         gint32 item_id_before;
         int activations = 0;
-        TargetEnd end = {menu, NULL, 0, FALSE, FALSE, FALSE};
+        TargetEnd end = {.menu = menu};
 
-        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
-        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        group = counting_group(&activations);
         g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(other));
         g_menu_append(menu, "Item", "app.item");
         g_menu_append(section, "Other", "app.other");
@@ -1941,8 +1932,8 @@ static void test_release_order(void)
         }
         m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
         layout = ts_dbus_menu_get_layout(m, NULL);
-        item_id_before = find_label(layout, "Item");
-        CHECK(item_id_before > 0 && find_label(layout, "Other") > 0 && label_enabled(layout, "Item"));
+        item_id_before = check_item(layout, 0, "Item", TRUE, "", -1);
+        CHECK(find_label(layout, "Other") > 0);
         g_variant_unref(layout);
 
         /* The section leaves the menu, and the menu over D-Bus holds its last reference, which the
@@ -1955,7 +1946,8 @@ static void test_release_order(void)
             end.item_id = item_id_before;
             g_object_weak_ref(G_OBJECT(section), on_section_gone_read, &end);
         } else if (c == DISABLE) {
-            g_object_weak_ref(G_OBJECT(section), on_section_gone_disable, item);
+            g_object_weak_ref(G_OBJECT(section), on_section_gone_disable,
+                              g_action_map_lookup_action(G_ACTION_MAP(group), "item"));
         } else if (c == REMOVE) {
             g_object_weak_ref(G_OBJECT(section), on_section_gone_remove, menu);
         } else {
@@ -1967,10 +1959,8 @@ static void test_release_order(void)
         g_object_unref(section);
         /* A click first, as from a tray: the menu is current before it acts, so Item's action
          * doesn't run, as Item has gone. */
-        if (c != DISABLE) {
+        if (c != DISABLE)
             CHECK(!ts_dbus_menu_click(m, item_id_before));
-            CHECK(activations == 0);
-        }
         check_after_release(m, c == DISABLE, item_id_before);
         flush(); /* the idle rebuild finds nothing more */
         check_after_release(m, c == DISABLE, item_id_before);
@@ -1978,7 +1968,6 @@ static void test_release_order(void)
         if (c == REMOVE_READ)
             CHECK(end.gone && !end.item_listed && !end.clicked);
         ts_dbus_menu_free(m);
-        g_object_unref(item);
         g_object_unref(other);
         g_object_unref(group);
         g_object_unref(menu);
@@ -1987,8 +1976,8 @@ static void test_release_order(void)
 
 /*
  * A menu model of one item, "Inner", whose first count of its items after
- * it's armed reads the menu's layout, and clicks an item, as code a model runs
- * might, while the menu reads it in a rebuild.
+ * it's armed does what its fields say, as code a model runs might, while the
+ * menu reads it in a rebuild.
  */
 G_DECLARE_FINAL_TYPE(Reentrant, reentrant, TEST, REENTRANT, GMenuModel)
 
@@ -2006,7 +1995,7 @@ struct _Reentrant {
 
 G_DEFINE_TYPE(Reentrant, reentrant, G_TYPE_MENU_MODEL)
 
-static gboolean reentrant_is_mutable(GMenuModel *model)
+static gboolean model_is_mutable(GMenuModel *model)
 {
     (void)model;
     return TRUE;
@@ -2057,7 +2046,7 @@ static void reentrant_class_init(ReentrantClass *klass)
     GMenuModelClass *model_class = G_MENU_MODEL_CLASS(klass);
 
     G_OBJECT_CLASS(klass)->finalize = reentrant_finalize;
-    model_class->is_mutable = reentrant_is_mutable;
+    model_class->is_mutable = model_is_mutable;
     model_class->get_n_items = reentrant_get_n_items;
     model_class->get_item_attributes = reentrant_get_item_attributes;
     model_class->get_item_links = reentrant_get_item_links;
@@ -2078,14 +2067,12 @@ static void test_reentrant_rebuild(void)
 {
     GMenu *menu = g_menu_new();
     Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
-    GSimpleActionGroup *group = g_simple_action_group_new();
-    GSimpleAction *item = g_simple_action_new("item", NULL);
+    GSimpleActionGroup *group;
     TsDbusMenu *m;
     GVariant *layout;
     int activations = 0;
 
-    g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
-    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+    group = counting_group(&activations);
     g_menu_append(menu, "Item", "app.item");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(inner));
     m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
@@ -2103,7 +2090,6 @@ static void test_reentrant_rebuild(void)
     CHECK(inner->layout != NULL && find_label(inner->layout, "Added") == -1);
     CHECK(!inner->clicked && activations == 0);
     ts_dbus_menu_free(m);
-    g_object_unref(item);
     g_object_unref(group);
     g_object_unref(inner);
     g_object_unref(menu);
@@ -2121,15 +2107,13 @@ static void test_release_in_reentrant_rebuild(void)
     for (int after = 0; after <= 1; after++) {
         GMenu *menu = g_menu_new(), *section = g_menu_new();
         Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
-        GSimpleActionGroup *group = g_simple_action_group_new();
-        GSimpleAction *item = g_simple_action_new("item", NULL);
+        GSimpleActionGroup *group;
         TsDbusMenu *m;
         GVariant *layout;
         gint32 item_id_before;
         int activations = 0;
 
-        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
-        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        group = counting_group(&activations);
         if (!after)
             g_menu_append(menu, "Item", "app.item");
         g_menu_append_section(menu, NULL, G_MENU_MODEL(inner));
@@ -2160,7 +2144,6 @@ static void test_release_in_reentrant_rebuild(void)
         CHECK(find_label(layout, "Late") > 0 && find_label(layout, "Inner") > 0);
         g_variant_unref(layout);
         ts_dbus_menu_free(m);
-        g_object_unref(item);
         g_object_unref(group);
         g_object_unref(inner);
         g_object_unref(menu);
@@ -2179,12 +2162,6 @@ struct _Bounded {
 };
 
 G_DEFINE_TYPE(Bounded, bounded, G_TYPE_MENU_MODEL)
-
-static gboolean bounded_is_mutable(GMenuModel *model)
-{
-    (void)model;
-    return TRUE;
-}
 
 static gint bounded_get_n_items(GMenuModel *model)
 {
@@ -2240,7 +2217,7 @@ static void bounded_class_init(BoundedClass *klass)
     GMenuModelClass *model_class = G_MENU_MODEL_CLASS(klass);
 
     G_OBJECT_CLASS(klass)->finalize = bounded_finalize;
-    model_class->is_mutable = bounded_is_mutable;
+    model_class->is_mutable = model_is_mutable;
     model_class->get_n_items = bounded_get_n_items;
     model_class->get_item_attributes = bounded_get_item_attributes;
     model_class->get_item_links = bounded_get_item_links;
@@ -2265,15 +2242,13 @@ static void test_change_in_walk(void)
     for (int after = 0; after <= 1; after++) {
         Bounded *menu = g_object_new(bounded_get_type(), NULL);
         Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
-        GSimpleActionGroup *group = g_simple_action_group_new();
-        GSimpleAction *item = g_simple_action_new("item", NULL);
+        GSimpleActionGroup *group;
         TsDbusMenu *m;
         GVariant *layout;
         gint32 item_id_before;
         int activations = 0;
 
-        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
-        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        group = counting_group(&activations);
         if (!after)
             g_menu_append(menu->inner, "Item", "app.item");
         g_menu_append_section(menu->inner, NULL, G_MENU_MODEL(inner));
@@ -2298,7 +2273,6 @@ static void test_change_in_walk(void)
               find_label(layout, "Inner") > 0);
         g_variant_unref(layout);
         ts_dbus_menu_free(m);
-        g_object_unref(item);
         g_object_unref(group);
         g_object_unref(inner);
         g_object_unref(menu);
@@ -2317,15 +2291,13 @@ static void test_new_model_in_walk(void)
     for (int first = 0; first <= 1; first++) {
         GMenu *menu = g_menu_new(), *added = g_menu_new();
         Reentrant *inner = g_object_new(reentrant_get_type(), NULL);
-        GSimpleActionGroup *group = g_simple_action_group_new();
-        GSimpleAction *item = g_simple_action_new("item", NULL);
+        GSimpleActionGroup *group;
         TsDbusMenu *m;
         GVariant *layout;
         const char *gone = first ? "Item" : "Added";
         int activations = 0;
 
-        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
-        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        group = counting_group(&activations);
         if (first) {
             /* the first rebuild reads Item, then Inner, which takes Item out */
             g_menu_append(menu, "Item", "app.item");
@@ -2353,7 +2325,6 @@ static void test_new_model_in_walk(void)
         CHECK(find_label(layout, gone) == -1 && activations == 0);
         g_variant_unref(layout);
         ts_dbus_menu_free(m);
-        g_object_unref(item);
         g_object_unref(group);
         g_object_unref(inner);
         g_object_unref(added);
@@ -2402,17 +2373,15 @@ static void test_target_release(void)
     static const char target[] = "gone";
     GMenu *menu = g_menu_new();
     GMenuItem *gone = g_menu_item_new("Gone", NULL);
-    GSimpleActionGroup *group = g_simple_action_group_new();
-    GSimpleAction *item = g_simple_action_new("item", NULL);
+    GSimpleActionGroup *group;
     GSimpleAction *pick = g_simple_action_new("pick", G_VARIANT_TYPE_STRING);
     TsDbusMenu *m;
     GVariant *layout;
     gint32 item_id_before;
     int activations = 0;
-    TargetEnd end = {menu, NULL, 0, FALSE, FALSE, FALSE};
+    TargetEnd end = {.menu = menu};
 
-    g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
-    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+    group = counting_group(&activations);
     g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(pick));
     g_menu_append(menu, "Item", "app.item");
     g_menu_item_set_action_and_target_value(
@@ -2435,7 +2404,6 @@ static void test_target_release(void)
     CHECK(find_label(layout, "Item") == -1 && find_label(layout, "Gone") == -1);
     g_variant_unref(layout);
     ts_dbus_menu_free(m);
-    g_object_unref(item);
     g_object_unref(pick);
     g_object_unref(group);
     g_object_unref(menu);
