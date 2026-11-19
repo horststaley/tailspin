@@ -23,9 +23,10 @@ typedef enum {
 /* A region's round trip times, in microseconds, -1 for none. */
 typedef struct {
     int64_t region_id;
-    int64_t latency_us; /* the shorter of IPv4's and IPv6's, or the TCP connection's */
+    int64_t latency_us; /* the shorter of IPv4's and IPv6's; over TCP, an HTTP request's, or by_connect */
     int64_t v4_us;
     int64_t v6_us;
+    bool by_connect; /* latency_us is a TCP connection's time alone, which something on the way may answer */
 } ts_netcheck_latency;
 
 typedef struct {
@@ -33,7 +34,7 @@ typedef struct {
     bool ipv4;           /* one came over IPv4 */
     bool ipv6;           /* one came over IPv6 */
     bool os_has_ipv6;    /* the system can make an IPv6 socket */
-    bool over_tcp;       /* no STUN answer came, so latencies are TCP connections' to the DERP servers */
+    bool over_tcp;       /* no STUN answer came, so latencies were measured over TCP */
     ts_found mapping_varies_by_dest_ip; /* STUN servers saw this device's IPv4 at different addresses */
     ts_found upnp;
     ts_found nat_pmp;
@@ -41,21 +42,20 @@ typedef struct {
     ts_found captive_portal;
     char global_v4[64];       /* where the first IPv4 STUN answer said this device is, or "" */
     char global_v6[64];       /* likewise for IPv6 */
-    int64_t preferred_region; /* the region with the shortest latency, scaled by its score; 0 for none */
+    int64_t preferred_region; /* the shortest latency's region, scaled by its score, but by_connect's; or 0 */
     ts_netcheck_latency *latencies; /* every region measured: those that answered, shortest first, then the rest by ID */
     size_t n_latencies;
 } ts_netcheck_report;
 
-/* Where probes go other than the DERP map's servers: 0 or NULL for the real places, else for tests. */
+/* For tests, where probes go other than the DERP map's servers: zeros for the real places. */
 typedef struct {
-    int cancel_fd;          /* stops the check once readable, unless -1 */
     ts_found system_v4;     /* whether the system has an IPv4 address to probe from; unknown: look */
     ts_found system_v6;     /* likewise, IPv6 */
     const char *gateway;    /* the router's IPv4 address; NULL: the default route's */
     uint16_t pxp_port;      /* NAT-PMP's and PCP's, else 5351 */
     uint16_t upnp_port;     /* UPnP's discovery, else 1900 */
     const char *upnp_group; /* the address UPnP's discovery is multicast to, else 239.255.255.250 */
-    uint16_t http_port;     /* the DERP servers' plain HTTP, for the captive portal check, else 80 */
+    uint16_t http_port;     /* the DERP servers' plain HTTP, for the captive portal check and TCP's latency, else 80 */
 } ts_netcheck_options;
 
 typedef enum {
@@ -71,11 +71,12 @@ typedef enum {
  * address: names aren't looked up, so the caller fills in the addresses of
  * servers the map names alone. Probes go out by the default route's
  * interface, as tailscale's do, so that tailscaled's own routes, through an
- * exit node, don't take them. options may be NULL. On TS_NETCHECK_OK, clear
- * the report with ts_netcheck_report_clear.
+ * exit node, don't take them. options may be NULL; cancel_fd, unless -1,
+ * stops the check once readable. On TS_NETCHECK_OK, clear the report with
+ * ts_netcheck_report_clear.
  */
 ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_options *options,
-                                  ts_netcheck_report *report);
+                                  int cancel_fd, ts_netcheck_report *report);
 
 void ts_netcheck_report_clear(ts_netcheck_report *report);
 
@@ -99,6 +100,13 @@ int ts_netcheck_address_version(const char *ifname, bool up, bool loopback, cons
  * False if there's none.
  */
 bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME], uint8_t gateway[4]);
+
+/*
+ * The IPv6 default route's interface in route table text, as Linux's
+ * /proc/net/ipv6_route gives it: the lowest metric's, up and not a reject
+ * route, but loopback's, tailscale's or WireGuard's. False if there's none.
+ */
+bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAME]);
 
 /* Whether an IPv4 address is private, as a home router's is: 10/8, 172.16/12 or 192.168/16. */
 bool ts_netcheck_private_ipv4(const uint8_t addr[4]);

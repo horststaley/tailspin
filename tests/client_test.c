@@ -1084,6 +1084,88 @@ typedef struct {
     TsNetcheck *check;
 } CheckWaiter;
 
+/*
+ * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
+ * is loopback, slow.fake.invalid is never answered, until the lookup is
+ * cancelled, and every other name isn't found.
+ */
+G_DECLARE_FINAL_TYPE(FakeResolver, fake_resolver, FAKE, RESOLVER, GResolver)
+
+struct _FakeResolver {
+    GResolver parent;
+};
+
+G_DEFINE_TYPE(FakeResolver, fake_resolver, G_TYPE_RESOLVER)
+
+static gint fake_lookups; /* names asked, atomically */
+
+static gboolean on_slow_lookup_cancelled(GCancellable *cancellable, gpointer task)
+{
+    (void)cancellable;
+    g_task_return_error_if_cancelled(task);
+    return G_SOURCE_REMOVE;
+}
+
+static void fake_lookup_async(GResolver *resolver, const gchar *name, GResolverNameLookupFlags flags,
+                              GCancellable *cancellable, GAsyncReadyCallback callback, gpointer data)
+{
+    GTask *task = g_task_new(resolver, cancellable, callback, data);
+
+    g_atomic_int_inc(&fake_lookups);
+    if (strcmp(name, "here.fake.invalid") == 0) {
+        GSocketFamily family = (flags & G_RESOLVER_NAME_LOOKUP_FLAGS_IPV6_ONLY) != 0 ? G_SOCKET_FAMILY_IPV6
+                                                                                     : G_SOCKET_FAMILY_IPV4;
+        g_task_return_pointer(task, g_list_append(NULL, g_inet_address_new_loopback(family)),
+                              (GDestroyNotify)g_resolver_free_addresses);
+    } else if (strcmp(name, "slow.fake.invalid") == 0 && cancellable != NULL) {
+        GSource *cancelled = g_cancellable_source_new(cancellable);
+        g_task_attach_source(task, cancelled, G_SOURCE_FUNC(on_slow_lookup_cancelled));
+        g_source_unref(cancelled);
+    } else {
+        g_task_return_new_error(task, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND, "%s isn't known", name);
+    }
+    g_object_unref(task);
+}
+
+static GList *fake_lookup_finish(GResolver *resolver, GAsyncResult *result, GError **error)
+{
+    (void)resolver;
+    return g_task_propagate_pointer(G_TASK(result), error);
+}
+
+static void fake_resolver_class_init(FakeResolverClass *klass)
+{
+    GResolverClass *resolver_class = G_RESOLVER_CLASS(klass);
+
+    resolver_class->lookup_by_name_with_flags_async = fake_lookup_async;
+    resolver_class->lookup_by_name_with_flags_finish = fake_lookup_finish;
+}
+
+static void fake_resolver_init(FakeResolver *resolver)
+{
+    (void)resolver;
+}
+
+/* Points the router's probes and the captive portal check at the fake's servers, never this machine's. */
+static void fake_netcheck_options(const fake_daemon *fake, ts_netcheck_options *o)
+{
+    char *body = NULL;
+    ts_json_doc doc;
+
+    memset(o, 0, sizeof *o);
+    o->gateway = "127.0.0.1";
+    o->upnp_group = "127.0.0.1";
+    if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        o->pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
+        o->upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
+        o->http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
+        ts_json_free(&doc);
+    }
+    free(body);
+    CHECK(o->pxp_port != 0 && o->upnp_port != 0 && o->http_port != 0);
+}
+
 static void on_network_checked(GObject *source, GAsyncResult *result, gpointer data)
 {
     CheckWaiter *w = data;
@@ -1118,9 +1200,7 @@ static void test_netcheck_cancel(const fake_daemon *fake)
     CHECK(fake_control(fake, "POST", "/fake/scenario",
                        "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"x\",\"name\":\"X\","
                        "\"answer\":\"none\",\"answer6\":\"none\"}]}}") == 200);
-    memset(&o, 0, sizeof o);
-    o.gateway = "not an address"; /* no router: nothing goes to this machine's */
-    o.upnp_group = "127.0.0.1";
+    fake_netcheck_options(fake, &o);
     start = g_get_monotonic_time();
     ts_client_netcheck_async(&fake->addr, &o, NULL, cancellable, on_network_checked, &w);
     g_timeout_add(300, cancel_soon, cancellable);
@@ -1160,55 +1240,58 @@ static void test_netcheck_failure(const fake_daemon *fake)
 
 /*
  * Servers the map names without an address are looked up, all at once, for
- * two seconds at most; one not found is "none", and the check goes on. The
- * router's probes go to the fake's, never this machine's router.
+ * two seconds at most; one not found is "none", as is one whose lookup hasn't
+ * ended by then, and the check goes on. The names go to the test's resolver,
+ * never DNS.
  */
 static void test_netcheck_lookups(const fake_daemon *fake)
 {
     CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    GResolver *resolver = g_object_new(fake_resolver_get_type(), NULL), *system = g_resolver_get_default();
     ts_netcheck_options o;
-    char *body = NULL;
-    ts_json_doc doc;
-    gint64 start;
+    gint64 start, took;
     guint timeout;
 
+    g_resolver_set_default(resolver);
+    g_atomic_int_set(&fake_lookups, 0);
     CHECK(fake_control(fake, "POST", "/fake/scenario",
                        "{\"netcheck\":{\"regions\":["
-                       "{\"id\":1,\"code\":\"lo\",\"name\":\"Loopback\",\"hostname\":\"localhost\","
+                       "{\"id\":1,\"code\":\"lo\",\"name\":\"Loopback\",\"hostname\":\"here.fake.invalid\","
                        "\"addresses\":false},"
-                       "{\"id\":2,\"code\":\"no\",\"name\":\"Nowhere\",\"hostname\":\"nowhere.invalid\","
+                       "{\"id\":2,\"code\":\"no\",\"name\":\"Nowhere\",\"hostname\":\"nowhere.fake.invalid\","
+                       "\"addresses\":false},"
+                       "{\"id\":3,\"code\":\"sl\",\"name\":\"Slow\",\"hostname\":\"slow.fake.invalid\","
                        "\"addresses\":false}]}}") == 200);
-    memset(&o, 0, sizeof o);
-    o.gateway = "127.0.0.1";
-    o.upnp_group = "127.0.0.1";
-    if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
-        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
-        o.pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
-        o.upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
-        o.http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
-        ts_json_free(&doc);
-    }
-    free(body);
-    CHECK(o.pxp_port != 0 && o.upnp_port != 0 && o.http_port != 0);
+    fake_netcheck_options(fake, &o);
     start = g_get_monotonic_time();
     ts_client_netcheck_async(&fake->addr, &o, NULL, NULL, on_network_checked, &w);
     timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
     g_main_loop_run(w.loop);
+    took = g_get_monotonic_time() - start;
     CHECK(w.done);
     if (w.done)
         g_source_remove(timeout);
     g_main_loop_unref(w.loop);
-    CHECK(g_get_monotonic_time() - start < 9 * G_USEC_PER_SEC); /* lookups' 2 s, the check's 5 s */
-    CHECK(w.check != NULL && w.check->error == NULL && w.check->map.n_regions == 2);
-    if (w.check != NULL && w.check->map.n_regions == 2 && w.check->map.regions[0].n_nodes == 1 &&
-        w.check->map.regions[1].n_nodes == 1) {
+    /* the slow name's two lookups waited for together, two seconds, then the check's five at most */
+    CHECK(took >= (gint64)1900 * 1000 && took < (gint64)7500 * 1000);
+    CHECK(g_atomic_int_get(&fake_lookups) == 6);
+    CHECK(w.check != NULL && w.check->error == NULL && w.check->map.n_regions == 3);
+    if (w.check != NULL && w.check->map.n_regions == 3 && w.check->map.regions[0].n_nodes == 1 &&
+        w.check->map.regions[1].n_nodes == 1 && w.check->map.regions[2].n_nodes == 1) {
         CHECK_STR(w.check->map.regions[0].nodes[0].ipv4, "127.0.0.1");
+        CHECK_STR(w.check->map.regions[0].nodes[0].ipv6, "::1");
         CHECK_STR(w.check->map.regions[1].nodes[0].ipv4, "none");
         CHECK_STR(w.check->map.regions[1].nodes[0].ipv6, "none");
-        CHECK(w.check->report.udp && w.check->report.n_latencies == 2 &&
-              w.check->report.latencies[0].region_id == 1 && w.check->report.latencies[0].v4_us >= 0);
+        CHECK_STR(w.check->map.regions[2].nodes[0].ipv4, "none");
+        CHECK_STR(w.check->map.regions[2].nodes[0].ipv6, "none");
+        CHECK(w.check->report.udp && w.check->report.n_latencies == 3 &&
+              w.check->report.latencies[0].region_id == 1 && w.check->report.latencies[0].v4_us >= 0 &&
+              w.check->report.latencies[1].latency_us == -1 && w.check->report.latencies[2].latency_us == -1);
     }
     ts_netcheck_free(w.check);
+    g_resolver_set_default(system);
+    g_object_unref(system);
+    g_object_unref(resolver);
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
 }
 

@@ -18,7 +18,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "http.h"
 #include "stun.h"
 
 /* tailscale's netcheck's timings. */
@@ -46,6 +45,7 @@ typedef struct {
     bool v6;
     int sent;
     bool answered;
+    bool given_up; /* its next requests wouldn't help: the region and the report have what they'd give */
 } probe_set;
 
 /* A request waiting for its answer. */
@@ -56,12 +56,21 @@ typedef struct {
     bool live;
 } pending;
 
-/* A TCP connection: the captive portal check's request, or a latency measured when UDP is blocked. */
+/* What a TCP connection is for. */
+typedef enum {
+    CONN_CAPTIVE,      /* the captive portal check's request for /generate_204 */
+    CONN_HTTP_LATENCY, /* a region's latency over TCP: a request for /generate_204's round trip */
+    CONN_CONNECT,      /* a region's connection time over TCP, for when the request isn't answered */
+} conn_kind;
+
+/* A TCP connection: a request for /generate_204, or a connection timed. */
 typedef struct {
     int fd;
-    bool captive;
+    conn_kind kind;
     bool connected;
     int64_t start_us;
+    int64_t sent_us;  /* when all of the request went */
+    int64_t first_us; /* when its answer's first bytes came */
     int64_t deadline_us;
     size_t slot;
     char request[256];
@@ -69,7 +78,7 @@ typedef struct {
     size_t sent;
     char reply[4096];
     size_t reply_len;
-    char expect[96]; /* the captive portal check's X-Tailscale-Response */
+    char expect[96]; /* the X-Tailscale-Response a DERP server answers the challenge with */
 } conn;
 
 typedef struct {
@@ -92,8 +101,9 @@ typedef struct {
     int64_t pm_deadline_us;
     struct sockaddr_in gateway;
     uint16_t pxp_port;
-    conn *conns; /* the captive portal check's, then one for each region's latency over TCP */
+    conn *conns; /* the captive portal check's, then two for each region's latency over TCP */
     size_t n_conns, cap_conns;
+    int64_t *connect_us; /* each latency's slot's connection time over TCP, or -1 */
     bool captive_decided;
     bool tcp_started;
     uint16_t http_port;
@@ -291,6 +301,19 @@ static void send_probe(check *c, size_t s, size_t node)
         ;
 }
 
+/*
+ * Whether a set's next request would tell more, as tailscale's probeWouldHelp
+ * has it: while its region has no latency, while no region answered over
+ * IPv6 for an IPv6 request, or while too few IPv4 answers came to tell whether
+ * the mapping varies, for an IPv4 one.
+ */
+static bool would_help(const check *c, const probe_set *set)
+{
+    if (c->report->latencies[set->slot].latency_us < 0)
+        return true;
+    return set->v6 ? !c->report->ipv6 : c->report->mapping_varies_by_dest_ip == TS_FOUND_UNKNOWN;
+}
+
 /* Sends what's due by now, and the time the next is due, else INT64_MAX. */
 static int64_t send_due(check *c, int64_t now)
 {
@@ -300,12 +323,16 @@ static int64_t send_due(check *c, int64_t now)
         probe_set *set = &c->sets[s];
         const ts_derp_region *r = &c->map->regions[set->region];
 
-        while (!set->answered && set->sent < TRIES && (int64_t)set->sent * RETRY_US <= now) {
+        while (!set->answered && !set->given_up && set->sent < TRIES &&
+               (int64_t)set->sent * RETRY_US <= now) {
             int attempt = set->sent++;
-            if (try_planned(c, r, attempt, set->v6))
+            if (!would_help(c, set))
+                set->given_up = true;
+            else if (try_planned(c, r, attempt, set->v6))
                 send_probe(c, s, (size_t)attempt % r->n_nodes);
         }
-        if (!set->answered && set->sent < TRIES && (int64_t)set->sent * RETRY_US < next)
+        if (!set->answered && !set->given_up && set->sent < TRIES &&
+            (int64_t)set->sent * RETRY_US < next)
             next = (int64_t)set->sent * RETRY_US;
     }
     return next;
@@ -421,29 +448,74 @@ bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME
     return found;
 }
 
-/* The default route, from /proc/net/route, the main table, which tailscaled's own routes aren't in. */
-static void default_route(check *c)
+bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAME])
 {
-    char table[16384];
-    size_t len = 0;
-    int fd = open("/proc/net/route", O_RDONLY | O_CLOEXEC);
+    unsigned long best_metric = ULONG_MAX;
+    bool found = false;
 
-    if (fd < 0)
-        return;
-    while (len < sizeof table - 1) {
-        ssize_t n = read(fd, table + len, sizeof table - 1 - len);
+    for (const char *line = table; line != NULL && *line != '\0';) {
+        const char *end = strchr(line, '\n');
+        char text[256], dest[40], dest_len[4], src[40], src_len[4], next_hop[40], iface[64];
+        unsigned long metric, refcnt, use, flags;
+        size_t n = end != NULL ? (size_t)(end - line) : strlen(line);
+
+        /* ::/0, RTF_UP and not RTF_REJECT, the lowest metric, not loopback's, tailscale's or WireGuard's */
+        if (n < sizeof text) {
+            memcpy(text, line, n);
+            text[n] = '\0';
+            if (sscanf(text, "%39s %3s %39s %3s %39s %lx %lx %lx %lx %63s", dest, dest_len, src, src_len,
+                       next_hop, &metric, &refcnt, &use, &flags, iface) == 10 &&
+                strcmp(dest, "00000000000000000000000000000000") == 0 && strcmp(dest_len, "00") == 0 &&
+                (flags & 0x1) != 0 && (flags & 0x200) == 0 && strlen(iface) < TS_NETCHECK_IFNAME &&
+                strcmp(iface, "lo") != 0 && strncmp(iface, "tailscale", 9) != 0 &&
+                strncmp(iface, "wg", 2) != 0 && metric < best_metric) {
+                best_metric = metric;
+                memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
+                found = true;
+            }
+        }
+        line = end != NULL ? end + 1 : NULL;
+    }
+    return found;
+}
+
+/* A file's text, cut to size, or "". */
+static void read_text(const char *path, char *text, size_t size)
+{
+    size_t len = 0;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+
+    while (fd >= 0 && len < size - 1) {
+        ssize_t n = read(fd, text + len, size - 1 - len);
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
             break;
         len += (size_t)n;
     }
-    close(fd);
-    table[len] = '\0';
-    if (!ts_netcheck_default_route(table, c->device, c->route_gateway)) {
+    if (fd >= 0)
+        close(fd);
+    text[len] = '\0';
+}
+
+/*
+ * The default route: IPv4's, from /proc/net/route, the main table, which
+ * tailscaled's own routes aren't in; else, as on a network with IPv6 alone,
+ * IPv6's, from /proc/net/ipv6_route, whose routes through tailscale0 the
+ * interface's name rules out.
+ */
+static void default_route(check *c)
+{
+    char table[16384];
+
+    read_text("/proc/net/route", table, sizeof table);
+    if (ts_netcheck_default_route(table, c->device, c->route_gateway))
+        return;
+    c->device[0] = '\0';
+    memset(c->route_gateway, 0, sizeof c->route_gateway);
+    read_text("/proc/net/ipv6_route", table, sizeof table);
+    if (!ts_netcheck_default_route6(table, c->device))
         c->device[0] = '\0';
-        memset(c->route_gateway, 0, sizeof c->route_gateway);
-    }
 }
 
 static bool is_loopback(const struct sockaddr *sa)
@@ -621,6 +693,41 @@ static void conn_close(conn *k)
 }
 
 /*
+ * Opens a request for /generate_204 to a DERP server that answers plain HTTP,
+ * with tailscale's challenge, X-Tailscale-Challenge "ts_HOST", which the
+ * server answers with X-Tailscale-Response "response ts_HOST"; NULL for a
+ * server that doesn't, or a connection that can't open.
+ */
+static conn *generate_204(check *c, const ts_derp_node *n, conn_kind kind, size_t slot, int64_t deadline_us)
+{
+    struct sockaddr_storage sa;
+    socklen_t len;
+    char host[INET_ADDRSTRLEN + 8];
+    conn *k;
+
+    if (!n->can_port80 || !parse_ip(n->ipv4, false, &sa, &len))
+        return NULL;
+    set_port(&sa, c->http_port);
+    k = conn_open(c, &sa, len, deadline_us);
+    if (k == NULL)
+        return NULL;
+    if (c->http_port == HTTP_PORT)
+        snprintf(host, sizeof host, "%s", n->ipv4);
+    else
+        snprintf(host, sizeof host, "%s:%u", n->ipv4, (unsigned)c->http_port);
+    k->kind = kind;
+    k->slot = slot;
+    snprintf(k->expect, sizeof k->expect, "response ts_%s", host);
+    k->request_len = (size_t)snprintf(
+        k->request, sizeof k->request,
+        "GET /generate_204?t=%lld HTTP/1.1\r\nHost: %s\r\n"
+        "Cache-Control: no-cache, no-store, must-revalidate, no-transform, max-age=0\r\n"
+        "X-Tailscale-Challenge: ts_%s\r\nConnection: close\r\n\r\n",
+        (long long)time(NULL), host, host);
+    return k;
+}
+
+/*
  * Asks DERP servers with a plain HTTP server for /generate_204, as tailscale
  * does: one that answers otherwise than with 204 and the challenge's response
  * sits behind a captive portal. Servers that don't answer don't count.
@@ -634,31 +741,8 @@ static void captive_start(check *c)
         if (region->avoid || region->no_measure_no_home)
             continue;
         for (size_t i = 0; i < region->n_nodes && asked < CAPTIVE_MAX; i++) {
-            const ts_derp_node *n = &region->nodes[i];
-            struct sockaddr_storage sa;
-            socklen_t len;
-            char host[INET_ADDRSTRLEN + 8];
-            conn *k;
-
-            if (!n->can_port80 || !parse_ip(n->ipv4, false, &sa, &len))
-                continue;
-            set_port(&sa, c->http_port);
-            k = conn_open(c, &sa, len, since_start(c) + CAPTIVE_US);
-            if (k == NULL)
-                continue;
-            asked++;
-            if (c->http_port == HTTP_PORT)
-                snprintf(host, sizeof host, "%s", n->ipv4);
-            else
-                snprintf(host, sizeof host, "%s:%u", n->ipv4, (unsigned)c->http_port);
-            k->captive = true;
-            snprintf(k->expect, sizeof k->expect, "response ts_%s", host);
-            k->request_len = (size_t)snprintf(
-                k->request, sizeof k->request,
-                "GET /generate_204?t=%lld HTTP/1.1\r\nHost: %s\r\n"
-                "Cache-Control: no-cache, no-store, must-revalidate, no-transform, max-age=0\r\n"
-                "X-Tailscale-Challenge: ts_%s\r\nConnection: close\r\n\r\n",
-                (long long)time(NULL), host, host);
+            if (generate_204(c, &region->nodes[i], CONN_CAPTIVE, 0, since_start(c) + CAPTIVE_US) != NULL)
+                asked++;
         }
     }
     /* None asked, as no server answers plain HTTP: unknown, not none found. */
@@ -666,58 +750,102 @@ static void captive_start(check *c)
         c->report->captive_portal = TS_FOUND_NO;
 }
 
-/* Whether the head buf[0, head_len) has a header name, its first, whose value is want. */
-static bool header_is(const char *buf, size_t head_len, const char *name, const char *want)
+/* A line of buf from p, up to its line feed, without the carriage return before it: its length, or -1 if
+ * no line feed has come. */
+static ptrdiff_t line_at(const char *buf, size_t len, const char *p)
 {
-    size_t name_len = strlen(name), pos = 0;
+    const char *lf = memchr(p, '\n', (size_t)(buf + len - p));
+    ptrdiff_t n;
 
-    while (pos + 1 < head_len && !(buf[pos] == '\r' && buf[pos + 1] == '\n'))
-        pos++;
-    for (pos += 2; pos + 1 < head_len;) {
-        size_t end = pos;
-        const char *colon;
-        while (end + 1 < head_len && !(buf[end] == '\r' && buf[end + 1] == '\n'))
-            end++;
-        if (end == pos)
-            break;
-        colon = memchr(buf + pos, ':', end - pos);
-        if (colon != NULL && (size_t)(colon - (buf + pos)) == name_len &&
-            strncasecmp(buf + pos, name, name_len) == 0) {
-            const char *v = colon + 1, *v_end = buf + end;
-            while (v < v_end && (*v == ' ' || *v == '\t'))
-                v++;
-            while (v_end > v && (v_end[-1] == ' ' || v_end[-1] == '\t'))
-                v_end--;
-            return (size_t)(v_end - v) == strlen(want) && memcmp(v, want, (size_t)(v_end - v)) == 0;
-        }
-        pos = end + 2;
-    }
-    return false;
+    if (lf == NULL)
+        return -1;
+    n = lf - p;
+    return n > 0 && p[n - 1] == '\r' ? n - 1 : n;
 }
 
-/* Reads a captive portal check's answer: true once it has done. */
-static bool captive_read(check *c, conn *k)
+/*
+ * What an answer to /generate_204 in buf[0, len) says, once it can, read
+ * leniently, as Go's HTTP client reads one: its status, from the status line,
+ * which a line feed may end alone, so that a captive portal's answer is told
+ * from it however long its head; and, for 204, whether the head has the
+ * challenge's response, expect, as the first X-Tailscale-Response. False while
+ * more is needed; once ended (the connection's end, or a full buffer), it says
+ * what it can: status 0 for no answer.
+ */
+static bool reply_known(const char *buf, size_t len, bool ended, const char *expect, int *status,
+                        bool *answered)
 {
-    ts_http_head head;
-    ts_http_error err;
+    const char *p;
+    ptrdiff_t n = line_at(buf, len, buf);
+    bool seen = false;
 
+    *status = 0;
+    *answered = false;
+    if (n < 0)
+        return ended;
+    if (n < 12 || memcmp(buf, "HTTP/1.", 7) != 0 || buf[7] < '0' || buf[7] > '9' || buf[8] != ' ' ||
+        buf[9] < '1' || buf[9] > '5' || buf[10] < '0' || buf[10] > '9' || buf[11] < '0' || buf[11] > '9' ||
+        (n > 12 && buf[12] != ' '))
+        return true; /* not HTTP: no answer */
+    *status = (buf[9] - '0') * 100 + (buf[10] - '0') * 10 + (buf[11] - '0');
+    if (*status != 204)
+        return true;
+    for (p = (const char *)memchr(buf, '\n', len) + 1; (n = line_at(buf, len, p)) >= 0; p += n + 1 + (p[n] == '\r')) {
+        static const char name[] = "X-Tailscale-Response";
+        const char *colon = memchr(p, ':', (size_t)n), *v, *v_end = p + n;
+
+        if (n == 0) /* the head's end */
+            return true;
+        if (seen || colon == NULL || colon - p != (ptrdiff_t)(sizeof name - 1) ||
+            strncasecmp(p, name, sizeof name - 1) != 0)
+            continue;
+        seen = true;
+        for (v = colon + 1; v < v_end && (*v == ' ' || *v == '\t'); v++)
+            ;
+        while (v_end > v && (v_end[-1] == ' ' || v_end[-1] == '\t'))
+            v_end--;
+        *answered = (size_t)(v_end - v) == strlen(expect) && memcmp(v, expect, (size_t)(v_end - v)) == 0;
+    }
+    if (!ended)
+        return false;
+    *status = 0; /* the head never ended */
+    *answered = false;
+    return true;
+}
+
+/* What a request's answer says, for what the request was for. */
+static void answered(check *c, conn *k, int status, bool challenge_answered)
+{
+    if (k->kind == CONN_CAPTIVE) {
+        if (status != 0 && (status != 204 || !challenge_answered))
+            c->report->captive_portal = TS_FOUND_YES;
+    } else if (status == 204 && challenge_answered) {
+        /* from the request's going to the answer's first bytes, as tailscale's httpstat times it */
+        min_latency(&c->report->latencies[k->slot].latency_us, k->first_us - k->sent_us);
+    }
+}
+
+/* Reads a request's answer: true once it has done. */
+static bool reply_read(check *c, conn *k)
+{
     for (;;) {
         ssize_t n = recv(k->fd, k->reply + k->reply_len, sizeof k->reply - k->reply_len, 0);
+        int status;
+        bool ended, challenge_answered;
+
         if (n < 0 && errno == EINTR)
             continue;
-        if (n < 0)
-            return errno != EAGAIN && errno != EWOULDBLOCK;
-        k->reply_len += (size_t)n;
-        err = ts_http_parse_head(k->reply, k->reply_len, &head);
-        if (err == TS_HTTP_OK) {
-            if (head.status != 204 ||
-                !header_is(k->reply, head.body_off, "X-Tailscale-Response", k->expect))
-                c->report->captive_portal = TS_FOUND_YES;
-            return true;
-        }
-        /* An answer that isn't HTTP, that ends early, or whose head doesn't fit: no answer. */
-        if (err == TS_HTTP_ERR_MALFORMED || n == 0 || k->reply_len == sizeof k->reply)
-            return true;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return false;
+        if (n > 0 && k->reply_len == 0)
+            k->first_us = since_start(c);
+        if (n > 0)
+            k->reply_len += (size_t)n;
+        ended = n <= 0 || k->reply_len == sizeof k->reply; /* its end, a reset, or a full buffer */
+        if (!reply_known(k->reply, k->reply_len, ended, k->expect, &status, &challenge_answered))
+            continue;
+        answered(c, k, status, challenge_answered);
+        return true;
     }
 }
 
@@ -730,9 +858,8 @@ static bool conn_step(check *c, conn *k)
         if (getsockopt(k->fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0)
             return true;
         k->connected = true;
-        if (!k->captive) { /* a latency over TCP */
-            ts_netcheck_latency *lat = &c->report->latencies[k->slot];
-            min_latency(&lat->latency_us, since_start(c) - k->start_us);
+        if (k->kind == CONN_CONNECT) {
+            min_latency(&c->connect_us[k->slot], since_start(c) - k->start_us);
             return true;
         }
     }
@@ -743,11 +870,22 @@ static bool conn_step(check *c, conn *k)
         if (n < 0)
             return errno != EAGAIN && errno != EWOULDBLOCK;
         k->sent += (size_t)n;
+        if (k->sent == k->request_len)
+            k->sent_us = since_start(c);
     }
-    return captive_read(c, k);
+    return reply_read(c, k);
 }
 
-/* With no STUN answer, each region's latency as the time a TCP connection to its first DERP server takes. */
+/*
+ * With no STUN answer, each region's latency over TCP: the round trip of a
+ * request for /generate_204 to its first server that answers plain HTTP, as
+ * tailscale times a request over HTTPS, which needs TLS, which the core has
+ * not; counted only when the server answers the challenge, as a captive
+ * portal, or another box on the way, may answer for it. Each region's first
+ * DERP server is also connected to, and the connection timed, for a region
+ * whose request isn't answered: such a box may answer that too, so the report
+ * marks the latency as a connection's, and doesn't prefer a region by it.
+ */
 static void tcp_start(check *c)
 {
     c->report->over_tcp = true;
@@ -757,18 +895,23 @@ static void tcp_start(check *c)
         if (region->avoid)
             continue;
         for (size_t i = 0; i < region->n_nodes; i++) {
+            if (!region->nodes[i].stun_only &&
+                generate_204(c, &region->nodes[i], CONN_HTTP_LATENCY, slot, REPORT_US) != NULL)
+                break;
+        }
+        for (size_t i = 0; i < region->n_nodes; i++) {
             const ts_derp_node *n = &region->nodes[i];
             struct sockaddr_storage sa;
             socklen_t len;
             conn *k;
 
-            if (n->stun_only)
+            if (n->stun_only || !(node_address(n, false, &sa, &len) || node_address(n, true, &sa, &len)))
                 continue;
-            if (node_address(n, false, &sa, &len) || node_address(n, true, &sa, &len)) {
-                set_port(&sa, n->derp_port > 0 && n->derp_port <= 65535 ? (uint16_t)n->derp_port : DERP_PORT);
-                k = conn_open(c, &sa, len, REPORT_US);
-                if (k != NULL)
-                    k->slot = slot;
+            set_port(&sa, n->derp_port > 0 && n->derp_port <= 65535 ? (uint16_t)n->derp_port : DERP_PORT);
+            k = conn_open(c, &sa, len, REPORT_US);
+            if (k != NULL) {
+                k->kind = CONN_CONNECT;
+                k->slot = slot;
             }
             break;
         }
@@ -791,6 +934,13 @@ static int compare_latencies(const void *a, const void *b)
 static void finish(check *c)
 {
     ts_netcheck_report *r = c->report;
+
+    for (size_t i = 0; i < r->n_latencies; i++) {
+        if (r->latencies[i].latency_us < 0 && c->connect_us[i] >= 0) {
+            r->latencies[i].latency_us = c->connect_us[i];
+            r->latencies[i].by_connect = true;
+        }
+    }
     double best = 0;
 
     for (size_t i = 0; i < r->n_latencies; i++) {
@@ -798,7 +948,7 @@ static void finish(check *c)
         const ts_derp_region *region = ts_derp_map_find(c->map, lat->region_id);
         double scaled;
 
-        if (lat->latency_us < 0)
+        if (lat->latency_us < 0 || lat->by_connect)
             continue;
         scaled = (double)lat->latency_us * (region->score > 0 ? region->score : 1.0);
         if (r->preferred_region == 0 || scaled < best ||
@@ -831,6 +981,7 @@ static void check_free(check *c)
     for (size_t i = 0; i < c->n_conns; i++)
         conn_close(&c->conns[i]);
     free(c->conns);
+    free(c->connect_us);
     if (c->urandom >= 0)
         close(c->urandom);
 }
@@ -848,12 +999,13 @@ static bool plan(check *c)
     c->report->latencies = calloc(c->report->n_latencies + 1, sizeof *c->report->latencies);
     c->sets = calloc(c->report->n_latencies * 2 + 1, sizeof *c->sets);
     c->pending = calloc(c->report->n_latencies * 2 * TRIES + 1, sizeof *c->pending);
-    c->cap_conns = CAPTIVE_MAX + c->report->n_latencies;
+    c->cap_conns = CAPTIVE_MAX + 2 * c->report->n_latencies;
     c->conns = calloc(c->cap_conns, sizeof *c->conns);
+    c->connect_us = calloc(c->report->n_latencies + 1, sizeof *c->connect_us);
     c->pfd = calloc(c->cap_conns + 4, sizeof *c->pfd);
     c->polled = calloc(c->cap_conns, sizeof *c->polled);
     if (c->report->latencies == NULL || c->sets == NULL || c->pending == NULL ||
-        c->conns == NULL || c->pfd == NULL || c->polled == NULL)
+        c->conns == NULL || c->connect_us == NULL || c->pfd == NULL || c->polled == NULL)
         return false;
     for (size_t r = 0; r < map->n_regions; r++) {
         const ts_derp_region *region = &map->regions[r];
@@ -863,7 +1015,7 @@ static bool plan(check *c)
             continue;
         lat = &c->report->latencies[slot];
         lat->region_id = region->id;
-        lat->latency_us = lat->v4_us = lat->v6_us = -1;
+        lat->latency_us = lat->v4_us = lat->v6_us = c->connect_us[slot] = -1;
         for (int v6 = 0; v6 <= 1; v6++) {
             for (int attempt = 0; attempt < TRIES; attempt++) {
                 if (try_planned(c, region, attempt, v6 != 0)) {
@@ -881,7 +1033,7 @@ static bool plan(check *c)
 }
 
 ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_options *options,
-                                  ts_netcheck_report *report)
+                                  int cancel_fd, ts_netcheck_report *report)
 {
     check c;
     bool need_v4 = false, need_v6 = false;
@@ -891,7 +1043,7 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
     memset(&c, 0, sizeof c);
     c.map = map;
     c.report = report;
-    c.cancel_fd = options != NULL ? options->cancel_fd : -1;
+    c.cancel_fd = cancel_fd;
     c.udp4 = c.udp6 = c.pm_fd = c.urandom = -1;
     c.http_port = options != NULL && options->http_port != 0 ? options->http_port : HTTP_PORT;
     c.fallback_random = (uint64_t)now_us() | 1;
@@ -949,7 +1101,7 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
         next = send_due(&c, now);
         stun_over = now >= STUN_US;
         for (size_t s = 0; s < c.n_sets && !stun_over; s++) {
-            if (!c.sets[s].answered)
+            if (!c.sets[s].answered && !c.sets[s].given_up)
                 break;
             if (s + 1 == c.n_sets)
                 stun_over = true;
@@ -1026,11 +1178,10 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
                 conn_close(polled[i]);
         }
     }
+    if (result == TS_NETCHECK_OK)
+        finish(&c);
     check_free(&c);
-    if (result != TS_NETCHECK_OK) {
+    if (result != TS_NETCHECK_OK)
         ts_netcheck_report_clear(report);
-        return result;
-    }
-    finish(&c);
-    return TS_NETCHECK_OK;
+    return result;
 }

@@ -545,9 +545,12 @@ static char *region_label(const ts_derp_map *map, int64_t id)
     return g_strdup_printf("Region %" G_GINT64_FORMAT, id);
 }
 
-static char *latency_text(int64_t us)
+/* A connection's time alone may be answered by something on the way: said so. */
+static char *latency_text(const ts_netcheck_latency *lat)
 {
-    return us < 0 ? g_strdup("No answer") : g_strdup_printf("%.1f ms", (double)us / 1000.0);
+    if (lat->latency_us < 0)
+        return g_strdup("No answer");
+    return g_strdup_printf(lat->by_connect ? "%.1f ms to connect" : "%.1f ms", (double)lat->latency_us / 1000.0);
 }
 
 static const char *found_text(ts_found found)
@@ -568,7 +571,7 @@ static void show_latencies(TsPeerPage *page, const TsNetcheck *check)
     for (size_t i = 0; i < r->n_latencies; i++) {
         const ts_netcheck_latency *lat = &r->latencies[i];
         const ts_derp_region *region = ts_derp_map_find(&check->map, lat->region_id);
-        char *name = region_label(&check->map, lat->region_id), *text = latency_text(lat->latency_us);
+        char *name = region_label(&check->map, lat->region_id), *text = latency_text(lat);
         GtkWidget *row = text_row(name, FALSE), *label = gtk_label_new(text);
 
         if (region != NULL && region->code[0] != '\0') {
@@ -657,7 +660,11 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
         g_free(text);
         g_free(name);
     } else {
-        gtk_label_set_text(GTK_LABEL(page->nearest), "None answered");
+        gboolean any = FALSE;
+        for (size_t i = 0; i < r->n_latencies; i++)
+            any = any || r->latencies[i].latency_us >= 0;
+        /* connections' times alone don't tell the nearest */
+        gtk_label_set_text(GTK_LABEL(page->nearest), any ? "Not known" : "None answered");
     }
     show_latencies(page, check);
 }

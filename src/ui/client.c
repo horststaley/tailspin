@@ -990,7 +990,7 @@ static void look_up_servers(ts_derp_map *map, GCancellable *cancellable)
     GMainContext *context = g_main_context_new();
     GResolver *resolver = g_resolver_get_default();
     GCancellable *lookups = g_cancellable_new();
-    GSource *late = g_timeout_source_new_seconds(LOOKUP_SECONDS);
+    GSource *late = g_timeout_source_new(LOOKUP_SECONDS * 1000);
     gulong forwarded = 0;
     guint pending = 0;
 
@@ -1078,13 +1078,12 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
     NetcheckJob *job = task_data;
     Netchecked *done = g_new0(Netchecked, 1);
     TsNetcheck *check = g_new0(TsNetcheck, 1);
-    ts_netcheck_options options = job->options;
+    int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     ts_localapi_response resp;
 
     (void)source;
     done->check = check;
     done->addr = job->addr;
-    options.cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     if (!get(&job->addr, TS_DERP_MAP_PATH, &resp)) {
         done->failed = TRUE;
         done->failure = resp;
@@ -1093,7 +1092,7 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
         check->error = g_strdup("Tailscale's list of DERP servers couldn't be read.");
     } else {
         look_up_servers(&check->map, cancellable);
-        switch (ts_netcheck_run(&check->map, &options, &check->report)) {
+        switch (ts_netcheck_run(&check->map, &job->options, cancel_fd, &check->report)) {
         case TS_NETCHECK_OK:
         case TS_NETCHECK_CANCELLED: /* the task's own check tells it */
             break;
@@ -1107,7 +1106,7 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
         }
     }
     ts_localapi_response_free(&resp);
-    if (options.cancel_fd >= 0)
+    if (cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);
     check->when = g_get_real_time();
     g_task_return_pointer(task, done, netchecked_free);

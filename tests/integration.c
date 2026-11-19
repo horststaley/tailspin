@@ -1417,7 +1417,6 @@ static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd,
     ts_localapi_response_free(&r);
     CHECK(fake_netcheck(fake, &where));
     memset(&o, 0, sizeof o);
-    o.cancel_fd = cancel_fd;
     o.system_v4 = system_v4;
     o.system_v6 = system_v6;
     o.gateway = "127.0.0.1";
@@ -1426,7 +1425,7 @@ static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd,
     o.upnp_port = where.upnp_port;
     o.http_port = where.http_port;
     netcheck_fake_clear(&where);
-    err = ts_netcheck_run(&map, &o, report);
+    err = ts_netcheck_run(&map, &o, cancel_fd, report);
     ts_derp_map_clear(&map);
     return err;
 }
@@ -1561,11 +1560,33 @@ static void test_netcheck(const fake_daemon *fake)
     }
     netcheck_fake_clear(&where);
 
+    /* A region measured over IPv4, while another answered over IPv6, gets no more IPv6 requests,
+     * as tailscale's would-it-help rule has it: its silence over IPv6 doesn't hold the check up. */
+    CHECK(fake_netcheck(fake, &where));
+    if (where.ipv6) {
+        scenario(fake, "{\"netcheck\":{\"regions\":["
+                       "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01,\"answer6\":\"none\"},"
+                       "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"delay\":0.02}]}}");
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+        CHECK(elapsed_ms(&t0) < 1500);
+        CHECK(report.ipv6 && report.n_latencies == 2 && latency_of(&report, 1) != NULL &&
+              latency_of(&report, 1)->v4_us >= 0 && latency_of(&report, 1)->v6_us == -1);
+        ts_netcheck_report_clear(&report);
+    }
+    netcheck_fake_clear(&where);
+
     /* The captive portal check's answers: one not 204, or without the challenge's response, is a
      * captive portal's. */
     CHECK(captive_check(fake, "ok") == TS_FOUND_NO);
     CHECK(captive_check(fake, "portal") == TS_FOUND_YES);
     CHECK(captive_check(fake, "no_header") == TS_FOUND_YES);
+    /* Read leniently, as Go's HTTP client reads them: lines ended by line feeds alone, a header's
+     * name in any case, and a redirect told by its status line however long its head. */
+    CHECK(captive_check(fake, "lf") == TS_FOUND_NO);
+    CHECK(captive_check(fake, "lf_redirect") == TS_FOUND_YES);
+    CHECK(captive_check(fake, "redirect_big") == TS_FOUND_YES);
+    CHECK(captive_check(fake, "two_headers") == TS_FOUND_YES); /* the first counts, as Go's Header.Get has it */
 
     /* No server answers plain HTTP: the captive portal check asks none, and finds nothing either
      * way: unknown. */
@@ -1592,27 +1613,73 @@ static void test_netcheck(const fake_daemon *fake)
     CHECK(where.stun_requests == 0 && where.http_requests == 0);
     netcheck_fake_clear(&where);
 
-    /* UDP blocked: no STUN answer, so latencies are TCP connections' to the DERP servers; and a
-     * captive portal found. */
-    scenario(fake, "{\"netcheck\":{\"captive\":\"portal\",\"regions\":["
-                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"},"
-                   "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
+    /* UDP blocked: no STUN answer, so latencies are measured over TCP, each region's the round trip
+     * of a request for /generate_204 to its server, from the request to the answer's first byte,
+     * counted as the server answered the challenge; the nearest preferred. And the answer read
+     * leniently, its lines ended by line feeds alone and its header's name in lower case. */
+    for (int m = 0; m < 2; m++) {
+        snprintf(json, sizeof json,
+                 "{\"netcheck\":{\"captive\":\"%s\",\"http_delay\":0.1,\"regions\":["
+                 "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"},"
+                 "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}",
+                 m == 0 ? "ok" : "lf");
+        scenario(fake, json);
+        CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+        CHECK(!report.udp && !report.ipv4 && !report.ipv6 && report.over_tcp);
+        CHECK(report.global_v4[0] == '\0' && report.mapping_varies_by_dest_ip == TS_FOUND_UNKNOWN);
+        CHECK(report.n_latencies == 2);
+        for (size_t i = 0; i < report.n_latencies; i++) {
+            CHECK(report.latencies[i].latency_us >= 100000 && report.latencies[i].latency_us < 2000000);
+            CHECK(!report.latencies[i].by_connect && report.latencies[i].v4_us == -1);
+        }
+        CHECK(report.preferred_region == report.latencies[0].region_id);
+        CHECK(report.captive_portal == TS_FOUND_NO);
+        ts_netcheck_report_clear(&report);
+        CHECK(fake_netcheck(fake, &where));
+        CHECK(where.stun_requests > 0 && where.http_requests >= 4); /* the captive portal check's two too */
+        netcheck_fake_clear(&where);
+    }
+
+    /* Behind a captive portal, or a box on the way answering HTTP otherwise than the DERP servers
+     * would, or without the challenge's response: no request counts, so each region's latency is
+     * its connection's alone, marked so, and no region is preferred by it. */
+    for (int m = 0; m < 2; m++) {
+        snprintf(json, sizeof json,
+                 "{\"netcheck\":{\"captive\":\"%s\",\"regions\":["
+                 "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"},"
+                 "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}",
+                 m == 0 ? "portal" : "no_header");
+        scenario(fake, json);
+        CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+        CHECK(!report.udp && report.over_tcp && report.n_latencies == 2);
+        for (size_t i = 0; i < report.n_latencies; i++)
+            CHECK(report.latencies[i].latency_us >= 0 && report.latencies[i].by_connect);
+        CHECK(report.preferred_region == 0);
+        CHECK(report.captive_portal == TS_FOUND_YES);
+        ts_netcheck_report_clear(&report);
+    }
+
+    /* No server answering plain HTTP: the connections' times, marked so, as nothing better can be
+     * had; nothing preferred; and no captive portal check. */
+    scenario(fake, "{\"netcheck\":{\"regions\":["
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\",\"can_port80\":false}]}}");
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(!report.udp && !report.ipv4 && !report.ipv6 && report.over_tcp);
-    CHECK(report.global_v4[0] == '\0' && report.mapping_varies_by_dest_ip == TS_FOUND_UNKNOWN);
-    CHECK(report.n_latencies == 2 && report.latencies[0].latency_us >= 0 &&
-          report.latencies[1].latency_us >= 0 && report.latencies[0].v4_us == -1);
-    CHECK(report.preferred_region == 1 || report.preferred_region == 2);
-    CHECK(report.captive_portal == TS_FOUND_YES);
+    CHECK(report.over_tcp && report.n_latencies == 1 && report.latencies[0].latency_us >= 0 &&
+          report.latencies[0].by_connect);
+    CHECK(report.preferred_region == 0 && report.captive_portal == TS_FOUND_UNKNOWN);
     ts_netcheck_report_clear(&report);
+    CHECK(fake_netcheck(fake, &where));
+    CHECK(where.http_requests == 0);
+    netcheck_fake_clear(&where);
 
     /* UDP blocked and the DERP servers refusing TCP: nothing measured, nothing preferred; a
-     * captive portal check whose server never answers finds none, in its three seconds. */
+     * captive portal check whose server never answers finds none, in its three seconds; and the
+     * latency's request, never answered either, waits out the check's five. */
     scenario(fake, "{\"netcheck\":{\"captive\":\"silent\",\"derp_tcp\":false,\"regions\":["
                    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
     clock_gettime(CLOCK_MONOTONIC, &t0);
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(elapsed_ms(&t0) >= 3000 && elapsed_ms(&t0) < 5500);
+    CHECK(elapsed_ms(&t0) >= 4900 && elapsed_ms(&t0) < 6500);
     CHECK(report.over_tcp && report.n_latencies == 1 && report.latencies[0].latency_us == -1);
     CHECK(report.preferred_region == 0 && report.captive_portal == TS_FOUND_NO);
     ts_netcheck_report_clear(&report);
@@ -1675,11 +1742,15 @@ static void test_netcheck(const fake_daemon *fake)
         request(fake, "GET", TS_DERP_MAP_PATH, NULL, &r);
         CHECK(ts_localapi_succeeded(&r) && ts_derp_map_parse(r.body, r.body_len, &map));
         ts_localapi_response_free(&r);
+        CHECK(fake_netcheck(fake, &where));
         memset(&o, 0, sizeof o);
-        o.cancel_fd = -1;
         o.gateway = "not an address";
         o.upnp_group = "127.0.0.1";
-        CHECK(ts_netcheck_run(&map, &o, &report) == TS_NETCHECK_OK);
+        o.pxp_port = where.pxp_port;
+        o.upnp_port = where.upnp_port;
+        o.http_port = where.http_port;
+        netcheck_fake_clear(&where);
+        CHECK(ts_netcheck_run(&map, &o, -1, &report) == TS_NETCHECK_OK);
         CHECK(report.upnp == TS_FOUND_NO && report.nat_pmp == TS_FOUND_NO && report.pcp == TS_FOUND_NO);
         CHECK(report.udp);
         ts_netcheck_report_clear(&report);

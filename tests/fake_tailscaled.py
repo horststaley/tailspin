@@ -283,8 +283,14 @@ class Netcheck:
             self.pmp = bool(options.get("pmp", True))
             self.pcp = bool(options.get("pcp", False))
             self.upnp_on = bool(options.get("upnp", True))
-            # The captive portal check's answers: "ok", "portal", "no_header", or "silent".
+            # The plain HTTP server's answers to /generate_204, the captive portal check's and the
+            # latency's over TCP: "ok", "portal", "no_header", or "silent"; "lf", the right answer
+            # with lines ended by line feeds alone and the header's name in lower case;
+            # "lf_redirect", a portal's redirect so; "redirect_big", one whose head is 6 kB long; or
+            # "two_headers", two responses, the first not the challenge's;
+            # and how long it takes.
             self.captive = options.get("captive", "ok")
+            self.http_delay = float(options.get("http_delay", 0))
             # Whether the DERP servers take TCP, as for latency when UDP is blocked.
             self.derp_tcp = bool(options.get("derp_tcp", True))
             self.stun_requests = 0
@@ -424,7 +430,9 @@ class Netcheck:
                     challenge = value.strip().decode("latin-1")
             with self.lock:
                 mode = self.captive
+                delay = self.http_delay
                 self.http_requests.append({"request": lines[0].decode("latin-1"), "challenge": challenge})
+            time.sleep(delay)
             if mode == "silent":
                 time.sleep(4)
                 return
@@ -433,6 +441,16 @@ class Netcheck:
                 reply = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n%s" % (len(page), page)
             elif mode == "no_header":
                 reply = b"HTTP/1.1 204 No Content\r\n\r\n"
+            elif mode == "two_headers":
+                reply = (b"HTTP/1.1 204 No Content\r\nX-Tailscale-Response: response ts_elsewhere\r\n"
+                         b"X-Tailscale-Response: response %s\r\n\r\n" % challenge.encode("latin-1"))
+            elif mode == "lf":
+                reply = b"HTTP/1.1 204 No Content\nx-tailscale-response: response %s\n\n" % challenge.encode("latin-1")
+            elif mode == "lf_redirect":
+                reply = b"HTTP/1.1 302 Found\nLocation: http://portal.fake.invalid/\n\n"
+            elif mode == "redirect_big":
+                reply = (b"HTTP/1.1 302 Found\r\nLocation: http://portal.fake.invalid/\r\n"
+                         b"Set-Cookie: session=%s\r\nContent-Length: 0\r\n\r\n" % (b"x" * 6000))
             else:
                 reply = b"HTTP/1.1 204 No Content\r\nX-Tailscale-Response: response %s\r\n\r\n" % challenge.encode("latin-1")
             try:

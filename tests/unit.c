@@ -2237,6 +2237,33 @@ static void test_netcheck_helpers(void)
     CHECK_STR(default_route("averyveryverylongname\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\n", got,
                             sizeof got),
               "");
+    /* IPv6's default route, for a network with IPv6 alone: /proc/net/ipv6_route's lines. */
+    {
+        static const char zero[] = "00000000000000000000000000000000";
+        char v6[2048], ifname[TS_NETCHECK_IFNAME];
+
+        snprintf(v6, sizeof v6,
+                 "%s 00 %s 00 %s ffffffff 00000001 00000000 00200200       lo\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000001       lo\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000201     eth9\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000001 tailscale0\n"
+                 "%s 00 %s 00 fe800000000000000000000000000002 00000064 00000002 00000000 00450003     eth0\n"
+                 "%s 00 %s 00 fe800000000000000000000000000001 00000258 00000001 00000000 00450003    wlan0\n"
+                 "%s 00 %s 00 %s 00000001 00000000 00000000 00000001      wg0\n"
+                 "fe800000000000000000000000000000 40 %s 00 %s 00000100 00000001 00000000 00000001     eth1\n",
+                 zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero,
+                 zero, zero, zero, zero, zero);
+        CHECK(ts_netcheck_default_route6(v6, ifname));
+        CHECK_STR(ifname, "eth0");
+        snprintf(v6, sizeof v6,
+                 "%s 00 %s 00 %s ffffffff 00000001 00000000 00200200       lo\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000001 tailscale0\n"
+                 "fe800000000000000000000000000000 40 %s 00 %s 00000100 00000001 00000000 00000001     eth1\n",
+                 zero, zero, zero, zero, zero, zero, zero, zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
+        CHECK(!ts_netcheck_default_route6("", ifname));
+        CHECK(!ts_netcheck_default_route6("not a route\n", ifname));
+    }
     CHECK(ts_netcheck_private_ipv4((const uint8_t[]){10, 1, 2, 3}) &&
           ts_netcheck_private_ipv4((const uint8_t[]){192, 168, 0, 1}) &&
           !ts_netcheck_private_ipv4((const uint8_t[]){192, 169, 0, 1}) &&
