@@ -360,11 +360,11 @@ static GVariant *node_layout(const Node *node, int depth, const char *const *nam
 static void on_items_changed(GMenuModel *model, int position, int removed, int added,
                              gpointer data);
 
+/* Stops following the models watched, without letting go of them. */
 static void unwatch(TsDbusMenu *m)
 {
     for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
         g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
-    g_clear_pointer(&m->watched, g_ptr_array_unref);
 }
 
 /* Whether two items list the same items in them, by ID. */
@@ -496,8 +496,13 @@ static void announce(TsDbusMenu *m, GHashTable *nodes)
     m->resend_toggles = FALSE;
 }
 
-/* Builds the layout from the menu and the actions as they are now, and
- * announces it if it changed. */
+/*
+ * Builds the layout from the menu and the actions as they are now, and
+ * announces it if it changed. It lets go of the models it no longer shows
+ * last, once it follows the new ones and counts as current: letting go of a
+ * model's last reference may run code that changes the menu or an action,
+ * which then has it rebuild again.
+ */
 static void rebuild(TsDbusMenu *m)
 {
     Build b = {
@@ -508,6 +513,7 @@ static void rebuild(TsDbusMenu *m)
         .watched = g_ptr_array_new_with_free_func(g_object_unref),
     };
     Node *root = g_new0(Node, 1);
+    GPtrArray *old = m->watched;
     GVariantBuilder props;
 
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
@@ -533,6 +539,8 @@ static void rebuild(TsDbusMenu *m)
     m->ids = b.ids;
     g_hash_table_unref(b.seen);
     m->stale = FALSE;
+    if (old != NULL)
+        g_ptr_array_unref(old);
 }
 
 static void ensure_current(TsDbusMenu *m)
@@ -627,8 +635,7 @@ void ts_dbus_menu_free(TsDbusMenu *m)
         if (m->groups[i] != NULL)
             g_signal_handlers_disconnect_by_data(m->groups[i], m);
     }
-    for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
-        g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
+    unwatch(m);
     g_clear_handle_id(&m->rebuild_id, g_source_remove);
     if (m->registration != 0)
         g_dbus_connection_unregister_object(m->connection, m->registration);

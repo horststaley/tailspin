@@ -1807,6 +1807,113 @@ static void test_free_order(void)
     g_object_unref(menu);
 }
 
+/* The ID of the item with this label among a layout's children, or -1. */
+static gint32 find_label(GVariant *layout, const char *label)
+{
+    for (gsize i = 0; i < n_children(layout); i++) {
+        GVariant *item = child(layout, i);
+        gint32 id = strcmp(prop_string(item, "label"), label) == 0 ? item_id(item) : -1;
+
+        g_variant_unref(item);
+        if (id != -1)
+            return id;
+    }
+    return -1;
+}
+
+/* Whether the item with this label among a layout's children can be picked. */
+static gboolean label_enabled(GVariant *layout, const char *label)
+{
+    for (gsize i = 0; i < n_children(layout); i++) {
+        GVariant *item = child(layout, i);
+        gboolean found = strcmp(prop_string(item, "label"), label) == 0, can_pick = found && enabled(item);
+
+        g_variant_unref(item);
+        if (found)
+            return can_pick;
+    }
+    return FALSE;
+}
+
+static void on_activate_count(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    (void)action;
+    (void)parameter;
+    (*(int *)data)++;
+}
+
+static void on_section_gone_remove(gpointer data, GObject *gone)
+{
+    (void)gone;
+    g_menu_remove(G_MENU(data), 0);
+}
+
+static void on_section_gone_disable(gpointer data, GObject *gone)
+{
+    (void)gone;
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(data), FALSE);
+}
+
+/*
+ * A rebuild follows the models it shows, and counts as current, before it
+ * lets go of those it no longer shows: letting go of a model's last reference
+ * may run code that changes the menu or an action, which the menu then shows,
+ * rather than keeping, until another change, an item gone from the menu, whose
+ * action a click would still run, or an action's old state.
+ */
+static void test_release_order(void)
+{
+    for (int disable = 0; disable <= 1; disable++) {
+        GMenu *menu = g_menu_new(), *section = g_menu_new();
+        GSimpleActionGroup *group = g_simple_action_group_new();
+        GSimpleAction *item = g_simple_action_new("item", NULL), *other = g_simple_action_new("other", NULL);
+        TsDbusMenu *m;
+        GVariant *layout;
+        gint32 item_id_before;
+        int activations = 0;
+
+        g_signal_connect(item, "activate", G_CALLBACK(on_activate_count), &activations);
+        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(item));
+        g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(other));
+        g_menu_append(menu, "Item", "app.item");
+        g_menu_append(section, "Other", "app.other");
+        g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
+        m = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(group), NULL);
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        item_id_before = find_label(layout, "Item");
+        CHECK(item_id_before > 0 && find_label(layout, "Other") > 0 && label_enabled(layout, "Item"));
+        g_variant_unref(layout);
+
+        /* The section leaves the menu, and the menu over D-Bus holds its last reference, which the
+         * next rebuild lets go of: the section's end takes Item out of the menu, or disables its
+         * action. */
+        if (disable)
+            g_object_weak_ref(G_OBJECT(section), on_section_gone_disable, item);
+        else
+            g_object_weak_ref(G_OBJECT(section), on_section_gone_remove, menu);
+        g_menu_remove(menu, 1);
+        g_object_unref(section);
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        CHECK(find_label(layout, "Other") == -1);
+        g_variant_unref(layout);
+        flush();
+        layout = ts_dbus_menu_get_layout(m, NULL);
+        if (disable) {
+            CHECK(find_label(layout, "Item") == item_id_before && !label_enabled(layout, "Item"));
+        } else {
+            CHECK(find_label(layout, "Item") == -1);
+            CHECK(!ts_dbus_menu_click(m, item_id_before));
+            CHECK(activations == 0);
+        }
+        g_variant_unref(layout);
+        ts_dbus_menu_free(m);
+        g_object_unref(item);
+        g_object_unref(other);
+        g_object_unref(group);
+        g_object_unref(menu);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -1819,6 +1926,7 @@ int main(int argc, char **argv)
     test_layout();
     test_ids_wrap();
     test_free_order();
+    test_release_order();
     test_icons();
     test_status();
     test_bus(argv[1]);
