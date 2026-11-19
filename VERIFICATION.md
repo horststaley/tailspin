@@ -78,15 +78,16 @@ Tailspin, which the run doesn't get, so the run assumes:
 - GLib's and GDBus's functions behave as their documentation says, and allocating memory never
   fails: GLib ends the program instead. Where the menu relies on more than the documentation
   promises, the run assumes what GLib 2.80 and GTK 4.14 do, as on Ubuntu 24.04, which CI runs:
-  GDBus drops calls still queued for an object it has unregistered; a string borrowed through
-  `g_variant_iter_next` from an item of a GVariant container stays valid while the container
-  lives, and if the container isn't serialized yet, as a menu item's properties aren't as built
-  and the events `EventGroup` gets aren't, only until it's serialized; `g_variant_lookup`, and
-  `g_variant_get` when its format string borrows with `&`, serialize the value they're given
-  before they borrow from it, as `has_toggle` does to an item's properties on every click, so a
-  string they borrow stays valid while that value lives; `g_action_group_query_action` leaves its
-  out-arguments alone for an action the group hasn't; and the application's action group and the
-  window's, which is GTK's, run an action's handler at once.
+  GDBus answers calls still queued for an object it has unregistered with an error, instead of
+  delivering them; a string borrowed through `g_variant_iter_next` from an item of a GVariant
+  container stays valid while the container lives, and if the container isn't serialized yet, as
+  a menu item's properties aren't as built and the events `EventGroup` gets aren't, only until
+  it's serialized; `g_variant_lookup`, and `g_variant_get` when its format string borrows with
+  `&`, serialize the value they're given before they borrow from it, as `has_toggle` does to an
+  item's properties on every click, so a string they borrow stays valid while that value lives;
+  `g_action_group_query_action` leaves its out-arguments alone for an action the group hasn't;
+  and the application's action group and the window's, which is GTK's, run an action's handler
+  at once.
 - GDBus calls the menu's method handler only for the methods it declares, with arguments of their
   declared types, and its property handler only for the properties it declares; it answers any
   other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
@@ -101,12 +102,15 @@ Tailspin, which the run doesn't get, so the run assumes:
 - The menu's whole life lies within the application's registration, as GLib 2.80 lets the
   application's actions be queried or activated only while it's registered: the window makes the
   tray icon, and with it the menu, once the application is registered, and frees them as it leaves
-  the application, which GTK keeps running while it has a window; GLib 2.80 unregisters the
-  application only as `g_application_run` returns.
+  the application, which GTK keeps running while it has a window; with `--screenshot`, which
+  makes no tray icon, `src/ui/screenshot.c` instead makes a menu to check the tray menu's layout
+  and frees it in the same call, while the window is in the application; and GLib 2.80
+  unregisters the application only as `g_application_run` returns.
 - The menu never holds the last reference to the menu model, a section or submenu that is or has
   been in it, an action group or the connection, so letting go of one, in a rebuild or in
   `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
-  icon hold the application, the window and the connection, until the menu is freed. CDT-40 is
+  icon hold the application, the window and the connection, until the menu is freed; the
+  screenshot's menu has no connection. CDT-40 is
   changing `ts_dbus_menu_free` in [#7](https://github.com/horststaley/tailspin/pull/7) to stop
   following everything before it lets go of anything; a later run, on that code, narrows this
   assumption to code that calls a function in `dbusmenu.h` or runs the main loop.
