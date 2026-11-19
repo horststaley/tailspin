@@ -251,6 +251,8 @@ static void add_action_props(Build *b, Node *node, const char *action, GVariantB
 }
 
 static void add_children(Build *b, GMenuModel *model, GPtrArray *children);
+static void on_items_changed(GMenuModel *model, int position, int removed, int added,
+                             gpointer data);
 
 static Node *item(Build *b, GMenuModel *model, int i)
 {
@@ -299,7 +301,9 @@ static void add_children(Build *b, GMenuModel *model, GPtrArray *children)
 {
     gboolean separate = FALSE; /* the next item begins a new group */
 
+    /* followed from before it's read, as code a model runs as it's read may change it */
     g_ptr_array_add(b->watched, g_object_ref(model));
+    g_signal_connect(model, "items-changed", G_CALLBACK(on_items_changed), b->menu);
     /* counted again for each item, as code a model runs as it's read may change it; the menu is then
      * stale */
     for (int i = 0; i < g_menu_model_get_n_items(model); i++) {
@@ -358,9 +362,6 @@ static GVariant *node_layout(const Node *node, int depth, const char *const *nam
                                           names));
     return g_variant_new("(i@a{sv}av)", node->id, node_props(node, names), &children);
 }
-
-static void on_items_changed(GMenuModel *model, int position, int removed, int added,
-                             gpointer data);
 
 /* Stops following the models watched, without letting go of them. */
 static void unwatch(TsDbusMenu *m)
@@ -526,15 +527,13 @@ static void rebuild(TsDbusMenu *m)
     root->children = children_new();
     g_hash_table_insert(b.nodes, GINT_TO_POINTER(0), root);
     m->stale = FALSE;
+    old = m->watched;
+    unwatch(m); /* the walk follows the models it meets */
     m->walking = TRUE;
     add_children(&b, m->menu, root->children);
     m->walking = FALSE;
 
-    old = m->watched;
-    unwatch(m);
     m->watched = b.watched;
-    for (guint i = 0; i < b.watched->len; i++)
-        g_signal_connect(b.watched->pdata[i], "items-changed", G_CALLBACK(on_items_changed), m);
     if (m->root == NULL)
         m->revision = 1;
     else
@@ -552,11 +551,12 @@ static void rebuild(TsDbusMenu *m)
 }
 
 /*
- * Rebuilds until the layout is current: what a rebuild lets go of may change
- * the menu or an action again, as may the end of another model that change
- * lets go of. Each rebuild lets go only of what the one before stopped
- * showing, so a chain of them ends. Not while a rebuild reads the menu: a
- * read then, by code a model runs, gets the layout from before.
+ * Rebuilds until the layout is current: what a rebuild reads or lets go of may
+ * change the menu or an action again, as may the end of another model that
+ * change lets go of. A menu whose models change it whenever they're read, or
+ * whose items' targets do as they go, keeps it rebuilding. Not while a
+ * rebuild reads the menu: a read then, by code a model runs, gets the layout
+ * from before.
  */
 static void ensure_current(TsDbusMenu *m)
 {
