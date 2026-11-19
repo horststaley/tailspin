@@ -181,13 +181,18 @@ Check, in the Network group of this device's page, checks the network, as `tails
 does, in at most about five seconds: Tailspin sends STUN requests to the DERP servers of the
 tailnet's map, three to each region over IPv4 and IPv6, a tenth of a second apart, and waits up
 to three seconds for every region to answer; meanwhile it asks your router, the default route's
-gateway if it has a private address, whether it offers NAT-PMP, PCP or UPnP, which UPnP's
-discovery also asks of the local network's multicast group. If fewer than three regions have
-answered after a fifth of a second, it also asks up to five DERP servers for a page over plain
-HTTP: an answer other than theirs means a captive portal, as on a hotel's Wi-Fi, intercepts the
-traffic. If no region answers over UDP, the latencies are the time a TCP connection to each
-region's DERP server takes, where `tailscale netcheck` measures an HTTPS request. Tailspin
-checks only when you ask.
+gateway if it and this device's address are private, whether it offers NAT-PMP, PCP or UPnP,
+which UPnP's discovery also asks of the local network's multicast group. If fewer than three
+regions have answered after a fifth of a second, it also asks up to five DERP servers that
+answer plain HTTP for a page: an answer other than theirs means a captive portal, as on a
+hotel's Wi-Fi, intercepts the traffic; if none of the map's servers answers plain HTTP, the page
+says nothing of captive portals. If no region answers over UDP, the latencies are the time a TCP
+connection to each region's DERP server takes, where `tailscale netcheck` measures an HTTPS
+request. All of it goes out by the default route's interface, as `tailscale netcheck` does, so
+that with an exit node in use it measures this device's network, not the exit node's; that
+needs Linux 5.7 or newer, and before it, the probes go where the routes take them. DERP servers
+the map names without an address are looked up first, all at once, for at most two seconds.
+Tailspin checks only when you ask.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

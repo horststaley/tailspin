@@ -943,6 +943,92 @@ TsTransfer *ts_client_transfer_finish(GAsyncResult *result)
 
 /* ---- The network check ---- */
 
+/* How long the DERP servers named without an address may take to look up, all at once. */
+#define LOOKUP_SECONDS 2
+
+typedef struct {
+    char **field; /* a server's IPv4 or IPv6, to fill in */
+    guint *pending;
+} Lookup;
+
+static void on_looked_up(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Lookup *lookup = data;
+    GList *found = g_resolver_lookup_by_name_with_flags_finish(G_RESOLVER(source), result, NULL);
+    char *text = found != NULL ? g_inet_address_to_string(found->data) : NULL;
+    char *copy = strdup(text != NULL ? text : "none"); /* the map's strings are malloc'd */
+
+    if (copy != NULL) {
+        free(*lookup->field);
+        *lookup->field = copy;
+    }
+    g_free(text);
+    g_resolver_free_addresses(found);
+    (*lookup->pending)--;
+    g_free(lookup);
+}
+
+static void cancel_lookups(GCancellable *cancellable, gpointer lookups)
+{
+    (void)cancellable;
+    g_cancellable_cancel(lookups);
+}
+
+static gboolean on_lookups_late(gpointer lookups)
+{
+    g_cancellable_cancel(lookups);
+    return G_SOURCE_REMOVE;
+}
+
+/*
+ * Fills in the addresses of the servers the map names without one, as the
+ * check doesn't look names up: all at once, for LOOKUP_SECONDS at most, as
+ * tailscale's lookups take part of its check's time; one not found is "none".
+ */
+static void look_up_servers(ts_derp_map *map, GCancellable *cancellable)
+{
+    GMainContext *context = g_main_context_new();
+    GResolver *resolver = g_resolver_get_default();
+    GCancellable *lookups = g_cancellable_new();
+    GSource *late = g_timeout_source_new_seconds(LOOKUP_SECONDS);
+    gulong forwarded = 0;
+    guint pending = 0;
+
+    g_main_context_push_thread_default(context);
+    if (cancellable != NULL)
+        forwarded = g_cancellable_connect(cancellable, G_CALLBACK(cancel_lookups), lookups, NULL);
+    for (size_t r = 0; r < map->n_regions; r++) {
+        for (size_t i = 0; i < map->regions[r].n_nodes; i++) {
+            ts_derp_node *n = &map->regions[r].nodes[i];
+            for (int v6 = 0; v6 <= 1 && n->host_name[0] != '\0'; v6++) {
+                Lookup *lookup;
+                if ((v6 ? n->ipv6 : n->ipv4)[0] != '\0')
+                    continue;
+                lookup = g_new0(Lookup, 1);
+                lookup->field = v6 ? &n->ipv6 : &n->ipv4;
+                lookup->pending = &pending;
+                pending++;
+                g_resolver_lookup_by_name_with_flags_async(
+                    resolver, n->host_name,
+                    v6 ? G_RESOLVER_NAME_LOOKUP_FLAGS_IPV6_ONLY : G_RESOLVER_NAME_LOOKUP_FLAGS_IPV4_ONLY,
+                    lookups, on_looked_up, lookup);
+            }
+        }
+    }
+    g_source_set_callback(late, on_lookups_late, lookups, NULL);
+    g_source_attach(late, context);
+    while (pending > 0) /* cancelled lookups end at once */
+        g_main_context_iteration(context, TRUE);
+    g_source_destroy(late);
+    g_source_unref(late);
+    if (forwarded != 0)
+        g_cancellable_disconnect(cancellable, forwarded);
+    g_main_context_pop_thread_default(context);
+    g_main_context_unref(context);
+    g_object_unref(lookups);
+    g_object_unref(resolver);
+}
+
 typedef struct {
     ts_localapi_addr addr;
     ts_netcheck_options options;
@@ -969,23 +1055,44 @@ void ts_netcheck_free(TsNetcheck *check)
     g_free(check);
 }
 
+/* A check, or the DERP map's failed request, told on the main thread, as strerror isn't thread-safe. */
+typedef struct {
+    TsNetcheck *check;
+    ts_localapi_addr addr;
+    gboolean failed;
+    ts_localapi_response failure;
+} Netchecked;
+
+static void netchecked_free(gpointer data)
+{
+    Netchecked *done = data;
+
+    ts_netcheck_free(done->check);
+    ts_localapi_response_free(&done->failure);
+    g_free(done);
+}
+
 static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
                             GCancellable *cancellable)
 {
     NetcheckJob *job = task_data;
+    Netchecked *done = g_new0(Netchecked, 1);
     TsNetcheck *check = g_new0(TsNetcheck, 1);
     ts_netcheck_options options = job->options;
     ts_localapi_response resp;
 
     (void)source;
+    done->check = check;
+    done->addr = job->addr;
     options.cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     if (!get(&job->addr, TS_DERP_MAP_PATH, &resp)) {
-        char reason[512];
-        ts_localapi_describe_failure(&job->addr, &resp, reason, sizeof reason);
-        check->error = g_strdup_printf("Tailscale's DERP servers couldn't be read: %s", reason);
+        done->failed = TRUE;
+        done->failure = resp;
+        memset(&resp, 0, sizeof resp);
     } else if (!ts_derp_map_parse(resp.body, resp.body_len, &check->map)) {
         check->error = g_strdup("Tailscale's list of DERP servers couldn't be read.");
     } else {
+        look_up_servers(&check->map, cancellable);
         switch (ts_netcheck_run(&check->map, &options, &check->report)) {
         case TS_NETCHECK_OK:
         case TS_NETCHECK_CANCELLED: /* the task's own check tells it */
@@ -1003,7 +1110,7 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
     if (options.cancel_fd >= 0)
         g_cancellable_release_fd(cancellable);
     check->when = g_get_real_time();
-    g_task_return_pointer(task, check, (GDestroyNotify)ts_netcheck_free);
+    g_task_return_pointer(task, done, netchecked_free);
 }
 
 void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_options *options,
@@ -1028,7 +1135,19 @@ void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_op
 
 TsNetcheck *ts_client_netcheck_finish(GAsyncResult *result)
 {
-    return g_task_propagate_pointer(G_TASK(result), NULL);
+    Netchecked *done = g_task_propagate_pointer(G_TASK(result), NULL);
+    TsNetcheck *check;
+
+    if (done == NULL)
+        return NULL;
+    check = g_steal_pointer(&done->check);
+    if (done->failed) {
+        char reason[512];
+        ts_localapi_describe_failure(&done->addr, &done->failure, reason, sizeof reason);
+        check->error = g_strdup_printf("Tailscale's DERP servers couldn't be read: %s", reason);
+    }
+    netchecked_free(done);
+    return check;
 }
 
 char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr)

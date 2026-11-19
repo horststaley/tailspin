@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "core/fields.h"
 #include "core/json.h"
 #include "core/tar.h"
 #include "fake.h"
@@ -1077,6 +1078,140 @@ static void test_settings(void)
     g_free(file);
 }
 
+typedef struct {
+    GMainLoop *loop;
+    gboolean done;
+    TsNetcheck *check;
+} CheckWaiter;
+
+static void on_network_checked(GObject *source, GAsyncResult *result, gpointer data)
+{
+    CheckWaiter *w = data;
+
+    (void)source;
+    w->check = ts_client_netcheck_finish(result);
+    w->done = TRUE;
+    g_main_loop_quit(w->loop);
+}
+
+static gboolean on_check_timeout(gpointer data)
+{
+    g_main_loop_quit(((CheckWaiter *)data)->loop);
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean cancel_soon(gpointer cancellable)
+{
+    g_cancellable_cancel(cancellable);
+    return G_SOURCE_REMOVE;
+}
+
+/* A check whose regions don't answer runs three seconds; cancelled, it ends at once, with nothing. */
+static void test_netcheck_cancel(const fake_daemon *fake)
+{
+    CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    GCancellable *cancellable = g_cancellable_new();
+    ts_netcheck_options o;
+    gint64 start;
+    guint timeout;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"x\",\"name\":\"X\","
+                       "\"answer\":\"none\",\"answer6\":\"none\"}]}}") == 200);
+    memset(&o, 0, sizeof o);
+    o.gateway = "not an address"; /* no router: nothing goes to this machine's */
+    o.upnp_group = "127.0.0.1";
+    start = g_get_monotonic_time();
+    ts_client_netcheck_async(&fake->addr, &o, NULL, cancellable, on_network_checked, &w);
+    g_timeout_add(300, cancel_soon, cancellable);
+    timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
+    g_main_loop_run(w.loop);
+    CHECK(w.done);
+    if (w.done)
+        g_source_remove(timeout);
+    g_main_loop_unref(w.loop);
+    CHECK(w.check == NULL);
+    CHECK(g_get_monotonic_time() - start < (gint64)1500 * 1000);
+    ts_netcheck_free(w.check);
+    g_object_unref(cancellable);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+}
+
+/* tailscaled refusing the DERP map: the check says why, from the main thread. */
+static void test_netcheck_failure(const fake_daemon *fake)
+{
+    CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    guint timeout;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"netcheck\":{\"derp_map_status\":500}}") == 200);
+    ts_client_netcheck_async(&fake->addr, NULL, NULL, NULL, on_network_checked, &w);
+    timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
+    g_main_loop_run(w.loop);
+    CHECK(w.done);
+    if (w.done)
+        g_source_remove(timeout);
+    g_main_loop_unref(w.loop);
+    CHECK(w.check != NULL && w.check->error != NULL &&
+          g_str_has_prefix(w.check->error, "Tailscale's DERP servers couldn't be read: ") &&
+          w.check->map.n_regions == 0 && w.check->report.n_latencies == 0);
+    ts_netcheck_free(w.check);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+}
+
+/*
+ * Servers the map names without an address are looked up, all at once, for
+ * two seconds at most; one not found is "none", and the check goes on. The
+ * router's probes go to the fake's, never this machine's router.
+ */
+static void test_netcheck_lookups(const fake_daemon *fake)
+{
+    CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    ts_netcheck_options o;
+    char *body = NULL;
+    ts_json_doc doc;
+    gint64 start;
+    guint timeout;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"netcheck\":{\"regions\":["
+                       "{\"id\":1,\"code\":\"lo\",\"name\":\"Loopback\",\"hostname\":\"localhost\","
+                       "\"addresses\":false},"
+                       "{\"id\":2,\"code\":\"no\",\"name\":\"Nowhere\",\"hostname\":\"nowhere.invalid\","
+                       "\"addresses\":false}]}}") == 200);
+    memset(&o, 0, sizeof o);
+    o.gateway = "127.0.0.1";
+    o.upnp_group = "127.0.0.1";
+    if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        o.pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
+        o.upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
+        o.http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
+        ts_json_free(&doc);
+    }
+    free(body);
+    CHECK(o.pxp_port != 0 && o.upnp_port != 0 && o.http_port != 0);
+    start = g_get_monotonic_time();
+    ts_client_netcheck_async(&fake->addr, &o, NULL, NULL, on_network_checked, &w);
+    timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
+    g_main_loop_run(w.loop);
+    CHECK(w.done);
+    if (w.done)
+        g_source_remove(timeout);
+    g_main_loop_unref(w.loop);
+    CHECK(g_get_monotonic_time() - start < 9 * G_USEC_PER_SEC); /* lookups' 2 s, the check's 5 s */
+    CHECK(w.check != NULL && w.check->error == NULL && w.check->map.n_regions == 2);
+    if (w.check != NULL && w.check->map.n_regions == 2 && w.check->map.regions[0].n_nodes == 1 &&
+        w.check->map.regions[1].n_nodes == 1) {
+        CHECK_STR(w.check->map.regions[0].nodes[0].ipv4, "127.0.0.1");
+        CHECK_STR(w.check->map.regions[1].nodes[0].ipv4, "none");
+        CHECK_STR(w.check->map.regions[1].nodes[0].ipv6, "none");
+        CHECK(w.check->report.udp && w.check->report.n_latencies == 2 &&
+              w.check->report.latencies[0].region_id == 1 && w.check->report.latencies[0].v4_us >= 0);
+    }
+    ts_netcheck_free(w.check);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -1095,6 +1230,9 @@ int main(int argc, char **argv)
     test_send(&fake);
     test_stop_exit_node(&fake);
     test_taildrop(&fake);
+    test_netcheck_lookups(&fake);
+    test_netcheck_cancel(&fake);
+    test_netcheck_failure(&fake);
     test_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);

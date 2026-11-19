@@ -1,8 +1,10 @@
 /* Unit tests of the core: run as `unit FIXTURES_DIR`. */
 #define _XOPEN_SOURCE 700 /* nftw */
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <netinet/in.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -14,6 +16,7 @@
 #include "core/derpmap.h"
 #include "core/json.h"
 #include "core/localapi.h"
+#include "core/netcheck.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/sidebar.h"
@@ -2083,6 +2086,167 @@ static void test_derp_map(void)
     CHECK(map.n_regions == 0 && map.regions == NULL);
 }
 
+/* ---- The network check's helpers ---- */
+
+static int version_of(const char *ifname, bool up, bool loopback, const char *ip)
+{
+    struct sockaddr_storage sa;
+
+    memset(&sa, 0, sizeof sa);
+    if (strchr(ip, ':') != NULL) {
+        ((struct sockaddr_in6 *)&sa)->sin6_family = AF_INET6;
+        CHECK(inet_pton(AF_INET6, ip, &((struct sockaddr_in6 *)&sa)->sin6_addr) == 1);
+    } else {
+        ((struct sockaddr_in *)&sa)->sin_family = AF_INET;
+        CHECK(inet_pton(AF_INET, ip, &((struct sockaddr_in *)&sa)->sin_addr) == 1);
+    }
+    return ts_netcheck_address_version(ifname, up, loopback, (struct sockaddr *)&sa);
+}
+
+/* A line of /proc/net/route: addresses in the kernel's byte order, printed as numbers. */
+static void route_line_on(char *out, size_t size, const char *iface, const char *dest, const char *gateway,
+                          unsigned flags, unsigned long metric, const char *mask)
+{
+    uint32_t d, g, m;
+    struct in_addr a;
+
+    inet_pton(AF_INET, dest, &a);
+    memcpy(&d, &a, 4);
+    inet_pton(AF_INET, gateway, &a);
+    memcpy(&g, &a, 4);
+    inet_pton(AF_INET, mask, &a);
+    memcpy(&m, &a, 4);
+    snprintf(out, size, "%s\t%08X\t%08X\t%04X\t0\t0\t%lu\t%08X\t0\t0\t0\n", iface, (unsigned)d,
+             (unsigned)g, flags, metric, (unsigned)m);
+}
+
+static void route_line(char *out, size_t size, const char *dest, const char *gateway, unsigned flags,
+                       unsigned long metric, const char *mask)
+{
+    route_line_on(out, size, "eth0", dest, gateway, flags, metric, mask);
+}
+
+/* The default route's gateway, if a home router's, private; else "". */
+static const char *route_gateway(const char *table, char *out, size_t size)
+{
+    uint8_t gw[4];
+    char ifname[TS_NETCHECK_IFNAME];
+
+    if (!ts_netcheck_default_route(table, ifname, gw) || !ts_netcheck_private_ipv4(gw))
+        return "";
+    snprintf(out, size, "%u.%u.%u.%u", gw[0], gw[1], gw[2], gw[3]);
+    return out;
+}
+
+/* The default route's interface and gateway, as "IFACE GATEWAY", or "". */
+static const char *default_route(const char *table, char *out, size_t size)
+{
+    uint8_t gw[4];
+    char ifname[TS_NETCHECK_IFNAME];
+
+    if (!ts_netcheck_default_route(table, ifname, gw))
+        return "";
+    snprintf(out, size, "%s %u.%u.%u.%u", ifname, gw[0], gw[1], gw[2], gw[3]);
+    return out;
+}
+
+static void test_netcheck_helpers(void)
+{
+    static const char header[] =
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+    char table[1024], line[256], got[32];
+    struct sockaddr_storage none;
+
+    CHECK(version_of("eth0", true, false, "192.168.1.5") == 4);
+    CHECK(version_of("eth0", false, false, "192.168.1.5") == 0);
+    CHECK(version_of("lo", true, true, "127.0.0.1") == 0);
+    CHECK(version_of("eth0", true, false, "169.254.3.4") == 0);
+    CHECK(version_of("tailscale0", true, false, "100.101.102.103") == 0);
+    CHECK(version_of("tailscale1", true, false, "2001:db8::1") == 0);
+    CHECK(version_of("wlan0", true, false, "100.64.0.9") == 4); /* an ISP's shared space, elsewhere */
+    CHECK(version_of("wlan0", true, false, "2001:db8::5") == 6);
+    CHECK(version_of("wlan0", true, false, "fe80::1") == 0);
+    CHECK(version_of("wlan0", true, false, "fd7a:115c:a1e0::1") == 0); /* Tailscale's own */
+    CHECK(version_of("wlan0", true, false, "fd12:3456::7") == 6);      /* unique local, translated */
+    CHECK(version_of("wlan0", true, false, "fc00::1") == 6);
+    CHECK(version_of("wlan0", true, false, "fe00::1") == 0);
+    CHECK(ts_netcheck_address_version("eth0", true, false, NULL) == 0);
+    memset(&none, 0, sizeof none);
+    CHECK(ts_netcheck_address_version("eth0", true, false, (struct sockaddr *)&none) == 0);
+
+    /* The default route's gateway: the lowest metric's, if private. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line(line, sizeof line, "0.0.0.0", "192.168.1.1", 0x3, 100, "0.0.0.0");
+    strcat(table, line);
+    route_line(line, sizeof line, "192.168.1.0", "0.0.0.0", 0x1, 100, "255.255.255.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "192.168.1.1");
+
+    snprintf(table, sizeof table, "%s", header);
+    route_line(line, sizeof line, "0.0.0.0", "10.0.0.1", 0x3, 600, "0.0.0.0");
+    strcat(table, line);
+    route_line(line, sizeof line, "0.0.0.0", "172.20.0.1", 0x3, 100, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "172.20.0.1");
+
+    snprintf(table, sizeof table, "%s", header);
+    route_line(line, sizeof line, "0.0.0.0", "172.31.255.1", 0x3, 5, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "172.31.255.1");
+
+    /* Not private: a public gateway, the lowest metric's though a private one follows. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line(line, sizeof line, "0.0.0.0", "203.0.113.1", 0x3, 100, "0.0.0.0");
+    strcat(table, line);
+    route_line(line, sizeof line, "0.0.0.0", "192.168.0.1", 0x3, 200, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    snprintf(table, sizeof table, "%s", header);
+    route_line(line, sizeof line, "0.0.0.0", "172.32.0.1", 0x3, 100, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    snprintf(table, sizeof table, "%s", header);
+    route_line(line, sizeof line, "0.0.0.0", "172.15.0.1", 0x3, 100, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+
+    /* A default route without a gateway, as a point-to-point link's: its interface, no router. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line_on(line, sizeof line, "ppp0", "0.0.0.0", "192.168.1.1", 0x1, 100, "0.0.0.0");
+    strcat(table, line);
+    route_line(line, sizeof line, "192.168.1.0", "192.168.1.1", 0x3, 100, "255.255.255.0");
+    strcat(table, line);
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    CHECK_STR(default_route(table, got, sizeof got), "ppp0 0.0.0.0");
+
+    /* The interface to bind probes to: not tailscale's nor WireGuard's, nor one that's down. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line_on(line, sizeof line, "tailscale0", "0.0.0.0", "100.100.100.100", 0x3, 0, "0.0.0.0");
+    strcat(table, line);
+    route_line_on(line, sizeof line, "wg0", "0.0.0.0", "10.9.0.1", 0x3, 1, "0.0.0.0");
+    strcat(table, line);
+    route_line_on(line, sizeof line, "eth1", "0.0.0.0", "10.0.0.1", 0x2, 2, "0.0.0.0");
+    strcat(table, line);
+    route_line_on(line, sizeof line, "wlp3s0", "0.0.0.0", "192.168.178.1", 0x3, 600, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(default_route(table, got, sizeof got), "wlp3s0 192.168.178.1");
+    route_line_on(line, sizeof line, "enp0s31f6", "0.0.0.0", "203.0.113.1", 0x3, 100, "0.0.0.0");
+    strcat(table, line);
+    CHECK_STR(default_route(table, got, sizeof got), "enp0s31f6 203.0.113.1");
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    CHECK_STR(default_route("averyveryverylongname\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\n", got,
+                            sizeof got),
+              "");
+    CHECK(ts_netcheck_private_ipv4((const uint8_t[]){10, 1, 2, 3}) &&
+          ts_netcheck_private_ipv4((const uint8_t[]){192, 168, 0, 1}) &&
+          !ts_netcheck_private_ipv4((const uint8_t[]){192, 169, 0, 1}) &&
+          !ts_netcheck_private_ipv4((const uint8_t[]){100, 64, 0, 1}));
+    CHECK_STR(route_gateway(header, got, sizeof got), "");
+    CHECK_STR(route_gateway("", got, sizeof got), "");
+    CHECK_STR(route_gateway("eth0 00000000 0101A8C0\nnot a route at all\n\n\t\n", got, sizeof got), "");
+    CHECK_STR(route_gateway("eth0\t00000000\tZZZZZZZZ\t0003\t0\t0\t1\t00000000\n", got, sizeof got), "");
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -2124,5 +2288,6 @@ int main(int argc, char **argv)
     test_tar();
     test_stun();
     test_derp_map();
+    test_netcheck_helpers();
     return check_report("unit");
 }

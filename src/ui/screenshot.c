@@ -46,6 +46,7 @@ typedef struct {
     guint next; /* the page being drawn */
     gulong updated_handler;
     gulong network_handler;
+    guint network_checks; /* the network page's checks done: two, so its list is rebuilt once */
     GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
     GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
     guint frames_to_wait;   /* frames to let pass before saving: see draw_page */
@@ -608,11 +609,16 @@ static void on_switched(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
-/* The network check has ended, and the page shows its result. */
+/* The network check has ended, and the page shows its result: checked again once, as Check pressed
+ * twice would, so that the page lists the second result in place of the first. */
 static void on_network_checked(TsWindow *window, gpointer data)
 {
     Screenshots *s = data;
 
+    if (++s->network_checks < 2) {
+        ts_window_check_network(window);
+        return;
+    }
     g_clear_signal_handler(&s->network_handler, window);
     ts_window_show_network(window);
     draw_page(s);

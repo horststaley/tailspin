@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/socket.h>
 
 #include "derpmap.h"
 
@@ -48,6 +49,8 @@ typedef struct {
 /* Where probes go other than the DERP map's servers: 0 or NULL for the real places, else for tests. */
 typedef struct {
     int cancel_fd;          /* stops the check once readable, unless -1 */
+    ts_found system_v4;     /* whether the system has an IPv4 address to probe from; unknown: look */
+    ts_found system_v6;     /* likewise, IPv6 */
     const char *gateway;    /* the router's IPv4 address; NULL: the default route's */
     uint16_t pxp_port;      /* NAT-PMP's and PCP's, else 5351 */
     uint16_t upnp_port;     /* UPnP's discovery, else 1900 */
@@ -64,12 +67,40 @@ typedef enum {
 
 /*
  * Checks the network against map's regions, but those not to be measured, in
- * at most about five seconds. options may be NULL. On TS_NETCHECK_OK, clear
+ * at most about five seconds. A server is reached at its IPv4 or IPv6
+ * address: names aren't looked up, so the caller fills in the addresses of
+ * servers the map names alone. Probes go out by the default route's
+ * interface, as tailscale's do, so that tailscaled's own routes, through an
+ * exit node, don't take them. options may be NULL. On TS_NETCHECK_OK, clear
  * the report with ts_netcheck_report_clear.
  */
 ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_options *options,
                                   ts_netcheck_report *report);
 
 void ts_netcheck_report_clear(ts_netcheck_report *report);
+
+/*
+ * 4 or 6 if an interface's address shows the system has an address of that
+ * version STUN requests may go out from, else 0, as tailscale's netmon has
+ * it: not loopback's nor a link-local IPv4 one; for IPv6, a global unicast or
+ * a unique local one but Tailscale's own fd7a:115c:a1e0::/48; and not on
+ * Tailscale's own interfaces (tailscale*), which reach only the tailnet.
+ */
+int ts_netcheck_address_version(const char *ifname, bool up, bool loopback, const struct sockaddr *addr);
+
+/* An interface's name, as long as Linux's may be with its NUL. */
+#define TS_NETCHECK_IFNAME 16
+
+/*
+ * The IPv4 default route in route table text, as Linux's /proc/net/route gives
+ * the main table: the lowest metric's, but through tailscale's or WireGuard's
+ * interfaces (tailscale*, wg*), as tailscale's netmon has it. Its interface
+ * goes to ifname, and its gateway, if it has one, to gateway, else 0.0.0.0.
+ * False if there's none.
+ */
+bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME], uint8_t gateway[4]);
+
+/* Whether an IPv4 address is private, as a home router's is: 10/8, 172.16/12 or 192.168/16. */
+bool ts_netcheck_private_ipv4(const uint8_t addr[4]);
 
 #endif

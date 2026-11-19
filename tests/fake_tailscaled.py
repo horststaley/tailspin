@@ -232,6 +232,12 @@ class Netcheck:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.bind(("127.0.0.1", 0))
             self.stun4.append(s)
+        # Servers at 127.0.0.2, which tailscale doesn't take for tests' ("test_node": false).
+        self.stun4b = []
+        for s4 in self.stun4:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("127.0.0.2", s4.getsockname()[1]))
+            self.stun4b.append(s)
         self.ipv6 = True
         try:
             for s4 in self.stun4:
@@ -259,7 +265,7 @@ class Netcheck:
         self.closed_port = closed.getsockname()[1]  # nothing listens there: refused
         closed.close()
         self.reset({})
-        for slot, s in enumerate(self.stun4 + self.stun6):
+        for slot, s in enumerate(self.stun4 + self.stun4b + self.stun6):
             threading.Thread(target=self.serve_stun, args=(s, slot % MAX_REGIONS), daemon=True).start()
         threading.Thread(target=self.serve_pxp, daemon=True).start()
         threading.Thread(target=self.serve_upnp, daemon=True).start()
@@ -269,6 +275,8 @@ class Netcheck:
     def reset(self, options):
         with self.lock:
             self.null_map = options.get("derp_map", True) is None
+            # tailscaled failing the DERP map's request, with this status.
+            self.derp_map_status = int(options.get("derp_map_status", 200))
             self.regions = [dict(r) for r in options.get("regions", DEFAULT_REGIONS)][:MAX_REGIONS]
             self.scores = {int(k): v for k, v in options.get("scores", {}).items()}
             # The router: which of NAT-PMP, PCP and UPnP it answers.
@@ -290,12 +298,14 @@ class Netcheck:
                 return None
             regions = {}
             for slot, r in enumerate(self.regions):
+                # "addresses": false names a server without its addresses, to be looked up.
+                addresses = r.get("addresses", True)
                 node = {
                     "Name": "%da" % r["id"],
                     "RegionID": r["id"],
-                    "HostName": "derp%d.fake.invalid" % r["id"],
-                    "IPv4": "127.0.0.1",
-                    "IPv6": "::1" if self.ipv6 and r.get("ipv6", True) else "none",
+                    "HostName": r.get("hostname", "derp%d.fake.invalid" % r["id"]),
+                    "IPv4": ("127.0.0.1" if r.get("test_node", True) else "127.0.0.2") if addresses else "",
+                    "IPv6": ("::1" if self.ipv6 and r.get("ipv6", True) else "none") if addresses else "",
                     "STUNPort": self.stun4[slot].getsockname()[1],
                     "DERPPort": self.derp.getsockname()[1] if self.derp_tcp else self.closed_port,
                     "CanPort80": r.get("can_port80", True),
@@ -801,6 +811,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, d.status, chunked=d.chunked)
         elif method == "GET" and path == "/localapi/v0/derpmap":
+            if d.netcheck.derp_map_status != 200:
+                self.send_json(d.netcheck.derp_map_status, {"error": "no DERP map here"})
+                return
             self.send_json(200, d.netcheck.derp_map())
         elif method == "GET" and path == "/localapi/v0/prefs":
             if d.broken_prefs:
