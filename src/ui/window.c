@@ -71,8 +71,7 @@ struct _TsWindow {
     gboolean netchecking; /* a network check is under way */
     char *self_node;      /* this device's node ID, as the last fetch that had it said, or NULL */
     guint node_changes;   /* bumped as it changes, as another account's node has another ID */
-    ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go */
-    gboolean netcheck_options_set;
+    ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go; zeros else */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
     gboolean close_on_logout; /* closed while a logout waits, and not into the tray */
     guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
@@ -786,7 +785,7 @@ void ts_window_check_network(TsWindow *self)
         return;
     self->netchecking = TRUE;
     ts_peer_page_update_network(self->page, self->netcheck, TRUE);
-    ts_client_netcheck_async(&self->addr, self->netcheck_options_set ? &self->netcheck_options : NULL,
+    ts_client_netcheck_async(&self->addr, &self->netcheck_options,
                              self, self->cancellable, on_network_checked,
                              GUINT_TO_POINTER(self->node_changes));
 }
@@ -798,12 +797,7 @@ gboolean ts_window_has_network_check(TsWindow *self)
 
 void ts_window_set_netcheck_options(TsWindow *self, const ts_netcheck_options *options)
 {
-    g_free((char *)self->netcheck_options.gateway);
-    g_free((char *)self->netcheck_options.upnp_group);
     self->netcheck_options = *options;
-    self->netcheck_options.gateway = g_strdup(options->gateway);
-    self->netcheck_options.upnp_group = g_strdup(options->upnp_group);
-    self->netcheck_options_set = TRUE;
 }
 
 void ts_window_show_network(TsWindow *self)
@@ -1905,8 +1899,6 @@ static void ts_window_finalize(GObject *object)
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
     g_free(self->self_node);
-    g_free((char *)self->netcheck_options.gateway);
-    g_free((char *)self->netcheck_options.upnp_group);
     g_free(self->selected_id);
     g_free(self->login_url);
     g_free(self->query);

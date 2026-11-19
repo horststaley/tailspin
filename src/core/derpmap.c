@@ -11,7 +11,6 @@
 
 static void node_clear(ts_derp_node *n)
 {
-    free(n->name);
     free(n->host_name);
     free(n->ipv4);
     free(n->ipv6);
@@ -104,8 +103,7 @@ static bool number_value(const ts_json_doc *doc, size_t i, double *out)
 
 static bool parse_node(const ts_json_doc *doc, size_t obj, ts_derp_node *n)
 {
-    if (!ts_field_string(doc, obj, "Name", &n->name) ||
-        !ts_field_string(doc, obj, "HostName", &n->host_name) ||
+    if (!ts_field_string(doc, obj, "HostName", &n->host_name) ||
         !ts_field_string(doc, obj, "IPv4", &n->ipv4) ||
         !ts_field_string(doc, obj, "IPv6", &n->ipv6) ||
         !ts_field_string(doc, obj, "STUNTestIP", &n->stun_test_ip))

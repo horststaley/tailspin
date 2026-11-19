@@ -18,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "strbuf.h"
 #include "stun.h"
 
 /* tailscale's netcheck's timings. */
@@ -44,8 +45,8 @@ typedef struct {
     size_t slot;   /* in the report's latencies */
     bool v6;
     int sent;
-    bool answered;
-    bool given_up; /* its next requests wouldn't help: the region and the report have what they'd give */
+    bool done; /* answered, or its next requests wouldn't help, as the region and the report have what
+                * they'd give */
 } probe_set;
 
 /* A request waiting for its answer. */
@@ -95,17 +96,14 @@ typedef struct {
     size_t n_pending;
     int udp4, udp6;
     size_t regions_answered;
-    bool v4_mapped_seen;
-    ts_stun_addr v4_mapped;
+    ts_stun_addr v4_mapped; /* the first IPv4 answer's, once global_v4 says it */
     int pm_fd;
     int64_t pm_deadline_us;
-    struct sockaddr_in gateway;
     uint16_t pxp_port;
     conn *conns; /* the captive portal check's, then up to three for each region's latency over TCP */
     size_t n_conns, cap_conns;
     int64_t *connect_us; /* each latency's slot's connection time over TCP, or -1 */
     bool captive_decided;
-    bool tcp_started;
     uint16_t http_port;
     struct pollfd *pfd; /* the sockets above, and the cancel fd */
     conn **polled;
@@ -257,17 +255,17 @@ static bool stun_address(const ts_derp_node *n, bool v6, struct sockaddr_storage
 }
 
 /*
- * Whether the region's attempt'th STUN request over the version goes out, to
- * its server attempt % n_nodes: one with an address of the version, where the
- * system has one too, or a test's, as tailscale's makeProbePlanInitial has it.
+ * Where the region's attempt'th STUN request over the version goes, if it goes
+ * out: to its server attempt % n_nodes, one with an address of the version,
+ * where the system has one too, or a test's, as tailscale's
+ * makeProbePlanInitial has it.
  */
-static bool try_planned(const check *c, const ts_derp_region *r, int attempt, bool v6)
+static bool planned_address(const check *c, const ts_derp_region *r, int attempt, bool v6,
+                            struct sockaddr_storage *sa, socklen_t *len)
 {
     const ts_derp_node *n = &r->nodes[(size_t)attempt % r->n_nodes];
-    struct sockaddr_storage sa;
-    socklen_t len;
 
-    return stun_address(n, v6, &sa, &len) && ((v6 ? c->have_v6 : c->have_v4) || test_node(n));
+    return stun_address(n, v6, sa, len) && ((v6 ? c->have_v6 : c->have_v4) || test_node(n));
 }
 
 static int udp_socket(bool v6)
@@ -280,16 +278,14 @@ static int udp_socket(bool v6)
     return fd;
 }
 
-static void send_probe(check *c, size_t s, size_t node)
+static void send_probe(check *c, size_t s, const struct sockaddr_storage *sa, socklen_t len)
 {
     probe_set *set = &c->sets[s];
     pending *p = &c->pending[c->n_pending];
-    struct sockaddr_storage sa;
-    socklen_t len;
     uint8_t request[TS_STUN_REQUEST_LEN];
     int fd = set->v6 ? c->udp6 : c->udp4;
 
-    if (fd < 0 || !stun_address(&c->map->regions[set->region].nodes[node], set->v6, &sa, &len))
+    if (fd < 0)
         return;
     random_bytes(c, p->txid, sizeof p->txid);
     ts_stun_request(p->txid, request);
@@ -297,7 +293,7 @@ static void send_probe(check *c, size_t s, size_t node)
     p->sent_us = since_start(c);
     p->live = true;
     c->n_pending++;
-    while (sendto(fd, request, sizeof request, 0, (struct sockaddr *)&sa, len) < 0 && errno == EINTR)
+    while (sendto(fd, request, sizeof request, 0, (const struct sockaddr *)sa, len) < 0 && errno == EINTR)
         ;
 }
 
@@ -323,16 +319,17 @@ static int64_t send_due(check *c, int64_t now)
         probe_set *set = &c->sets[s];
         const ts_derp_region *r = &c->map->regions[set->region];
 
-        while (!set->answered && !set->given_up && set->sent < TRIES &&
-               (int64_t)set->sent * RETRY_US <= now) {
+        while (!set->done && set->sent < TRIES && (int64_t)set->sent * RETRY_US <= now) {
             int attempt = set->sent++;
+            struct sockaddr_storage sa;
+            socklen_t len;
+
             if (!would_help(c, set))
-                set->given_up = true;
-            else if (try_planned(c, r, attempt, set->v6))
-                send_probe(c, s, (size_t)attempt % r->n_nodes);
+                set->done = true;
+            else if (planned_address(c, r, attempt, set->v6, &sa, &len))
+                send_probe(c, s, &sa, len);
         }
-        if (!set->answered && !set->given_up && set->sent < TRIES &&
-            (int64_t)set->sent * RETRY_US < next)
+        if (!set->done && set->sent < TRIES && (int64_t)set->sent * RETRY_US < next)
             next = (int64_t)set->sent * RETRY_US;
     }
     return next;
@@ -358,7 +355,7 @@ static void record_answer(check *c, size_t s, const ts_stun_addr *mapped, int64_
 
     if (lat->latency_us < 0)
         c->regions_answered++;
-    set->answered = true;
+    set->done = true;
     r->udp = true;
     min_latency(&lat->latency_us, rtt);
     if (set->v6) {
@@ -370,8 +367,7 @@ static void record_answer(check *c, size_t s, const ts_stun_addr *mapped, int64_
     }
     r->ipv4 = true;
     min_latency(&lat->v4_us, rtt);
-    if (!c->v4_mapped_seen) {
-        c->v4_mapped_seen = true;
+    if (r->global_v4[0] == '\0') {
         c->v4_mapped = *mapped;
         ts_stun_addr_format(mapped, r->global_v4, sizeof r->global_v4);
     } else if (!same_address(&c->v4_mapped, mapped)) {
@@ -419,36 +415,49 @@ static bool tunnel_interface(const char *name)
     return strncmp(name, "tailscale", 9) == 0 || strncmp(name, "wg", 2) == 0;
 }
 
+/* The line at *at, without its line feed, into text, or "" if it's longer; moves *at past it. False at
+ * the end. */
+static bool next_line(const char **at, char text[256])
+{
+    const char *line = *at, *end;
+    size_t n;
+
+    if (line == NULL || *line == '\0')
+        return false;
+    end = strchr(line, '\n');
+    n = end != NULL ? (size_t)(end - line) : strlen(line);
+    if (n >= 256)
+        n = 0;
+    memcpy(text, line, n);
+    text[n] = '\0';
+    *at = end != NULL ? end + 1 : NULL;
+    return true;
+}
+
 bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME], uint8_t gateway[4])
 {
     unsigned long best_metric = ULONG_MAX;
     bool found = false;
+    char text[256];
 
-    for (const char *line = table; line != NULL && *line != '\0';) {
-        const char *end = strchr(line, '\n');
-        char text[256], iface[64], dest[16], gw[16], mask[16];
+    for (const char *at = table; next_line(&at, text);) {
+        char iface[64], dest[16], gw[16], mask[16];
         unsigned flags, refcnt, use;
         unsigned long metric;
-        size_t n = end != NULL ? (size_t)(end - line) : strlen(line);
 
         /* RTF_UP, to 0.0.0.0/0, the lowest metric, not through tailscale's or WireGuard's interfaces */
-        if (n < sizeof text) {
-            memcpy(text, line, n);
-            text[n] = '\0';
-            if (sscanf(text, "%63s %15s %15s %x %u %u %lu %15s", iface, dest, gw, &flags, &refcnt, &use,
-                       &metric, mask) == 8 &&
-                strcmp(dest, "00000000") == 0 && strcmp(mask, "00000000") == 0 && (flags & 0x1) != 0 &&
-                strlen(iface) < TS_NETCHECK_IFNAME && !tunnel_interface(iface) && strlen(gw) == 8 &&
-                strspn(gw, "0123456789abcdefABCDEF") == 8 && metric < best_metric) {
-                /* the gateway's bytes, as the kernel holds them, if RTF_GATEWAY says there's one */
-                uint32_t held = (flags & 0x2) != 0 ? (uint32_t)strtoul(gw, NULL, 16) : 0;
-                best_metric = metric;
-                memcpy(gateway, &held, 4);
-                memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
-                found = true;
-            }
+        if (sscanf(text, "%63s %15s %15s %x %u %u %lu %15s", iface, dest, gw, &flags, &refcnt, &use, &metric,
+                   mask) == 8 &&
+            strcmp(dest, "00000000") == 0 && strcmp(mask, "00000000") == 0 && (flags & 0x1) != 0 &&
+            strlen(iface) < TS_NETCHECK_IFNAME && !tunnel_interface(iface) && strlen(gw) == 8 &&
+            strspn(gw, "0123456789abcdefABCDEF") == 8 && metric < best_metric) {
+            /* the gateway's bytes, as the kernel holds them, if RTF_GATEWAY says there's one */
+            uint32_t held = (flags & 0x2) != 0 ? (uint32_t)strtoul(gw, NULL, 16) : 0;
+            best_metric = metric;
+            memcpy(gateway, &held, 4);
+            memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
+            found = true;
         }
-        line = end != NULL ? end + 1 : NULL;
     }
     return found;
 }
@@ -457,28 +466,22 @@ bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAM
 {
     unsigned long best_metric = ULONG_MAX;
     bool found = false;
+    char text[256];
 
-    for (const char *line = table; line != NULL && *line != '\0';) {
-        const char *end = strchr(line, '\n');
-        char text[256], dest[40], dest_len[4], src[40], src_len[4], next_hop[40], iface[64];
+    for (const char *at = table; next_line(&at, text);) {
+        char dest[40], dest_len[4], src[40], src_len[4], next_hop[40], iface[64];
         unsigned long metric, refcnt, use, flags;
-        size_t n = end != NULL ? (size_t)(end - line) : strlen(line);
 
         /* ::/0, RTF_UP and not RTF_REJECT, the lowest metric, not loopback's, tailscale's or WireGuard's */
-        if (n < sizeof text) {
-            memcpy(text, line, n);
-            text[n] = '\0';
-            if (sscanf(text, "%39s %3s %39s %3s %39s %lx %lx %lx %lx %63s", dest, dest_len, src, src_len,
-                       next_hop, &metric, &refcnt, &use, &flags, iface) == 10 &&
-                strcmp(dest, "00000000000000000000000000000000") == 0 && strcmp(dest_len, "00") == 0 &&
-                (flags & 0x1) != 0 && (flags & 0x200) == 0 && strlen(iface) < TS_NETCHECK_IFNAME &&
-                strcmp(iface, "lo") != 0 && !tunnel_interface(iface) && metric < best_metric) {
-                best_metric = metric;
-                memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
-                found = true;
-            }
+        if (sscanf(text, "%39s %3s %39s %3s %39s %lx %lx %lx %lx %63s", dest, dest_len, src, src_len,
+                   next_hop, &metric, &refcnt, &use, &flags, iface) == 10 &&
+            strcmp(dest, "00000000000000000000000000000000") == 0 && strcmp(dest_len, "00") == 0 &&
+            (flags & 0x1) != 0 && (flags & 0x200) == 0 && strlen(iface) < TS_NETCHECK_IFNAME &&
+            strcmp(iface, "lo") != 0 && !tunnel_interface(iface) && metric < best_metric) {
+            best_metric = metric;
+            memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
+            found = true;
         }
-        line = end != NULL ? end + 1 : NULL;
     }
     return found;
 }
@@ -487,35 +490,22 @@ bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAM
  * memory runs out. */
 static char *read_text(const char *path)
 {
-    size_t len = 0, size = 16384;
-    char *text = malloc(size);
+    char chunk[16384];
+    ts_strbuf text;
     int fd = open(path, O_RDONLY | O_CLOEXEC);
 
-    while (text != NULL && fd >= 0) {
-        ssize_t n;
-
-        if (len == size - 1) {
-            char *grown = size <= SIZE_MAX / 2 ? realloc(text, size * 2) : NULL;
-            if (grown == NULL) {
-                free(text);
-                text = NULL;
-                break;
-            }
-            text = grown;
-            size *= 2;
-        }
-        n = read(fd, text + len, size - 1 - len);
+    ts_strbuf_init(&text);
+    while (fd >= 0) {
+        ssize_t n = read(fd, chunk, sizeof chunk);
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
             break;
-        len += (size_t)n;
+        ts_strbuf_append(&text, chunk, (size_t)n);
     }
     if (fd >= 0)
         close(fd);
-    if (text != NULL)
-        text[len] = '\0';
-    return text;
+    return ts_strbuf_finish(&text, NULL);
 }
 
 bool ts_netcheck_default_route_files(const char *route, const char *route6, char ifname[TS_NETCHECK_IFNAME],
@@ -613,33 +603,30 @@ static void port_map_start(check *c, const ts_netcheck_options *o)
                                       "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
                                       "\r\n";
     uint8_t pcp_request[24];
-    struct in_addr gw, self, group;
-    uint16_t upnp_port = o != NULL && o->upnp_port != 0 ? o->upnp_port : UPNP_PORT;
+    struct sockaddr_in router = {.sin_family = AF_INET};
+    struct in_addr gw, self, group = o->upnp_group;
+    uint16_t upnp_port = o->upnp_port != 0 ? o->upnp_port : UPNP_PORT;
 
-    c->pm_fd = -1;
     c->report->upnp = c->report->nat_pmp = c->report->pcp = TS_FOUND_NO;
-    c->pxp_port = o != NULL && o->pxp_port != 0 ? o->pxp_port : PXP_PORT;
-    if (o != NULL && o->gateway != NULL) {
-        if (inet_pton(AF_INET, o->gateway, &gw) != 1)
-            return;
-    } else if (!ts_netcheck_private_ipv4(c->route_gateway)) { /* as a home router's is */
-        return;
-    } else {
+    c->pxp_port = o->pxp_port != 0 ? o->pxp_port : PXP_PORT;
+    if (o->gateway.s_addr != 0)
+        gw = o->gateway;
+    else if (ts_netcheck_private_ipv4(c->route_gateway)) /* as a home router's is */
         memcpy(&gw, c->route_gateway, 4);
-    }
-    if (inet_pton(AF_INET, o != NULL && o->upnp_group != NULL ? o->upnp_group : UPNP_GROUP, &group) != 1)
+    else
         return;
-    memset(&c->gateway, 0, sizeof c->gateway);
-    c->gateway.sin_family = AF_INET;
-    c->gateway.sin_addr = gw;
-    c->gateway.sin_port = htons(c->pxp_port);
-    if (!own_address(c, &c->gateway, &self) ||
-        (o == NULL || o->gateway == NULL ? !ts_netcheck_private_ipv4((const uint8_t *)&self) : false))
+    if (group.s_addr == 0)
+        inet_pton(AF_INET, UPNP_GROUP, &group);
+    router.sin_addr = gw;
+    router.sin_port = htons(c->pxp_port);
+    /* this device's address toward the router: private too, unless a test named the router */
+    if (!own_address(c, &router, &self) ||
+        (o->gateway.s_addr == 0 && !ts_netcheck_private_ipv4((const uint8_t *)&self)))
         return;
     c->pm_fd = udp_socket(false);
     if (c->pm_fd < 0)
         return;
-    bind_device(c, c->pm_fd, (const struct sockaddr *)&c->gateway);
+    bind_device(c, c->pm_fd, (const struct sockaddr *)&router);
     /* PCP's ANNOUNCE: version 2, its opcode 0, a lifetime of 0 and this device's address, IPv4 in IPv6. */
     memset(pcp_request, 0, sizeof pcp_request);
     pcp_request[0] = 2;
@@ -975,22 +962,19 @@ static int compare_latencies(const void *a, const void *b)
 static void finish(check *c)
 {
     ts_netcheck_report *r = c->report;
-
-    for (size_t i = 0; i < r->n_latencies; i++) {
-        if (r->latencies[i].latency_us < 0 && c->connect_us[i] >= 0) {
-            r->latencies[i].latency_us = c->connect_us[i];
-            r->latencies[i].by_connect = true;
-        }
-    }
     double best = 0;
 
     for (size_t i = 0; i < r->n_latencies; i++) {
-        const ts_netcheck_latency *lat = &r->latencies[i];
+        ts_netcheck_latency *lat = &r->latencies[i];
         const ts_derp_region *region = ts_derp_map_find(c->map, lat->region_id);
         double scaled;
 
-        if (lat->latency_us < 0 || lat->by_connect)
+        /* a connection's time alone, where no answer came: never the preferred region's */
+        if (lat->latency_us < 0) {
+            lat->latency_us = c->connect_us[i];
+            lat->by_connect = c->connect_us[i] >= 0;
             continue;
+        }
         scaled = (double)lat->latency_us * (region->score > 0 ? region->score : 1.0);
         if (r->preferred_region == 0 || scaled < best ||
             (scaled == best && lat->region_id < r->preferred_region)) {
@@ -1059,7 +1043,10 @@ static bool plan(check *c)
         lat->latency_us = lat->v4_us = lat->v6_us = c->connect_us[slot] = -1;
         for (int v6 = 0; v6 <= 1; v6++) {
             for (int attempt = 0; attempt < TRIES; attempt++) {
-                if (try_planned(c, region, attempt, v6 != 0)) {
+                struct sockaddr_storage sa;
+                socklen_t len;
+
+                if (planned_address(c, region, attempt, v6 != 0, &sa, &len)) {
                     probe_set *set = &c->sets[c->n_sets++];
                     set->region = r;
                     set->slot = slot;
@@ -1073,38 +1060,43 @@ static bool plan(check *c)
     return true;
 }
 
+/* Ends a check that made no report: err. */
+static ts_netcheck_error abandon(check *c, ts_netcheck_error err)
+{
+    check_free(c);
+    ts_netcheck_report_clear(c->report);
+    return err;
+}
+
 ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_options *options,
                                   int cancel_fd, ts_netcheck_report *report)
 {
+    static const ts_netcheck_options defaults; /* zeros: the real places */
     check c;
     bool need_v4 = false, need_v6 = false;
     ts_netcheck_error result = TS_NETCHECK_OK;
 
+    if (options == NULL)
+        options = &defaults;
     memset(report, 0, sizeof *report);
     memset(&c, 0, sizeof c);
     c.map = map;
     c.report = report;
     c.cancel_fd = cancel_fd;
     c.udp4 = c.udp6 = c.pm_fd = c.urandom = -1;
-    c.http_port = options != NULL && options->http_port != 0 ? options->http_port : HTTP_PORT;
+    c.http_port = options->http_port != 0 ? options->http_port : HTTP_PORT;
     c.fallback_random = (uint64_t)now_us() | 1;
     interface_state(&c.have_v4, &c.have_v6);
-    if (options != NULL && options->system_v4 != TS_FOUND_UNKNOWN)
+    if (options->system_v4 != TS_FOUND_UNKNOWN)
         c.have_v4 = options->system_v4 == TS_FOUND_YES;
-    if (options != NULL && options->system_v6 != TS_FOUND_UNKNOWN)
+    if (options->system_v6 != TS_FOUND_UNKNOWN)
         c.have_v6 = options->system_v6 == TS_FOUND_YES;
     default_route(&c);
     report->os_has_ipv6 = os_has_ipv6();
-    if (!plan(&c)) {
-        check_free(&c);
-        ts_netcheck_report_clear(report);
-        return TS_NETCHECK_NOMEM;
-    }
-    if (report->n_latencies == 0) {
-        check_free(&c);
-        ts_netcheck_report_clear(report);
-        return TS_NETCHECK_NO_REGIONS;
-    }
+    if (!plan(&c))
+        return abandon(&c, TS_NETCHECK_NOMEM);
+    if (report->n_latencies == 0)
+        return abandon(&c, TS_NETCHECK_NO_REGIONS);
     for (size_t s = 0; s < c.n_sets; s++) {
         need_v4 = need_v4 || !c.sets[s].v6;
         need_v6 = need_v6 || c.sets[s].v6;
@@ -1115,20 +1107,18 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
     /* Bound to the default route's interface, unless every server is on loopback, as tests' are. */
     for (size_t s = 0; s < c.n_sets; s++) {
         const ts_derp_region *r = &map->regions[c.sets[s].region];
-        for (int attempt = 0; attempt < TRIES; attempt++) {
+        int fd = c.sets[s].v6 ? c.udp6 : c.udp4;
+
+        for (int attempt = 0; fd >= 0 && attempt < TRIES; attempt++) {
             struct sockaddr_storage sa;
             socklen_t len;
-            int fd = c.sets[s].v6 ? c.udp6 : c.udp4;
-            if (fd >= 0 && try_planned(&c, r, attempt, c.sets[s].v6) &&
-                stun_address(&r->nodes[(size_t)attempt % r->n_nodes], c.sets[s].v6, &sa, &len))
+
+            if (planned_address(&c, r, attempt, c.sets[s].v6, &sa, &len))
                 bind_device(&c, fd, (const struct sockaddr *)&sa);
         }
     }
-    if (cancelled(c.cancel_fd)) { /* before anything goes out */
-        check_free(&c);
-        ts_netcheck_report_clear(report);
-        return TS_NETCHECK_CANCELLED;
-    }
+    if (cancelled(c.cancel_fd)) /* before anything goes out */
+        return abandon(&c, TS_NETCHECK_CANCELLED);
     c.start_us = now_us();
     port_map_start(&c, options);
 
@@ -1140,26 +1130,20 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
         bool stun_over, pm_over, conns_over = true;
 
         next = send_due(&c, now);
-        stun_over = now >= STUN_US;
-        for (size_t s = 0; s < c.n_sets && !stun_over; s++) {
-            if (!c.sets[s].answered && !c.sets[s].given_up)
-                break;
-            if (s + 1 == c.n_sets)
-                stun_over = true;
+        stun_over = true;
+        for (size_t s = 0; s < c.n_sets && stun_over; s++)
+            stun_over = c.sets[s].done;
+        stun_over = stun_over || now >= STUN_US;
+        if (!c.captive_decided) {
+            if (c.regions_answered >= ENOUGH_REGIONS || (stun_over && report->udp)) {
+                c.captive_decided = true; /* no need: STUN gets through */
+            } else if (now >= CAPTIVE_DELAY_US) {
+                c.captive_decided = true;
+                captive_start(&c);
+            }
         }
-        if (c.n_sets == 0)
-            stun_over = true;
-        if (!c.captive_decided &&
-            (c.regions_answered >= ENOUGH_REGIONS || (stun_over && report->udp))) {
-            c.captive_decided = true; /* no need: STUN gets through */
-        } else if (!c.captive_decided && now >= CAPTIVE_DELAY_US) {
-            c.captive_decided = true;
-            captive_start(&c);
-        }
-        if (stun_over && !report->udp && !c.tcp_started) {
-            c.tcp_started = true;
+        if (stun_over && !report->udp && !report->over_tcp)
             tcp_start(&c);
-        }
         pm_over = c.pm_fd < 0 || now >= c.pm_deadline_us ||
                   (report->upnp == TS_FOUND_YES && report->nat_pmp == TS_FOUND_YES &&
                    report->pcp == TS_FOUND_YES);
@@ -1190,7 +1174,7 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
             pfd[n_pfd++] = (struct pollfd){.fd = c.udp4, .events = POLLIN};
         if (c.udp6 >= 0 && !stun_over)
             pfd[n_pfd++] = (struct pollfd){.fd = c.udp6, .events = POLLIN};
-        if (c.pm_fd >= 0 && !pm_over)
+        if (!pm_over)
             pfd[n_pfd++] = (struct pollfd){.fd = c.pm_fd, .events = POLLIN};
         if (c.cancel_fd >= 0)
             pfd[n_pfd++] = (struct pollfd){.fd = c.cancel_fd, .events = POLLIN};
@@ -1219,10 +1203,9 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
                 conn_close(polled[i]);
         }
     }
-    if (result == TS_NETCHECK_OK)
-        finish(&c);
-    check_free(&c);
     if (result != TS_NETCHECK_OK)
-        ts_netcheck_report_clear(report);
-    return result;
+        return abandon(&c, result);
+    finish(&c);
+    check_free(&c);
+    return TS_NETCHECK_OK;
 }

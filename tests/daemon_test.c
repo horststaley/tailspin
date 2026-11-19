@@ -154,6 +154,7 @@ static void test_not_found(void)
 typedef struct {
     GMainLoop *loop;
     TsSnapshot *snapshot;
+    TsNetcheck *check;
 } Waiter;
 
 static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
@@ -168,7 +169,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
 /* What the window reads, as it reads it. */
 static void test_client_fetch(void)
 {
-    Waiter w = {g_main_loop_new(NULL, FALSE), NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), NULL, NULL};
 
     ts_client_fetch_async(tailscaled, NULL, NULL, on_fetched, &w);
     g_main_loop_run(w.loop);
@@ -189,14 +190,9 @@ static void test_client_fetch(void)
     ts_snapshot_free(w.snapshot);
 }
 
-typedef struct {
-    GMainLoop *loop;
-    TsNetcheck *check;
-} NetcheckWaiter;
-
 static void on_network_checked(GObject *source, GAsyncResult *result, gpointer data)
 {
-    NetcheckWaiter *w = data;
+    Waiter *w = data;
 
     (void)source;
     w->check = ts_client_netcheck_finish(result);
@@ -209,7 +205,7 @@ static void test_derp_map(void)
 {
     ts_localapi_response r;
     ts_derp_map map;
-    NetcheckWaiter w = {g_main_loop_new(NULL, FALSE), NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), NULL, NULL};
 
     memset(&map, 0, sizeof map);
     CHECK(get(TS_DERP_MAP_PATH, &r) == TS_LOCALAPI_OK && ts_localapi_succeeded(&r));

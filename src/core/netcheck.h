@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <netinet/in.h>
 #include <stdint.h>
 #include <sys/socket.h>
 
@@ -51,10 +52,10 @@ typedef struct {
 typedef struct {
     ts_found system_v4;     /* whether the system has an IPv4 address to probe from; unknown: look */
     ts_found system_v6;     /* likewise, IPv6 */
-    const char *gateway;    /* the router's IPv4 address; NULL: the default route's */
+    struct in_addr gateway; /* the router's IPv4 address, else the default route's gateway */
     uint16_t pxp_port;      /* NAT-PMP's and PCP's, else 5351 */
     uint16_t upnp_port;     /* UPnP's discovery, else 1900 */
-    const char *upnp_group; /* the address UPnP's discovery is multicast to, else 239.255.255.250 */
+    struct in_addr upnp_group; /* the address UPnP's discovery is multicast to, else 239.255.255.250 */
     uint16_t http_port;     /* the DERP servers' plain HTTP, for the captive portal check and TCP's latency, else 80 */
 } ts_netcheck_options;
 

@@ -1392,14 +1392,6 @@ static void netcheck_fake_clear(netcheck_fake *f)
     free(f->pcp_client);
 }
 
-static int64_t elapsed_ms(const struct timespec *since)
-{
-    struct timespec now;
-
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (int64_t)(now.tv_sec - since->tv_sec) * 1000 + (now.tv_nsec - since->tv_nsec) / 1000000;
-}
-
 /* Checks the network against the fake's DERP map, its router and its HTTP server: never this
  * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look. */
 static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
@@ -1407,7 +1399,6 @@ static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd,
 {
     ts_localapi_response r;
     ts_derp_map map;
-    netcheck_fake where;
     ts_netcheck_options o;
     ts_netcheck_error err;
 
@@ -1415,16 +1406,9 @@ static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd,
     request(fake, "GET", TS_DERP_MAP_PATH, NULL, &r);
     CHECK(ts_localapi_succeeded(&r) && ts_derp_map_parse(r.body, r.body_len, &map));
     ts_localapi_response_free(&r);
-    CHECK(fake_netcheck(fake, &where));
-    memset(&o, 0, sizeof o);
+    CHECK(fake_netcheck_options(fake, &o));
     o.system_v4 = system_v4;
     o.system_v6 = system_v6;
-    o.gateway = "127.0.0.1";
-    o.upnp_group = "127.0.0.1";
-    o.pxp_port = where.pxp_port;
-    o.upnp_port = where.upnp_port;
-    o.http_port = where.http_port;
-    netcheck_fake_clear(&where);
     err = ts_netcheck_run(&map, &o, cancel_fd, report);
     ts_derp_map_clear(&map);
     return err;
@@ -1475,15 +1459,15 @@ static void test_netcheck(const fake_daemon *fake)
 {
     ts_netcheck_report report;
     netcheck_fake where;
-    struct timespec t0;
+    int64_t t0;
     int cancel[2];
     char json[1024];
 
     /* Four regions answering, the router answering NAT-PMP and UPnP. */
     scenario(fake, "{}");
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(elapsed_ms(&t0) < 2000);
+    CHECK(now_ms() - t0 < 2000);
     CHECK(report.udp && report.ipv4 && !report.over_tcp);
     CHECK_STR(report.global_v4, "203.0.113.10:41641");
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO);
@@ -1538,9 +1522,9 @@ static void test_netcheck(const fake_daemon *fake)
                    "{\"id\":7,\"code\":\"c\",\"name\":\"C\",\"answer\":\"garbage\",\"answer6\":\"garbage\"},"
                    "{\"id\":8,\"code\":\"d\",\"name\":\"D\",\"no_measure\":true},"
                    "{\"id\":9,\"code\":\"e\",\"name\":\"E\",\"delay\":0.01}]}}");
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(elapsed_ms(&t0) >= 2900 && elapsed_ms(&t0) < 4500);
+    CHECK(now_ms() - t0 >= 2900 && now_ms() - t0 < 4500);
     CHECK(report.udp && report.preferred_region == 9 && report.n_latencies == 4);
     if (report.n_latencies == 4) {
         CHECK(report.latencies[0].region_id == 9 && report.latencies[1].region_id == 5);
@@ -1567,9 +1551,9 @@ static void test_netcheck(const fake_daemon *fake)
         scenario(fake, "{\"netcheck\":{\"regions\":["
                        "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01,\"answer6\":\"none\"},"
                        "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"delay\":0.02}]}}");
-        clock_gettime(CLOCK_MONOTONIC, &t0);
+        t0 = now_ms();
         CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-        CHECK(elapsed_ms(&t0) < 1500);
+        CHECK(now_ms() - t0 < 1500);
         CHECK(report.ipv6 && report.n_latencies == 2 && latency_of(&report, 1) != NULL &&
               latency_of(&report, 1)->v4_us >= 0 && latency_of(&report, 1)->v6_us == -1);
         ts_netcheck_report_clear(&report);
@@ -1603,9 +1587,9 @@ static void test_netcheck(const fake_daemon *fake)
      * to it, and the check ends at once. */
     scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\","
                    "\"hostname\":\"localhost\",\"addresses\":false}]}}");
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(elapsed_ms(&t0) < 1500);
+    CHECK(now_ms() - t0 < 1500);
     CHECK(!report.udp && report.n_latencies == 1 && report.latencies[0].latency_us == -1);
     CHECK(report.captive_portal == TS_FOUND_UNKNOWN);
     ts_netcheck_report_clear(&report);
@@ -1690,9 +1674,9 @@ static void test_netcheck(const fake_daemon *fake)
      * latency's request, never answered either, waits out the check's five. */
     scenario(fake, "{\"netcheck\":{\"captive\":\"silent\",\"derp_tcp\":false,\"regions\":["
                    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(elapsed_ms(&t0) >= 4900 && elapsed_ms(&t0) < 6500);
+    CHECK(now_ms() - t0 >= 4900 && now_ms() - t0 < 6500);
     CHECK(report.over_tcp && report.n_latencies == 1 && report.latencies[0].latency_us == -1);
     CHECK(report.preferred_region == 0 && report.captive_portal == TS_FOUND_NO);
     ts_netcheck_report_clear(&report);
@@ -1710,9 +1694,9 @@ static void test_netcheck(const fake_daemon *fake)
     scenario(fake, json);
     CHECK(pipe(cancel) == 0);
     CHECK(write(cancel[1], "x", 1) == 1);
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    t0 = now_ms();
     CHECK(run_netcheck(fake, cancel[0], &report) == TS_NETCHECK_CANCELLED);
-    CHECK(elapsed_ms(&t0) < 1000 && report.latencies == NULL);
+    CHECK(now_ms() - t0 < 1000 && report.latencies == NULL);
     close(cancel[0]);
     close(cancel[1]);
     CHECK(fake_netcheck(fake, &where));

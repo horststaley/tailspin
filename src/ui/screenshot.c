@@ -805,7 +805,7 @@ static void on_updated(TsWindow *window, gpointer data)
 }
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         gboolean check_network, int *status)
+                         const ts_netcheck_options *netcheck, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -814,7 +814,9 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->window = g_object_ref(window);
     s->folder = g_strdup(folder);
     s->switch_account = switch_account;
-    s->check_network = check_network;
+    s->check_network = netcheck != NULL;
+    if (netcheck != NULL)
+        ts_window_set_netcheck_options(window, netcheck);
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);

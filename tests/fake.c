@@ -1,5 +1,7 @@
 #include "fake.h"
 
+#include <arpa/inet.h>
+
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -8,6 +10,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "core/fields.h"
+#include "core/json.h"
 
 /* Waits up to five seconds for the fake to exit, then kills it. */
 static void reap(pid_t pid)
@@ -115,4 +120,22 @@ int fake_control_body(const fake_daemon *fake, const char *method, const char *p
 int fake_control(const fake_daemon *fake, const char *method, const char *path, const char *body)
 {
     return fake_control_body(fake, method, path, body, NULL);
+}
+
+bool fake_netcheck_options(const fake_daemon *fake, ts_netcheck_options *o)
+{
+    char *body = NULL;
+    ts_json_doc doc;
+
+    memset(o, 0, sizeof *o);
+    o->gateway.s_addr = o->upnp_group.s_addr = htonl(INADDR_LOOPBACK);
+    if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        o->pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
+        o->upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
+        o->http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
+        ts_json_free(&doc);
+    }
+    free(body);
+    return o->pxp_port != 0 && o->upnp_port != 0 && o->http_port != 0;
 }

@@ -445,7 +445,7 @@ class Netcheck:
             with self.lock:
                 mode = self.captive
                 delay = self.http_delay
-                self.http_requests.append({"request": lines[0].decode("latin-1"), "challenge": challenge})
+                self.http_requests.append({"challenge": challenge})
             time.sleep(delay)
             if mode == "silent":
                 time.sleep(4)

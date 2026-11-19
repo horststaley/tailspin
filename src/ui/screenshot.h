@@ -9,11 +9,12 @@
  * it can show as PNG files in folder, then closes the window. *status becomes
  * EXIT_SUCCESS only if every page was saved. It only reads tailscaled's state,
  * unless switch_account: then, with another account saved, it also switches
- * tailscaled to it, as the menu does, and leaves it there. With
- * check_network, it checks the network from this device's page and saves
- * that too, the window's network check options set for it.
+ * tailscaled to it, as the menu does, and leaves it there. With netcheck, it
+ * also checks the network from this device's page, with those options, which
+ * point the probes at a test's servers, and saves that page; with NULL, it
+ * checks nothing.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         gboolean check_network, int *status);
+                         const ts_netcheck_options *netcheck, int *status);
 
 #endif

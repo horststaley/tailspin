@@ -998,7 +998,8 @@ static void look_up_servers(ts_derp_map *map, GCancellable *cancellable)
     if (cancellable != NULL)
         forwarded = g_cancellable_connect(cancellable, G_CALLBACK(cancel_lookups), lookups, NULL);
     for (size_t r = 0; r < map->n_regions; r++) {
-        for (size_t i = 0; i < map->regions[r].n_nodes; i++) {
+        /* a region not to be measured: its servers aren't probed */
+        for (size_t i = 0; !map->regions[r].no_measure_no_home && i < map->regions[r].n_nodes; i++) {
             ts_derp_node *n = &map->regions[r].nodes[i];
             for (int v6 = 0; v6 <= 1 && n->host_name[0] != '\0'; v6++) {
                 Lookup *lookup;
@@ -1032,18 +1033,7 @@ static void look_up_servers(ts_derp_map *map, GCancellable *cancellable)
 typedef struct {
     ts_localapi_addr addr;
     ts_netcheck_options options;
-    char *gateway;
-    char *upnp_group;
 } NetcheckJob;
-
-static void netcheck_job_free(gpointer data)
-{
-    NetcheckJob *job = data;
-
-    g_free(job->gateway);
-    g_free(job->upnp_group);
-    g_free(job);
-}
 
 void ts_netcheck_free(TsNetcheck *check)
 {
@@ -1120,14 +1110,9 @@ void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_op
     NetcheckJob *job = g_new0(NetcheckJob, 1);
 
     job->addr = *addr;
-    if (options != NULL) {
+    if (options != NULL)
         job->options = *options;
-        job->gateway = g_strdup(options->gateway);
-        job->upnp_group = g_strdup(options->upnp_group);
-        job->options.gateway = job->gateway;
-        job->options.upnp_group = job->upnp_group;
-    }
-    g_task_set_task_data(task, job, netcheck_job_free);
+    g_task_set_task_data(task, job, g_free);
     g_task_run_in_thread(task, netcheck_thread);
     g_object_unref(task);
 }

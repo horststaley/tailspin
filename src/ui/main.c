@@ -54,8 +54,7 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
             return EXIT_FAILURE;
         }
         /* The router and its multicast group are a test's, on this machine. */
-        netcheck_options.gateway = "127.0.0.1";
-        netcheck_options.upnp_group = "127.0.0.1";
+        netcheck_options.gateway.s_addr = netcheck_options.upnp_group.s_addr = htonl(INADDR_LOOPBACK);
         netcheck_options.pxp_port = (uint16_t)pxp;
         netcheck_options.upnp_port = (uint16_t)upnp;
         netcheck_options.http_port = (uint16_t)http;
@@ -112,10 +111,8 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
     created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, settings);
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
-        if (screenshot_netcheck != NULL)
-            ts_window_set_netcheck_options(created, &netcheck_options);
-        ts_screenshot_start(created, screenshot_folder, screenshot_switch, screenshot_netcheck != NULL,
-                            &screenshot_status);
+        ts_screenshot_start(created, screenshot_folder, screenshot_switch,
+                            screenshot_netcheck != NULL ? &netcheck_options : NULL, &screenshot_status);
         ts_window_present(created);
         return created;
     }

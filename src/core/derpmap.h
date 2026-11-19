@@ -10,7 +10,6 @@
 
 /* A server of a region. Strings are never NULL. */
 typedef struct {
-    char *name;
     char *host_name;
     char *ipv4;         /* "" to look host_name up, "none" for no IPv4 */
     char *ipv6;         /* likewise */

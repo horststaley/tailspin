@@ -113,12 +113,17 @@ def request(address, method, path, body=None):
         conn.close()
 
 
+def fake_json(address, path):
+    """What one of the fake's controls answers, read as JSON."""
+    status, body = request(address, "GET", path)
+    if status != 200:
+        sys.exit("the fake tailscaled answered GET %s with status %d" % (path, status))
+    return json.loads(body)
+
+
 def requests_made(address):
     """The LocalAPI requests the fake has had since its state was last set."""
-    status, body = request(address, "GET", "/fake/requests")
-    if status != 200:
-        sys.exit("the fake tailscaled answered GET /fake/requests with status %d" % status)
-    return json.loads(body)
+    return fake_json(address, "/fake/requests")
 
 
 def png_size(path):
@@ -190,10 +195,7 @@ def main():
         if not line.startswith("LISTENING tcp:"):
             sys.exit("the fake tailscaled didn't start: %r" % line)
         address = line[len("LISTENING ") :]
-        status, body = request(address, "GET", "/fake/netcheck")
-        if status != 200:
-            sys.exit("the fake tailscaled answered GET /fake/netcheck with status %d" % status)
-        ports = json.loads(body)
+        ports = fake_json(address, "/fake/netcheck")
         netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
         for setup, arguments, pages, allowed in STATES:
             arguments = [netcheck if a is NETCHECK else a for a in arguments]

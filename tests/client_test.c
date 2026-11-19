@@ -22,6 +22,7 @@ typedef struct {
     gboolean done;
     TsSnapshot *snapshot;
     ts_localapi_response *resp;
+    TsNetcheck *check;
 } Waiter;
 
 static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
@@ -64,7 +65,7 @@ static void wait_for(Waiter *w)
 
 static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable, gboolean cancel)
 {
-    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
 
     ts_client_fetch_async(addr, NULL, cancellable, on_fetched, &w);
     if (cancel)
@@ -77,7 +78,7 @@ static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable
 static ts_localapi_response *send_request(const ts_localapi_addr *addr, const char *method,
                                           const char *path, const char *body, int timeout_ms)
 {
-    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
 
     ts_client_send_async(addr, method, path, body, timeout_ms, NULL, NULL, on_sent, &w);
     wait_for(&w);
@@ -177,7 +178,7 @@ static void test_send(const fake_daemon *fake)
 
 static ts_localapi_response *stop_exit_node(const ts_localapi_addr *addr)
 {
-    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
 
     ts_client_stop_exit_node_async(addr, TS_LOCALAPI_TIMEOUT_MS, NULL, NULL, on_sent, &w);
     wait_for(&w);
@@ -1078,12 +1079,6 @@ static void test_settings(void)
     g_free(file);
 }
 
-typedef struct {
-    GMainLoop *loop;
-    gboolean done;
-    TsNetcheck *check;
-} CheckWaiter;
-
 /*
  * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
  * is loopback, slow.fake.invalid is never answered, until the lookup is
@@ -1146,40 +1141,14 @@ static void fake_resolver_init(FakeResolver *resolver)
     (void)resolver;
 }
 
-/* Points the router's probes and the captive portal check at the fake's servers, never this machine's. */
-static void fake_netcheck_options(const fake_daemon *fake, ts_netcheck_options *o)
-{
-    char *body = NULL;
-    ts_json_doc doc;
-
-    memset(o, 0, sizeof *o);
-    o->gateway = "127.0.0.1";
-    o->upnp_group = "127.0.0.1";
-    if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
-        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
-        o->pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
-        o->upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
-        o->http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
-        ts_json_free(&doc);
-    }
-    free(body);
-    CHECK(o->pxp_port != 0 && o->upnp_port != 0 && o->http_port != 0);
-}
-
 static void on_network_checked(GObject *source, GAsyncResult *result, gpointer data)
 {
-    CheckWaiter *w = data;
+    Waiter *w = data;
 
     (void)source;
     w->check = ts_client_netcheck_finish(result);
     w->done = TRUE;
     g_main_loop_quit(w->loop);
-}
-
-static gboolean on_check_timeout(gpointer data)
-{
-    g_main_loop_quit(((CheckWaiter *)data)->loop);
-    return G_SOURCE_REMOVE;
 }
 
 static gboolean cancel_soon(gpointer cancellable)
@@ -1191,24 +1160,19 @@ static gboolean cancel_soon(gpointer cancellable)
 /* A check whose regions don't answer runs three seconds; cancelled, it ends at once, with nothing. */
 static void test_netcheck_cancel(const fake_daemon *fake)
 {
-    CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
     GCancellable *cancellable = g_cancellable_new();
     ts_netcheck_options o;
     gint64 start;
-    guint timeout;
 
     CHECK(fake_control(fake, "POST", "/fake/scenario",
                        "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"x\",\"name\":\"X\","
                        "\"answer\":\"none\",\"answer6\":\"none\"}]}}") == 200);
-    fake_netcheck_options(fake, &o);
+    CHECK(fake_netcheck_options(fake, &o));
     start = g_get_monotonic_time();
     ts_client_netcheck_async(&fake->addr, &o, NULL, cancellable, on_network_checked, &w);
     g_timeout_add(300, cancel_soon, cancellable);
-    timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
-    g_main_loop_run(w.loop);
-    CHECK(w.done);
-    if (w.done)
-        g_source_remove(timeout);
+    wait_for(&w);
     g_main_loop_unref(w.loop);
     CHECK(w.check == NULL);
     CHECK(g_get_monotonic_time() - start < (gint64)1500 * 1000);
@@ -1220,18 +1184,13 @@ static void test_netcheck_cancel(const fake_daemon *fake)
 /* tailscaled refusing the DERP map: the check says why, from the main thread. */
 static void test_netcheck_failure(const fake_daemon *fake)
 {
-    CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
     ts_netcheck_options o;
-    guint timeout;
 
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"netcheck\":{\"derp_map_status\":500}}") == 200);
-    fake_netcheck_options(fake, &o); /* were the map read, still nothing goes to this machine's router */
+    CHECK(fake_netcheck_options(fake, &o)); /* were the map read, still nothing goes to this machine's router */
     ts_client_netcheck_async(&fake->addr, &o, NULL, NULL, on_network_checked, &w);
-    timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
-    g_main_loop_run(w.loop);
-    CHECK(w.done);
-    if (w.done)
-        g_source_remove(timeout);
+    wait_for(&w);
     g_main_loop_unref(w.loop);
     CHECK(w.check != NULL && w.check->error != NULL &&
           g_str_has_prefix(w.check->error, "Tailscale's DERP servers couldn't be read: ") &&
@@ -1243,16 +1202,15 @@ static void test_netcheck_failure(const fake_daemon *fake)
 /*
  * Servers the map names without an address are looked up, all at once, for
  * two seconds at most; one not found is "none", as is one whose lookup hasn't
- * ended by then, and the check goes on. The names go to the test's resolver,
- * never DNS.
+ * ended by then, and the check goes on; a region not to be measured isn't
+ * looked up. The names go to the test's resolver, never DNS.
  */
 static void test_netcheck_lookups(const fake_daemon *fake)
 {
-    CheckWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
     GResolver *resolver = g_object_new(fake_resolver_get_type(), NULL), *system = g_resolver_get_default();
     ts_netcheck_options o;
     gint64 start, took;
-    guint timeout;
 
     g_resolver_set_default(resolver);
     g_atomic_int_set(&fake_lookups, 0);
@@ -1263,29 +1221,29 @@ static void test_netcheck_lookups(const fake_daemon *fake)
                        "{\"id\":2,\"code\":\"no\",\"name\":\"Nowhere\",\"hostname\":\"nowhere.fake.invalid\","
                        "\"addresses\":false},"
                        "{\"id\":3,\"code\":\"sl\",\"name\":\"Slow\",\"hostname\":\"slow.fake.invalid\","
-                       "\"addresses\":false}]}}") == 200);
-    fake_netcheck_options(fake, &o);
+                       "\"addresses\":false},"
+                       "{\"id\":4,\"code\":\"un\",\"name\":\"Unmeasured\",\"hostname\":\"here.fake.invalid\","
+                       "\"addresses\":false,\"no_measure\":true}]}}") == 200);
+    CHECK(fake_netcheck_options(fake, &o));
     start = g_get_monotonic_time();
     ts_client_netcheck_async(&fake->addr, &o, NULL, NULL, on_network_checked, &w);
-    timeout = g_timeout_add_seconds(20, on_check_timeout, &w);
-    g_main_loop_run(w.loop);
+    wait_for(&w);
     took = g_get_monotonic_time() - start;
-    CHECK(w.done);
-    if (w.done)
-        g_source_remove(timeout);
     g_main_loop_unref(w.loop);
     /* the slow name's two lookups waited for together, two seconds, then the check's five at most */
     CHECK(took >= (gint64)1900 * 1000 && took < (gint64)7500 * 1000);
     CHECK(g_atomic_int_get(&fake_lookups) == 6);
-    CHECK(w.check != NULL && w.check->error == NULL && w.check->map.n_regions == 3);
-    if (w.check != NULL && w.check->map.n_regions == 3 && w.check->map.regions[0].n_nodes == 1 &&
-        w.check->map.regions[1].n_nodes == 1 && w.check->map.regions[2].n_nodes == 1) {
+    CHECK(w.check != NULL && w.check->error == NULL && w.check->map.n_regions == 4);
+    if (w.check != NULL && w.check->map.n_regions == 4 && w.check->map.regions[0].n_nodes == 1 &&
+        w.check->map.regions[1].n_nodes == 1 && w.check->map.regions[2].n_nodes == 1 &&
+        w.check->map.regions[3].n_nodes == 1) {
         CHECK_STR(w.check->map.regions[0].nodes[0].ipv4, "127.0.0.1");
         CHECK_STR(w.check->map.regions[0].nodes[0].ipv6, "::1");
         CHECK_STR(w.check->map.regions[1].nodes[0].ipv4, "none");
         CHECK_STR(w.check->map.regions[1].nodes[0].ipv6, "none");
         CHECK_STR(w.check->map.regions[2].nodes[0].ipv4, "none");
         CHECK_STR(w.check->map.regions[2].nodes[0].ipv6, "none");
+        CHECK_STR(w.check->map.regions[3].nodes[0].ipv4, "");
         CHECK(w.check->report.udp && w.check->report.n_latencies == 3 &&
               w.check->report.latencies[0].region_id == 1 && w.check->report.latencies[0].v4_us >= 0 &&
               w.check->report.latencies[1].latency_us == -1 && w.check->report.latencies[2].latency_us == -1);

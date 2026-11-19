@@ -69,7 +69,8 @@ struct _TsPeerPage {
     AdwPreferencesGroup *network_group;
     GtkWidget *check_network;
     GtkWidget *network_error;   /* why the last check has no result */
-    GtkWidget *network_rows[8]; /* the result's rows, shown with one */
+    GtkWidget *network_rows[7]; /* the result's rows, shown with one, but the captive portal's */
+    GtkWidget *captive_row;     /* shown only when the captive portal check ran */
     GtkWidget *udp;
     GtkWidget *ipv4;
     GtkWidget *ipv6;
@@ -524,12 +525,12 @@ static void build_network(TsPeerPage *page, GtkWidget *box)
     page->network_rows[2] = value_row(page->network_group, "IPv6", &page->ipv6);
     page->network_rows[3] = value_row(page->network_group, "Address Varies by Destination", &page->varies);
     page->network_rows[4] = value_row(page->network_group, "Port Mapping", &page->port_mapping);
-    page->network_rows[5] = value_row(page->network_group, "Captive Portal", &page->captive);
-    page->network_rows[6] = value_row(page->network_group, "Nearest DERP Region", &page->nearest);
+    page->captive_row = value_row(page->network_group, "Captive Portal", &page->captive);
+    page->network_rows[5] = value_row(page->network_group, "Nearest DERP Region", &page->nearest);
     page->latency_row = adw_expander_row_new();
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->latency_row), "Latency to Each Region");
     adw_preferences_group_add(page->network_group, page->latency_row);
-    page->network_rows[7] = page->latency_row;
+    page->network_rows[6] = page->latency_row;
     page->latency_rows = g_ptr_array_new();
 }
 
@@ -592,6 +593,8 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     gboolean is_self = page->peer_id != NULL && page->peer_id[0] == '\0';
     gboolean have = check != NULL && check->error == NULL;
     const ts_netcheck_report *r;
+    const ts_netcheck_latency *nearest = NULL;
+    GString *found;
     char *text;
 
     gtk_widget_set_visible(GTK_WIDGET(page->network_group), is_self);
@@ -603,8 +606,7 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     for (size_t i = 0; i < G_N_ELEMENTS(page->network_rows); i++)
         gtk_widget_set_visible(page->network_rows[i], have);
     /* The captive portal check runs only when STUN answers are slow to come. */
-    if (have && check->report.captive_portal == TS_FOUND_UNKNOWN)
-        gtk_widget_set_visible(page->network_rows[5], FALSE);
+    gtk_widget_set_visible(page->captive_row, have && check->report.captive_portal != TS_FOUND_UNKNOWN);
     if (check == NULL) {
         adw_preferences_group_set_description(
             page->network_group,
@@ -633,31 +635,28 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
                                               : r->os_has_ipv6       ? "None found"
                                                                      : "Not on this system");
     gtk_label_set_text(GTK_LABEL(page->varies), found_text(r->mapping_varies_by_dest_ip));
-    if (r->upnp == TS_FOUND_UNKNOWN) {
-        gtk_label_set_text(GTK_LABEL(page->port_mapping), "Not checked");
-    } else {
-        GString *found = g_string_new(NULL);
-        if (r->upnp == TS_FOUND_YES)
-            g_string_append(found, "UPnP");
-        if (r->nat_pmp == TS_FOUND_YES)
-            g_string_append(found, found->len > 0 ? ", NAT-PMP" : "NAT-PMP");
-        if (r->pcp == TS_FOUND_YES)
-            g_string_append(found, found->len > 0 ? ", PCP" : "PCP");
-        gtk_label_set_text(GTK_LABEL(page->port_mapping), found->len > 0 ? found->str : "None found");
-        g_string_free(found, TRUE);
-    }
+    found = g_string_new(NULL);
+    if (r->upnp == TS_FOUND_YES)
+        g_string_append(found, "UPnP");
+    if (r->nat_pmp == TS_FOUND_YES)
+        g_string_append(found, found->len > 0 ? ", NAT-PMP" : "NAT-PMP");
+    if (r->pcp == TS_FOUND_YES)
+        g_string_append(found, found->len > 0 ? ", PCP" : "PCP");
+    gtk_label_set_text(GTK_LABEL(page->port_mapping), found->len > 0 ? found->str : "None found");
+    g_string_free(found, TRUE);
     gtk_label_set_text(GTK_LABEL(page->captive),
                        r->captive_portal == TS_FOUND_YES ? "Found" : "None found");
-    if (r->preferred_region != 0) {
-        char *name = region_label(&check->map, r->preferred_region);
-        int64_t us = -1;
-        for (size_t i = 0; i < r->n_latencies; i++) {
-            if (r->latencies[i].region_id == r->preferred_region)
-                us = r->latencies[i].latency_us;
-        }
-        text = g_strdup_printf("%s, %.1f ms", name, (double)us / 1000.0);
+    for (size_t i = 0; i < r->n_latencies; i++) {
+        if (r->latencies[i].region_id == r->preferred_region)
+            nearest = &r->latencies[i];
+    }
+    if (nearest != NULL) {
+        char *name = region_label(&check->map, nearest->region_id), *latency = latency_text(nearest);
+
+        text = g_strdup_printf("%s, %s", name, latency);
         gtk_label_set_text(GTK_LABEL(page->nearest), text);
         g_free(text);
+        g_free(latency);
         g_free(name);
     } else {
         gboolean any = FALSE;
