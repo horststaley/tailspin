@@ -96,7 +96,7 @@ GitHub Actions runs all three on pull requests and pushes to `main`, with a thro
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
 
 `VERIFICATION.md` records what Aristotle, a formal verification agent, is asked to prove about
-the core, and the results.
+Tailspin's code, and the results.
 
 ## Run
 

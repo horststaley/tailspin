@@ -1,12 +1,14 @@
 # Formal verification
 
 Aristotle, Harmonic's formal verification agent, is asked to prove properties of parts of
-Tailspin's core, in the C code as it is. It proves a property with a machine-checked proof,
-refutes it with a concrete counterexample, or leaves it unresolved, which means no result, not a
-bug. A proof holds for the code at the commit its run names, under the assumptions it states, and
-in Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Aristotle
-doesn't return its proofs of C code, so this note records what its reports say. A change to the
-code needs a new run.
+Tailspin, in the C code as it is. It proves a property with a machine-checked proof, refutes it
+with a concrete counterexample, or leaves it unresolved, which means no result, not a bug. A
+proof holds for the code at the commit its run names, under the assumptions it states, and in
+Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Where the
+code calls a library other than C's standard library, such as GLib, a run takes the library's
+behaviour as an assumption, and the section says what it assumes. Aristotle doesn't return its
+proofs of C code, so this note records what its reports say. A change to the code needs a new
+run.
 
 ## HTTP responses
 
@@ -20,8 +22,11 @@ literals in `http.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
 project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile. The four source files haven't changed on `main` since, nor have the Makefile's
-rules that build the core.
+and the Makefile. `strbuf.c` and `strbuf.h` haven't changed on `main` since 35cea96 added them.
+`http.c`, `http.h` and the Makefile's rules that build the core stayed as they were on `main` until
+[#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029, rewrote the parser in
+`http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64` to the flags every compile rule uses, so
+this proof covers the parser as it was before, not `main`'s.
 
 ## JSON
 
@@ -35,8 +40,10 @@ commit, built with `-std=c11 -D_POSIX_C_SOURCE=200809L` for Linux x86-64, and th
 covers calls that return: termination isn't claimed. Its text stops partway through the first of
 the three and doesn't say what the 15 cover; it links to the run's project on Aristotle's site.
 It lists the run's files as `json.c`, with `json.h` and the Makefile as context. `json.c` and
-`json.h` haven't changed on `main` since 35cea96 added them, nor have the Makefile's rules that
-build the core.
+`json.h` haven't changed on `main` since 35cea96 added them. The Makefile's rules that build the
+core hadn't either until [#7](https://github.com/horststaley/tailspin/pull/7) added
+`-D_FILE_OFFSET_BITS=64` to the flags every compile rule uses, as 95af029; `json.c` uses nothing
+that flag affects.
 
 The three properties cover every input length, including 0, and every content of the input,
 including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised bytes,
@@ -57,3 +64,103 @@ and none of them overlap:
 
 `ts_json_parse` relies on property 3: it counts the tokens, allocates that many, and writes
 them. It wasn't part of the run itself.
+
+## The tray's menu
+
+All of `src/ui/dbusmenu.c` at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8),
+where `dbusmenu.c`, `dbusmenu.h` and the Makefile are the same as on `main` at 256a690, before
+[#7](https://github.com/horststaley/tailspin/pull/7) changed `dbusmenu.c` and the Makefile: 40 of
+40 properties proved. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
+says the three properties asked for, below, are proved for the code as submitted, and that they
+cover calls that return: termination isn't claimed. Its text stops partway through the first of
+the three and doesn't say what the 40 cover; it links to the run's project on Aristotle's site.
+It lists the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context. During
+the run, in a question the comment doesn't record, Aristotle said it had only GLib 2.84.4's
+headers and compiled the file against them; what the run assumes of GLib's behaviour, below, is
+about GLib 2.80. Since #7, the flags every compile rule uses, `dbusmenu.c`'s among them, include
+`-D_FILE_OFFSET_BITS=64`; `dbusmenu.c` uses nothing that flag affects.
+
+`dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
+`com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
+of the ways other programs on the session bus reach Tailspin. Others weren't part of this run,
+among them the tray icon itself, in `src/ui/tray.c`, and the interfaces GLib and GTK export for
+the application and its window, through which other programs can also activate the application's
+actions and the window's, the menu's among them; property 2 below is about the menu alone.
+
+The menu is built on GLib and GDBus, which the repo doesn't hold, and is used by the rest of
+Tailspin, which the run doesn't get, so the run assumes:
+
+- GLib's and GDBus's functions behave as their documentation says, and allocating memory never
+  fails: GLib ends the program instead. Where the menu relies on more than the documentation
+  promises, the run assumes what GLib 2.80 and GTK 4.14 do, as on Ubuntu 24.04, which CI runs:
+  GDBus answers calls still queued for an object it has unregistered with an error, instead of
+  delivering them; a string borrowed through `g_variant_iter_next` from an item of a GVariant
+  container stays valid while the container lives, and if the container isn't serialized yet, as
+  a menu item's properties aren't as built and the events `EventGroup` gets aren't, only until
+  it's serialized; `g_variant_lookup`, and `g_variant_get` when its format string borrows with
+  `&`, serialize the value they're given before they borrow from it, as `has_toggle` does to an
+  item's properties on every click, so a string they borrow stays valid while that value lives;
+  `g_action_group_query_action` leaves its out-arguments alone for an action the group hasn't;
+  and the application's action group and the window's, which is GTK's, run an action's handler
+  at once.
+- GDBus calls the menu's method handler only for the methods it declares, with arguments of their
+  declared types, and its property handler only for the properties it declares; it answers any
+  other call itself. The arguments' values are whatever a client sends: any IDs, depth, property
+  and event names, event data and timestamps, and arrays of any length.
+- Everything happens on one thread: D-Bus calls, the change signals of the menu and its actions,
+  the idle rebuild, and Tailspin's own calls of the functions in `dbusmenu.h`.
+- Tailspin calls the functions in `dbusmenu.h` as they expect: `ts_dbus_menu_new` with a menu
+  model and, for the application's and the window's actions, an action group or `NULL`;
+  `ts_dbus_menu_export` at most once, with a connection and an object path GDBus accepts, and an
+  error that is `NULL` or points to `NULL`; `ts_dbus_menu_get_layout` with a revision that is
+  `NULL` or writable; and `ts_dbus_menu_free` once, and none of them after it.
+- The menu's whole life lies within the application's registration, as GLib 2.80 lets the
+  application's actions be queried or activated only while it's registered: the window makes the
+  tray icon, and with it the menu, once the application is registered, and frees them as it leaves
+  the application, which GTK keeps running while it has a window; with `--screenshot`, which
+  makes no tray icon, `src/ui/screenshot.c` instead makes a menu to check the tray menu's layout
+  and frees it in the same call, while the window is in the application; and GLib 2.80
+  unregisters the application only as `g_application_run` returns.
+- The menu never holds the last reference to the menu model, a section or submenu that is or has
+  been in it, an action group or the connection, so letting go of one, in a rebuild or in
+  `ts_dbus_menu_free`, runs no code: the window holds the models, and `main`, GTK and the tray
+  icon hold the application, the window and the connection, until the menu is freed; the
+  screenshot's menu has no connection. [#7](https://github.com/horststaley/tailspin/pull/7)
+  changed `ts_dbus_menu_free` on `main`, as 95af029, to stop following everything before it lets
+  go of anything; a later run, on that code, narrows this assumption to code that calls a function
+  in `dbusmenu.h` or runs the main loop.
+- The menu model is a finite tree: no submenu or section contains itself.
+- While a click runs, neither an action's handler nor the function set with
+  `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
+  loop. Tailspin's click function only notes the time.
+- A menu gives out at most 2^31 − 1 new IDs in its life. New IDs come from a `gint32` counter that
+  only grows, and one more would overflow it, which is undefined behaviour; a session would need
+  billions of changes to its menu to get there. [#7](https://github.com/horststaley/tailspin/pull/7)
+  fixed that on `main`, as 95af029: new IDs start again from 1, past those items still have; a
+  later run, on that code, drops this assumption, and with it property 3's last sentence, as an ID
+  can then be given again.
+
+For any sequence of these events in a menu's life, from `ts_dbus_menu_new` to `ts_dbus_menu_free`,
+and after it:
+
+1. **No undefined behaviour.** No out-of-bounds access, use after free, double free, signed
+   overflow, null dereference or read of an uninitialised value, and GLib's functions get only
+   arguments their documentation allows, such as format strings that match the values. Once
+   `ts_dbus_menu_free` has returned, no signal handler, idle callback or D-Bus call reaches the
+   freed menu.
+2. **Only an existing item's action runs.** The menu activates an action only for a click: an
+   `Event` or `EventGroup` with the event `clicked`, or `ts_dbus_menu_click`. It's the action of
+   the item that has the clicked ID in the menu as it is when the click is handled, after any
+   pending rebuild, activated at most once per click, with the item's target, and only if its
+   group still has it, enabled and taking that target. A click on an ID no item has, on a
+   separator, a submenu or the root, and any other event, activates nothing.
+3. **Every item has its own ID, and keeps it.** In every layout the root's ID is 0 and every other
+   item's is a distinct positive number. Across a rebuild an item keeps its ID while the menu
+   still has an item with its key. An item's key is the word `action`, its action attribute (such
+   as `app.quit`) and its target as GLib prints it, joined by spaces, which for action names GLib
+   accepts, as Tailspin's are, means the same action and the same printed target; a submenu's is
+   the word `submenu` and its label; a separator's is the word `separator`. Keys of different
+   kinds never match. Each key also counts the earlier items with the same key, in the order a
+   rebuild gives out IDs: a submenu after its items, and a separator that opens a section after
+   that section's items. An ID whose key is gone from the menu is never given to an item again.
