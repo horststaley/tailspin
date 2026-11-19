@@ -513,7 +513,7 @@ static void rebuild(TsDbusMenu *m)
         .watched = g_ptr_array_new_with_free_func(g_object_unref),
     };
     Node *root = g_new0(Node, 1);
-    GPtrArray *old = m->watched;
+    GPtrArray *old;
     GVariantBuilder props;
 
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
@@ -523,6 +523,8 @@ static void rebuild(TsDbusMenu *m)
     g_hash_table_insert(b.nodes, GINT_TO_POINTER(0), root);
     add_children(&b, m->menu, root->children);
 
+    /* Taken now, as code a model runs during the walk may have rebuilt the menu meanwhile. */
+    old = m->watched;
     unwatch(m);
     m->watched = b.watched;
     for (guint i = 0; i < b.watched->len; i++)
@@ -543,9 +545,15 @@ static void rebuild(TsDbusMenu *m)
         g_ptr_array_unref(old);
 }
 
+/*
+ * Rebuilds until the layout is current: letting go of the old models in a
+ * rebuild may change the menu or an action again, as may the end of another
+ * model that change lets go of. Each rebuild lets go only of models the one
+ * before stopped showing, so a chain of them ends.
+ */
 static void ensure_current(TsDbusMenu *m)
 {
-    if (m->stale)
+    while (m->stale)
         rebuild(m);
 }
 
