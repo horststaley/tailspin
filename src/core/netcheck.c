@@ -1,0 +1,1012 @@
+#define _DEFAULT_SOURCE /* IFF_UP and IFF_LOOPBACK */
+
+#include "netcheck.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <limits.h>
+#include <net/if.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "http.h"
+#include "stun.h"
+
+/* tailscale's netcheck's timings. */
+#define TRIES 3                 /* STUN requests to a region over each IP version, */
+#define RETRY_US 100000         /* this far apart, cycling through its servers */
+#define STUN_US 3000000         /* without an answer by then, UDP counts as blocked */
+#define REPORT_US 5000000       /* the whole check */
+#define PORT_MAP_US 250000      /* the router's time to answer */
+#define CAPTIVE_DELAY_US 200000 /* the captive portal check waits, as STUN answers may make it needless, */
+#define ENOUGH_REGIONS 3        /* as this many regions answering by then does */
+#define CAPTIVE_US 3000000      /* each of its requests' time */
+#define CAPTIVE_MAX 5           /* servers it asks at once */
+
+#define STUN_PORT 3478
+#define DERP_PORT 443
+#define PXP_PORT 5351 /* NAT-PMP's and PCP's */
+#define UPNP_PORT 1900
+#define HTTP_PORT 80
+#define UPNP_GROUP "239.255.255.250"
+
+/* A server's address over one IP version, without a port; looked up once. */
+typedef struct {
+    bool looked_up;
+    bool ok;
+    struct sockaddr_storage sa;
+    socklen_t len;
+} node_ip;
+
+/* A region's STUN requests over one IP version. */
+typedef struct {
+    size_t region; /* in the map */
+    size_t slot;   /* in the report's latencies */
+    bool v6;
+    int sent;
+    bool answered;
+} probe_set;
+
+/* A request waiting for its answer. */
+typedef struct {
+    uint8_t txid[TS_STUN_TXID_LEN];
+    size_t set;
+    int64_t sent_us;
+    bool live;
+} pending;
+
+/* A TCP connection: the captive portal check's request, or a latency measured when UDP is blocked. */
+typedef struct {
+    int fd;
+    bool captive;
+    bool connected;
+    int64_t start_us;
+    int64_t deadline_us;
+    size_t slot;
+    char request[256];
+    size_t request_len;
+    size_t sent;
+    char reply[4096];
+    size_t reply_len;
+    char expect[96]; /* the captive portal check's X-Tailscale-Response */
+} conn;
+
+typedef struct {
+    const ts_derp_map *map;
+    ts_netcheck_report *report;
+    int cancel_fd;
+    int64_t start_us;
+    bool have_v4, have_v6;
+    size_t *node_base; /* where each region's servers start in ips */
+    node_ip *ips;      /* each server's IPv4 and IPv6 addresses, in pairs */
+    probe_set *sets;
+    size_t n_sets;
+    pending *pending;
+    size_t n_pending;
+    int udp4, udp6;
+    size_t regions_answered;
+    bool v4_mapped_seen;
+    ts_stun_addr v4_mapped;
+    int pm_fd;
+    int64_t pm_deadline_us;
+    struct sockaddr_in gateway;
+    uint16_t pxp_port;
+    conn *conns; /* the captive portal check's, then one for each region's latency over TCP */
+    size_t n_conns, cap_conns;
+    bool captive_decided;
+    bool tcp_started;
+    uint16_t http_port;
+    struct pollfd *pfd; /* the sockets above, and the cancel fd */
+    conn **polled;
+    int urandom;
+    uint64_t fallback_random;
+} check;
+
+static int64_t now_us(void)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+static int64_t since_start(const check *c)
+{
+    return now_us() - c->start_us;
+}
+
+static bool cancelled(int cancel_fd)
+{
+    struct pollfd pfd = {.fd = cancel_fd, .events = POLLIN, .revents = 0};
+
+    return cancel_fd >= 0 && poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN) != 0;
+}
+
+static void random_bytes(check *c, uint8_t *out, size_t n)
+{
+    size_t got = 0;
+
+    while (c->urandom >= 0 && got < n) {
+        ssize_t r = read(c->urandom, out + got, n - got);
+        if (r <= 0 && errno != EINTR)
+            break;
+        if (r > 0)
+            got += (size_t)r;
+    }
+    for (; got < n; got++) { /* no /dev/urandom: transaction IDs need only differ */
+        c->fallback_random ^= c->fallback_random << 13;
+        c->fallback_random ^= c->fallback_random >> 7;
+        c->fallback_random ^= c->fallback_random << 17;
+        out[got] = (uint8_t)c->fallback_random;
+    }
+}
+
+/* Whether the system has an IPv4 address but loopback's and link-local ones, and a global IPv6 one. */
+static void interface_state(bool *v4, bool *v6)
+{
+    struct ifaddrs *list, *i;
+
+    *v4 = *v6 = false;
+    if (getifaddrs(&list) != 0)
+        return;
+    for (i = list; i != NULL; i = i->ifa_next) {
+        if (i->ifa_addr == NULL || (i->ifa_flags & IFF_UP) == 0 || (i->ifa_flags & IFF_LOOPBACK) != 0)
+            continue;
+        if (i->ifa_addr->sa_family == AF_INET) {
+            const uint8_t *a = (const uint8_t *)&((struct sockaddr_in *)(void *)i->ifa_addr)->sin_addr;
+            if (!(a[0] == 169 && a[1] == 254) && a[0] != 127)
+                *v4 = true;
+        } else if (i->ifa_addr->sa_family == AF_INET6) {
+            const uint8_t *a = ((struct sockaddr_in6 *)(void *)i->ifa_addr)->sin6_addr.s6_addr;
+            if ((a[0] & 0xE0) == 0x20) /* 2000::/3 */
+                *v6 = true;
+        }
+    }
+    freeifaddrs(list);
+}
+
+static bool os_has_ipv6(void)
+{
+    struct sockaddr_in6 sin6;
+    int fd = socket(AF_INET6, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    bool ok;
+
+    if (fd < 0)
+        return false;
+    memset(&sin6, 0, sizeof sin6);
+    sin6.sin6_family = AF_INET6;
+    sin6.sin6_addr = in6addr_loopback;
+    ok = bind(fd, (struct sockaddr *)&sin6, sizeof sin6) == 0;
+    close(fd);
+    return ok;
+}
+
+/* text as an address of its version, into sa. */
+static bool parse_ip(const char *text, bool v6, struct sockaddr_storage *sa, socklen_t *len)
+{
+    memset(sa, 0, sizeof *sa);
+    if (v6) {
+        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
+        if (inet_pton(AF_INET6, text, &sin6->sin6_addr) != 1)
+            return false;
+        sin6->sin6_family = AF_INET6;
+        *len = sizeof *sin6;
+    } else {
+        struct sockaddr_in *sin = (struct sockaddr_in *)sa;
+        if (inet_pton(AF_INET, text, &sin->sin_addr) != 1)
+            return false;
+        sin->sin_family = AF_INET;
+        *len = sizeof *sin;
+    }
+    return true;
+}
+
+static void set_port(struct sockaddr_storage *sa, uint16_t port)
+{
+    if (sa->ss_family == AF_INET6)
+        ((struct sockaddr_in6 *)sa)->sin6_port = htons(port);
+    else
+        ((struct sockaddr_in *)sa)->sin_port = htons(port);
+}
+
+/*
+ * A server's address over one IP version: its IPv4 or IPv6 field, or, empty,
+ * its host name looked up, once; "none", or one of the other version, is none.
+ */
+static const node_ip *node_address(check *c, size_t region, size_t node, bool v6)
+{
+    const ts_derp_node *n = &c->map->regions[region].nodes[node];
+    node_ip *ip = &c->ips[(c->node_base[region] + node) * 2 + (v6 ? 1 : 0)];
+    const char *field = v6 ? n->ipv6 : n->ipv4;
+
+    if (ip->looked_up)
+        return ip;
+    ip->looked_up = true;
+    if (field[0] != '\0') {
+        ip->ok = parse_ip(field, v6, &ip->sa, &ip->len);
+    } else if (n->host_name[0] != '\0') {
+        struct addrinfo hints, *res = NULL;
+        memset(&hints, 0, sizeof hints);
+        hints.ai_family = v6 ? AF_INET6 : AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        if (getaddrinfo(n->host_name, NULL, &hints, &res) == 0 && res != NULL &&
+            res->ai_addrlen <= sizeof ip->sa) {
+            memcpy(&ip->sa, res->ai_addr, res->ai_addrlen);
+            ip->len = (socklen_t)res->ai_addrlen;
+            ip->ok = true;
+        }
+        if (res != NULL)
+            freeaddrinfo(res);
+    }
+    return ip;
+}
+
+/* Whether a server, by its fields alone, may answer STUN over the version: not "none", nor the other version. */
+static bool might_answer(const char *field, bool v6)
+{
+    struct sockaddr_storage sa;
+    socklen_t len;
+
+    return field[0] == '\0' || parse_ip(field, v6, &sa, &len);
+}
+
+/* A server for tests, whose STUN requests go out whatever the system's addresses, as tailscale's do. */
+static bool test_node(const ts_derp_node *n)
+{
+    return n->stun_test_ip[0] != '\0' || strcmp(n->ipv4, "127.0.0.1") == 0;
+}
+
+/* Whether the region's attempt'th STUN request over the version goes out, to its server attempt % n_nodes. */
+static bool try_planned(const check *c, const ts_derp_region *r, int attempt, bool v6)
+{
+    const ts_derp_node *n = &r->nodes[(size_t)attempt % r->n_nodes];
+    const char *field = v6 ? n->ipv6 : n->ipv4;
+
+    if (strcmp(field, "none") == 0)
+        return false;
+    return ((v6 ? c->have_v6 : c->have_v4) && might_answer(field, v6)) || test_node(n);
+}
+
+/* Where a server's STUN requests over the version go: its test address, or its address; false for none. */
+static bool stun_address(check *c, size_t region, size_t node, bool v6, struct sockaddr_storage *sa,
+                         socklen_t *len)
+{
+    const ts_derp_node *n = &c->map->regions[region].nodes[node];
+    const node_ip *ip;
+
+    if (n->stun_port < 0 || n->stun_port > 65535)
+        return false;
+    if (n->stun_test_ip[0] != '\0') {
+        if (!parse_ip(n->stun_test_ip, v6, sa, len))
+            return false;
+    } else {
+        ip = node_address(c, region, node, v6);
+        if (!ip->ok)
+            return false;
+        *sa = ip->sa;
+        *len = ip->len;
+    }
+    set_port(sa, n->stun_port == 0 ? STUN_PORT : (uint16_t)n->stun_port);
+    return true;
+}
+
+static int udp_socket(bool v6)
+{
+    int fd = socket(v6 ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    int one = 1;
+
+    if (fd >= 0 && v6)
+        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof one);
+    return fd;
+}
+
+static void send_probe(check *c, size_t s, size_t node)
+{
+    probe_set *set = &c->sets[s];
+    pending *p = &c->pending[c->n_pending];
+    struct sockaddr_storage sa;
+    socklen_t len;
+    uint8_t request[TS_STUN_REQUEST_LEN];
+    int fd = set->v6 ? c->udp6 : c->udp4;
+
+    if (fd < 0 || !stun_address(c, set->region, node, set->v6, &sa, &len))
+        return;
+    random_bytes(c, p->txid, sizeof p->txid);
+    ts_stun_request(p->txid, request);
+    p->set = s;
+    p->sent_us = since_start(c);
+    p->live = true;
+    c->n_pending++;
+    while (sendto(fd, request, sizeof request, 0, (struct sockaddr *)&sa, len) < 0 && errno == EINTR)
+        ;
+}
+
+/* Sends what's due by now, and the time the next is due, else INT64_MAX. */
+static int64_t send_due(check *c, int64_t now)
+{
+    int64_t next = INT64_MAX;
+
+    for (size_t s = 0; s < c->n_sets; s++) {
+        probe_set *set = &c->sets[s];
+        const ts_derp_region *r = &c->map->regions[set->region];
+
+        while (!set->answered && set->sent < TRIES && (int64_t)set->sent * RETRY_US <= now) {
+            int attempt = set->sent++;
+            if (try_planned(c, r, attempt, set->v6))
+                send_probe(c, s, (size_t)attempt % r->n_nodes);
+        }
+        if (!set->answered && set->sent < TRIES && (int64_t)set->sent * RETRY_US < next)
+            next = (int64_t)set->sent * RETRY_US;
+    }
+    return next;
+}
+
+static void min_latency(int64_t *at, int64_t us)
+{
+    if (*at < 0 || us < *at)
+        *at = us;
+}
+
+static bool same_address(const ts_stun_addr *a, const ts_stun_addr *b)
+{
+    return a->is_v6 == b->is_v6 && a->port == b->port &&
+           memcmp(a->addr, b->addr, a->is_v6 ? 16 : 4) == 0;
+}
+
+static void record_answer(check *c, size_t s, const ts_stun_addr *mapped, int64_t rtt)
+{
+    probe_set *set = &c->sets[s];
+    ts_netcheck_latency *lat = &c->report->latencies[set->slot];
+    ts_netcheck_report *r = c->report;
+
+    if (lat->latency_us < 0)
+        c->regions_answered++;
+    set->answered = true;
+    r->udp = true;
+    min_latency(&lat->latency_us, rtt);
+    if (set->v6) {
+        r->ipv6 = true;
+        min_latency(&lat->v6_us, rtt);
+        if (r->global_v6[0] == '\0')
+            ts_stun_addr_format(mapped, r->global_v6, sizeof r->global_v6);
+        return;
+    }
+    r->ipv4 = true;
+    min_latency(&lat->v4_us, rtt);
+    if (!c->v4_mapped_seen) {
+        c->v4_mapped_seen = true;
+        c->v4_mapped = *mapped;
+        ts_stun_addr_format(mapped, r->global_v4, sizeof r->global_v4);
+    } else if (!same_address(&c->v4_mapped, mapped)) {
+        r->mapping_varies_by_dest_ip = TS_FOUND_YES;
+    } else if (r->mapping_varies_by_dest_ip == TS_FOUND_UNKNOWN) {
+        r->mapping_varies_by_dest_ip = TS_FOUND_NO;
+    }
+}
+
+static void receive_stun(check *c, int fd)
+{
+    uint8_t buf[1500];
+    ts_stun_addr mapped;
+    uint8_t txid[TS_STUN_TXID_LEN];
+
+    for (;;) {
+        ssize_t n = recv(fd, buf, sizeof buf, 0);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return;
+        if (ts_stun_parse_response(buf, (size_t)n, txid, &mapped) != TS_STUN_OK)
+            continue;
+        for (size_t i = 0; i < c->n_pending; i++) {
+            pending *p = &c->pending[i];
+            if (p->live && memcmp(p->txid, txid, sizeof txid) == 0) {
+                p->live = false;
+                record_answer(c, p->set, &mapped, since_start(c) - p->sent_us);
+                break;
+            }
+        }
+    }
+}
+
+/* ---- Port mapping ---- */
+
+/* The default route's gateway, from /proc/net/route, if it's a private address, as a home router's is. */
+static bool default_gateway(struct in_addr *out)
+{
+    FILE *f = fopen("/proc/net/route", "re");
+    char line[256];
+    unsigned long best_metric = ULONG_MAX;
+    bool found = false;
+
+    if (f == NULL)
+        return false;
+    while (fgets(line, sizeof line, f) != NULL) {
+        char iface[64], dest[16], gw[16], mask[16];
+        unsigned flags, refcnt, use;
+        unsigned long metric;
+        if (sscanf(line, "%63s %15s %15s %x %u %u %lu %15s", iface, dest, gw, &flags, &refcnt, &use,
+                   &metric, mask) != 8)
+            continue;
+        /* RTF_UP and RTF_GATEWAY, to 0.0.0.0/0 */
+        if (strcmp(dest, "00000000") != 0 || strcmp(mask, "00000000") != 0 || (flags & 0x3) != 0x3 ||
+            metric >= best_metric)
+            continue;
+        best_metric = metric;
+        out->s_addr = (in_addr_t)strtoul(gw, NULL, 16); /* as the kernel holds it */
+        found = true;
+    }
+    fclose(f);
+    if (found) {
+        const uint8_t *a = (const uint8_t *)&out->s_addr;
+        found = a[0] == 10 || (a[0] == 172 && (a[1] & 0xF0) == 16) || (a[0] == 192 && a[1] == 168);
+    }
+    return found;
+}
+
+/* This device's address on the way to the router, for PCP's request. */
+static bool own_address(const struct sockaddr_in *gateway, struct in_addr *out)
+{
+    struct sockaddr_in self;
+    socklen_t len = sizeof self;
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    bool ok;
+
+    if (fd < 0)
+        return false;
+    ok = connect(fd, (const struct sockaddr *)gateway, sizeof *gateway) == 0 &&
+         getsockname(fd, (struct sockaddr *)&self, &len) == 0 && self.sin_family == AF_INET;
+    if (ok)
+        *out = self.sin_addr;
+    close(fd);
+    return ok;
+}
+
+static void send_to(int fd, const void *data, size_t len, struct in_addr addr, uint16_t port)
+{
+    struct sockaddr_in to;
+
+    memset(&to, 0, sizeof to);
+    to.sin_family = AF_INET;
+    to.sin_addr = addr;
+    to.sin_port = htons(port);
+    while (sendto(fd, data, len, 0, (struct sockaddr *)&to, sizeof to) < 0 && errno == EINTR)
+        ;
+}
+
+/* Asks the router about NAT-PMP (RFC 6886), PCP (RFC 6887) and UPnP's Internet gateway device. */
+static void port_map_start(check *c, const ts_netcheck_options *o)
+{
+    static const uint8_t pmp_request[2] = {0, 0}; /* version 0, the external address */
+    static const char upnp_search[] = "M-SEARCH * HTTP/1.1\r\n"
+                                      "HOST: 239.255.255.250:1900\r\n"
+                                      "MAN: \"ssdp:discover\"\r\n"
+                                      "MX: 2\r\n"
+                                      "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+                                      "\r\n";
+    uint8_t pcp_request[24];
+    struct in_addr gw, self, group;
+    uint16_t upnp_port = o != NULL && o->upnp_port != 0 ? o->upnp_port : UPNP_PORT;
+
+    c->pm_fd = -1;
+    c->report->upnp = c->report->nat_pmp = c->report->pcp = TS_FOUND_NO;
+    c->pxp_port = o != NULL && o->pxp_port != 0 ? o->pxp_port : PXP_PORT;
+    if (o != NULL && o->gateway != NULL ? inet_pton(AF_INET, o->gateway, &gw) != 1 : !default_gateway(&gw))
+        return;
+    if (inet_pton(AF_INET, o != NULL && o->upnp_group != NULL ? o->upnp_group : UPNP_GROUP, &group) != 1)
+        return;
+    memset(&c->gateway, 0, sizeof c->gateway);
+    c->gateway.sin_family = AF_INET;
+    c->gateway.sin_addr = gw;
+    c->gateway.sin_port = htons(c->pxp_port);
+    if (!own_address(&c->gateway, &self))
+        return;
+    c->pm_fd = udp_socket(false);
+    if (c->pm_fd < 0)
+        return;
+    /* PCP's ANNOUNCE: version 2, its opcode 0, a lifetime of 0 and this device's address, IPv4 in IPv6. */
+    memset(pcp_request, 0, sizeof pcp_request);
+    pcp_request[0] = 2;
+    pcp_request[18] = pcp_request[19] = 0xFF;
+    memcpy(pcp_request + 20, &self, 4);
+    send_to(c->pm_fd, pmp_request, sizeof pmp_request, gw, c->pxp_port);
+    send_to(c->pm_fd, pcp_request, sizeof pcp_request, gw, c->pxp_port);
+    send_to(c->pm_fd, upnp_search, sizeof upnp_search - 1, gw, upnp_port);
+    send_to(c->pm_fd, upnp_search, sizeof upnp_search - 1, group, upnp_port);
+    c->pm_deadline_us = since_start(c) + PORT_MAP_US;
+}
+
+static bool contains(const uint8_t *buf, size_t len, const char *s)
+{
+    size_t n = strlen(s);
+
+    for (size_t i = 0; n <= len && i <= len - n; i++) {
+        if (memcmp(buf + i, s, n) == 0)
+            return true;
+    }
+    return false;
+}
+
+static void receive_port_map(check *c)
+{
+    uint8_t buf[1500];
+
+    for (;;) {
+        struct sockaddr_in from;
+        socklen_t from_len = sizeof from;
+        ssize_t got = recvfrom(c->pm_fd, buf, sizeof buf, 0, (struct sockaddr *)&from, &from_len);
+        size_t n;
+
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got < 0)
+            return;
+        n = (size_t)got;
+        if (from_len >= sizeof from && from.sin_family == AF_INET && ntohs(from.sin_port) == c->pxp_port) {
+            /* PCP: version 2, a reply (128) to ANNOUNCE (0), result 0, success */
+            if (n >= 24 && buf[0] == 2 && buf[1] == 128 && buf[3] == 0)
+                c->report->pcp = TS_FOUND_YES;
+            /* NAT-PMP: version 0, a reply (128) to the external address's request (0), result 0, success */
+            if (n == 12 && buf[0] == 0 && buf[1] == 128 && buf[2] == 0 && buf[3] == 0)
+                c->report->nat_pmp = TS_FOUND_YES;
+        }
+        if (contains(buf, n, ":InternetGatewayDevice:"))
+            c->report->upnp = TS_FOUND_YES;
+    }
+}
+
+/* ---- Connections: the captive portal check, and latency over TCP ---- */
+
+static conn *conn_open(check *c, const struct sockaddr_storage *sa, socklen_t len, int64_t deadline_us)
+{
+    conn *k;
+    int fd;
+
+    if (c->n_conns >= c->cap_conns)
+        return NULL;
+    fd = socket(sa->ss_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return NULL;
+    if (connect(fd, (const struct sockaddr *)sa, len) != 0 && errno != EINPROGRESS) {
+        close(fd);
+        return NULL;
+    }
+    k = &c->conns[c->n_conns++];
+    memset(k, 0, sizeof *k);
+    k->fd = fd;
+    k->start_us = since_start(c);
+    k->deadline_us = deadline_us;
+    return k;
+}
+
+static void conn_close(conn *k)
+{
+    if (k->fd >= 0)
+        close(k->fd);
+    k->fd = -1;
+}
+
+/*
+ * Asks DERP servers with a plain HTTP server for /generate_204, as tailscale
+ * does: one that answers otherwise than with 204 and the challenge's response
+ * sits behind a captive portal. Servers that don't answer don't count.
+ */
+static void captive_start(check *c)
+{
+    size_t asked = 0;
+
+    c->report->captive_portal = TS_FOUND_NO;
+    for (size_t r = 0; r < c->map->n_regions && asked < CAPTIVE_MAX; r++) {
+        const ts_derp_region *region = &c->map->regions[r];
+        if (region->avoid || region->no_measure_no_home)
+            continue;
+        for (size_t i = 0; i < region->n_nodes && asked < CAPTIVE_MAX; i++) {
+            const ts_derp_node *n = &region->nodes[i];
+            struct sockaddr_storage sa;
+            socklen_t len;
+            char host[INET_ADDRSTRLEN + 8];
+            conn *k;
+
+            if (!n->can_port80 || !parse_ip(n->ipv4, false, &sa, &len))
+                continue;
+            set_port(&sa, c->http_port);
+            k = conn_open(c, &sa, len, since_start(c) + CAPTIVE_US);
+            if (k == NULL)
+                continue;
+            asked++;
+            if (c->http_port == HTTP_PORT)
+                snprintf(host, sizeof host, "%s", n->ipv4);
+            else
+                snprintf(host, sizeof host, "%s:%u", n->ipv4, (unsigned)c->http_port);
+            k->captive = true;
+            snprintf(k->expect, sizeof k->expect, "response ts_%s", host);
+            k->request_len = (size_t)snprintf(
+                k->request, sizeof k->request,
+                "GET /generate_204?t=%lld HTTP/1.1\r\nHost: %s\r\n"
+                "Cache-Control: no-cache, no-store, must-revalidate, no-transform, max-age=0\r\n"
+                "X-Tailscale-Challenge: ts_%s\r\nConnection: close\r\n\r\n",
+                (long long)time(NULL), host, host);
+        }
+    }
+}
+
+/* Whether the head buf[0, head_len) has a header name, its first, whose value is want. */
+static bool header_is(const char *buf, size_t head_len, const char *name, const char *want)
+{
+    size_t name_len = strlen(name), pos = 0;
+
+    while (pos + 1 < head_len && !(buf[pos] == '\r' && buf[pos + 1] == '\n'))
+        pos++;
+    for (pos += 2; pos + 1 < head_len;) {
+        size_t end = pos;
+        const char *colon;
+        while (end + 1 < head_len && !(buf[end] == '\r' && buf[end + 1] == '\n'))
+            end++;
+        if (end == pos)
+            break;
+        colon = memchr(buf + pos, ':', end - pos);
+        if (colon != NULL && (size_t)(colon - (buf + pos)) == name_len &&
+            strncasecmp(buf + pos, name, name_len) == 0) {
+            const char *v = colon + 1, *v_end = buf + end;
+            while (v < v_end && (*v == ' ' || *v == '\t'))
+                v++;
+            while (v_end > v && (v_end[-1] == ' ' || v_end[-1] == '\t'))
+                v_end--;
+            return (size_t)(v_end - v) == strlen(want) && memcmp(v, want, (size_t)(v_end - v)) == 0;
+        }
+        pos = end + 2;
+    }
+    return false;
+}
+
+/* Reads a captive portal check's answer: true once it has done. */
+static bool captive_read(check *c, conn *k)
+{
+    ts_http_head head;
+    ts_http_error err;
+
+    for (;;) {
+        ssize_t n = recv(k->fd, k->reply + k->reply_len, sizeof k->reply - k->reply_len, 0);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return errno != EAGAIN && errno != EWOULDBLOCK;
+        k->reply_len += (size_t)n;
+        err = ts_http_parse_head(k->reply, k->reply_len, &head);
+        if (err == TS_HTTP_OK) {
+            if (head.status != 204 ||
+                !header_is(k->reply, head.body_off, "X-Tailscale-Response", k->expect))
+                c->report->captive_portal = TS_FOUND_YES;
+            return true;
+        }
+        /* An answer that isn't HTTP, that ends early, or whose head doesn't fit: no answer. */
+        if (err == TS_HTTP_ERR_MALFORMED || n == 0 || k->reply_len == sizeof k->reply)
+            return true;
+    }
+}
+
+/* Moves a connection along: true once it has done. */
+static bool conn_step(check *c, conn *k)
+{
+    if (!k->connected) {
+        int err = 0;
+        socklen_t len = sizeof err;
+        if (getsockopt(k->fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0)
+            return true;
+        k->connected = true;
+        if (!k->captive) { /* a latency over TCP */
+            ts_netcheck_latency *lat = &c->report->latencies[k->slot];
+            min_latency(&lat->latency_us, since_start(c) - k->start_us);
+            return true;
+        }
+    }
+    while (k->sent < k->request_len) {
+        ssize_t n = send(k->fd, k->request + k->sent, k->request_len - k->sent, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return errno != EAGAIN && errno != EWOULDBLOCK;
+        k->sent += (size_t)n;
+    }
+    return captive_read(c, k);
+}
+
+/* With no STUN answer, each region's latency as the time a TCP connection to its first DERP server takes. */
+static void tcp_start(check *c)
+{
+    c->report->over_tcp = true;
+    for (size_t slot = 0; slot < c->report->n_latencies && !cancelled(c->cancel_fd); slot++) {
+        const ts_derp_region *region = ts_derp_map_find(c->map, c->report->latencies[slot].region_id);
+        size_t r = (size_t)(region - c->map->regions);
+
+        if (region->avoid)
+            continue;
+        for (size_t i = 0; i < region->n_nodes; i++) {
+            const ts_derp_node *n = &region->nodes[i];
+            const node_ip *ip;
+            struct sockaddr_storage sa;
+            conn *k;
+
+            if (n->stun_only)
+                continue;
+            ip = node_address(c, r, i, false);
+            if (!ip->ok)
+                ip = node_address(c, r, i, true);
+            if (ip->ok) {
+                sa = ip->sa;
+                set_port(&sa, n->derp_port > 0 && n->derp_port <= 65535 ? (uint16_t)n->derp_port : DERP_PORT);
+                k = conn_open(c, &sa, ip->len, REPORT_US);
+                if (k != NULL)
+                    k->slot = slot;
+            }
+            break;
+        }
+    }
+}
+
+/* ---- The report ---- */
+
+static int compare_latencies(const void *a, const void *b)
+{
+    const ts_netcheck_latency *x = a, *y = b;
+
+    if ((x->latency_us < 0) != (y->latency_us < 0))
+        return x->latency_us < 0 ? 1 : -1;
+    if (x->latency_us != y->latency_us && x->latency_us >= 0)
+        return x->latency_us < y->latency_us ? -1 : 1;
+    return (x->region_id > y->region_id) - (x->region_id < y->region_id);
+}
+
+static void finish(check *c)
+{
+    ts_netcheck_report *r = c->report;
+    double best = 0;
+
+    for (size_t i = 0; i < r->n_latencies; i++) {
+        const ts_netcheck_latency *lat = &r->latencies[i];
+        const ts_derp_region *region = ts_derp_map_find(c->map, lat->region_id);
+        double scaled;
+
+        if (lat->latency_us < 0)
+            continue;
+        scaled = (double)lat->latency_us * (region->score > 0 ? region->score : 1.0);
+        if (r->preferred_region == 0 || scaled < best ||
+            (scaled == best && lat->region_id < r->preferred_region)) {
+            best = scaled;
+            r->preferred_region = lat->region_id;
+        }
+    }
+    qsort(r->latencies, r->n_latencies, sizeof *r->latencies, compare_latencies);
+}
+
+void ts_netcheck_report_clear(ts_netcheck_report *report)
+{
+    free(report->latencies);
+    memset(report, 0, sizeof *report);
+}
+
+static void check_free(check *c)
+{
+    free(c->node_base);
+    free(c->ips);
+    free(c->sets);
+    free(c->pending);
+    free(c->pfd);
+    free(c->polled);
+    if (c->udp4 >= 0)
+        close(c->udp4);
+    if (c->udp6 >= 0)
+        close(c->udp6);
+    if (c->pm_fd >= 0)
+        close(c->pm_fd);
+    for (size_t i = 0; i < c->n_conns; i++)
+        conn_close(&c->conns[i]);
+    free(c->conns);
+    if (c->urandom >= 0)
+        close(c->urandom);
+}
+
+/* Plans the regions' STUN requests; false if memory runs out. */
+static bool plan(check *c)
+{
+    const ts_derp_map *map = c->map;
+    size_t n_nodes = 0, slot = 0;
+
+    c->node_base = calloc(map->n_regions + 1, sizeof *c->node_base);
+    if (c->node_base == NULL)
+        return false;
+    for (size_t r = 0; r < map->n_regions; r++) {
+        c->node_base[r] = n_nodes;
+        n_nodes += map->regions[r].n_nodes;
+        if (!map->regions[r].no_measure_no_home && map->regions[r].n_nodes > 0)
+            c->report->n_latencies++;
+    }
+    c->ips = calloc(n_nodes * 2 + 1, sizeof *c->ips);
+    c->report->latencies = calloc(c->report->n_latencies + 1, sizeof *c->report->latencies);
+    c->sets = calloc(c->report->n_latencies * 2 + 1, sizeof *c->sets);
+    c->pending = calloc(c->report->n_latencies * 2 * TRIES + 1, sizeof *c->pending);
+    c->cap_conns = CAPTIVE_MAX + c->report->n_latencies;
+    c->conns = calloc(c->cap_conns, sizeof *c->conns);
+    c->pfd = calloc(c->cap_conns + 4, sizeof *c->pfd);
+    c->polled = calloc(c->cap_conns, sizeof *c->polled);
+    if (c->ips == NULL || c->report->latencies == NULL || c->sets == NULL || c->pending == NULL ||
+        c->conns == NULL || c->pfd == NULL || c->polled == NULL)
+        return false;
+    for (size_t r = 0; r < map->n_regions; r++) {
+        const ts_derp_region *region = &map->regions[r];
+        ts_netcheck_latency *lat;
+
+        if (region->no_measure_no_home || region->n_nodes == 0)
+            continue;
+        lat = &c->report->latencies[slot];
+        lat->region_id = region->id;
+        lat->latency_us = lat->v4_us = lat->v6_us = -1;
+        for (int v6 = 0; v6 <= 1; v6++) {
+            for (int attempt = 0; attempt < TRIES; attempt++) {
+                if (try_planned(c, region, attempt, v6 != 0)) {
+                    probe_set *set = &c->sets[c->n_sets++];
+                    set->region = r;
+                    set->slot = slot;
+                    set->v6 = v6 != 0;
+                    break;
+                }
+            }
+        }
+        slot++;
+    }
+    return true;
+}
+
+ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_options *options,
+                                  ts_netcheck_report *report)
+{
+    check c;
+    bool need_v4 = false, need_v6 = false;
+    ts_netcheck_error result = TS_NETCHECK_OK;
+
+    memset(report, 0, sizeof *report);
+    memset(&c, 0, sizeof c);
+    c.map = map;
+    c.report = report;
+    c.cancel_fd = options != NULL ? options->cancel_fd : -1;
+    c.udp4 = c.udp6 = c.pm_fd = c.urandom = -1;
+    c.http_port = options != NULL && options->http_port != 0 ? options->http_port : HTTP_PORT;
+    c.fallback_random = (uint64_t)now_us() | 1;
+    interface_state(&c.have_v4, &c.have_v6);
+    report->os_has_ipv6 = os_has_ipv6();
+    if (!plan(&c)) {
+        check_free(&c);
+        ts_netcheck_report_clear(report);
+        return TS_NETCHECK_NOMEM;
+    }
+    if (report->n_latencies == 0) {
+        check_free(&c);
+        ts_netcheck_report_clear(report);
+        return TS_NETCHECK_NO_REGIONS;
+    }
+    for (size_t s = 0; s < c.n_sets; s++) {
+        need_v4 = need_v4 || !c.sets[s].v6;
+        need_v6 = need_v6 || c.sets[s].v6;
+    }
+    c.urandom = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    c.udp4 = need_v4 ? udp_socket(false) : -1;
+    c.udp6 = need_v6 ? udp_socket(true) : -1;
+    /* Servers looked up by name: before the clock starts, as tailscale's lookups don't count either. */
+    for (size_t s = 0; s < c.n_sets && !cancelled(c.cancel_fd); s++) {
+        const ts_derp_region *r = &map->regions[c.sets[s].region];
+        for (int attempt = 0; attempt < TRIES; attempt++) {
+            struct sockaddr_storage sa;
+            socklen_t len;
+            if (try_planned(&c, r, attempt, c.sets[s].v6))
+                stun_address(&c, c.sets[s].region, (size_t)attempt % r->n_nodes, c.sets[s].v6, &sa,
+                             &len);
+        }
+    }
+    c.start_us = now_us();
+    port_map_start(&c, options);
+
+    for (;;) {
+        struct pollfd *pfd = c.pfd;
+        conn **polled = c.polled;
+        size_t n_pfd = 0, n_polled = 0;
+        int64_t now = since_start(&c), next, wait;
+        bool stun_over, pm_over, conns_over = true;
+
+        next = send_due(&c, now);
+        stun_over = now >= STUN_US;
+        for (size_t s = 0; s < c.n_sets && !stun_over; s++) {
+            if (!c.sets[s].answered)
+                break;
+            if (s + 1 == c.n_sets)
+                stun_over = true;
+        }
+        if (c.n_sets == 0)
+            stun_over = true;
+        if (!c.captive_decided &&
+            (c.regions_answered >= ENOUGH_REGIONS || (stun_over && report->udp))) {
+            c.captive_decided = true; /* no need: STUN gets through */
+        } else if (!c.captive_decided && now >= CAPTIVE_DELAY_US) {
+            c.captive_decided = true;
+            captive_start(&c);
+        }
+        if (stun_over && !report->udp && !c.tcp_started) {
+            c.tcp_started = true;
+            tcp_start(&c);
+        }
+        pm_over = c.pm_fd < 0 || now >= c.pm_deadline_us ||
+                  (report->upnp == TS_FOUND_YES && report->nat_pmp == TS_FOUND_YES &&
+                   report->pcp == TS_FOUND_YES);
+        for (size_t i = 0; i < c.n_conns; i++) {
+            conn *k = &c.conns[i];
+            if (k->fd >= 0 && now >= k->deadline_us)
+                conn_close(k);
+            if (k->fd < 0)
+                continue;
+            conns_over = false;
+            polled[n_polled++] = k;
+            if (k->deadline_us < next)
+                next = k->deadline_us;
+        }
+        if ((stun_over && pm_over && c.captive_decided && conns_over) || now >= REPORT_US)
+            break;
+        if (!stun_over && STUN_US < next)
+            next = STUN_US;
+        if (!pm_over && c.pm_deadline_us < next)
+            next = c.pm_deadline_us;
+        if (!c.captive_decided && CAPTIVE_DELAY_US < next)
+            next = CAPTIVE_DELAY_US;
+        if (REPORT_US < next)
+            next = REPORT_US;
+        wait = next > now ? (next - now + 999) / 1000 : 0;
+
+        if (c.udp4 >= 0 && !stun_over)
+            pfd[n_pfd++] = (struct pollfd){.fd = c.udp4, .events = POLLIN};
+        if (c.udp6 >= 0 && !stun_over)
+            pfd[n_pfd++] = (struct pollfd){.fd = c.udp6, .events = POLLIN};
+        if (c.pm_fd >= 0 && !pm_over)
+            pfd[n_pfd++] = (struct pollfd){.fd = c.pm_fd, .events = POLLIN};
+        if (c.cancel_fd >= 0)
+            pfd[n_pfd++] = (struct pollfd){.fd = c.cancel_fd, .events = POLLIN};
+        for (size_t i = 0; i < n_polled; i++) {
+            const conn *k = polled[i];
+            pfd[n_pfd++] = (struct pollfd){
+                .fd = k->fd, .events = (short)(!k->connected || k->sent < k->request_len ? POLLOUT : POLLIN)};
+        }
+        if (poll(pfd, (nfds_t)n_pfd, (int)(wait > INT_MAX ? INT_MAX : wait)) < 0 && errno != EINTR)
+            break;
+        if (cancelled(c.cancel_fd)) {
+            result = TS_NETCHECK_CANCELLED;
+            break;
+        }
+        for (size_t i = 0; i < n_pfd; i++) {
+            if (pfd[i].revents == 0)
+                continue;
+            if (pfd[i].fd == c.udp4 || pfd[i].fd == c.udp6)
+                receive_stun(&c, pfd[i].fd);
+            else if (pfd[i].fd == c.pm_fd)
+                receive_port_map(&c);
+        }
+        for (size_t i = 0; i < n_polled; i++) {
+            size_t at = n_pfd - n_polled + i;
+            if (pfd[at].revents != 0 && conn_step(&c, polled[i]))
+                conn_close(polled[i]);
+        }
+    }
+    check_free(&c);
+    if (result != TS_NETCHECK_OK) {
+        ts_netcheck_report_clear(report);
+        return result;
+    }
+    finish(&c);
+    return TS_NETCHECK_OK;
+}

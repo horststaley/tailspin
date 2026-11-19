@@ -941,6 +941,96 @@ TsTransfer *ts_client_transfer_finish(GAsyncResult *result)
     return g_task_propagate_pointer(G_TASK(result), NULL);
 }
 
+/* ---- The network check ---- */
+
+typedef struct {
+    ts_localapi_addr addr;
+    ts_netcheck_options options;
+    char *gateway;
+    char *upnp_group;
+} NetcheckJob;
+
+static void netcheck_job_free(gpointer data)
+{
+    NetcheckJob *job = data;
+
+    g_free(job->gateway);
+    g_free(job->upnp_group);
+    g_free(job);
+}
+
+void ts_netcheck_free(TsNetcheck *check)
+{
+    if (check == NULL)
+        return;
+    g_free(check->error);
+    ts_derp_map_clear(&check->map);
+    ts_netcheck_report_clear(&check->report);
+    g_free(check);
+}
+
+static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
+                            GCancellable *cancellable)
+{
+    NetcheckJob *job = task_data;
+    TsNetcheck *check = g_new0(TsNetcheck, 1);
+    ts_netcheck_options options = job->options;
+    ts_localapi_response resp;
+
+    (void)source;
+    options.cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
+    if (!get(&job->addr, TS_DERP_MAP_PATH, &resp)) {
+        char reason[512];
+        ts_localapi_describe_failure(&job->addr, &resp, reason, sizeof reason);
+        check->error = g_strdup_printf("Tailscale's DERP servers couldn't be read: %s", reason);
+    } else if (!ts_derp_map_parse(resp.body, resp.body_len, &check->map)) {
+        check->error = g_strdup("Tailscale's list of DERP servers couldn't be read.");
+    } else {
+        switch (ts_netcheck_run(&check->map, &options, &check->report)) {
+        case TS_NETCHECK_OK:
+        case TS_NETCHECK_CANCELLED: /* the task's own check tells it */
+            break;
+        case TS_NETCHECK_NO_REGIONS:
+            check->error = g_strdup("Tailscale has no DERP servers to check yet.");
+            break;
+        case TS_NETCHECK_NOMEM:
+        default:
+            check->error = g_strdup("The network couldn't be checked: out of memory.");
+            break;
+        }
+    }
+    ts_localapi_response_free(&resp);
+    if (options.cancel_fd >= 0)
+        g_cancellable_release_fd(cancellable);
+    check->when = g_get_real_time();
+    g_task_return_pointer(task, check, (GDestroyNotify)ts_netcheck_free);
+}
+
+void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_options *options,
+                              gpointer source, GCancellable *cancellable,
+                              GAsyncReadyCallback callback, gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    NetcheckJob *job = g_new0(NetcheckJob, 1);
+
+    job->addr = *addr;
+    if (options != NULL) {
+        job->options = *options;
+        job->gateway = g_strdup(options->gateway);
+        job->upnp_group = g_strdup(options->upnp_group);
+        job->options.gateway = job->gateway;
+        job->options.upnp_group = job->upnp_group;
+    }
+    g_task_set_task_data(task, job, netcheck_job_free);
+    g_task_run_in_thread(task, netcheck_thread);
+    g_object_unref(task);
+}
+
+TsNetcheck *ts_client_netcheck_finish(GAsyncResult *result)
+{
+    return g_task_propagate_pointer(G_TASK(result), NULL);
+}
+
 char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr)
 {
     char text[160]; /* a path fits, as sun_path does */

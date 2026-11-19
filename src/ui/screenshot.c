@@ -12,7 +12,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 10
+#define MAX_PAGES 12
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -32,17 +32,20 @@ typedef struct {
     const char *dialog_action;  /* a window action that presents a dialog first, or NULL */
     const char *dialog_heading; /* that dialog's heading */
     gboolean send_opened;       /* shows the device chooser for report.pdf, named on the command line */
+    gboolean check_network;     /* checks the network, and shows its result */
 } Page;
 
 typedef struct {
     TsWindow *window;
     char *folder;
     gboolean switch_account; /* also switch accounts: see ts_screenshot_start */
+    gboolean check_network;  /* also check the network: see ts_screenshot_start */
     int *status;
     Page pages[MAX_PAGES];
     guint n_pages;
     guint next; /* the page being drawn */
     gulong updated_handler;
+    gulong network_handler;
     GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
     GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
     guint frames_to_wait;   /* frames to let pass before saving: see draw_page */
@@ -81,6 +84,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_clear_handle_id(&s->timeout, g_source_remove);
     close_menus(s);
     g_clear_signal_handler(&s->updated_handler, s->window);
+    g_clear_signal_handler(&s->network_handler, s->window);
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
     g_clear_object(&s->clock);
@@ -549,6 +553,9 @@ static void draw_page(Screenshots *s)
     case SAVE_WINDOW:
     default:
         s->target = GTK_WIDGET(s->window);
+        /* Scrolled to the network check, the page lays out again first. */
+        if (page->check_network)
+            s->frames_to_wait = 2;
         break;
     }
     /* A popover draws on a surface of its own; GDK's X11 backend gives it its
@@ -601,6 +608,16 @@ static void on_switched(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
+/* The network check has ended, and the page shows its result. */
+static void on_network_checked(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+
+    g_clear_signal_handler(&s->network_handler, window);
+    ts_window_show_network(window);
+    draw_page(s);
+}
+
 /* Shows the next page, to be saved once a frame has drawn it. */
 static void show_next(Screenshots *s)
 {
@@ -634,6 +651,12 @@ static void show_next(Screenshots *s)
             fail(s, "the window didn't show the dialog its action presents");
             return;
         }
+    }
+    if (page->check_network) {
+        s->network_handler =
+            g_signal_connect(s->window, "network-checked", G_CALLBACK(on_network_checked), s);
+        ts_window_check_network(s->window);
+        return;
     }
     if (page->send_opened) {
         /* Nothing is read or sent unless Send is pressed, which it isn't. */
@@ -700,6 +723,8 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (peer == NULL)
         peer = first_in_section(status, rows, n, TS_SECTION_OFFLINE);
     add_page(s, (Page){.name = "connected", .peer_id = g_strdup("")});
+    if (s->check_network)
+        add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
     if (exit_node != NULL)
         add_page(s, (Page){.name = "exit-nodes", .peer_id = g_strdup(exit_node->id)});
     if (peer != NULL) {
@@ -768,7 +793,7 @@ static void on_updated(TsWindow *window, gpointer data)
 }
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         int *status)
+                         gboolean check_network, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -777,6 +802,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->window = g_object_ref(window);
     s->folder = g_strdup(folder);
     s->switch_account = switch_account;
+    s->check_network = check_network;
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);

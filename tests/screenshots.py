@@ -4,7 +4,8 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: the tray icon; connected, exit nodes, a peer, a search, the main menu,
+shows: the tray icon; connected, a network check against the fake's DERP,
+router and HTTP servers, exit nodes, a peer, a search, the main menu,
 the Add an Account dialog and the tray icon's menu; connected again with
 --screenshot-switch, which also switches to another account; logged out; needs
 login. It fails if Tailspin fails, logs a GLib warning or critical, leaves out
@@ -22,6 +23,8 @@ import subprocess
 import sys
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_tailscaled.py")
+# Stands for --screenshot-netcheck and the fake's ports, known once it runs.
+NETCHECK = object()
 
 # Logged out, as tailscaled leaves a device: not wanting to run.
 LOGGED_OUT = [
@@ -44,13 +47,15 @@ CONNECTED = [
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
 # tailscaled for meanwhile.
 STATES = [
-    # --screenshot alone changes nothing, though another account is saved.
+    # --screenshot alone changes nothing, though another account is saved; the
+    # network check only reads the DERP map.
     (
         CONNECTED,
-        [],
+        [NETCHECK],
         [
             "tray-icons",
             "connected",
+            "network",
             "exit-nodes",
             "peer",
             "search",
@@ -178,7 +183,13 @@ def main():
         if not line.startswith("LISTENING tcp:"):
             sys.exit("the fake tailscaled didn't start: %r" % line)
         address = line[len("LISTENING ") :]
+        status, body = request(address, "GET", "/fake/netcheck")
+        if status != 200:
+            sys.exit("the fake tailscaled answered GET /fake/netcheck with status %d" % status)
+        ports = json.loads(body)
+        netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
         for setup, arguments, pages, allowed in STATES:
+            arguments = [netcheck if a is NETCHECK else a for a in arguments]
             for method, path, body in setup:
                 status, _ = request(address, method, path, body)
                 if status not in (200, 204):

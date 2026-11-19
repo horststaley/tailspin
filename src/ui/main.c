@@ -1,6 +1,7 @@
 /* Tailspin: an unofficial graphical interface for the Tailscale daemon. */
 #include <adwaita.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "core/localapi.h"
@@ -14,6 +15,8 @@
 static ts_localapi_addr daemon_addr;
 static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
+static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
+static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
 static TsSettings *settings; /* once a window is made */
@@ -36,6 +39,26 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
         g_printerr("tailspin: --screenshot-switch goes with --screenshot\n");
         return EXIT_FAILURE;
+    }
+    if (g_variant_dict_lookup(options, "screenshot-netcheck", "s", &screenshot_netcheck)) {
+        unsigned pxp, upnp, http;
+        char end;
+
+        if (!g_variant_dict_contains(options, "screenshot")) {
+            g_printerr("tailspin: --screenshot-netcheck goes with --screenshot\n");
+            return EXIT_FAILURE;
+        }
+        if (sscanf(screenshot_netcheck, "%u,%u,%u%c", &pxp, &upnp, &http, &end) != 3 || pxp == 0 ||
+            pxp > 65535 || upnp == 0 || upnp > 65535 || http == 0 || http > 65535) {
+            g_printerr("tailspin: --screenshot-netcheck takes three ports, as 5351,1900,80\n");
+            return EXIT_FAILURE;
+        }
+        /* The router and its multicast group are a test's, on this machine. */
+        netcheck_options.gateway = "127.0.0.1";
+        netcheck_options.upnp_group = "127.0.0.1";
+        netcheck_options.pxp_port = (uint16_t)pxp;
+        netcheck_options.upnp_port = (uint16_t)upnp;
+        netcheck_options.http_port = (uint16_t)http;
     }
     if (g_variant_dict_lookup(options, "screenshot", "^ay", &screenshot_folder)) {
         /* So that it never saves the pages of this computer's tailnet by mistake. */
@@ -89,7 +112,10 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
     created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, settings);
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
-        ts_screenshot_start(created, screenshot_folder, screenshot_switch, &screenshot_status);
+        if (screenshot_netcheck != NULL)
+            ts_window_set_netcheck_options(created, &netcheck_options);
+        ts_screenshot_start(created, screenshot_folder, screenshot_switch, screenshot_netcheck != NULL,
+                            &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -173,6 +199,12 @@ int main(int argc, char **argv)
                                   "account, as the menu does, and save that page; tailscaled stays "
                                   "on that account. For tests against a fake tailscaled",
                                   NULL);
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-netcheck", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_STRING,
+                                  "With --screenshot, also check the network and save that page, "
+                                  "asking 127.0.0.1 on these ports, a test's, in place of the "
+                                  "router's NAT-PMP and PCP, UPnP and the DERP servers' HTTP",
+                                  "PXP,UPNP,HTTP");
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
                                   "Start with the window hidden, as the desktop's tray shows "
@@ -192,5 +224,6 @@ int main(int argc, char **argv)
     g_object_unref(app);
     ts_settings_free(settings);
     g_free(screenshot_folder);
+    g_free(screenshot_netcheck);
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }

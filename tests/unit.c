@@ -11,6 +11,7 @@
 #include "check.h"
 #include "core/format.h"
 #include "core/http.h"
+#include "core/derpmap.h"
 #include "core/json.h"
 #include "core/localapi.h"
 #include "core/prefs.h"
@@ -18,6 +19,7 @@
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/strbuf.h"
+#include "core/stun.h"
 #include "core/taildrop.h"
 #include "core/tar.h"
 
@@ -1883,6 +1885,204 @@ static void test_tar(void)
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
 
+/* ---- STUN ---- */
+
+/* A Binding Success Response with transaction ID 0..11, its attributes attrs[0, n). */
+static size_t stun_response(uint8_t *out, uint16_t type, const uint8_t *attrs, size_t n)
+{
+    out[0] = (uint8_t)(type >> 8);
+    out[1] = (uint8_t)type;
+    out[2] = (uint8_t)(n >> 8);
+    out[3] = (uint8_t)n;
+    out[4] = 0x21;
+    out[5] = 0x12;
+    out[6] = 0xA4;
+    out[7] = 0x42;
+    for (int i = 0; i < 12; i++)
+        out[8 + i] = (uint8_t)i;
+    memcpy(out + 20, attrs, n);
+    return 20 + n;
+}
+
+static ts_stun_error stun_parse(const uint8_t *attrs, size_t n, char *addr, size_t size)
+{
+    uint8_t buf[256], txid[TS_STUN_TXID_LEN];
+    ts_stun_addr mapped;
+    size_t len = stun_response(buf, 0x0101, attrs, n);
+    ts_stun_error err = ts_stun_parse_response(buf, len, txid, &mapped);
+
+    addr[0] = '\0';
+    if (err == TS_STUN_OK) {
+        CHECK(memcmp(txid, buf + 8, sizeof txid) == 0);
+        ts_stun_addr_format(&mapped, addr, size);
+    }
+    return err;
+}
+
+static void test_stun(void)
+{
+    uint8_t txid[TS_STUN_TXID_LEN], request[TS_STUN_REQUEST_LEN], buf[256], got[TS_STUN_TXID_LEN];
+    static const uint8_t want_request[TS_STUN_REQUEST_LEN] = {
+        0x00, 0x01, 0x00, 0x14, 0x21, 0x12, 0xa4, 0x42, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+        0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x80, 0x22, 0x00, 0x08, 't',  'a',  'i',  'l',
+        'n',  'o',  'd',  'e',  0x80, 0x28, 0x00, 0x04, 0x8a, 0xab, 0xad, 0x90};
+    /* XOR-MAPPED-ADDRESS 192.0.2.1:41641: the port XOR 0x2112, the address XOR the cookie. */
+    static const uint8_t xor_v4[] = {0x00, 0x20, 0x00, 0x08, 0x00, 0x01, 0x83, 0xbb,
+                                     0xe1, 0x12, 0xa6, 0x43};
+    static const uint8_t old_xor_v4[] = {0x80, 0x20, 0x00, 0x08, 0x00, 0x01, 0x83, 0xbb,
+                                         0xe1, 0x12, 0xa6, 0x43};
+    static const uint8_t mapped_v4[] = {0x00, 0x01, 0x00, 0x08, 0x00, 0x01, 0xa2, 0xa9,
+                                        198,  51,   100,  7};
+    /* 2001:db8::1, XOR the cookie and the transaction ID 0..11 */
+    static const uint8_t xor_v6[] = {0x00, 0x20, 0x00, 0x14, 0x00, 0x02, 0x83, 0xbb,
+                                     0x01, 0x13, 0xa9, 0xfa, 0x00, 0x01, 0x02, 0x03,
+                                     0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0a};
+    /* ::ffff:203.0.113.9, which is IPv4, not XOR'ed */
+    static const uint8_t mapped_v4_in_v6[] = {0x00, 0x01, 0x00, 0x14, 0x00, 0x02, 0x00, 0x50,
+                                              0,    0,    0,    0,    0,    0,    0,    0,
+                                              0,    0,    0xff, 0xff, 203,  0,    113,  9};
+    char addr[64];
+    uint8_t attrs[64];
+    ts_stun_addr mapped;
+
+    for (int i = 0; i < TS_STUN_TXID_LEN; i++)
+        txid[i] = (uint8_t)i;
+    ts_stun_request(txid, request);
+    CHECK(memcmp(request, want_request, sizeof request) == 0);
+
+    CHECK(stun_parse(xor_v4, sizeof xor_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "192.0.2.1:41641");
+    CHECK(stun_parse(old_xor_v4, sizeof old_xor_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "192.0.2.1:41641");
+    CHECK(stun_parse(mapped_v4, sizeof mapped_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "198.51.100.7:41641");
+    CHECK(stun_parse(xor_v6, sizeof xor_v6, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "[2001:db8::1]:41641");
+    CHECK(stun_parse(mapped_v4_in_v6, sizeof mapped_v4_in_v6, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "203.0.113.9:80");
+
+    /* XOR-MAPPED-ADDRESS wins over MAPPED-ADDRESS, either first; other attributes, padded, are skipped. */
+    memcpy(attrs, mapped_v4, sizeof mapped_v4);
+    memcpy(attrs + sizeof mapped_v4, xor_v4, sizeof xor_v4);
+    CHECK(stun_parse(attrs, sizeof mapped_v4 + sizeof xor_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "192.0.2.1:41641");
+    memcpy(attrs, (const uint8_t[]){0x80, 0x22, 0x00, 0x05, 'h', 'e', 'l', 'l', 'o', 0, 0, 0}, 12);
+    memcpy(attrs + 12, mapped_v4, sizeof mapped_v4);
+    CHECK(stun_parse(attrs, 12 + sizeof mapped_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "198.51.100.7:41641");
+
+    /* Bytes after the message are ignored. */
+    {
+        size_t len = stun_response(buf, 0x0101, xor_v4, sizeof xor_v4);
+        memset(buf + len, 0xEE, 16);
+        CHECK(ts_stun_parse_response(buf, len + 16, got, &mapped) == TS_STUN_OK);
+    }
+
+    /* Not STUN; not a success; malformed. */
+    {
+        size_t len = stun_response(buf, 0x0101, xor_v4, sizeof xor_v4);
+        CHECK(ts_stun_parse_response(buf, 19, got, &mapped) == TS_STUN_NOT_STUN);
+        CHECK(ts_stun_parse_response(buf, 0, got, &mapped) == TS_STUN_NOT_STUN);
+        buf[4] ^= 1;
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_NOT_STUN);
+        buf[4] ^= 1;
+        buf[0] |= 0x40;
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_NOT_STUN);
+        buf[0] &= 0x3F;
+        buf[1] = 0x11; /* an error response */
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_NOT_SUCCESS);
+        buf[1] = 0x01;
+        /* Every message cut short claims more than it has. */
+        for (size_t cut = 20; cut < len; cut++)
+            CHECK(ts_stun_parse_response(buf, cut, got, &mapped) == TS_STUN_MALFORMED);
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_OK);
+    }
+    CHECK(stun_parse(attrs, 0, addr, sizeof addr) == TS_STUN_MALFORMED);
+    CHECK(stun_parse((const uint8_t[]){0x00, 0x20, 0x00, 0x08, 0x00, 0x03, 0x83, 0xbb, 1, 2, 3, 4}, 12,
+                     addr, sizeof addr) == TS_STUN_MALFORMED); /* family 3 */
+    CHECK(stun_parse((const uint8_t[]){0x00, 0x20, 0x00, 0x06, 0x00, 0x01, 0x83, 0xbb, 1, 2, 0, 0}, 12,
+                     addr, sizeof addr) == TS_STUN_MALFORMED); /* an address cut short */
+    CHECK(stun_parse((const uint8_t[]){0x00, 0x20, 0x00, 0x09, 0x00, 0x01, 0x83, 0xbb, 1, 2, 3, 4}, 12,
+                     addr, sizeof addr) == TS_STUN_MALFORMED); /* its padding past the message */
+    CHECK(stun_parse((const uint8_t[]){0x80, 0x22, 0x00}, 3, addr, sizeof addr) == TS_STUN_MALFORMED);
+
+    /* Any bytes: never read past their end (ASan), and an answer only when whole. */
+    {
+        uint32_t seed = 12345;
+        for (int round = 0; round < 20000; round++) {
+            size_t len = 20 + (size_t)(round % 40);
+            for (size_t i = 0; i < len; i++) {
+                seed = seed * 1103515245u + 12345u;
+                buf[i] = (uint8_t)(seed >> 16);
+            }
+            buf[0] = 0x01;
+            buf[1] = 0x01;
+            buf[2] = 0;
+            buf[3] = (uint8_t)((round / 40) % 44);
+            memcpy(buf + 4, "\x21\x12\xa4\x42", 4);
+            if (ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_OK)
+                CHECK(20 + (size_t)buf[3] <= len);
+        }
+    }
+}
+
+/* ---- The DERP map ---- */
+
+static void test_derp_map(void)
+{
+    static const char map_json[] =
+        "{\"HomeParams\":{\"RegionScore\":{\"2\":0.25e1,\"1\":1.5,\"7\":-2,\"x\":3}},"
+        "\"Regions\":{"
+        "\"2\":{\"RegionID\":2,\"RegionCode\":\"fra\",\"RegionName\":\"Frankfurt\",\"Avoid\":true,"
+        "\"Nodes\":[{\"Name\":\"2a\",\"RegionID\":2,\"HostName\":\"derp2a.example\",\"IPv4\":\"192.0.2.2\","
+        "\"IPv6\":\"none\",\"STUNPort\":-1,\"DERPPort\":8443,\"CanPort80\":true},7,"
+        "{\"Name\":\"2b\",\"HostName\":\"derp2b.example\",\"STUNOnly\":true,\"STUNTestIP\":\"127.0.0.1\"}]},"
+        "\"1\":{\"RegionID\":1,\"RegionCode\":\"nyc\",\"RegionName\":\"New York City\","
+        "\"NoMeasureNoHome\":true,\"Nodes\":[]},"
+        "\"0\":{\"RegionCode\":\"zero\"},\"x\":{\"RegionCode\":\"x\"},\"-3\":{},"
+        "\"9007199254740992\":{\"RegionCode\":\"too big\"},"
+        "\"9007199254740991\":{\"RegionCode\":\"big\"},"
+        "\"3\":5,\"1\":{\"RegionCode\":\"again\"}},\"omitDefaultRegions\":true}";
+    ts_derp_map map;
+    const ts_derp_region *r;
+
+    CHECK(ts_derp_map_parse("null", 4, &map) && map.n_regions == 0 && map.regions == NULL);
+    CHECK(ts_derp_map_parse("{}", 2, &map) && map.n_regions == 0);
+    CHECK(!ts_derp_map_parse("[]", 2, &map) && map.n_regions == 0);
+    CHECK(!ts_derp_map_parse("{\"Regions\":", 11, &map) && map.n_regions == 0);
+
+    CHECK(ts_derp_map_parse(map_json, sizeof map_json - 1, &map));
+    CHECK(map.n_regions == 3);
+    if (map.n_regions == 3) {
+        CHECK(map.regions[0].id == 1 && map.regions[1].id == 2 &&
+              map.regions[2].id == 9007199254740991);
+        r = &map.regions[0];
+        CHECK_STR(r->code, "nyc");
+        CHECK_STR(r->name, "New York City");
+        CHECK(r->no_measure_no_home && !r->avoid && r->n_nodes == 0 && r->score == 1.5);
+        r = ts_derp_map_find(&map, 2);
+        CHECK(r == &map.regions[1]);
+        CHECK(r->avoid && !r->no_measure_no_home && r->score == 2.5 && r->n_nodes == 2);
+        if (r->n_nodes == 2) {
+            CHECK_STR(r->nodes[0].name, "2a");
+            CHECK_STR(r->nodes[0].host_name, "derp2a.example");
+            CHECK_STR(r->nodes[0].ipv4, "192.0.2.2");
+            CHECK_STR(r->nodes[0].ipv6, "none");
+            CHECK_STR(r->nodes[0].stun_test_ip, "");
+            CHECK(r->nodes[0].stun_port == -1 && r->nodes[0].derp_port == 8443 &&
+                  r->nodes[0].can_port80 && !r->nodes[0].stun_only);
+            CHECK_STR(r->nodes[1].ipv4, "");
+            CHECK_STR(r->nodes[1].stun_test_ip, "127.0.0.1");
+            CHECK(r->nodes[1].stun_only && r->nodes[1].stun_port == 0 && !r->nodes[1].can_port80);
+        }
+        CHECK_STR(map.regions[2].code, "big");
+        CHECK(map.regions[2].score == 0 && map.regions[2].nodes == NULL);
+        CHECK(ts_derp_map_find(&map, 7) == NULL && ts_derp_map_find(&map, 0) == NULL);
+    }
+    ts_derp_map_clear(&map);
+    CHECK(map.n_regions == 0 && map.regions == NULL);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -1922,5 +2122,7 @@ int main(int argc, char **argv)
     test_taildrop_waiting();
     test_status_taildrop();
     test_tar();
+    test_stun();
+    test_derp_map();
     return check_report("unit");
 }
