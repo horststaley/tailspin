@@ -12,21 +12,32 @@ run.
 
 ## HTTP responses
 
-`ts_http_parse_response` in `src/core/http.c` and its seven helpers, at 42b3f915a4, which
-[#1](https://github.com/horststaley/tailspin/pull/1) merged as 35cea96: 13 of 13 properties
-proved, which cover the five properties asked for and the edge cases listed with them. The first
-of the five: for every `len`, including 0, and every content of `buf[0, len)`, there's no
-undefined behaviour (no out-of-bounds access, signed overflow or invalid pointer arithmetic), and
-the function reads and writes only `buf[0, len)` and `*resp`, plus its own locals and the string
-literals in `http.c`. The
-[comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
+`ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers
+they call, at 80a6a9c2 in [#7](https://github.com/horststaley/tailspin/pull/7), a run for CDT-40:
+15 of 15 properties proved, none refuted or unresolved. There, `http.c`, `http.h`, `strbuf.c`,
+`strbuf.h` and the Makefile are the same as on `main` since #7 merged as 95af029, which rewrote
+the parser. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/7#issuecomment-7021075378)
+says the code was built with the Makefile's `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on
+x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway through the first
+property, on memory safety and what each call touches: for every `len`, including 0, and every
+content of `buf[0, len)`, neither function has undefined behaviour or reads `buf` outside
+`[0, len)`, and `ts_http_parse_head` never writes `buf`, writes only `*head`, and leaves `*head`
+unchanged on an error. It doesn't say what the other properties are; it links to the run's project
+on Aristotle's site, and lists the run's files as `http.c`, `http.h` and the Makefile, which #7
+changed, with `strbuf.c` and `strbuf.h` as context.
+
+The run before, on `ts_http_parse_response` and its seven helpers at 42b3f915a4, which
+[#1](https://github.com/horststaley/tailspin/pull/1) merged as 35cea96, covers the parser as it
+was before #7: 13 of 13 properties proved, which cover the five properties asked for and the edge
+cases listed with them. The first of the five: for every `len`, including 0, and every content of
+`buf[0, len)`, there's no undefined behaviour (no out-of-bounds access, signed overflow or invalid
+pointer arithmetic), and the function reads and writes only `buf[0, len)` and `*resp`, plus its
+own locals and the string literals in `http.c`. The
+[comment that reports that run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
 project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile. `strbuf.c` and `strbuf.h` haven't changed on `main` since 35cea96 added them.
-`http.c`, `http.h` and the Makefile's rules that build the core stayed as they were on `main` until
-[#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029, rewrote the parser in
-`http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64` to the flags every compile rule uses, so
-this proof covers the parser as it was before, not `main`'s.
+and the Makefile.
 
 ## JSON
 
@@ -71,8 +82,10 @@ Aristotle is to be asked again, once the owner approves the run, to prove three 
 of `src/ui/dbusmenu.c`, as [#7](https://github.com/horststaley/tailspin/pull/7) left it on `main`,
 as 95af029, with two fixes: new IDs start again from 1 after 2^31 − 1, past those items still
 have, and `ts_dbus_menu_free` stops following everything before it lets go of anything. There's
-no result yet. The run gets `dbusmenu.c`, `dbusmenu.h` and the Makefile from the pull request that
-changes this section, where they're the same as on `main` at 8446879.
+no result yet. The run gets `dbusmenu.c`, `dbusmenu.h` and the Makefile from
+[#10](https://github.com/horststaley/tailspin/pull/10), where they're the same as on `main` at
+8446879. If Aristotle has only another GLib's headers, such as 2.84.4's, it's asked to compile
+against those and still take GLib's behaviour as 2.80's.
 
 The run before, at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8), had
 `dbusmenu.c` as it was before #7: 40 of 40 properties proved. It assumed two things this run
@@ -84,8 +97,10 @@ whose key is gone from the menu is never given to an item again. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
 says the three properties asked for are proved for the code as submitted, and that they cover
 calls that return: termination isn't claimed. Its text stops partway through the first of the
-three and doesn't say what the 40 cover. During that run, in a question the comment doesn't
-record, Aristotle said it had only GLib 2.84.4's headers and compiled the file against them.
+three and doesn't say what the 40 cover; it links to the run's project on Aristotle's site, and
+lists the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context. During that
+run, in a question the comment doesn't record, Aristotle said it had only GLib 2.84.4's headers
+and compiled the file against them.
 
 `dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
 `com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
