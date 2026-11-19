@@ -22,11 +22,11 @@ literals in `http.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/1#issuecomment-6927507605)
 states that one in full but stops partway through the second of the five; it links to the run's
 project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile. The four source files, and the Makefile's rules that build the core, stayed as
-they were on `main` until [#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029,
-rewrote the parser in `http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64` to the flags every
-compile rule uses, so this proof covers the parser as it was before, not `main`'s. CDT-40 has
-asked Aristotle to check the new parser; its results will be on that pull request.
+and the Makefile. `strbuf.c` and `strbuf.h` haven't changed on `main` since 35cea96 added them.
+`http.c`, `http.h` and the Makefile's rules that build the core stayed as they were on `main` until
+[#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029, rewrote the parser in
+`http.c` and `http.h` and added `-D_FILE_OFFSET_BITS=64` to the flags every compile rule uses, so
+this proof covers the parser as it was before, not `main`'s.
 
 ## JSON
 
