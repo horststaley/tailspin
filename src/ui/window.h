@@ -57,12 +57,13 @@ void ts_window_show_network(TsWindow *self);
 gboolean ts_window_has_network_check(TsWindow *self);
 
 /*
- * Puts Tailspin's icon in the desktop's tray, on connection, the session bus,
- * with id as its ID, unless the settings have it off; ts_window_set_tray_icon
- * puts it there later. While a tray shows it, closing the window hides it,
- * and Tailspin goes on running; the icon and its menu show the window again.
+ * Puts Tailspin's icon in the desktop's tray, with id as its ID, on a
+ * connection of its own to the session bus at the address bus, which goes
+ * with the icon, unless the settings have it off; ts_window_set_tray_icon puts
+ * it there later. While a tray shows it, closing the window hides it, and
+ * Tailspin goes on running; the icon and its menu show the window again.
  */
-void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id);
+void ts_window_add_tray(TsWindow *self, const char *bus, const char *id);
 
 /*
  * Leaves the window hidden, in the tray: without a session bus, or with the

@@ -1743,6 +1743,19 @@ static void test_bus(const char *config)
         a.tray = e.tray;
         CHECK(wait_until(shown, &e));
         CHECK(w.registrations == 3 && w.service != NULL && g_strcmp0(w.service, before) != 0);
+        /* The old name went with the old icon, as a tray follows it. */
+        if (before != NULL) {
+            GVariant *owned = call(w.connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                   "org.freedesktop.DBus", "NameHasOwner", g_variant_new("(s)", before),
+                                   "(b)", NULL);
+            gboolean has_owner = TRUE;
+
+            if (owned != NULL) {
+                g_variant_get(owned, "(b)", &has_owner);
+                g_variant_unref(owned);
+            }
+            CHECK(owned != NULL && !has_owner);
+        }
         g_free(before);
     }
 

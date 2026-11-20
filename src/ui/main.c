@@ -116,8 +116,13 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
         ts_window_present(created);
         return created;
     }
-    if (connection != NULL)
-        ts_window_add_tray(created, connection, APP_ID);
+    if (connection != NULL) {
+        char *bus = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+
+        if (bus != NULL)
+            ts_window_add_tray(created, bus, APP_ID);
+        g_free(bus);
+    }
     if (hidden)
         ts_window_start_hidden(created);
     else

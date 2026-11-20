@@ -1224,11 +1224,33 @@ static void test_general_settings(void)
     CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_MIN);
     ts_settings_free(s);
 
-    /* Spaces around the number, as around a boolean, are let be. */
-    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=30 \nTrayIcon=false \n", -1, NULL));
+    /* Spaces around the number, as around a boolean, are let be; each key is its own setting's. */
+    CHECK(g_file_set_contents(path,
+                              "[General]\nRefreshSeconds=30 \nTrayIcon=false \nShowOfflineDevices=true\n",
+                              -1, NULL));
     s = ts_settings_new(path);
-    CHECK(ts_settings_get_refresh_seconds(s) == 30 && !ts_settings_get_tray_icon(s));
+    CHECK(ts_settings_get_refresh_seconds(s) == 30 && !ts_settings_get_tray_icon(s) &&
+          ts_settings_get_show_offline(s));
     ts_settings_free(s);
+
+    /* Through a symbolic link, as dotfiles kept elsewhere are: the link stays, its target gets the
+     * setting, and the target's mode stays. */
+    {
+        char *real = g_build_filename(dir, "dotfiles.ini", NULL);
+        GStatBuf st;
+
+        CHECK(g_unlink(path) == 0);
+        CHECK(g_file_set_contents(real, "[General]\n", -1, NULL) && g_chmod(real, 0600) == 0);
+        CHECK(symlink(real, path) == 0);
+        s = ts_settings_new(path);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && file_has(real, "TrayIcon=false"));
+        CHECK(g_stat(real, &st) == 0 && (st.st_mode & 0777) == 0600);
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0);
+        CHECK(g_file_set_contents(path, "", -1, NULL));
+        g_free(real);
+    }
 
     /* In memory alone, as --screenshot keeps them. */
     s = ts_settings_new(NULL);

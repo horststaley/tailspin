@@ -2,6 +2,8 @@
 
 #include <errno.h>
 #include <glib/gstdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
 
 #define TAILDROP "Taildrop"
 #define RECEIVE_FOLDER "ReceiveFolder"
@@ -131,6 +133,27 @@ static void set_or_remove(GKeyFile *keys, const char *group, const char *key, co
 }
 
 /*
+ * Writes keys to the file at path, as a whole new file put in its place: a
+ * symbolic link's target's, the link kept, as with dotfiles kept elsewhere,
+ * and with the mode the file had.
+ */
+static gboolean save(GKeyFile *keys, const char *path, GError **error)
+{
+    char *real = realpath(path, NULL); /* NULL while there's no file yet */
+    const char *target = real != NULL ? real : path;
+    gsize length;
+    char *data = g_key_file_to_data(keys, &length, NULL);
+    struct stat st;
+    gboolean ok = g_file_set_contents_full(
+        target, data, (gssize)length, G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_ONLY_EXISTING,
+        stat(target, &st) == 0 ? (int)(st.st_mode & 07777) : 0666, error);
+
+    g_free(data);
+    free(real);
+    return ok;
+}
+
+/*
  * Sets a key's value, or takes the key out when value is NULL, in the settings
  * file: the file as it is now, read again, so that what another Tailspin, or
  * the user, changed in it since stays, with this one key changed. A file
@@ -142,6 +165,7 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
     GKeyFile *keys;
     GError *unreadable = NULL;
     char *dir;
+    gboolean ok;
 
     if (settings->path == NULL) /* in memory alone */
         return TRUE;
@@ -164,12 +188,9 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
         return FALSE;
     }
     g_free(dir);
-    if (!g_key_file_save_to_file(keys, settings->path, error)) {
-        g_key_file_unref(keys);
-        return FALSE;
-    }
+    ok = save(keys, settings->path, error);
     g_key_file_unref(keys);
-    return TRUE;
+    return ok;
 }
 
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error)
