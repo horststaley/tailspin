@@ -295,7 +295,7 @@ can the desktop's launcher, through Tailspin's desktop file:
 | Turn the exit node back on, as Use Exit Node does | `use-exit-node` | `--use-exit-node` |
 | Use a device as exit node: its name, MagicDNS name, host name or Tailscale address | `exit-node`, with the device as a string | `--exit-node=DEVICE` |
 | Stop using the exit node | `stop-using-exit-node` | `--stop-using-exit-node` |
-| Switch to an account: its name, or its name and tailnet as the menu lists them | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
+| Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing

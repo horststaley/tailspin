@@ -754,8 +754,7 @@ static char *not_operator_body(void)
     return body;
 }
 
-/* The actions on the command line that does them itself, as no Tailspin runs
- * for that tailscaled: on a bus where none is, or with no bus at all. */
+/* The actions on the command line with no session bus at all: it does them itself. */
 static void check_command_line_alone(const fake_daemon *fake, const Command *cmd)
 {
     char *said;
@@ -798,7 +797,6 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
                          "device first.\n",
                          "--connect");
 }
-
 
 static void test_command_line(const fake_daemon *fake, const char *tailspin)
 {

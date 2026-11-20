@@ -26,8 +26,8 @@ static const char interface_xml[] = "<node>"
                                     "</node>";
 
 /* How long the command line waits for the Tailspin running to answer: an
- * action waits for those asked before it, and each may wait for tailscaled
- * twice, up to its timeout each time. */
+ * action waits for those asked before it, and each asks tailscaled several
+ * things in turn, waiting up to TS_LOCALAPI_TIMEOUT_MS for each. */
 #define RUN_TIMEOUT_MS (2 * 60 * 1000)
 
 /* How long it waits for the desktop to take a notification. */
@@ -48,8 +48,8 @@ static const struct {
     {TS_ACTION_STOP_USING_EXIT_NODE,
      "Stop using the exit node, which tailscaled remembers for --use-exit-node", NULL, NULL},
     {TS_ACTION_SWITCH_ACCOUNT,
-     "Switch to ACCOUNT: its name, or its name and tailnet as the menu lists them", "ACCOUNT",
-     "an account's name"},
+     "Switch to ACCOUNT: its name, its name and tailnet as the menu lists them, or its ID",
+     "ACCOUNT", "an account's name"},
 };
 
 void ts_command_line_add_options(GApplication *app)
