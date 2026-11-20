@@ -803,9 +803,14 @@ gboolean ts_files_set_receive_folder(TsFiles *files, const char *path)
 
 void ts_files_set_auto_save(TsFiles *files, gboolean on)
 {
+    gboolean is_on = ts_files_get_receive_folder(files) != NULL || files->choosing;
     GtkFileDialog *dialog;
     GFile *folder;
 
+    /* So already, as when GLib runs a switch's handler again, the switch set back as turning it off
+     * couldn't be kept: a folder kept isn't asked for again. */
+    if (!on == !is_on)
+        return;
     if (!on) {
         keep_receive_folder(files, NULL);
         drop_automatic(files, NULL);

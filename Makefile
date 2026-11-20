@@ -24,10 +24,12 @@ WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prot
 	-Werror=implicit-function-declaration
 CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
 # _FILE_OFFSET_BITS: files of 2 GiB and more, on 32-bit systems too.
-COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc -MMD -MP
+STD := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc
+COMMON := $(STD) -MMD -MP
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 # -U_FORTIFY_SOURCE: some compilers define it as they optimize, and its headers declare functions
-# COMMON's feature macros leave out, which would hide them from the error above in CI's builds.
+# COMMON's feature macros leave out, which would hide them from the error above; the tests are built
+# without it, and check compiles every source without it too (declarations).
 TEST_CFLAGS := -O1 -g -U_FORTIFY_SOURCE $(SANITIZE)
 
 # -isystem: warnings in the libraries' headers aren't ours to fix.
@@ -43,7 +45,7 @@ APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) $(UI_SRC:src/%.c=$(BUILD)/app/%.
 TEST_CORE_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/test/%.o)
 FAKE := tests/fake_tailscaled.py
 
-.PHONY: all check check-daemon screenshots clean
+.PHONY: all check declarations check-daemon screenshots clean
 
 all: tailspin
 
@@ -144,7 +146,14 @@ $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
-check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
+# Every source, read without being built, and without _FORTIFY_SOURCE: an implicit declaration
+# the app's optimized build would let through is refused, in CI's check too.
+declarations:
+	@for f in $(CORE_SRC) $(UI_SRC); do \
+		$(CC) $(STD) $(WARNINGS) $(GTK_CFLAGS) -U_FORTIFY_SOURCE -fsyntax-only $$f || exit 1; \
+	done
+
+check: declarations tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
 		$(BUILD)/test/client-fallback $(BUILD)/test/client-rename $(BUILD)/test/files \
 		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
 	$(BUILD)/test/unit tests/fixtures

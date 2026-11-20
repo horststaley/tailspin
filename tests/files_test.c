@@ -632,6 +632,39 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     g_free(inbox);
 }
 
+/* Saving as they come turned off, when that can't be written, stays on, with a toast. GLib then
+ * runs the switch's handler again, the switch set back on, and no folder is asked for: GTK isn't
+ * started, so one asked for would fail here. Turned off when it's off, nothing is written to fail. */
+static void test_auto_save_unchanged(TsWindow *window, const char *dir)
+{
+    char *path = g_build_filename(dir, "settings.ini", NULL);
+    char *inbox = g_build_filename(dir, "kept", NULL);
+    TsSettings *settings = ts_settings_new(path);
+    TsFiles *files = ts_files_new(window, &the_fake->addr, settings);
+
+    CHECK(ts_settings_set_receive_folder(settings, inbox, NULL));
+    CHECK(g_file_set_contents(path, "not a key file\n", -1, NULL));
+    g_ptr_array_set_size(toasts, 0);
+    ts_files_set_auto_save(files, FALSE);
+    CHECK(toasts->len == 1 && g_str_has_prefix(toasts->pdata[0], "Couldn't keep the setting: ") &&
+          strstr(toasts->pdata[0], " couldn't be read, so it's left as it is: ") != NULL);
+    CHECK(g_strcmp0(ts_settings_get_receive_folder(settings), inbox) == 0);
+    ts_files_set_auto_save(files, TRUE);
+    CHECK(!ts_files_choosing_receive_folder(files));
+    CHECK(toasts->len == 1);
+
+    CHECK(g_file_set_contents(path, "", -1, NULL));
+    CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
+    CHECK(g_file_set_contents(path, "not a key file\n", -1, NULL));
+    ts_files_set_auto_save(files, FALSE);
+    CHECK(toasts->len == 1);
+
+    ts_files_free(files);
+    ts_settings_free(settings);
+    g_free(inbox);
+    g_free(path);
+}
+
 /* Sends waiting for their devices don't hold saves up: two sends and two saves run at once. */
 static void test_slots(TsSettings *settings, const char *dir)
 {
@@ -750,6 +783,7 @@ int main(int argc, char **argv)
     if (dir != NULL) {
         test_sends(dir);
         test_auto_save(settings, dir);
+        test_auto_save_unchanged((TsWindow *)window, dir);
         test_slots(settings, dir);
         test_save_into(dir);
         test_opened_refused(dir);

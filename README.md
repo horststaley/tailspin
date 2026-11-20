@@ -66,7 +66,9 @@ This builds `./tailspin`.
 make check
 ```
 
-This builds everything, then runs unit tests of the core, of the device search, and of the
+This first reads every source without `_FORTIFY_SOURCE`, which an optimizing compiler may define,
+refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
+everything, then runs unit tests of the core, of the device search, and of the
 accounts' menu labels and the commands the dialogs give, and tests that drive the core, its
 GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file

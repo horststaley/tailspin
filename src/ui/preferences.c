@@ -17,15 +17,22 @@ static Preferences *preferences_of(AdwDialog *dialog)
     return g_object_get_data(G_OBJECT(dialog), "preferences");
 }
 
+/*
+ * A row set back within its own handler, as a change that couldn't be kept is, has the handler run
+ * again once it returns, with the value set back: GLib doesn't nest a notification in one of its
+ * kind, it starts the first again. So a handler does nothing when its row shows what the settings
+ * hold (and ts_files_set_auto_save nothing when saving as files come is so already).
+ */
 static void on_tray_icon_toggled(GObject *row, GParamSpec *pspec, gpointer data)
 {
     AdwDialog *dialog = data;
     Preferences *p = preferences_of(dialog);
+    gboolean shown = adw_switch_row_get_active(ADW_SWITCH_ROW(row));
 
     (void)pspec;
-    if (p->updating)
+    if (p->updating || shown == ts_settings_get_tray_icon(p->settings))
         return;
-    ts_window_set_tray_icon(p->window, adw_switch_row_get_active(ADW_SWITCH_ROW(row)));
+    ts_window_set_tray_icon(p->window, shown);
     ts_preferences_update(dialog);
 }
 
@@ -33,11 +40,12 @@ static void on_refresh_changed(GObject *row, GParamSpec *pspec, gpointer data)
 {
     AdwDialog *dialog = data;
     Preferences *p = preferences_of(dialog);
+    guint seconds = (guint)adw_spin_row_get_value(ADW_SPIN_ROW(row));
 
     (void)pspec;
-    if (p->updating)
+    if (p->updating || seconds == ts_settings_get_refresh_seconds(p->settings))
         return;
-    ts_window_set_refresh_seconds(p->window, (guint)adw_spin_row_get_value(ADW_SPIN_ROW(row)));
+    ts_window_set_refresh_seconds(p->window, seconds);
     ts_preferences_update(dialog);
 }
 

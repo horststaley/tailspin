@@ -61,7 +61,8 @@ const char *ts_files_get_save_failure(TsFiles *files, const char *name);
 void ts_files_save_into(TsFiles *files, const char *const *names, GFile *folder,
                         const char *profile_id);
 
-/* Asks for that folder and turns saving as they come on; or turns it off. */
+/* Asks for that folder and turns saving as they come on; or turns it off. Nothing if it's so
+ * already, a folder being asked for counting as on. */
 void ts_files_set_auto_save(TsFiles *files, gboolean on);
 
 /*
