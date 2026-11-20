@@ -919,11 +919,16 @@ gboolean ts_dbus_menu_export(TsDbusMenu *m, GDBusConnection *connection, const c
                              GError **error)
 {
     static const GDBusInterfaceVTable vtable = {on_method_call, on_get_property, NULL, {0}};
-    GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(introspection_xml, error);
+    GDBusNodeInfo *info;
 
+    if (m->registration != 0) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_EXISTS, "The menu is already exported at %s",
+                    m->path);
+        return FALSE;
+    }
+    info = g_dbus_node_info_new_for_xml(introspection_xml, error);
     if (info == NULL)
         return FALSE;
-    g_return_val_if_fail(m->registration == 0, FALSE);
     m->registration = g_dbus_connection_register_object(connection, path, info->interfaces[0],
                                                         &vtable, m, NULL, error);
     g_dbus_node_info_unref(info);

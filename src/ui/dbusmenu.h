@@ -22,7 +22,8 @@ typedef struct _TsDbusMenu TsDbusMenu;
 TsDbusMenu *ts_dbus_menu_new(GMenuModel *menu, GActionGroup *app, GActionGroup *win);
 void ts_dbus_menu_free(TsDbusMenu *menu);
 
-/* Exports it at path on connection, where it then also announces its changes. */
+/* Exports it at path on connection, where it then also announces its changes. A menu exports
+ * once: exported already, it fails with G_IO_ERROR_EXISTS. */
 gboolean ts_dbus_menu_export(TsDbusMenu *menu, GDBusConnection *connection, const char *path,
                              GError **error);
 

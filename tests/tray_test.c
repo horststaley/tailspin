@@ -1818,6 +1818,35 @@ static void test_bus(const char *config)
     CHECK(ts_tray_get_state(second.tray) == TS_TRAY_HIDDEN);
     ts_tray_free(second.tray);
 
+    /* A menu exports once: a second export fails, saying why, and it stays where it was. */
+    {
+        static const char *const all[] = {NULL};
+        TsDbusMenu *twice = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                                             G_ACTION_GROUP(a.win));
+        const char *name = g_dbus_connection_get_unique_name(other);
+        GError *error = NULL;
+        GVariant *reply;
+
+        CHECK(ts_dbus_menu_export(twice, other, "/Twice", &error) && error == NULL);
+        CHECK(!ts_dbus_menu_export(twice, other, "/Elsewhere", &error));
+        CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
+        CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
+              strstr(error->message, "/Elsewhere") == NULL); /* where it is */
+        g_clear_error(&error);
+        CHECK(!ts_dbus_menu_export(twice, other, "/Twice", NULL));
+        /* It answers at /Twice, and nothing does at /Elsewhere. */
+        reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", NULL);
+        CHECK(reply != NULL);
+        if (reply != NULL)
+            g_variant_unref(reply);
+        reply = call(w.connection, name, "/Elsewhere", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
+        CHECK(reply == NULL && error != NULL);
+        g_clear_error(&error);
+        ts_dbus_menu_free(twice);
+    }
+
     /* Without a watcher, no tray shows it. */
     CHECK(bus_name(w.connection, "ReleaseName", "org.kde.StatusNotifierWatcher"));
     lone.tray = ts_tray_new(other, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
