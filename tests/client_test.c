@@ -160,10 +160,16 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
 {
     static const struct {
         const char *scenario, *exit_node, *automatic;
+        bool uses_auto; /* what ts_prefs_uses_auto_exit_node makes of it */
     } autos[] = {
-        {"{\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nMullvad13CNTRL", "any"},
-        {"{\"suggestable\":[],\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nExit3CNTRL", "any"},
-        {"{\"version\":\"1.84.1\",\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "auto:any", ""},
+        {"{\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nMullvad13CNTRL", "any", true},
+        {"{\"suggestable\":[],\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nExit3CNTRL", "any",
+         true},
+        {"{\"version\":\"1.84.1\",\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nMullvad13CNTRL", "",
+         false},
+        {"{\"version\":\"1.84.1\",\"suggestable\":[],\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}",
+         "auto:any", "", true},
+        {"{\"version\":\"1.68.2\",\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "auto:any", "", true},
     };
     static const char *const unset[] = {
         "{}",
@@ -191,14 +197,17 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
         ts_snapshot_free(s);
     }
     /* "auto:any" has tailscaled 1.86 and newer choose the exit node itself, as Automatic does: the
-     * one it recommends, else the one it has. Before then, as in 1.66, it's an ID like another. */
+     * one it recommends, else the one it has. From 1.70, it has tailscaled use the one it
+     * recommended last, with no AutoExitNode, so that it reads as chosen by hand, and the ID
+     * itself while it recommends none; before then, it's an ID like another. */
     for (size_t i = 0; i < sizeof autos / sizeof autos[0]; i++) {
         CHECK(fake_control(fake, "POST", "/fake/scenario", autos[i].scenario) == 200);
         s = fetch(&fake->addr, NULL, FALSE);
         CHECK(s != NULL && s->ok);
         if (s == NULL)
             continue;
-        CHECK(s->daemon_policy.exit_node_id && ts_prefs_uses_auto_exit_node(&s->prefs));
+        CHECK(s->daemon_policy.exit_node_id);
+        CHECK(ts_prefs_uses_auto_exit_node(&s->prefs) == autos[i].uses_auto);
         CHECK_STR(s->prefs.auto_exit_node, autos[i].automatic);
         CHECK_STR(s->prefs.exit_node_id, autos[i].exit_node);
         ts_snapshot_free(s);

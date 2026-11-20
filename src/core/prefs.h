@@ -57,8 +57,13 @@ bool ts_prefs_uses_exit_node(const ts_prefs *prefs);
  * node in use, or turns on the one tailscaled remembers. */
 bool ts_prefs_can_toggle_exit_node(const ts_prefs *prefs);
 
-/* Whether tailscaled chooses the exit node itself: with AutoExitNode, or with an exit node ID of
- * "auto:" and how, as before it has chosen one, or as an admin's policy may set it. */
+/*
+ * Whether tailscaled chooses the exit node itself: with AutoExitNode, or with
+ * an exit node ID of "auto:" and how, as before it has chosen one. Its system
+ * policy's "auto:any" sets AutoExitNode from 1.86 on; from 1.70 to 1.85, it
+ * makes the exit node ID the node tailscaled recommended last, which can't be
+ * told from one chosen by hand, and "auto:any" only while it recommends none.
+ */
 bool ts_prefs_uses_auto_exit_node(const ts_prefs *prefs);
 
 /* Whether the exit node tailscaled remembers to turn back on is its own choosing ("auto:" and

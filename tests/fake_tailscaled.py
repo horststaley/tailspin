@@ -639,13 +639,15 @@ class Daemon:
         self.chunked = bool(options.get("chunked", False))
         # tailscaled's version, as the status gives it, says what it can do: before 1.64 ("old"),
         # it has no set-use-exit-node-enabled; before 1.66, it recommends no exit node; before
-        # 1.86, it can't choose one itself. The fixture's lists services as if it were 1.98 or
-        # newer, unless a scenario says "pre_services" or gives the version.
+        # 1.70, its system policy's "auto:any" is an exit node ID like another; before 1.86, it
+        # can't choose one itself. The fixture's lists services as if it were 1.98 or newer,
+        # unless a scenario says "pre_services" or gives the version.
         self.old = bool(options.get("old", False))
         self.version = options.get("version") or ("1.62.1" if self.old else None)
         release = version_tuple(self.version or self.base_status["Version"])
         self.old = self.old or release < (1, 64)
         self.pre_suggest = release < (1, 66)
+        self.pre_auto_policy = release < (1, 70)
         self.pre_auto = release < (1, 86)
         # tailscaled before 1.98, without /localapi/v0/services, as before 1.64.
         self.pre_services = (
@@ -791,6 +793,8 @@ class Daemon:
                 prefs["AutoExitNode"] = node[len("auto:") :]
                 prefs["ExitNodeID"] = prefs.get("ExitNodeID") or "auto:any"
             else:
+                # Before then, the ID as written, which from 1.70, if it's "auto:any", stands for
+                # the node tailscaled recommended last (see resolve_auto_exit_node).
                 prefs.pop("AutoExitNode", None)
                 prefs["ExitNodeID"] = node
         if self.policy("AlwaysOn.Enabled") is True and prefs.get("Config"):
@@ -953,14 +957,21 @@ class Daemon:
     def resolve_auto_exit_node(self, prefs):
         """While tailscaled chooses the exit node itself, points it at the one it recommends, as
         its resolveAutoExitNodeLocked does as conditions change: else at the one it had, or at
-        "auto:any" before it had one, which keeps traffic from leaving without an exit node."""
-        if not prefs.get("AutoExitNode"):
+        "auto:any" before it had one, which keeps traffic from leaving without an exit node.
+        From 1.70 to 1.85, its system policy's "auto:any" has it choose much as AutoExitNode
+        does, as shouldAutoExitNode says: the node it recommended last, else "auto:any"."""
+        by_policy = (self.pre_auto and not self.pre_auto_policy and self.exit_node_managed() and
+                     self.policy("ExitNodeID") == "auto:any")
+        if not prefs.get("AutoExitNode") and not by_policy:
             return
         try:
             self.suggest()
         except NoSuggestion:
             pass
-        prefs["ExitNodeID"] = self.last_suggested or prefs.get("ExitNodeID") or "auto:any"
+        if by_policy:
+            prefs["ExitNodeID"] = self.last_suggested or "auto:any"
+        else:
+            prefs["ExitNodeID"] = self.last_suggested or prefs.get("ExitNodeID") or "auto:any"
         prefs["ExitNodeIP"] = ""
 
     def change_peer(self, stable_id, online):
