@@ -1428,6 +1428,9 @@ static void test_mullvad_list(void)
     ts_mullvad_list list;
     ts_status s;
 
+    /* Seattle's two, equal, go by MagicDNS name, which orders them the other way from their IDs. */
+    nodes[0].dns_name = (char *)"us-sea-wg-001.mullvad.ts.net";
+    nodes[7].dns_name = (char *)"us-sea-wg-002.mullvad.ts.net";
     memset(&s, 0, sizeof s);
     CHECK(ts_mullvad_build(&s, "a", &list));
     CHECK(list.n_countries == 0 && list.countries == NULL && list.n_cities == 0 && list.cities == NULL);
@@ -1447,10 +1450,10 @@ static void test_mullvad_list(void)
         check_city(&s, &list.cities[2], "Stockholm", "i", 2);
         check_city(&s, &list.cities[3], "Birmingham", "f", 1);
         check_city(&s, &list.cities[4], "Kyiv", "b", 1);
-        /* a city of the same name elsewhere stays apart; equal nodes by name */
+        /* a city of the same name elsewhere stays apart; equal nodes by MagicDNS name */
         CHECK(list.countries[4].n_cities == 2 && list.countries[4].first_city == 5);
         check_city(&s, &list.cities[5], "Birmingham", "g", 1);
-        check_city(&s, &list.cities[6], "Seattle", "a", 2);
+        check_city(&s, &list.cities[6], "Seattle", "h", 2);
         check_city(&s, &list.cities[7], "QQQ", "c", 1);
         /* in use, by the prefs */
         CHECK(list.countries[4].in_use_city == 5 && list.cities[5].in_use_node == 6);
@@ -1523,11 +1526,17 @@ static void test_sidebar(void)
         else
             CHECK(rows[i].peer < s.n_peers && strcmp(s.peers[rows[i].peer].name, order[i]) == 0);
     }
-    /* Cut short, the rows keep their order, Mullvad's last among the exit nodes. */
+    /* Cut short, the rows keep their order, Mullvad's last among the exit nodes, the last row making
+     * way for it once there's room for more than this device's. */
     for (size_t cap = 0; cap <= 8; cap++) {
+        bool mullvad = false;
+
         n = ts_sidebar_build(&s, rows, cap);
         CHECK(n == cap);
         CHECK(n == 0 || rows[0].peer == TS_SIDEBAR_SELF);
+        for (size_t i = 0; i < n; i++)
+            mullvad = mullvad || rows[i].peer == TS_SIDEBAR_MULLVAD;
+        CHECK(mullvad == (cap >= 2));
         for (size_t i = 1; i < n; i++) {
             CHECK(rows[i - 1].section <= rows[i].section);
             CHECK(rows[i - 1].peer != TS_SIDEBAR_MULLVAD || rows[i].section > TS_SECTION_EXIT_NODES);

@@ -244,7 +244,6 @@ static int use_exit_node(const fake_daemon *fake, bool use, ts_prefs *after, cha
     return status;
 }
 
-/* "Use Exit Node": off, tailscaled remembers the exit node, and on uses it again. */
 /* The country of this name in a Mullvad list, or NULL. */
 static const ts_mullvad_country *country_named(const ts_mullvad_list *list, const char *name)
 {
@@ -256,7 +255,7 @@ static const ts_mullvad_country *country_named(const ts_mullvad_list *list, cons
 }
 
 /* Mullvad's exit nodes, listed by country and city, and one used and stopped as the Mullvad page's
- * switch for its city does. */
+ * switch for its city does: tailscaled then remembers it, for Use Exit Node to turn back on. */
 static void test_mullvad_exit_node(const fake_daemon *fake)
 {
     const ts_mullvad_country *germany;
@@ -264,6 +263,7 @@ static void test_mullvad_exit_node(const fake_daemon *fake)
     ts_mullvad_list list;
     ts_prefs after;
     ts_status s;
+    char text[256];
 
     scenario(fake, "{}");
     CHECK(fetch_status(fake, &s));
@@ -300,16 +300,26 @@ static void test_mullvad_exit_node(const fake_daemon *fake)
     ts_prefs_clear(&after);
     ts_status_clear(&s);
 
-    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), &after));
-    CHECK_STR(after.exit_node_id, "");
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200);
+    CHECK(!ts_prefs_uses_exit_node(&after));
+    CHECK_STR(after.exit_node_prior, "nMullvad13CNTRL");
     ts_prefs_clear(&after);
     CHECK(fetch_status(fake, &s));
     CHECK(ts_status_find_peer(&s, "nMullvad13CNTRL") == NULL && s.n_mullvad == 10);
     for (size_t i = 0; i < s.n_mullvad; i++)
         CHECK(!s.mullvad[i].exit_node);
     ts_status_clear(&s);
+
+    CHECK(use_exit_node(fake, true, &after, text, sizeof text) == 200);
+    CHECK_STR(after.exit_node_id, "nMullvad13CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    used = ts_status_find_peer(&s, "nMullvad13CNTRL");
+    CHECK(used != NULL && used->exit_node);
+    ts_status_clear(&s);
 }
 
+/* "Use Exit Node": off, tailscaled remembers the exit node, and on uses it again. */
 static void test_use_exit_node(const fake_daemon *fake)
 {
     ts_localapi_response r;

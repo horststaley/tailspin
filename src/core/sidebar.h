@@ -20,7 +20,7 @@ typedef enum {
 
 typedef struct {
     ts_section section;
-    size_t peer; /* index into status->peers, or TS_SIDEBAR_SELF */
+    size_t peer; /* index into status->peers, or TS_SIDEBAR_SELF or TS_SIDEBAR_MULLVAD */
 } ts_sidebar_entry;
 
 /* Exit nodes (offered or in use) go under Exit Nodes, whether online or not. */

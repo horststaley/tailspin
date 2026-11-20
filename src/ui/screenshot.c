@@ -730,11 +730,12 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
 /*
  * The pages tailscaled's state lets the window show: the login page; or this
  * device, the exit node in use or else the first one listed, Mullvad's exit
- * nodes while the tailnet has them, and the first device listed online or
- * else offline, then the search for that device's name, the main menu open
- * over it, while the menu offers it the dialog that says how to add an
- * account, the tray icon's menu, and then, if asked to switch accounts and
- * another is saved, the window switched to it.
+ * nodes while the tailnet has them (mullvad-in-use while one of them is the
+ * exit node in use), and the first device listed online or else offline,
+ * then the search for that device's name, the main menu open over it, while
+ * the menu offers it the dialog that says how to add an account, the tray
+ * icon's menu, and then, if asked to switch accounts and another is saved,
+ * the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -765,8 +766,13 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
     if (exit_node != NULL)
         add_page(s, (Page){.name = "exit-nodes", .peer_id = g_strdup(exit_node->id)});
-    if (status->n_mullvad > 0)
-        add_page(s, (Page){.name = "mullvad", .mullvad = TRUE});
+    if (status->n_mullvad > 0) {
+        gboolean in_use = FALSE;
+
+        for (size_t i = 0; i < status->n_mullvad; i++)
+            in_use = in_use || status->mullvad[i].exit_node;
+        add_page(s, (Page){.name = in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
+    }
     if (peer != NULL) {
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "search", .search = g_strdup(peer->name)});

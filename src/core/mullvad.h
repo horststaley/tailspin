@@ -35,10 +35,11 @@ typedef struct {
 
 /*
  * Lists the status's Mullvad exit nodes by country and city, as `tailscale
- * exit-node list` groups them: by country code, and within a country by city
- * code; a country or city without a code goes by its name. Countries, and
- * the cities in each, are sorted by name ignoring ASCII case. A node whose
- * city has neither name nor code is a city of its own, named after the node.
+ * exit-node list` groups them by their codes. Here a country is told apart by
+ * its name and code together, and a city within its country likewise; one
+ * lacking either goes by the other, a country lacking both is Other, and a
+ * node whose city lacks both is a city of its own, named after the node.
+ * Countries, and the cities in each, are sorted by name ignoring ASCII case.
  * Choosing a city uses its online node with the highest priority, else its
  * node with the highest priority, the first by MagicDNS name among equals.
  * The exit node in use is the one the status says, or else the one
