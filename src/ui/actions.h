@@ -41,6 +41,8 @@ typedef enum {
     TS_ACTIONS_ERROR_NO_ACCOUNT, /* no account goes by that, or more than one does */
     TS_ACTIONS_ERROR_NOT_LOGGED_IN, /* this device isn't logged in to a tailnet */
     TS_ACTIONS_ERROR_NOT_APPROVED,  /* it waits for an admin of its tailnet to approve it */
+    /* The administrator's policy locks or hides it, or couldn't be read (see ui/policy-file.h). */
+    TS_ACTIONS_ERROR_LOCKED,
 } TsActionsError;
 
 /* Also names the errors on D-Bus, as io.github.horststaley.Tailspin.Error.*. */
@@ -75,7 +77,9 @@ G_DECLARE_FINAL_TYPE(TsActions, ts_actions, TS, ACTIONS, GObject)
 TsActions *ts_actions_new(const ts_localapi_addr *addr);
 
 /* Runs the action once those asked before have ended; target as the action
- * says, else NULL. callback, which may be NULL, gets how it went. */
+ * says, else NULL. callback, which may be NULL, gets how it went. An action
+ * the administrator's policy locks or hides, read as the action starts, is
+ * refused then, asking nothing of tailscaled. */
 void ts_actions_run(TsActions *self, ts_action action, const char *target,
                     GAsyncReadyCallback callback, gpointer user_data);
 

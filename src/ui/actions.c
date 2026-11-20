@@ -8,20 +8,28 @@
 #include "core/status.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
+#include "ui/policy-file.h"
 #include "ui/search.h"
+
+/* An action no policy item covers. */
+#define NO_ITEM TS_POLICY_N_ITEMS
 
 static const struct {
     const char *name;
     gboolean takes_target;
-    const char *what; /* what failed, for people */
+    const char *what;    /* what failed, for people */
+    ts_policy_item item; /* what of it the administrator's policy can lock, or NO_ITEM */
 } action_info[TS_N_ACTIONS] = {
-    [TS_ACTION_CONNECT] = {"connect", FALSE, "Couldn't connect"},
-    [TS_ACTION_DISCONNECT] = {"disconnect", FALSE, "Couldn't disconnect"},
-    [TS_ACTION_USE_EXIT_NODE] = {"use-exit-node", FALSE, "Couldn't turn on the exit node"},
-    [TS_ACTION_EXIT_NODE] = {"exit-node", TRUE, "Couldn't change the exit node"},
+    [TS_ACTION_CONNECT] = {"connect", FALSE, "Couldn't connect", NO_ITEM},
+    [TS_ACTION_DISCONNECT] = {"disconnect", FALSE, "Couldn't disconnect", NO_ITEM},
+    [TS_ACTION_USE_EXIT_NODE] = {"use-exit-node", FALSE, "Couldn't turn on the exit node",
+                                 TS_POLICY_EXIT_NODES},
+    [TS_ACTION_EXIT_NODE] = {"exit-node", TRUE, "Couldn't change the exit node",
+                             TS_POLICY_EXIT_NODES},
     [TS_ACTION_STOP_USING_EXIT_NODE] = {"stop-using-exit-node", FALSE,
-                                        "Couldn't stop using the exit node"},
-    [TS_ACTION_SWITCH_ACCOUNT] = {"switch-account", TRUE, "Couldn't switch accounts"},
+                                        "Couldn't stop using the exit node", TS_POLICY_EXIT_NODES},
+    [TS_ACTION_SWITCH_ACCOUNT] = {"switch-account", TRUE, "Couldn't switch accounts",
+                                  TS_POLICY_ACCOUNTS},
 };
 
 static const GDBusErrorEntry error_entries[] = {
@@ -32,6 +40,7 @@ static const GDBusErrorEntry error_entries[] = {
     {TS_ACTIONS_ERROR_NO_ACCOUNT, "io.github.horststaley.Tailspin.Error.NoAccount"},
     {TS_ACTIONS_ERROR_NOT_LOGGED_IN, "io.github.horststaley.Tailspin.Error.NotLoggedIn"},
     {TS_ACTIONS_ERROR_NOT_APPROVED, "io.github.horststaley.Tailspin.Error.NotApproved"},
+    {TS_ACTIONS_ERROR_LOCKED, "io.github.horststaley.Tailspin.Error.Locked"},
 };
 
 GQuark ts_actions_error_quark(void)
@@ -546,6 +555,28 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     ts_snapshot_free(snapshot);
 }
 
+/* Whether the administrator's policy, read now, lets the action run; else fails it, saying why. */
+static gboolean allowed(TsActions *self, GTask *task)
+{
+    Run *run = g_task_get_task_data(task);
+    ts_policy_item item = action_info[run->action].item;
+    TsPolicy *policy;
+    char *why;
+
+    if (item == NO_ITEM)
+        return TRUE;
+    policy = ts_policy_read(ts_policy_file_path());
+    if (ts_policy_allows(&policy->policy, item)) {
+        ts_policy_free(policy);
+        return TRUE;
+    }
+    why = ts_policy_refusal(policy);
+    fail(self, task, TS_ACTIONS_ERROR_LOCKED, why);
+    g_free(why);
+    ts_policy_free(policy);
+    return FALSE;
+}
+
 /* Starts the first action asked for, unless one runs. */
 static void start_next(TsActions *self)
 {
@@ -562,6 +593,8 @@ static void start_next(TsActions *self)
     task = g_queue_peek_head(&self->runs);
     run = g_task_get_task_data(task);
     g_signal_emit(self, signals[STARTED], 0, run->action);
+    if (!allowed(self, task))
+        return;
     switch (run->action) {
     case TS_ACTION_DISCONNECT:
         send_edit(self, task, ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, FALSE));
