@@ -1675,6 +1675,20 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
     tray_clear(&kde);
 }
 
+/* An object's references (GObject's own count, which GLib has no getter for), and the most it
+ * may have. */
+typedef struct {
+    GObject *object;
+    gint most;
+} Refs;
+
+static gboolean refs_at_most(gpointer data)
+{
+    const Refs *r = data;
+
+    return g_atomic_int_get(&r->object->ref_count) <= r->most;
+}
+
 static void test_bus(const char *config)
 {
     static const GDBusInterfaceVTable watcher_vtable = {on_watcher_call, on_watcher_property,
@@ -1829,6 +1843,7 @@ static void test_bus(const char *config)
         const char *name = g_dbus_connection_get_unique_name(other);
         GError *error = NULL;
         GVariant *reply;
+        Refs refs = {G_OBJECT(other), 0};
 
         CHECK(ts_dbus_menu_export(twice, other, "/Twice", &error) && error == NULL);
         /* GLib would refuse this one itself; the menu's own registration stays, as below. */
@@ -1855,12 +1870,17 @@ static void test_bus(const char *config)
         CHECK(reply == NULL && error != NULL);
         g_clear_error(&error);
         /* A menu GLib doesn't export, as another holds the path, isn't exported: it exports
-         * elsewhere after, and leaves there as it's freed. */
+         * elsewhere after, and leaves there as it's freed, holding no reference to the
+         * connection by then, which LeakSanitizer can't see kept on a connection still in use.
+         * GLib's own thread may hold one a moment, so the count is waited for, and may be less. */
+        flush();
+        refs.most = g_atomic_int_get(&G_OBJECT(other)->ref_count);
         CHECK(!ts_dbus_menu_export(blocked, other, "/Twice", &error));
         CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
         g_clear_error(&error);
         CHECK(ts_dbus_menu_export(blocked, other, "/Third", &error) && error == NULL);
         ts_dbus_menu_free(blocked);
+        CHECK(wait_until(refs_at_most, &refs));
         reply = call(w.connection, name, "/Third", "com.canonical.dbusmenu", "GetLayout",
                      g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
         CHECK(reply == NULL && error != NULL);
