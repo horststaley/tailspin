@@ -122,8 +122,8 @@ void ts_sidebar_search_order(const ts_sidebar_entry *rows, size_t n, size_t *pla
             places[i] = others++;
             continue;
         }
-        /* After the pinned before it, and after a row with its place too, as a status may list a
-         * stable ID twice, if that row comes first. */
+        /* After the rows pinned before it, and, as a status may list one stable ID twice, after
+         * the rows before it with its place among the pinned. */
         places[i] = 0;
         for (size_t j = 0; j < n; j++) {
             if (rows[j].pin != TS_PINS_NONE &&

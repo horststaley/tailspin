@@ -89,11 +89,11 @@ static gboolean has_pin(GPtrArray *pins, const char *id)
     return FALSE;
 }
 
-/* A list of pins as the file holds it, in its order: each without the spaces around it, the empty
- * ones and those listed before left out; none if it isn't UTF-8. */
-static char **read_pins(GKeyFile *keys, const char *group, const char *key)
+/* A group's pins as the file holds them, in their order: each without the spaces around it, the
+ * empty ones and those listed before left out; none if the list isn't UTF-8. */
+static char **read_pins(GKeyFile *keys, const char *group)
 {
-    char **items = g_key_file_get_string_list(keys, group, key, NULL, NULL);
+    char **items = g_key_file_get_string_list(keys, group, PINNED, NULL, NULL);
     GPtrArray *pins = g_ptr_array_new();
 
     for (char **item = items; item != NULL && *item != NULL; item++) {
@@ -114,7 +114,7 @@ static void read_all_pins(TsSettings *settings, GKeyFile *keys)
 
     for (char **group = groups; *group != NULL; group++) {
         if (g_str_has_prefix(*group, PINS_PREFIX))
-            g_hash_table_replace(settings->pins, g_strdup(*group), read_pins(keys, *group, PINNED));
+            g_hash_table_replace(settings->pins, g_strdup(*group), read_pins(keys, *group));
     }
     g_strfreev(groups);
 }
@@ -124,7 +124,8 @@ TsSettings *ts_settings_new(const char *path)
     TsSettings *settings = g_new0(TsSettings, 1);
 
     settings->path = g_strdup(path);
-    settings->pins = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
+    settings->pins =
+        g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
     settings->tray_icon = TRUE;
     settings->refresh_seconds = TS_SETTINGS_REFRESH_DEFAULT;
     settings->show_offline = TRUE;
@@ -416,7 +417,7 @@ static char **change_pins(char *const *before, const PinEdit *e)
 static void edit_pins(GKeyFile *keys, gpointer data)
 {
     PinEdit *e = data;
-    char **before = read_pins(keys, e->group, PINNED);
+    char **before = read_pins(keys, e->group);
 
     e->after = change_pins(before, e);
     if (e->after[0] != NULL)
