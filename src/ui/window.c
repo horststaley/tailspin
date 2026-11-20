@@ -105,6 +105,7 @@ struct _TsWindow {
     GtkSearchBar *search_bar;
     GtkWidget *search_entry;
     char *query;            /* the search entry's text, folded */
+    gboolean searching;     /* the query has words: the pinned found show first, as Pinned */
     gboolean show_offline;  /* the Offline Devices section is shown */
     GtkListBox *sidebar;
     GtkWidget *placeholder; /* says that no device or service matches the search */
@@ -610,6 +611,8 @@ typedef struct {
     char *service; /* a service's row: the service's name; else NULL */
     ts_section section;
     size_t position; /* in the order ts_sidebar_build gives */
+    ts_section search_section; /* TS_SECTION_PINNED for a pinned row while searching, else section */
+    size_t search_position;    /* in the order a search shows: see ts_sidebar_search_order */
     GtkWidget *icon;
     GtkWidget *label;
     GtkWidget *pin;   /* marks a pinned row */
@@ -757,22 +760,31 @@ static gboolean filter_sidebar_row(GtkListBoxRow *row, gpointer data)
     return ts_search_matches(r->search_text, self->query);
 }
 
+/* The section a row shows in: the Pinned one for a pinned row while searching. */
+static ts_section shown_section(const TsWindow *self, GtkListBoxRow *row)
+{
+    const SidebarRow *data = sidebar_row_data(row);
+
+    return self->searching ? data->search_section : data->section;
+}
+
 static int compare_sidebar_rows(GtkListBoxRow *a, GtkListBoxRow *b, gpointer data)
 {
-    size_t x = sidebar_row_data(a)->position, y = sidebar_row_data(b)->position;
+    const TsWindow *self = data;
+    const SidebarRow *ra = sidebar_row_data(a), *rb = sidebar_row_data(b);
+    size_t x = self->searching ? ra->search_position : ra->position;
+    size_t y = self->searching ? rb->search_position : rb->position;
 
-    (void)data;
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
 static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer data)
 {
-    ts_section section = sidebar_row_data(row)->section;
+    ts_section section = shown_section(data, row);
     const char *title = ts_section_title(section);
     GtkWidget *label;
 
-    (void)data;
-    if (before != NULL && sidebar_row_data(before)->section == section) {
+    if (before != NULL && shown_section(data, before) == section) {
         gtk_list_box_row_set_header(row, NULL);
         return;
     }
@@ -841,32 +853,23 @@ static void sync_rows(TsWindow *self)
 /* The device or service whose page shows, which the Pin button pins: none on this device's page or
  * Mullvad's, while the window shows a message in the pages' stead, or while the account isn't
  * known. */
-static gboolean shown_pin(TsWindow *self, TsPinned *what, const char **id)
+static gboolean shown_pin(TsWindow *self, const char **id)
 {
     if (self->snapshot == NULL || self->pins_account == NULL || self->mullvad_shown ||
         g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") != 0)
         return FALSE;
-    if (self->service_shown != NULL) {
-        *what = TS_PINNED_SERVICES;
-        *id = self->service_shown;
-        return TRUE;
-    }
-    if (self->selected_id[0] == '\0')
-        return FALSE;
-    *what = TS_PINNED_DEVICES;
-    *id = self->selected_id;
-    return TRUE;
+    *id = self->service_shown != NULL ? self->service_shown : self->selected_id;
+    return (*id)[0] != '\0'; /* not this device's page */
 }
 
 /* Offers the Pin button on the page shown if it can be pinned, pressed while it's pinned. */
 static void update_pin(TsWindow *self)
 {
     GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), "pin");
-    TsPinned what = TS_PINNED_DEVICES;
     const char *id = NULL;
-    gboolean pinnable = shown_pin(self, &what, &id);
+    gboolean pinnable = shown_pin(self, &id);
     gboolean pinned =
-        pinnable && g_strv_contains(ts_settings_get_pins(self->settings, self->pins_account, what), id);
+        pinnable && g_strv_contains(ts_settings_get_pins(self->settings, self->pins_account), id);
 
     g_simple_action_set_enabled(G_SIMPLE_ACTION(action), pinnable);
     g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_boolean(pinned));
@@ -1058,7 +1061,8 @@ static void update_sidebar(TsWindow *self)
     const ts_services *services = &self->snapshot->services;
     size_t cap = status->n_peers + services->n_services + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
-    ts_pins pins = {NULL, 0, NULL, 0};
+    size_t *search_places = g_new(size_t, cap);
+    ts_pins pins = {NULL, 0};
     size_t n;
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     GHashTable *services_seen = g_hash_table_new(g_str_hash, g_str_equal);
@@ -1068,12 +1072,11 @@ static void update_sidebar(TsWindow *self)
     GtkListBoxRow *row;
 
     if (self->pins_account != NULL) {
-        pins.devices = ts_settings_get_pins(self->settings, self->pins_account, TS_PINNED_DEVICES);
-        pins.n_devices = g_strv_length((char **)pins.devices);
-        pins.services = ts_settings_get_pins(self->settings, self->pins_account, TS_PINNED_SERVICES);
-        pins.n_services = g_strv_length((char **)pins.services);
+        pins.pinned = ts_settings_get_pins(self->settings, self->pins_account);
+        pins.n = g_strv_length((char **)pins.pinned);
     }
     n = ts_sidebar_build(status, services, &pins, entries, cap);
+    ts_sidebar_search_order(entries, n, search_places);
     self->updating = TRUE;
     for (size_t i = 0; i < n; i++) {
         gboolean is_self = entries[i].peer == TS_SIDEBAR_SELF;
@@ -1111,12 +1114,16 @@ static void update_sidebar(TsWindow *self)
             }
         }
         data = sidebar_row_data(row);
-        if (added || data->position != i || data->section != entries[i].section)
+        if (added || data->position != i || data->section != entries[i].section ||
+            data->search_position != search_places[i] ||
+            data->search_section != (pinned ? TS_SECTION_PINNED : entries[i].section))
             reorder = TRUE;
         if (!added && data->section != entries[i].section)
             refilter = TRUE;
         data->position = i;
         data->section = entries[i].section;
+        data->search_position = search_places[i];
+        data->search_section = pinned ? TS_SECTION_PINNED : entries[i].section;
         if (peer != NULL && sidebar_row_fill(row, peer, is_self, pinned) && !added)
             refilter = TRUE;
         if (service != NULL &&
@@ -1177,6 +1184,7 @@ static void update_sidebar(TsWindow *self)
     self->updating = FALSE;
     g_hash_table_unref(services_seen);
     g_hash_table_unref(seen);
+    g_free(search_places);
     g_free(entries);
 }
 
@@ -1244,31 +1252,23 @@ gboolean ts_window_show_service(TsWindow *self, const char *name)
     return TRUE;
 }
 
-static gboolean device_listed(const char *id, gconstpointer status)
+/* Whether what's pinned as id is still in the tailnet; services only when tailscaled listed them. */
+static gboolean pin_listed(const char *id, gconstpointer data)
 {
-    return ts_pins_device_listed(status, id);
-}
+    const TsSnapshot *snapshot = data;
 
-static gboolean service_listed(const char *name, gconstpointer services)
-{
-    return ts_services_find(services, name) != NULL;
+    return ts_pins_listed(&snapshot->status, snapshot->have_services ? &snapshot->services : NULL,
+                          id);
 }
 
 /* Reads whose pins to show, and unpins quietly the devices that left the tailnet, and the
- * services tailscaled no longer lists, when it listed them. */
+ * services tailscaled no longer lists. */
 static void update_pins(TsWindow *self)
 {
-    const TsSnapshot *snapshot = self->snapshot;
-
     g_free(self->pins_account);
-    self->pins_account = ts_pins_account(&snapshot->status, &snapshot->prefs);
-    if (self->pins_account == NULL)
-        return;
-    ts_settings_drop_pins(self->settings, self->pins_account, TS_PINNED_DEVICES, device_listed,
-                          &snapshot->status);
-    if (snapshot->have_services)
-        ts_settings_drop_pins(self->settings, self->pins_account, TS_PINNED_SERVICES,
-                              service_listed, &snapshot->services);
+    self->pins_account = ts_pins_account(&self->snapshot->status, &self->snapshot->prefs);
+    if (self->pins_account != NULL)
+        ts_settings_drop_pins(self->settings, self->pins_account, pin_listed, self->snapshot);
 }
 
 static void show_peers(TsWindow *self)
@@ -1596,13 +1596,12 @@ static void on_pin_changed(GSimpleAction *action, GVariant *value, gpointer data
 {
     TsWindow *self = data;
     gboolean pinned = g_variant_get_boolean(value);
-    TsPinned what;
     const char *id;
     GError *error = NULL;
 
-    if (!g_action_get_enabled(G_ACTION(action)) || !shown_pin(self, &what, &id))
+    if (!g_action_get_enabled(G_ACTION(action)) || !shown_pin(self, &id))
         return;
-    if (!ts_settings_set_pinned(self->settings, self->pins_account, what, id, pinned, &error))
+    if (!ts_settings_set_pinned(self->settings, self->pins_account, id, pinned, &error))
         toast_error(self, pinned ? "Couldn't pin it" : "Couldn't unpin it", error);
     update_sidebar(self);
     update_pin(self);
@@ -2255,6 +2254,10 @@ static void on_search_changed(GtkSearchEntry *entry, gpointer data)
     }
     g_free(self->query);
     self->query = query;
+    if (self->searching != ts_search_has_words(query)) {
+        self->searching = !self->searching;
+        gtk_list_box_invalidate_sort(self->sidebar); /* and the headers */
+    }
     gtk_list_box_invalidate_filter(self->sidebar);
     sync_rows(self);
 }
@@ -2361,8 +2364,8 @@ static GtkWidget *build_peers_view(TsWindow *self)
 
     self->sidebar = GTK_LIST_BOX(gtk_list_box_new());
     gtk_widget_add_css_class(GTK_WIDGET(self->sidebar), "navigation-sidebar");
-    gtk_list_box_set_sort_func(self->sidebar, compare_sidebar_rows, NULL, NULL);
-    gtk_list_box_set_header_func(self->sidebar, section_header, NULL, NULL);
+    gtk_list_box_set_sort_func(self->sidebar, compare_sidebar_rows, self, NULL);
+    gtk_list_box_set_header_func(self->sidebar, section_header, self, NULL);
     gtk_list_box_set_filter_func(self->sidebar, filter_sidebar_row, self, NULL);
     self->placeholder = gtk_label_new("No matching devices or services");
     gtk_widget_add_css_class(self->placeholder, "dim-label");

@@ -26,7 +26,8 @@ Tailspin is not made by or affiliated with Tailscale.
   search finds services by name, DNS name, address or port.
 - Pins devices, exit nodes and services to the top of their sections of the list, in the order
   they were pinned, with the pin button at the top of their pages. Each account keeps its own
-  pins. A search still finds every device and service, the pinned ones first in each section.
+  pins. A search still finds every device and service, and lists the pinned ones it finds first,
+  as Pinned, above the sections.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
@@ -119,15 +120,16 @@ make screenshots
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
 a device's replies to a ping, Mullvad's exit nodes, with none in use and with one in use, a
-service, a peer, an exit node and a device pinned, a search, the main menu, the Add an Account
-dialog, the preferences window, the question of which device to send a file named on the
-command line to, the tray icon's menu as GTK draws it, the switch to another account, logged
-out and needs login. It also checks the tray's menu, as it goes to the tray, in each state. It
-needs an X display, but no tray. It runs `./tailspin --socket ADDRESS --screenshot FOLDER`,
-which saves the pages the window can show in `FOLDER`, then quits; it only reads `tailscaled`'s
-state, and keeps Tailspin's own settings in memory, where it pins the exit node and the device
-online listed last, with their pages' pin buttons. `--screenshot` needs `--socket`, so that it
-never saves your own tailnet's pages by mistake. With
+service, a peer, an exit node and a device pinned, a search that finds them, listing them as
+Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the question
+of which device to send a file named on the command line to, the tray icon's menu as GTK draws
+it, the switch to another account, logged out and needs login. It also checks the tray's menu, as
+it goes to the tray, in each state. It needs an X display, but no tray. It runs
+`./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
+`FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings in
+memory, where it pins the exit node and the device online listed last, with their pages' pin
+buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
+mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
 UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
@@ -216,19 +218,19 @@ nor one it saved but whose copy `tailscaled` kept; turning it off drops the save
 started. Preferences has the same switch, Save Received Files as They Come.
 
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
-change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false,
-and `RefreshSeconds`, from 1 to 60, 5 unless set; in its `Taildrop` group, `ReceiveFolder`; and
-in a `Pins ACCOUNT` group for each account, `Devices` and `Services`, lists of the pinned devices'
-stable IDs and services' names, in the order pinned. `ACCOUNT` is the account's user ID and its
-tailnet's name, as `tailscaled`'s status gives them, then, for a control server other than
-Tailscale's, the server's URL, each after a space, with `[`, `]`, `%`, control characters and
-characters past ASCII written as `%XX`. It reads the file as it starts, and a value it can't read
-is as if unset. Each change reads the file again and writes that setting alone, a pin its
-account's list with that one change, so two Tailspins, or your own edits to the file, don't undo
-each other's; a file that's a symbolic link, as dotfiles kept elsewhere are, stays one, and its
-target is written, keeping its mode. A change that can't be written, as to a file Tailspin can't
-read, which it leaves as it is, doesn't happen, and a message says why; Show Offline Devices still
-shows or hides them, till Tailspin ends.
+change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false, and
+`RefreshSeconds`, from 1 to 60, 5 unless set; in its `Taildrop` group, `ReceiveFolder`; and in a
+`Pins ACCOUNT` group for each account, `Pinned`, a list of the pinned devices' stable IDs and
+services' names, in the order pinned. `ACCOUNT` is the account's user ID and its tailnet's name,
+as `tailscaled`'s status gives them, then, for a control server other than Tailscale's, the
+server's URL without a slash at its end, each after a space, with `[`, `]`, `%`, control
+characters and characters past ASCII written as `%XX`. It reads the file as it starts, and a value
+it can't read is as if unset. Each change reads the file again and writes that setting alone, a
+pin its account's list with that one change, so two Tailspins, or your own edits to the file,
+don't undo each other's; a file that's a symbolic link, as dotfiles kept elsewhere are, stays one,
+and its target is written, keeping its mode. A change that can't be written, as to a file Tailspin
+can't read, which it leaves as it is, doesn't happen, and a message says why; Show Offline Devices
+still shows or hides them, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
@@ -239,8 +241,9 @@ one tailnet isn't pinned in another, and they stay when this device joins the ac
 after `tailscaled`'s state is lost. A pinned device that leaves the tailnet, or a service
 `tailscaled` no longer lists, is unpinned without a word, in the file too where it can be
 written; one of Mullvad's exit nodes, which the list shows only while it's in use, keeps its pin
-while the tailnet has it. A search lists what it finds in the same order, so the pinned ones come
-first in each section.
+while the tailnet has it. While a search has a word in it, the pinned devices and services it
+finds come first, under Pinned, above the sections, in the order they were pinned, and the
+others it finds follow in their sections.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
 does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP

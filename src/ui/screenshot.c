@@ -14,7 +14,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 16
+#define MAX_PAGES 20
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -40,6 +40,7 @@ typedef struct {
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
     char *service;              /* the service whose page to show, or NULL */
     char *pin[2]; /* devices to pin first, in order, with their pages' Pin button, or NULL */
+    char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
 } Page;
 
 typedef struct {
@@ -107,8 +108,10 @@ static void finish(Screenshots *s, gboolean saved_all)
         g_free(s->pages[i].search);
         g_free(s->pages[i].switch_to);
         g_free(s->pages[i].service);
-        for (size_t j = 0; j < G_N_ELEMENTS(s->pages[i].pin); j++)
+        for (size_t j = 0; j < G_N_ELEMENTS(s->pages[i].pin); j++) {
             g_free(s->pages[i].pin[j]);
+            g_free(s->pages[i].pinned_group[j]);
+        }
     }
     g_free(s->pinged_peer);
     g_free(s->folder);
@@ -809,6 +812,25 @@ static GtkListBox *find_sidebar(GtkWidget *widget)
     return NULL;
 }
 
+/* The name a sidebar row shows: its icon, then its name. */
+static const char *row_name(GtkListBoxRow *row)
+{
+    for (GtkWidget *child = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
+         child != NULL; child = gtk_widget_get_next_sibling(child)) {
+        if (GTK_IS_LABEL(child))
+            return gtk_label_get_text(GTK_LABEL(child));
+    }
+    return NULL;
+}
+
+/* The heading above a sidebar row, or NULL for none. */
+static const char *row_heading(GtkListBoxRow *row)
+{
+    GtkWidget *header = gtk_list_box_row_get_header(row);
+
+    return GTK_IS_LABEL(header) ? gtk_label_get_text(GTK_LABEL(header)) : NULL;
+}
+
 /* The name the sidebar's first row under this section's heading shows, or NULL. */
 static const char *first_in_sidebar(TsWindow *window, const char *section)
 {
@@ -817,18 +839,44 @@ static const char *first_in_sidebar(TsWindow *window, const char *section)
 
     for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
          i++) {
-        GtkWidget *header = gtk_list_box_row_get_header(row);
-
-        if (!GTK_IS_LABEL(header) || strcmp(gtk_label_get_text(GTK_LABEL(header)), section) != 0)
-            continue;
-        /* The row's icon, then its name. */
-        for (GtkWidget *child = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
-             child != NULL; child = gtk_widget_get_next_sibling(child)) {
-            if (GTK_IS_LABEL(child))
-                return gtk_label_get_text(GTK_LABEL(child));
-        }
+        if (g_strcmp0(row_heading(row), section) == 0)
+            return row_name(row);
     }
     return NULL;
+}
+
+/*
+ * Whether the search shows these devices, in this order, under the Pinned heading, above the
+ * others it found, under their sections' headings, which don't list them again.
+ */
+static gboolean pinned_group_shown(TsWindow *window, char *const *names, size_t n)
+{
+    const char *pinned = ts_section_title(TS_SECTION_PINNED);
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+    GtkListBoxRow *row;
+    size_t shown = 0;
+
+    for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
+         i++) {
+        const char *heading = row_heading(row), *name = row_name(row);
+
+        if (!gtk_widget_get_child_visible(GTK_WIDGET(row))) /* the search left it out */
+            continue;
+        if (shown < n) {
+            if (g_strcmp0(name, names[shown]) != 0 ||
+                g_strcmp0(heading, shown == 0 ? pinned : NULL) != 0)
+                return FALSE;
+        } else {
+            if (shown == n && (heading == NULL || strcmp(heading, pinned) == 0))
+                return FALSE;
+            for (size_t j = 0; j < n; j++) {
+                if (g_strcmp0(name, names[j]) == 0)
+                    return FALSE;
+            }
+        }
+        shown++;
+    }
+    return shown > n;
 }
 
 /* Pins a device as the user would: shows its page and presses its Pin button. */
@@ -926,6 +974,12 @@ static void show_next(Screenshots *s)
     }
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
+    if (page->pinned_group[0] != NULL &&
+        !pinned_group_shown(s->window, page->pinned_group,
+                            page->pinned_group[1] != NULL ? 2 : 1)) {
+        fail(s, "the search doesn't list the pinned devices it found first, as Pinned");
+        return;
+    }
     if (page->switch_to != NULL || page->dialog_action != NULL || page->send_opened) {
         /* The dialog the page before opened goes, as the user would close it. */
         AdwDialog *open =
@@ -1015,7 +1069,8 @@ static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_
  * node in use), the first service listed, the first device listed online or
  * else offline, then, with exit nodes and devices online, the last exit node
  * and device online listed pinned with their pages' Pin buttons, the device's
- * page shown, then the search for the first device's name, the main menu open
+ * page shown, and a search for the tailnet's domain, which lists them as
+ * Pinned, then the search for the first device's name, the main menu open
  * over it, while the menu offers it the dialog that says how to add an
  * account, the preferences window, the tray icon's menu, and then, if asked
  * to switch accounts and another is saved, the window switched to it.
@@ -1069,10 +1124,18 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     /* The exit node and the device online listed last, which pinning puts first. */
     pinned_exit = last_in_section(status, rows, n, TS_SECTION_EXIT_NODES);
     pinned = last_in_section(status, rows, n, TS_SECTION_ONLINE);
-    if (pinned_exit != NULL && pinned != NULL)
+    if (pinned_exit != NULL && pinned != NULL) {
         add_page(s, (Page){.name = "pinned",
                            .peer_id = g_strdup(pinned->id),
                            .pin = {g_strdup(pinned_exit->id), g_strdup(pinned->id)}});
+        /* The tailnet's domain finds most of it, both pinned devices among it. */
+        if (status->magic_dns_suffix[0] != '\0')
+            add_page(s, (Page){.name = "pinned-search",
+                               .peer_id = g_strdup(pinned->id),
+                               .search = g_strdup(status->magic_dns_suffix),
+                               .pinned_group = {g_strdup(pinned_exit->name),
+                                                g_strdup(pinned->name)}});
+    }
     if (peer != NULL)
         add_page(s, (Page){.name = "search",
                            .peer_id = g_strdup(peer->id),

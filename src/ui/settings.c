@@ -12,9 +12,7 @@
 #define SHOW_OFFLINE "ShowOfflineDevices"
 /* An account's pins are in a group of its own: this, then the account. */
 #define PINS_PREFIX "Pins "
-
-/* The keys of a group of pins, by TsPinned. */
-static const char *const pins_keys[] = {"Devices", "Services"};
+#define PINNED "Pinned"
 
 struct _TsSettings {
     char *path; /* NULL: in memory alone */
@@ -22,7 +20,7 @@ struct _TsSettings {
     gboolean tray_icon;
     guint refresh_seconds;
     gboolean show_offline;
-    GHashTable *pins; /* group name to its lists, char **[2], by TsPinned; each NULL-terminated */
+    GHashTable *pins; /* group name to its pins, NULL-terminated */
 };
 
 char *ts_settings_default_path(void)
@@ -109,44 +107,14 @@ static char **read_pins(GKeyFile *keys, const char *group, const char *key)
     return (char **)g_ptr_array_free(pins, FALSE);
 }
 
-static void pins_free(gpointer data)
-{
-    char ***lists = data;
-
-    for (size_t i = 0; i < G_N_ELEMENTS(pins_keys); i++)
-        g_strfreev(lists[i]);
-    g_free(lists);
-}
-
-/* The group's lists, made empty if it has none yet. */
-static char ***group_pins(TsSettings *settings, const char *group)
-{
-    char ***lists = g_hash_table_lookup(settings->pins, group);
-
-    if (lists == NULL) {
-        lists = g_new0(char **, G_N_ELEMENTS(pins_keys));
-        for (size_t i = 0; i < G_N_ELEMENTS(pins_keys); i++)
-            lists[i] = g_new0(char *, 1);
-        g_hash_table_insert(settings->pins, g_strdup(group), lists);
-    }
-    return lists;
-}
-
 /* Every account's pins, as the file holds them. */
 static void read_all_pins(TsSettings *settings, GKeyFile *keys)
 {
     char **groups = g_key_file_get_groups(keys, NULL);
 
     for (char **group = groups; *group != NULL; group++) {
-        char ***lists;
-
-        if (!g_str_has_prefix(*group, PINS_PREFIX))
-            continue;
-        lists = group_pins(settings, *group);
-        for (size_t i = 0; i < G_N_ELEMENTS(pins_keys); i++) {
-            g_strfreev(lists[i]);
-            lists[i] = read_pins(keys, *group, pins_keys[i]);
-        }
+        if (g_str_has_prefix(*group, PINS_PREFIX))
+            g_hash_table_replace(settings->pins, g_strdup(*group), read_pins(keys, *group, PINNED));
     }
     g_strfreev(groups);
 }
@@ -156,7 +124,7 @@ TsSettings *ts_settings_new(const char *path)
     TsSettings *settings = g_new0(TsSettings, 1);
 
     settings->path = g_strdup(path);
-    settings->pins = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, pins_free);
+    settings->pins = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
     settings->tray_icon = TRUE;
     settings->refresh_seconds = TS_SETTINGS_REFRESH_DEFAULT;
     settings->show_offline = TRUE;
@@ -403,37 +371,43 @@ gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GErr
     return TRUE;
 }
 
-const char *const *ts_settings_get_pins(TsSettings *settings, const char *account, TsPinned what)
+/* The pins the settings have for a group, or NULL for none. */
+static char **group_pins(TsSettings *settings, const char *group)
+{
+    return g_hash_table_lookup(settings->pins, group);
+}
+
+const char *const *ts_settings_get_pins(TsSettings *settings, const char *account)
 {
     static const char *const none[] = {NULL};
     char *group = pins_group(account);
-    char ***lists = g_hash_table_lookup(settings->pins, group);
+    char **pins = group_pins(settings, group);
 
     g_free(group);
-    return lists != NULL ? (const char *const *)lists[what] : none;
+    return pins != NULL ? (const char *const *)pins : none;
 }
 
-/* A change to a list of pins: one pinned or unpinned, or those no longer listed dropped. */
+/* A change to an account's pins: one pinned or unpinned, or those no longer listed dropped. */
 typedef struct {
     const char *group;
-    const char *key;
     const char *id; /* the one pinned or unpinned; NULL to drop those listed says are gone */
     gboolean pinned;
     TsPinListed listed;
     gconstpointer data;
-    char **after; /* the list it made */
+    char **after; /* the pins it made */
 } PinEdit;
 
-/* The pins after the change, from those before. */
+/* The pins after the change, from those before, which may be NULL for none. */
 static char **change_pins(char *const *before, const PinEdit *e)
 {
     GPtrArray *after = g_ptr_array_new();
 
-    for (char *const *p = before; *p != NULL; p++) {
+    for (char *const *p = before; p != NULL && *p != NULL; p++) {
         if (e->id != NULL ? e->pinned || strcmp(*p, e->id) != 0 : e->listed(*p, e->data))
             g_ptr_array_add(after, g_strdup(*p));
     }
-    if (e->id != NULL && e->pinned && !g_strv_contains((const char *const *)before, e->id))
+    if (e->id != NULL && e->pinned &&
+        (before == NULL || !g_strv_contains((const char *const *)before, e->id)))
         g_ptr_array_add(after, g_strdup(e->id));
     g_ptr_array_add(after, NULL);
     return (char **)g_ptr_array_free(after, FALSE);
@@ -442,69 +416,62 @@ static char **change_pins(char *const *before, const PinEdit *e)
 static void edit_pins(GKeyFile *keys, gpointer data)
 {
     PinEdit *e = data;
-    char **before = read_pins(keys, e->group, e->key);
+    char **before = read_pins(keys, e->group, PINNED);
 
     e->after = change_pins(before, e);
     if (e->after[0] != NULL)
-        g_key_file_set_string_list(keys, e->group, e->key, (const char *const *)e->after,
+        g_key_file_set_string_list(keys, e->group, PINNED, (const char *const *)e->after,
                                    g_strv_length(e->after));
     else
-        g_key_file_remove_key(keys, e->group, e->key, NULL);
+        g_key_file_remove_key(keys, e->group, PINNED, NULL);
     g_strfreev(before);
 }
 
 /* Makes the change to an account's pins, and writes them: FALSE, with error set, if they couldn't
  * be written, the pins then as they were. */
-static gboolean change_account_pins(TsSettings *settings, const char *account, TsPinned what,
-                                    PinEdit *e, GError **error)
+static gboolean change_account_pins(TsSettings *settings, const char *account, PinEdit *e,
+                                    GError **error)
 {
     char *group = pins_group(account);
-    char ***lists = group_pins(settings, group);
     gboolean ok = TRUE;
 
     e->group = group;
-    e->key = pins_keys[what];
     if (settings->path != NULL) /* else in memory alone */
         ok = write_edit(settings, edit_pins, e, error);
     else
-        e->after = change_pins(lists[what], e);
+        e->after = change_pins(group_pins(settings, group), e);
     if (ok) {
-        g_strfreev(lists[what]);
-        lists[what] = e->after;
+        g_hash_table_replace(settings->pins, group, e->after); /* takes both */
     } else {
         g_strfreev(e->after);
+        g_free(group);
     }
     e->after = NULL;
-    g_free(group);
     return ok;
 }
 
-gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, TsPinned what,
-                                const char *id, gboolean pinned, GError **error)
+gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const char *id,
+                                gboolean pinned, GError **error)
 {
     PinEdit edit = {.id = id, .pinned = pinned};
 
     g_return_val_if_fail(id != NULL && id[0] != '\0', FALSE);
-    return change_account_pins(settings, account, what, &edit, error);
+    return change_account_pins(settings, account, &edit, error);
 }
 
-gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinned what,
-                               TsPinListed listed, gconstpointer data)
+gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinListed listed,
+                               gconstpointer data)
 {
-    const char *const *pins = ts_settings_get_pins(settings, account, what);
+    const char *const *pins = ts_settings_get_pins(settings, account);
     PinEdit edit = {.listed = listed, .data = data};
     gboolean gone = FALSE;
 
     for (const char *const *p = pins; *p != NULL && !gone; p++)
         gone = !listed(*p, data);
-    if (gone && !change_account_pins(settings, account, what, &edit, NULL)) {
+    if (gone && !change_account_pins(settings, account, &edit, NULL)) {
         char *group = pins_group(account);
-        char ***lists = group_pins(settings, group);
-        char **kept = change_pins(lists[what], &edit);
 
-        g_strfreev(lists[what]);
-        lists[what] = kept;
-        g_free(group);
+        g_hash_table_replace(settings->pins, group, change_pins(group_pins(settings, group), &edit));
     }
     return gone;
 }

@@ -64,7 +64,7 @@ static ts_sidebar_entry service_row(size_t service, size_t pin)
 size_t ts_sidebar_build(const ts_status *status, const ts_services *services, const ts_pins *pins,
                         ts_sidebar_entry *entries, size_t cap)
 {
-    static const ts_pins none = {NULL, 0, NULL, 0};
+    static const ts_pins none = {NULL, 0};
     size_t n = 0, first_peer, at;
 
     if (pins == NULL)
@@ -74,7 +74,7 @@ size_t ts_sidebar_build(const ts_status *status, const ts_services *services, co
     first_peer = n;
     for (size_t i = 0; i < status->n_peers && n < cap; i++) {
         ts_sidebar_entry row = {ts_sidebar_section(&status->peers[i]), i, 0,
-                                ts_pins_rank(pins->devices, pins->n_devices, status->peers[i].id)};
+                                ts_pins_rank(pins->pinned, pins->n, status->peers[i].id)};
         size_t j = n;
         while (j > first_peer && compare_rows(status, &entries[j - 1], &row) > 0) {
             entries[j] = entries[j - 1];
@@ -94,25 +94,50 @@ size_t ts_sidebar_build(const ts_status *status, const ts_services *services, co
     if (services == NULL)
         return n;
     /* The pinned services the list has, each where it's first pinned, then the others. */
-    for (size_t p = 0; p < pins->n_services && at < cap; p++) {
-        const ts_service *service = ts_services_find(services, pins->services[p]);
+    for (size_t p = 0; p < pins->n && at < cap; p++) {
+        const ts_service *service = ts_services_find(services, pins->pinned[p]);
 
-        if (service != NULL && ts_pins_rank(pins->services, p, service->name) == TS_PINS_NONE)
+        if (service != NULL && ts_pins_rank(pins->pinned, p, service->name) == TS_PINS_NONE)
             n = insert_row(entries, n, cap, at++,
                            service_row((size_t)(service - services->services), p));
     }
     for (size_t i = 0; i < services->n_services && at < cap; i++) {
         const char *name = services->services[i].name;
 
-        if (ts_pins_rank(pins->services, pins->n_services, name) == TS_PINS_NONE)
+        if (ts_pins_rank(pins->pinned, pins->n, name) == TS_PINS_NONE)
             n = insert_row(entries, n, cap, at++, service_row(i, TS_PINS_NONE));
     }
     return n;
 }
 
+void ts_sidebar_search_order(const ts_sidebar_entry *rows, size_t n, size_t *places)
+{
+    size_t pinned = 0, others;
+
+    for (size_t i = 0; i < n; i++)
+        pinned += rows[i].pin != TS_PINS_NONE;
+    others = pinned;
+    for (size_t i = 0; i < n; i++) {
+        if (rows[i].pin == TS_PINS_NONE) {
+            places[i] = others++;
+            continue;
+        }
+        /* After the pinned before it, and after a row with its place too, as a status may list a
+         * stable ID twice, if that row comes first. */
+        places[i] = 0;
+        for (size_t j = 0; j < n; j++) {
+            if (rows[j].pin != TS_PINS_NONE &&
+                (rows[j].pin < rows[i].pin || (rows[j].pin == rows[i].pin && j < i)))
+                places[i]++;
+        }
+    }
+}
+
 const char *ts_section_title(ts_section section)
 {
     switch (section) {
+    case TS_SECTION_PINNED:
+        return "Pinned";
     case TS_SECTION_SELF:
         return "This Device";
     case TS_SECTION_EXIT_NODES:

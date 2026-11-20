@@ -28,4 +28,7 @@ char *ts_search_service_text(const ts_service *service, const char *dns_name);
  * query in it. A query without words matches everything. */
 gboolean ts_search_matches(const char *text, const char *query);
 
+/* Whether a query has a word in it, so that it doesn't match everything. */
+gboolean ts_search_has_words(const char *query);
+
 #endif

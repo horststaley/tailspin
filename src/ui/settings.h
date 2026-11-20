@@ -49,19 +49,14 @@ gboolean ts_settings_set_refresh_seconds(TsSettings *settings, guint seconds, GE
 gboolean ts_settings_get_show_offline(TsSettings *settings);
 gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GError **error);
 
-/* What's pinned to the top of the sidebar's sections. */
-typedef enum {
-    TS_PINNED_DEVICES,  /* by their stable IDs */
-    TS_PINNED_SERVICES, /* by their names, as tailscaled gives them: "svc:web" */
-} TsPinned;
-
 /*
- * The devices or services pinned on an account, account being what
- * ts_pins_account gives, in the order pinned: NULL-terminated, empty for none.
- * Each account's pins are kept apart from the others'. Empty strings, and
- * those listed before, are left out.
+ * The devices and services pinned on an account, account being what
+ * ts_pins_account gives, in the order pinned: devices by their stable IDs,
+ * services by their names, NULL-terminated, empty for none. Each account's
+ * pins are kept apart from the others'. Empty strings, and those listed
+ * before, are left out.
  */
-const char *const *ts_settings_get_pins(TsSettings *settings, const char *account, TsPinned what);
+const char *const *ts_settings_get_pins(TsSettings *settings, const char *account);
 
 /*
  * Pins id on the account, after those pinned before, or unpins it, and writes
@@ -69,8 +64,8 @@ const char *const *ts_settings_get_pins(TsSettings *settings, const char *accoun
  * file as it is now, read again, so that what another Tailspin pinned stays,
  * with this one change; one pinned already keeps its place.
  */
-gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, TsPinned what,
-                                const char *id, gboolean pinned, GError **error);
+gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const char *id,
+                                gboolean pinned, GError **error);
 
 /*
  * Unpins quietly, on the account, those pinned that listed says are no longer
@@ -79,7 +74,7 @@ gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, TsPin
  * here alone. Returns whether it unpinned any.
  */
 typedef gboolean (*TsPinListed)(const char *id, gconstpointer data);
-gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinned what,
-                               TsPinListed listed, gconstpointer data);
+gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinListed listed,
+                               gconstpointer data);
 
 #endif

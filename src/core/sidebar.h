@@ -9,6 +9,7 @@
 #include "status.h"
 
 typedef enum {
+    TS_SECTION_PINNED, /* a search's pinned results, above the others: see ts_sidebar_search_order */
     TS_SECTION_SELF,
     TS_SECTION_EXIT_NODES,
     TS_SECTION_SERVICES,
@@ -28,7 +29,7 @@ typedef struct {
     /* index into status->peers, or TS_SIDEBAR_SELF, TS_SIDEBAR_MULLVAD or TS_SIDEBAR_SERVICE */
     size_t peer;
     size_t service; /* a service's row: the service's index in its list */
-    size_t pin; /* a pinned peer's or service's place in its pinned list, else TS_PINS_NONE */
+    size_t pin; /* a pinned peer's or service's place among the pinned, else TS_PINS_NONE */
 } ts_sidebar_entry;
 
 /* Exit nodes (offered or in use) go under Exit Nodes, whether online or not. */
@@ -46,6 +47,14 @@ ts_section ts_sidebar_section(const ts_peer *peer);
  */
 size_t ts_sidebar_build(const ts_status *status, const ts_services *services, const ts_pins *pins,
                         ts_sidebar_entry *entries, size_t cap);
+
+/*
+ * The order a search lists rows in, as ts_sidebar_build wrote them: the
+ * pinned first, as the Pinned section, in the order pinned, then the others
+ * in the order they're in, in their sections. Writes each row's place in it
+ * to places[i].
+ */
+void ts_sidebar_search_order(const ts_sidebar_entry *rows, size_t n, size_t *places);
 
 /* Compares two strings ignoring ASCII case, as the sidebar orders names. */
 int ts_compare_ignoring_case(const char *a, const char *b);

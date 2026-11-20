@@ -128,45 +128,60 @@ static void test_matches(void)
     CHECK(matches("Office\xe2\x84\xa2", "\xe2\x84\xa2"));
 }
 
-/* The rows the sidebar shows for a search, as its filter shows them: in the sidebar's order, so
- * among what the search finds, the pinned come first, and it finds the others all the same. */
+/* The rows the sidebar shows for a search, in the order a search lists them: the pinned it finds
+ * first, as Pinned, in the order pinned, whatever their sections, then the others it finds in their
+ * sections; it finds them all, pinned or not. */
 static void test_pinned_first(void)
 {
-    static const char *const names[] = {"web-a", "web-b", "web-c", "db", "web-d"};
-    static const char *const ids[] = {"n1", "n2", "n3", "n4", "n5"};
-    static const char *const pinned[] = {"n4", "n3", "n5"};
-    static const char *const found_web[] = {"web-c", "web-a", "web-b", "web-d"};
-    ts_peer peers[5];
+    static const char *const names[] = {"web-a", "web-b", "web-c", "db", "web-d", "web-e"};
+    static const char *const ids[] = {"n1", "n2", "n3", "n4", "n5", "n6"};
+    static const char *const pinned[] = {"n5", "n4", "n3"};
+    static const char *const found_web[] = {"web-d", "web-c", "web-a", "web-b", "web-e"};
+    ts_peer peers[6];
     ts_status status;
-    ts_pins pins = {pinned, 3, NULL, 0};
-    ts_sidebar_entry rows[7];
+    ts_pins pins = {pinned, 3};
+    ts_sidebar_entry rows[8];
+    size_t places[8], shown[8];
     char *query = ts_search_fold("WEB");
     size_t n, found = 0;
 
     memset(peers, 0, sizeof peers);
     memset(&status, 0, sizeof status);
-    for (size_t i = 0; i < 5; i++) {
+    for (size_t i = 0; i < 6; i++) {
         peers[i].name = (char *)names[i];
         peers[i].id = (char *)ids[i];
         peers[i].host_name = peers[i].dns_name = "";
-        peers[i].online = i != 4; /* web-d is offline, pinned first in its section */
+        peers[i].online = i < 4; /* web-d, pinned, and web-e are offline */
     }
     status.peers = peers;
-    status.n_peers = 5;
-    n = ts_sidebar_build(&status, NULL, &pins, rows, 7);
-    CHECK(n == 5);
+    status.n_peers = 6;
+    n = ts_sidebar_build(&status, NULL, &pins, rows, 8);
+    CHECK(n == 6);
+    ts_sidebar_search_order(rows, n, places);
+    for (size_t i = 0; i < n; i++)
+        shown[places[i]] = i;
     for (size_t i = 0; i < n; i++) {
-        char *text = ts_search_text(&peers[rows[i].peer]);
+        const ts_sidebar_entry *row = &rows[shown[i]];
+        char *text = ts_search_text(&peers[row->peer]);
 
         if (ts_search_matches(text, query)) {
-            CHECK(found < 4 && strcmp(peers[rows[i].peer].name, found_web[found]) == 0);
-            CHECK((rows[i].pin != TS_PINS_NONE) == (found == 0 || found == 3));
+            CHECK(found < 5 && strcmp(peers[row->peer].name, found_web[found]) == 0);
+            /* The two pinned it finds first, web-d though it's offline, then the rest. */
+            CHECK((row->pin != TS_PINS_NONE) == (found < 2));
             found++;
         }
         g_free(text);
     }
-    CHECK(found == 4);
+    CHECK(found == 5);
     g_free(query);
+}
+
+static void test_has_words(void)
+{
+    CHECK(!ts_search_has_words(""));
+    CHECK(!ts_search_has_words(" \t\n"));
+    CHECK(ts_search_has_words("a"));
+    CHECK(ts_search_has_words("  web "));
 }
 
 int main(void)
@@ -177,5 +192,6 @@ int main(void)
     test_service_text();
     test_matches();
     test_pinned_first();
+    test_has_words();
     return check_report("search");
 }

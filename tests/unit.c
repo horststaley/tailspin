@@ -1807,26 +1807,28 @@ static const char *row_name(const ts_status *s, const ts_services *services,
 
 /* Pinned devices and services come first in their sections, in the order pinned, ahead of the
  * others in their usual order; a pin of something the status doesn't list, or of this device,
- * changes nothing. */
+ * changes nothing. Devices and services share one order. */
 static void test_sidebar_pins(void)
 {
-    static const char *const devices[] = {
-        "nLaptop2CNTRL", "nGone9CNTRL", "nExit3CNTRL", "nSelf1CNTRL",
-        "nRouter5CNTRL", "nLaptop2CNTRL", "nPhone6CNTRL", "nMullvad9CNTRL",
+    static const char *const pinned[] = {
+        "nLaptop2CNTRL", "svc:c", "nGone9CNTRL", "nExit3CNTRL", "svc:gone", "nSelf1CNTRL",
+        "svc:a", "nRouter5CNTRL", "nLaptop2CNTRL", "svc:c", "nPhone6CNTRL", "nMullvad9CNTRL",
     };
-    static const char *const services[] = {"svc:c", "svc:gone", "svc:a", "svc:c"};
     static const char *const order[] = {
         "self", "exit-amsterdam", "backup-exit", "mullvad", "svc:c", "svc:a", "svc:b", "laptop",
         "home-router", "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
         "pixel",
     };
     static const size_t places[] = {
-        TS_PINS_NONE, 2, TS_PINS_NONE, TS_PINS_NONE, 0, 2, TS_PINS_NONE, 0, 4, TS_PINS_NONE, 6,
+        TS_PINS_NONE, 3, TS_PINS_NONE, TS_PINS_NONE, 1, 6, TS_PINS_NONE, 0, 7, TS_PINS_NONE, 10,
     };
+    /* A search lists the pinned first, in the order pinned, then the others in this order. */
+    static const size_t search[] = {6, 2, 7, 8, 1, 3, 9, 0, 4, 10, 5};
     ts_service named[3] = {{.name = "svc:a"}, {.name = "svc:b"}, {.name = "svc:c"}};
     ts_services three = {named, 3};
-    ts_pins pins = {devices, 8, services, 4}, none = {NULL, 0, NULL, 0};
+    ts_pins pins = {pinned, 12}, none = {NULL, 0};
     ts_sidebar_entry rows[12], unpinned[12];
+    size_t searched[12];
     ts_status s;
     ts_peer twins[2];
     size_t n;
@@ -1834,12 +1836,17 @@ static void test_sidebar_pins(void)
     load_status(&s);
     n = ts_sidebar_build(&s, &three, &pins, rows, 12);
     CHECK(n == 11);
+    ts_sidebar_search_order(rows, n, searched);
     for (size_t i = 0; i < n && i < 11; i++) {
         CHECK_STR(row_name(&s, &three, &rows[i]), order[i]);
         CHECK(rows[i].pin == places[i]);
+        CHECK(searched[i] == search[i]);
     }
-    /* Cut short, each section still lists its pinned rows first, in the order pinned. */
+    /* Cut short, each section still lists its pinned rows first, in the order pinned, and a search
+     * all the pinned first, in that order, then the others as they are. */
     for (size_t cap = 0; cap <= 11; cap++) {
+        size_t n_pinned = 0;
+
         n = ts_sidebar_build(&s, &three, &pins, rows, cap);
         CHECK(n == cap);
         for (size_t i = 1; i < n; i++) {
@@ -1847,24 +1854,36 @@ static void test_sidebar_pins(void)
             if (rows[i - 1].section == rows[i].section && rows[i].pin != TS_PINS_NONE)
                 CHECK(rows[i - 1].pin < rows[i].pin);
         }
+        ts_sidebar_search_order(rows, n, searched);
+        for (size_t i = 0; i < n; i++)
+            n_pinned += rows[i].pin != TS_PINS_NONE;
+        for (size_t i = 0; i < n; i++) {
+            CHECK(searched[i] < n && (rows[i].pin != TS_PINS_NONE) == (searched[i] < n_pinned));
+            for (size_t j = i + 1; j < n; j++) {
+                CHECK(searched[i] != searched[j]);
+                if (rows[i].pin != TS_PINS_NONE && rows[j].pin != TS_PINS_NONE)
+                    CHECK((searched[i] < searched[j]) == (rows[i].pin < rows[j].pin));
+                else if (rows[i].pin == TS_PINS_NONE && rows[j].pin == TS_PINS_NONE)
+                    CHECK(searched[i] < searched[j]);
+            }
+        }
     }
-    /* No pins: as without any. */
+    /* No pins: as without any, and a search keeps the order. */
     n = ts_sidebar_build(&s, &three, &none, rows, 12);
     CHECK(n == 11 && ts_sidebar_build(&s, &three, NULL, unpinned, 12) == 11);
+    ts_sidebar_search_order(rows, n, searched);
     for (size_t i = 0; i < n && i < 11; i++) {
         CHECK(rows[i].pin == TS_PINS_NONE && unpinned[i].pin == TS_PINS_NONE);
         CHECK(rows[i].peer == unpinned[i].peer && rows[i].service == unpinned[i].service);
+        CHECK(searched[i] == i);
     }
-    /* Services pinned with no services listed, or none pinned with services listed. */
-    pins.n_devices = 0;
+    /* Services pinned with no services listed. */
     n = ts_sidebar_build(&s, NULL, &pins, rows, 12);
-    CHECK(n == 8 && rows[4].peer < s.n_peers);
-    pins.n_services = 0;
-    n = ts_sidebar_build(&s, &three, &pins, rows, 12);
-    CHECK(n == 11 && rows[4].service == 0 && rows[5].service == 1 && rows[6].service == 2);
+    CHECK(n == 8 && rows[4].peer < s.n_peers && rows[4].pin == 0);
     ts_status_clear(&s);
 
-    /* Pinned, a device goes before one whose name comes first. */
+    /* Pinned, a device goes before one whose name comes first; a status that lists one stable ID
+     * twice gives both rows its place, and a search lists them in the order they're in. */
     memset(&s, 0, sizeof s);
     memset(twins, 0, sizeof twins);
     twins[0].name = "Twin";
@@ -1875,10 +1894,16 @@ static void test_sidebar_pins(void)
     twins[1].online = true;
     s.peers = twins;
     s.n_peers = 2;
-    pins = (ts_pins){(const char *const[]){"n2"}, 1, NULL, 0};
+    pins = (ts_pins){(const char *const[]){"n2"}, 1};
     n = ts_sidebar_build(&s, NULL, &pins, rows, 8);
     CHECK(n == 2 && rows[0].peer == 0 && rows[0].pin == 0 && rows[1].peer == 1 &&
           rows[1].pin == TS_PINS_NONE);
+    twins[1].id = "n2";
+    n = ts_sidebar_build(&s, NULL, &pins, rows, 8);
+    CHECK(n == 2 && rows[0].pin == 0 && rows[1].pin == 0);
+    ts_sidebar_search_order(rows, n, searched);
+    CHECK(searched[0] == 0 && searched[1] == 1);
+    ts_sidebar_search_order(rows, 0, searched);
 }
 
 static void test_pins(void)
@@ -1912,6 +1937,15 @@ static void test_pins(void)
     account = ts_pins_account(&s, &p);
     CHECK_STR(account, "1001 example-tailnet.ts.net https://hs.example.com");
     free(account);
+    p.control_url = "https://hs.example.com/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 example-tailnet.ts.net https://hs.example.com");
+    free(account);
+    p.control_url = "/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 example-tailnet.ts.net");
+    free(account);
+    p.control_url = "https://hs.example.com";
     self_id = s.self.id;
     s.self.id = "nOther9CNTRL";
     tailnet = s.tailnet;
@@ -1931,12 +1965,23 @@ static void test_pins(void)
     CHECK(ts_pins_account(&s, &p) == NULL);
     s.have_self = true;
 
-    /* Still in the tailnet: a peer, or one of Mullvad's exit nodes, in use or not. */
-    CHECK(ts_pins_device_listed(&s, "nLaptop2CNTRL") && ts_pins_device_listed(&s, "nExit3CNTRL"));
-    CHECK(ts_pins_device_listed(&s, "nMullvad9CNTRL"));
-    CHECK(!ts_pins_device_listed(&s, "nSelf1CNTRL") && !ts_pins_device_listed(&s, "nSharee8CNTRL"));
-    CHECK(!ts_pins_device_listed(&s, "nGone9CNTRL") && !ts_pins_device_listed(&s, ""));
-    CHECK(!ts_pins_device_listed(&s, NULL));
+    /* Still in the tailnet: a peer, or one of Mullvad's exit nodes, in use or not; this device, as
+     * another computer on the account that shares the settings may pin it; a service the list has,
+     * or any while tailscaled didn't list them. */
+    CHECK(ts_pins_listed(&s, NULL, "nLaptop2CNTRL") && ts_pins_listed(&s, NULL, "nExit3CNTRL"));
+    CHECK(ts_pins_listed(&s, NULL, "nMullvad9CNTRL") && ts_pins_listed(&s, NULL, "nSelf1CNTRL"));
+    CHECK(!ts_pins_listed(&s, NULL, "nSharee8CNTRL"));
+    CHECK(!ts_pins_listed(&s, NULL, "nGone9CNTRL") && !ts_pins_listed(&s, NULL, ""));
+    CHECK(!ts_pins_listed(&s, NULL, NULL));
+    CHECK(ts_pins_listed(&s, NULL, "svc:web") && !ts_pins_listed(&s, NULL, "svc"));
+    {
+        ts_service named[2] = {{.name = "svc:web"}, {.name = "odd"}};
+        ts_services listed = {named, 2}, none = {NULL, 0};
+
+        CHECK(ts_pins_listed(&s, &listed, "svc:web") && ts_pins_listed(&s, &listed, "odd"));
+        CHECK(!ts_pins_listed(&s, &listed, "svc:gone") && !ts_pins_listed(&s, &none, "svc:web"));
+        CHECK(ts_pins_listed(&s, &none, "nLaptop2CNTRL") && !ts_pins_listed(&s, &none, "nGone9CNTRL"));
+    }
     ts_status_clear(&s);
 }
 

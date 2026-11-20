@@ -46,6 +46,11 @@ char *ts_search_service_text(const ts_service *service, const char *dns_name)
     return folded;
 }
 
+gboolean ts_search_has_words(const char *query)
+{
+    return query[strspn(query, SPACES)] != '\0';
+}
+
 gboolean ts_search_matches(const char *text, const char *query)
 {
     const char *p = query + strspn(query, SPACES);
