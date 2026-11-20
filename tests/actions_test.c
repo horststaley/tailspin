@@ -836,6 +836,9 @@ static void test_policy(const fake_daemon *fake, TsActions *actions, Watch *w)
               "Couldn't stop using the exit node: " REFUSED);
     run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_LOCKED,
               "Couldn't turn on the exit node: " REFUSED);
+    /* Automatic too, though tailscaled recommends a node it would choose. */
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_LOCKED,
+              "Couldn't change the exit node: " REFUSED);
     run_fails(actions, TS_ACTION_SWITCH_ACCOUNT, "alex_w@work.example", TS_ACTIONS_ERROR_LOCKED,
               "Couldn't switch accounts: " REFUSED);
     /* Even when there'd be nothing to do, or nothing goes by the name. */
@@ -844,11 +847,13 @@ static void test_policy(const fake_daemon *fake, TsActions *actions, Watch *w)
     run_fails(actions, TS_ACTION_EXIT_NODE, "nosuch", TS_ACTIONS_ERROR_LOCKED, NULL);
     CHECK_SAID(w, "started stop-using-exit-node;done stop-using-exit-node failed;"
                   "started use-exit-node;done use-exit-node failed;"
+                  "started exit-node;done exit-node failed;"
                   "started switch-account;done switch-account failed;"
                   "started switch-account;done switch-account failed;"
                   "started exit-node;done exit-node failed;");
     CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
     CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    CHECK_AUTO(fake, "");
     CHECK_ACCOUNT(fake, "a1b2");
     /* Connecting and disconnecting are no policy's. */
     run_ok(actions, TS_ACTION_DISCONNECT, NULL);
@@ -858,7 +863,10 @@ static void test_policy(const fake_daemon *fake, TsActions *actions, Watch *w)
 
     /* Shown, as without a policy; another item locked doesn't matter. */
     set_policy("[Policy]\nExitNodesPicker = show\nAccounts=show\nLogOut=lock\n");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "auto:any");
+    CHECK_AUTO(fake, "any");
     run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit");
+    CHECK_AUTO(fake, "");
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
     run_ok(actions, TS_ACTION_SWITCH_ACCOUNT, "alex_w@work.example");
     CHECK_ACCOUNT(fake, "c3d4");
@@ -1175,6 +1183,8 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
                          "--stop-using-exit-node");
     CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't turn on the exit node: " REFUSED "\n",
                          "--use-exit-node");
+    CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't change the exit node: " REFUSED "\n",
+                         "--exit-node=auto:any");
     CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't switch accounts: " REFUSED "\n",
                          "--switch-account=alex_w@work.example");
     CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
@@ -1745,10 +1755,12 @@ static void test_on_bus(const fake_daemon *fake, Primary *p, GDBusConnection *cl
     activate(p, client, "exit-node", "backup-exit");
     activate(p, client, "stop-using-exit-node", NULL);
     activate(p, client, "use-exit-node", NULL);
+    activate(p, client, "exit-node", "auto:any");
     activate(p, client, "switch-account", "alex_w@work.example");
     CHECK_SAID(&p->watch, "started exit-node;done exit-node failed;"
                           "started stop-using-exit-node;done stop-using-exit-node failed;"
                           "started use-exit-node;done use-exit-node failed;"
+                          "started exit-node;done exit-node failed;"
                           "started switch-account;done switch-account failed;");
     CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
     error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "switch-account",
@@ -1762,6 +1774,7 @@ static void test_on_bus(const fake_daemon *fake, Primary *p, GDBusConnection *cl
     g_free(remote);
     g_clear_error(&error);
     CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    CHECK_AUTO(fake, "");
     CHECK_ACCOUNT(fake, "a1b2");
     /* Connecting is no policy's. */
     activate(p, client, "disconnect", NULL);

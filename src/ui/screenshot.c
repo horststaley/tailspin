@@ -620,8 +620,11 @@ static gboolean row_follows(TsWindow *window, const char *title, ts_policy_item 
     return row != NULL && gtk_widget_is_sensitive(row) == (state == TS_ITEM_SHOWN && usable);
 }
 
-/* Whether the page's rows show what the policies lock or hide: this device's settings, another
- * device's exit node and Taildrop, or the preferences' Taildrop. */
+static gboolean sidebar_follows(TsWindow *window);
+
+/* Whether the page's rows show what the policies lock or hide: this device's settings, and the
+ * sidebar's Automatic choice and Use button; another device's exit node and Taildrop; the
+ * Automatic choice's switch; or the preferences' Taildrop. */
 static gboolean policy_rows_match(Screenshots *s)
 {
     static const struct {
@@ -642,13 +645,19 @@ static gboolean policy_rows_match(Screenshots *s)
             if (!row_follows(s->window, settings[i].title, settings[i].item, TRUE))
                 return FALSE;
         }
-        return TRUE;
+        return sidebar_follows(s->window);
     }
     if (page->peer_id != NULL) {
         peer = ts_status_find_peer(&snapshot->status, page->peer_id);
         return peer != NULL && row_follows(s->window, "Use This Exit Node", TS_POLICY_EXIT_NODES, TRUE) &&
                row_follows(s->window, "Send Files…", TS_POLICY_TAILDROP,
                            !snapshot->files_refused && ts_taildrop_can_send(peer->taildrop_target));
+    }
+    if (page->automatic) {
+        peer = ts_suggestion_find(&snapshot->suggestion, &snapshot->status);
+        return row_follows(s->window, "Choose Automatically", TS_POLICY_EXIT_NODES,
+                           ts_prefs_uses_auto_exit_node(&snapshot->prefs) ||
+                               (peer != NULL && !ts_prefs_advertises_exit_node(&snapshot->prefs)));
     }
     return row_follows(s->window, "Save Received Files as They Come", TS_POLICY_TAILDROP, TRUE);
 }
@@ -733,6 +742,7 @@ static const char *refusals_fail(TsWindow *window)
                 break;
             }
         }
+        ts_window_set_auto_exit_node(window, TRUE); /* as the Automatic choice's switch */
     }
     if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE))
         ts_window_advertise_exit_node(window, !ts_prefs_advertises_exit_node(prefs));
@@ -1115,9 +1125,18 @@ static const char *row_name(GtkListBoxRow *row)
     return NULL;
 }
 
+/* Whether a sidebar row is the Automatic choice's, by its icon (see the window's
+ * automatic_row_new). */
+static gboolean is_automatic_row(GtkListBoxRow *row)
+{
+    GtkWidget *icon = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
+
+    return GTK_IS_IMAGE(icon) &&
+           g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "emblem-synchronizing-symbolic") == 0;
+}
+
 /* Whether a sidebar row stays above the pinned ones in its section, whatever is pinned: the
- * Automatic choice's, by its icon (see the window's automatic_row_new), and the recommended exit
- * node's, which shows a note under its name. */
+ * Automatic choice's, and the recommended exit node's, which shows a note under its name. */
 static gboolean above_pins(GtkListBoxRow *row)
 {
     GtkWidget *icon = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
@@ -1125,10 +1144,48 @@ static gboolean above_pins(GtkListBoxRow *row)
     GtkWidget *label = GTK_IS_BOX(names) ? gtk_widget_get_first_child(names) : NULL;
     GtkWidget *note = label != NULL ? gtk_widget_get_next_sibling(label) : NULL;
 
-    if (GTK_IS_IMAGE(icon) &&
-        g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "emblem-synchronizing-symbolic") == 0)
-        return TRUE;
-    return note != NULL && gtk_widget_get_visible(note);
+    return is_automatic_row(row) || (note != NULL && gtk_widget_get_visible(note));
+}
+
+/* Whether the sidebar lists the Automatic choice without a policy: while there's an exit node to
+ * choose from. */
+static gboolean lists_automatic(const ts_status *status)
+{
+    size_t cap = status->n_peers + TS_SIDEBAR_EXTRA_ROWS;
+    ts_sidebar_entry *rows = g_new(ts_sidebar_entry, cap);
+    size_t n = ts_sidebar_build(status, NULL, NULL, NULL, TRUE, rows, cap);
+    gboolean listed = FALSE;
+
+    for (size_t i = 0; i < n && !listed; i++)
+        listed = rows[i].peer == TS_SIDEBAR_AUTOMATIC;
+    g_free(rows);
+    return listed;
+}
+
+/*
+ * Whether the sidebar shows choosing the exit node as the policies have it:
+ * the Automatic choice listed, and the exit node recommended offered with its
+ * Use button, unless it's the one in use, but neither while they hide it; the
+ * button can be pressed just while they let the exit node be changed.
+ */
+static gboolean sidebar_follows(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, &snapshot->status);
+    ts_item_state state = ts_window_get_item_state(window, TS_POLICY_EXIT_NODES);
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+    GtkWidget *use = find_button(GTK_WIDGET(window), "Use");
+    GtkListBoxRow *row;
+    gboolean automatic = FALSE;
+
+    for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
+         i++)
+        automatic = automatic || is_automatic_row(row);
+    if (automatic != (state != TS_ITEM_HIDDEN && lists_automatic(&snapshot->status)))
+        return FALSE;
+    if (state == TS_ITEM_HIDDEN || recommended == NULL || recommended->exit_node)
+        return use == NULL;
+    return use != NULL && gtk_widget_is_sensitive(use) == (state == TS_ITEM_SHOWN);
 }
 
 /* The heading above a sidebar row, or NULL for none. */
@@ -1397,24 +1454,29 @@ static const char *policy_page(Screenshots *s, const char *suffix)
 
 /*
  * The pages that show what the policies lock or hide, named after the run:
- * this device's; the exit node's; Mullvad's exit nodes, while the exit node is
- * locked; the main menu; the preferences, unless Taildrop is shown as without
- * a policy; and the tray's menu, while Tailspin's policy locks or hides what it
- * shows at its top, as the accounts' items show only in their submenu. Else
- * they'd show nothing new.
+ * this device's, with the sidebar; the exit node's; while the exit node is
+ * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
+ * that can choose it; the main menu; the preferences, unless Taildrop is shown
+ * as without a policy; and the tray's menu, while Tailspin's policy locks or
+ * hides what it shows at its top, as the accounts' items show only in their
+ * submenu. Else they'd show nothing new.
  */
 static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
 {
     ts_item_state exit_state = ts_window_get_item_state(s->window, TS_POLICY_EXIT_NODES);
+    gboolean locked = exit_state == TS_ITEM_LOCKED || exit_state == TS_ITEM_ENFORCED;
 
     add_page(s, (Page){.name = policy_page(s, ""), .peer_id = g_strdup(""), .policy_rows = TRUE});
     if (exit_node != NULL)
         add_page(s, (Page){.name = policy_page(s, "-peer"),
                            .peer_id = g_strdup(exit_node->id),
                            .policy_rows = TRUE});
-    if (snapshot->status.n_mullvad > 0 &&
-        (exit_state == TS_ITEM_LOCKED || exit_state == TS_ITEM_ENFORCED))
+    if (snapshot->status.n_mullvad > 0 && locked)
         add_page(s, (Page){.name = policy_page(s, "-mullvad"), .mullvad = TRUE});
+    if (locked && lists_automatic(&snapshot->status) &&
+        ts_auto_exit_node_supported(snapshot->status.version))
+        add_page(s, (Page){.name = policy_page(s, "-automatic"), .automatic = TRUE,
+                           .policy_rows = TRUE});
     add_page(s, (Page){.name = policy_page(s, "-menu"), .saved = SAVE_MAIN_MENU});
     if (ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN)
         add_page(s, (Page){.name = policy_page(s, "-preferences"),
@@ -1449,7 +1511,6 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     const ts_status *status = &snapshot->status;
     const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, status);
     const ts_peer *exit_node = NULL, *peer, *pinged, *pinned_exit, *pinned;
-    gboolean automatic = FALSE;
     ts_sidebar_entry *rows;
     size_t n;
 
@@ -1462,8 +1523,6 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     rows = g_new(ts_sidebar_entry, status->n_peers + TS_SIDEBAR_EXTRA_ROWS);
     n = ts_sidebar_build(status, NULL, NULL, recommended != NULL ? recommended->id : NULL, TRUE,
                          rows, status->n_peers + TS_SIDEBAR_EXTRA_ROWS);
-    for (size_t i = 0; i < n; i++)
-        automatic = automatic || rows[i].peer == TS_SIDEBAR_AUTOMATIC;
     for (size_t i = 0; i < status->n_peers && exit_node == NULL; i++) {
         if (status->peers[i].exit_node)
             exit_node = &status->peers[i];
@@ -1496,7 +1555,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
             in_use = in_use || status->mullvad[i].exit_node;
         add_page(s, (Page){.name = in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
     }
-    if (automatic)
+    if (lists_automatic(status))
         add_page(s, (Page){.name = !ts_auto_exit_node_supported(status->version) ? "automatic-unsupported"
                                    : ts_prefs_uses_auto_exit_node(&snapshot->prefs) ? "automatic-in-use"
                                                                                      : "automatic",

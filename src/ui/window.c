@@ -798,11 +798,18 @@ static void name_use_button(SidebarRow *data, const char *name)
     g_free(label);
 }
 
-/* Marks the row as the exit node tailscaled recommends, under its name, with a Use button, but
- * while it's in use; the note and the button are made the first time, as few rows ever need them. */
-static void show_recommended(GtkListBoxRow *row, const ts_peer *peer, gboolean recommended)
+/*
+ * Marks the row as the exit node tailscaled recommends, under its name, with a
+ * Use button, but while it's in use, or the policies hide choosing the exit
+ * node (exit_nodes); while they lock it, the button can't be pressed, and its
+ * tooltip says why. The note and the button are made the first time, as few
+ * rows ever need them.
+ */
+static void show_recommended(GtkListBoxRow *row, const ts_peer *peer, gboolean recommended,
+                             ts_item_state exit_nodes, const char *why)
 {
     SidebarRow *data = sidebar_row_data(row);
+    const char *tooltip = why != NULL ? why : "Use this exit node";
 
     if (data->note == NULL) {
         if (!recommended)
@@ -814,14 +821,17 @@ static void show_recommended(GtkListBoxRow *row, const ts_peer *peer, gboolean r
         gtk_box_append(GTK_BOX(data->names), data->note);
         data->use = gtk_button_new_with_label("Use");
         gtk_widget_set_valign(data->use, GTK_ALIGN_CENTER);
-        gtk_widget_set_tooltip_text(data->use, "Use this exit node");
         g_signal_connect(data->use, "clicked", G_CALLBACK(on_use_clicked), row);
         gtk_box_insert_child_after(GTK_BOX(gtk_widget_get_parent(data->names)), data->use,
                                    data->names);
         name_use_button(data, peer->name);
     }
     gtk_widget_set_visible(data->note, recommended);
-    gtk_widget_set_visible(data->use, recommended && !peer->exit_node);
+    gtk_widget_set_visible(data->use,
+                           recommended && !peer->exit_node && exit_nodes != TS_ITEM_HIDDEN);
+    gtk_widget_set_sensitive(data->use, exit_nodes == TS_ITEM_SHOWN);
+    if (g_strcmp0(gtk_widget_get_tooltip_text(data->use), tooltip) != 0)
+        gtk_widget_set_tooltip_text(data->use, tooltip);
 }
 
 /* The row that leads to the Automatic choice; its check shows while it's on. */
@@ -894,7 +904,7 @@ static gboolean service_row_fill(GtkListBoxRow *row, const ts_service *service,
 }
 
 /* Returns whether what a search finds the device by changed. recommended: tailscaled recommends
- * it as the exit node, which its Use button then uses, unless it's the one in use. */
+ * it as the exit node, as its tooltip says (see show_recommended for its note and Use button). */
 static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean is_self,
                                  gboolean pinned, gboolean recommended)
 {
@@ -926,7 +936,6 @@ static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboole
         if (data->use != NULL)
             name_use_button(data, peer->name);
     }
-    show_recommended(row, peer, recommended);
     gtk_widget_set_visible(data->check, !is_self && peer->exit_node);
     set_pinned(row, pinned, tooltip);
     g_free(data->search_text);
@@ -1264,6 +1273,8 @@ static void update_sidebar(TsWindow *self)
     const ts_status *status = &self->snapshot->status;
     const ts_services *services = &self->snapshot->services;
     const ts_peer *recommended = ts_suggestion_find(&self->snapshot->suggestion, status);
+    ts_item_state exit_nodes = self->item_states[TS_POLICY_EXIT_NODES];
+    const char *exit_why = self->item_reasons[TS_POLICY_EXIT_NODES];
     size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t *search_places = g_new(size_t, cap);
@@ -1280,8 +1291,10 @@ static void update_sidebar(TsWindow *self)
         pins.pinned = ts_settings_get_pins(self->settings, self->pins_account);
         pins.n = g_strv_length((char **)pins.pinned);
     }
-    n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL, TRUE,
-                         entries, cap);
+    /* Hidden, choosing the exit node keeps the list, but not the Automatic choice, whose page only
+     * chooses it. */
+    n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL,
+                         exit_nodes != TS_ITEM_HIDDEN, entries, cap);
     ts_sidebar_search_order(entries, n, search_places);
     self->updating = TRUE;
     for (size_t i = 0; i < n; i++) {
@@ -1292,8 +1305,7 @@ static void update_sidebar(TsWindow *self)
         gboolean added = FALSE;
         SidebarRow *data;
 
-        if (entries[i].peer == TS_SIDEBAR_MULLVAD &&
-            self->item_states[TS_POLICY_EXIT_NODES] == TS_ITEM_HIDDEN) {
+        if (entries[i].peer == TS_SIDEBAR_MULLVAD && exit_nodes == TS_ITEM_HIDDEN) {
             continue; /* its page only chooses an exit node */
         } else if (entries[i].peer == TS_SIDEBAR_MULLVAD) {
             if (self->mullvad_row == NULL) {
@@ -1345,6 +1357,8 @@ static void update_sidebar(TsWindow *self)
         if (peer != NULL &&
             sidebar_row_fill(row, peer, is_self, pinned, entries[i].recommended) && !added)
             refilter = TRUE;
+        if (peer != NULL)
+            show_recommended(row, peer, entries[i].recommended, exit_nodes, exit_why);
         if (service != NULL &&
             service_row_fill(row, service, status->magic_dns_suffix, pinned) && !added)
             refilter = TRUE;
@@ -1377,7 +1391,9 @@ static void update_sidebar(TsWindow *self)
         gtk_list_box_remove(self->sidebar, GTK_WIDGET(self->automatic_row));
         self->automatic_row = NULL;
         reorder = TRUE;
-        if (self->automatic_shown) { /* no exit nodes left to choose from: this device's page shows */
+        /* No exit node left to choose from, or the policies hide choosing one: this device's page
+         * shows. */
+        if (self->automatic_shown) {
             self->automatic_shown = FALSE;
             g_free(self->selected_id);
             self->selected_id = g_strdup("");

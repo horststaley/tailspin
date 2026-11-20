@@ -96,6 +96,8 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     gboolean supported = ts_auto_exit_node_supported(status->version);
     gboolean on = ts_prefs_uses_auto_exit_node(prefs);
     gboolean offered = ts_prefs_advertises_exit_node(prefs);
+    gboolean usable = ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) == TS_ITEM_SHOWN;
+    const char *locked = ts_window_get_item_reason(page->window, TS_POLICY_EXIT_NODES);
     char *description = supported ? g_strdup("Tailscale uses the exit node it recommends, and "
                                              "moves to another as conditions change.")
                                    : unsupported(status->version);
@@ -105,7 +107,9 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     g_free(description);
     gtk_widget_set_visible(page->use, supported);
     gtk_widget_set_visible(page->recommended, supported);
-    if (on && strncmp(prefs->exit_node_id, "auto:", 5) == 0)
+    if (locked != NULL) /* the switch shows what tailscaled does, but can't change it */
+        subtitle = locked;
+    else if (on && strncmp(prefs->exit_node_id, "auto:", 5) == 0)
         subtitle = "Tailscale hasn't chosen one yet, and blocks internet traffic till it has";
     else if (!on && offered)
         subtitle = "This device offers to be an exit node, so it can't use one";
@@ -117,7 +121,7 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     /* Setting the switch cancels a toggle the user has just begun: it's left alone if it agrees. */
     if (!adw_switch_row_get_active(ADW_SWITCH_ROW(page->use)) != !on)
         adw_switch_row_set_active(ADW_SWITCH_ROW(page->use), on);
-    gtk_widget_set_sensitive(page->use, on || (recommended != NULL && !offered));
+    gtk_widget_set_sensitive(page->use, usable && (on || (recommended != NULL && !offered)));
 
     gtk_label_set_text(GTK_LABEL(page->recommended_value),
                        recommended != NULL ? recommended->name : "None");

@@ -361,7 +361,9 @@ D-Bus, only while `tailscaled` recommends an exit node, and the switch says so w
 one. Nor does it while this device offers to be an exit node: `tailscaled` would take it, then
 refuse every change till this device stops one or the other. Choosing an exit node, or turning
 Automatic off, which stops using an exit node, ends it. With an older `tailscaled`, Automatic's
-page says so where its switch would be.
+page says so where its switch would be. An administrator's policy that locks choosing exit nodes
+locks Automatic's switch and the Use button too, saying why; one that hides it hides them, and
+Automatic's row with them, but keeps the exit nodes listed, the one recommended still marked.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
@@ -489,7 +491,7 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 
 | Key | What it locks or hides |
 | --- | --- |
-| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Use Exit Node in the menus, and `exit-node`, `use-exit-node` and `stop-using-exit-node` |
+| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Automatic, the recommended exit node's Use button, Use Exit Node in the menus, and `exit-node`, `auto:any` too, `use-exit-node` and `stop-using-exit-node` |
 | `Accounts` | Switching accounts, and the Add an Account dialog: the accounts in the menus, and `switch-account` |
 | `LogOut` | Log Out, in the main menu |
 | `AdminConsole` | Open the Admin Console, in the main menu |
