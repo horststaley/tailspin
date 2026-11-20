@@ -18,6 +18,8 @@ defaults:
 
 env:
   BUILD_DEPENDENCIES: make gcc pkg-config python3 libgtk-4-dev libadwaita-1-dev
+  # apt keeps the packages it downloads here, and each job caches them for its later runs.
+  APT_ARCHIVES: /tmp/apt-archives
   # The throwaway tailscaled's release, and the SHA-256 that pkgs.tailscale.com gives for it.
   TAILSCALE_VERSION: 1.104.7
   TAILSCALE_SHA256: e56693ff74a64f2591b7e819c280635a100aae1ddfb0ef058fcd052b7cd8d16c
@@ -26,17 +28,38 @@ jobs:
   test:
     name: Build and test
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Restore the packages that earlier runs downloaded
+        id: restore-packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.APT_ARCHIVES }}/*.deb
+          key: apt-test
+          restore-keys: apt-test-
+
+      # Room for a slow mirror, which has taken 13 minutes to send packages; a hung one stops here.
       - name: Install the build dependencies, dbus-daemon for the tray icon's and the actions' tests, and desktop-file-validate
+        id: install
+        timeout-minutes: 20
         run: |
+          mkdir -p "$APT_ARCHIVES"
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES dbus-daemon \
-            desktop-file-utils
+          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
+            $BUILD_DEPENDENCIES dbus-daemon desktop-file-utils
+          sudo apt-get autoclean -o Dir::Cache::Archives="$APT_ARCHIVES"
+          echo "cache-key=apt-test-$(ls "$APT_ARCHIVES"/*.deb | sha256sum | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+
+      - name: Save the downloaded packages for later runs
+        if: steps.install.outputs.cache-key != steps.restore-packages.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.APT_ARCHIVES }}/*.deb
+          key: ${{ steps.install.outputs.cache-key }}
 
       - name: Build
         run: make
@@ -80,18 +103,39 @@ jobs:
   window:
     name: Window screenshots
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Restore the packages that earlier runs downloaded
+        id: restore-packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.APT_ARCHIVES }}/*.deb
+          key: apt-window
+          restore-keys: apt-window-
+
+      # Room for a slow mirror, which has taken 13 minutes to send packages; a hung one stops here.
       - name: Install the build dependencies, Xvfb, fonts, and dbus-daemon for the window's test
+        id: install
+        timeout-minutes: 20
         run: |
+          mkdir -p "$APT_ARCHIVES"
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES \
-            xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji \
-            dbus-daemon
+          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
+            $BUILD_DEPENDENCIES xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk \
+            fonts-noto-color-emoji dbus-daemon
+          sudo apt-get autoclean -o Dir::Cache::Archives="$APT_ARCHIVES"
+          echo "cache-key=apt-window-$(ls "$APT_ARCHIVES"/*.deb | sha256sum | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+
+      - name: Save the downloaded packages for later runs
+        if: steps.install.outputs.cache-key != steps.restore-packages.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.APT_ARCHIVES }}/*.deb
+          key: ${{ steps.install.outputs.cache-key }}
 
       - name: Build
         run: make
