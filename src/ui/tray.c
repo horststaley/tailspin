@@ -63,6 +63,7 @@ static const char introspection_xml[] =
 
 struct _TsTray {
     GDBusConnection *connection;
+    gboolean own_connection; /* made for it alone: see ts_tray_new_for_address */
     char *id;
     char *title;
     TsDbusMenu *menu;
@@ -409,6 +410,8 @@ void ts_tray_free(TsTray *tray)
     ts_dbus_menu_free(tray->menu);
     for (size_t i = 0; i < G_N_ELEMENTS(tray->pixmaps); i++)
         g_clear_pointer(&tray->pixmaps[i], g_variant_unref);
+    if (tray->own_connection)
+        g_dbus_connection_close(tray->connection, NULL, NULL, NULL);
     g_object_unref(tray->connection);
     g_free(tray->id);
     g_free(tray->title);
@@ -416,6 +419,25 @@ void ts_tray_free(TsTray *tray)
     g_free(tray->text);
     g_free(tray->token);
     g_free(tray);
+}
+
+TsTray *ts_tray_new_for_address(const char *address, const char *id, const char *title,
+                                GMenuModel *menu, GActionGroup *app, GActionGroup *win,
+                                const TsTrayCallbacks *callbacks, gpointer data, GError **error)
+{
+    /* GLib's own connection to the session bus also crosses user namespaces, which
+     * g_dbus_connection_new_for_address_sync doesn't let a program ask for. */
+    GDBusConnection *connection = g_dbus_connection_new_for_address_sync(
+        address, G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+        NULL, NULL, error);
+    TsTray *tray;
+
+    if (connection == NULL)
+        return NULL;
+    tray = ts_tray_new(connection, id, title, menu, app, win, callbacks, data);
+    tray->own_connection = TRUE;
+    g_object_unref(connection);
+    return tray;
 }
 
 ts_tray_state ts_tray_get_state(TsTray *tray)

@@ -775,6 +775,34 @@ static GVariant *get_property(GDBusConnection *connection, const char *service, 
     return value;
 }
 
+/* Whether a name on the bus has an owner. */
+static gboolean has_owner(GDBusConnection *connection, const char *name)
+{
+    GVariant *reply = call(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                           "NameHasOwner", g_variant_new("(s)", name), "(b)", NULL);
+    gboolean owned = TRUE;
+
+    if (reply != NULL) {
+        g_variant_get(reply, "(b)", &owned);
+        g_variant_unref(reply);
+    }
+    return owned;
+}
+
+/* The unique name of the connection owning a name on the bus, or NULL. */
+static char *name_owner(GDBusConnection *connection, const char *name)
+{
+    GVariant *reply = call(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                           "GetNameOwner", g_variant_new("(s)", name), "(s)", NULL);
+    char *owner = NULL;
+
+    if (reply != NULL) {
+        g_variant_get(reply, "(s)", &owner);
+        g_variant_unref(reply);
+    }
+    return owner;
+}
+
 /* The menu's layout as the tray gets it, and its revision. */
 static GVariant *get_layout(GDBusConnection *connection, const char *service, guint *revision)
 {
@@ -1731,6 +1759,58 @@ static void test_bus(const char *config)
     CHECK(bus_name(w.connection, "RequestName", "org.kde.StatusNotifierWatcher"));
     CHECK(wait_until(shown, &e));
     CHECK(w.registrations == 2);
+
+    /* The icon freed and made again on the same connection: it registers again, under a name of its
+     * own, and the old name goes. */
+    {
+        char *before = g_strdup(w.service);
+
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                             G_ACTION_GROUP(a.win), &callbacks, &e);
+        a.tray = e.tray;
+        CHECK(wait_until(shown, &e));
+        CHECK(w.registrations == 3 && w.service != NULL && g_strcmp0(w.service, before) != 0);
+        /* The old name went with the old icon, as a tray follows it. */
+        CHECK(before != NULL && !has_owner(w.connection, before));
+        g_free(before);
+    }
+
+    /* An icon on a connection of its own, as the window makes it: freed, its connection goes too, and
+     * with it the connection's unique name, which some trays follow an icon by; the next icon comes
+     * from another connection. Then one on the shared connection again, for the tests after. */
+    {
+        char *first = NULL, *second_owner = NULL;
+        GError *error = NULL;
+        int tries = 0;
+
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new_for_address(address, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                                         G_ACTION_GROUP(a.win), &callbacks, &e, &error);
+        a.tray = e.tray;
+        CHECK(e.tray != NULL && error == NULL);
+        g_clear_error(&error);
+        if (e.tray != NULL && wait_until(shown, &e))
+            first = name_owner(w.connection, w.service);
+        CHECK(first != NULL && g_strcmp0(first, g_dbus_connection_get_unique_name(app)) != 0);
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new_for_address(address, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                                         G_ACTION_GROUP(a.win), &callbacks, &e, NULL);
+        a.tray = e.tray;
+        if (e.tray != NULL && wait_until(shown, &e))
+            second_owner = name_owner(w.connection, w.service);
+        CHECK(second_owner != NULL && g_strcmp0(second_owner, first) != 0);
+        while (first != NULL && has_owner(w.connection, first) && ++tries < 100)
+            g_usleep(20000); /* the connection closes on GDBus's own thread */
+        CHECK(first != NULL && !has_owner(w.connection, first));
+        g_free(first);
+        g_free(second_owner);
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                             G_ACTION_GROUP(a.win), &callbacks, &e);
+        a.tray = e.tray;
+        CHECK(wait_until(shown, &e));
+    }
 
     /* A second icon on the same connection can't have the same object path. */
     second.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),

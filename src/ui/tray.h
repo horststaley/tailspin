@@ -37,6 +37,16 @@ TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *tit
                     const TsTrayCallbacks *callbacks, gpointer data);
 void ts_tray_free(TsTray *tray);
 
+/*
+ * As ts_tray_new, on a connection of its own to the message bus at address,
+ * which ts_tray_free closes: some trays, as GNOME's AppIndicator extension
+ * does, follow an icon by its connection's unique name, which goes only with
+ * the connection. NULL, with error set, if it can't connect.
+ */
+TsTray *ts_tray_new_for_address(const char *address, const char *id, const char *title,
+                                GMenuModel *menu, GActionGroup *app, GActionGroup *win,
+                                const TsTrayCallbacks *callbacks, gpointer data, GError **error);
+
 ts_tray_state ts_tray_get_state(TsTray *tray);
 
 /* How long an activation token the tray gave waits for its click, in

@@ -75,17 +75,19 @@ const TsPingRun *ts_window_get_ping(TsWindow *self);
 void ts_window_show_ping(TsWindow *self);
 
 /*
- * Puts Tailspin's icon in the desktop's tray, on connection, the session bus,
- * with id as its ID. While a tray shows it, closing the window hides it, and
+ * Puts Tailspin's icon in the desktop's tray, with id as its ID, on a
+ * connection of its own to the session bus at the address bus, which goes
+ * with the icon, unless the settings have it off; ts_window_set_tray_icon puts
+ * it there later. While a tray shows it, closing the window hides it, and
  * Tailspin goes on running; the icon and its menu show the window again.
  */
-void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id);
+void ts_window_add_tray(TsWindow *self, const char *bus, const char *id);
 
 /*
- * Leaves the window hidden, in the tray: without a session bus, it shows it at
- * once; else it shows it after 10 seconds if no tray has shown the icon by then,
- * as one may come up after Tailspin. A tray that goes away later leaves it
- * hidden; starting Tailspin again shows it.
+ * Leaves the window hidden, in the tray: without a session bus, or with the
+ * icon off, it shows it at once; else it shows it after 10 seconds if no tray
+ * has shown the icon by then, as one may come up after Tailspin. A tray that
+ * goes away later leaves it hidden; starting Tailspin again shows it.
  */
 void ts_window_start_hidden(TsWindow *self);
 
@@ -113,6 +115,13 @@ void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value);
 void ts_window_use_exit_node(TsWindow *self, const char *id);
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
+
+/* Puts Tailspin's icon in the tray or takes it out, as the preferences window does, and keeps
+ * the setting; a setting that couldn't be kept is told with a toast, and changes nothing. */
+void ts_window_set_tray_icon(TsWindow *self, gboolean shown);
+
+/* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is. */
+void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);
 
 /* Shows a peer's page, and selects its row unless the search or the hidden
  * offline devices leave it out of the sidebar. */

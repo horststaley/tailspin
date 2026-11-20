@@ -1246,9 +1246,7 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_visible(page->auto_save, snapshot->have_files);
     gtk_widget_set_visible(page->none_row, snapshot->have_files && snapshot->n_files == 0);
     gtk_widget_set_visible(page->save_all, snapshot->have_files && snapshot->n_files > 1);
-    /* On while its folder is asked for, as the user turned it on. */
-    adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save),
-                              folder != NULL || ts_files_choosing_receive_folder(files));
+    adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), ts_files_get_auto_save(files));
     where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
     g_free(where);

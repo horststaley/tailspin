@@ -1108,6 +1108,235 @@ static void test_settings(void)
     g_free(file);
 }
 
+/* Whether the settings file at path has text in it. */
+static gboolean file_has(const char *path, const char *text)
+{
+    char *contents = NULL;
+    gboolean found = g_file_get_contents(path, &contents, NULL, NULL) && strstr(contents, text) != NULL;
+
+    g_free(contents);
+    return found;
+}
+
+/* The tray icon, the refresh interval and the Offline Devices section: their defaults, the file's
+ * values, and settings that couldn't be written leaving the file as it was. */
+static void test_general_settings(void)
+{
+    char *dir = g_dir_make_tmp("tailspin-general-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    char *text = NULL, *edited;
+    GError *error = NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_show_offline(s));
+    CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && !ts_settings_get_tray_icon(s));
+    CHECK(ts_settings_set_show_offline(s, FALSE, NULL) && !ts_settings_get_show_offline(s));
+    CHECK(ts_settings_set_refresh_seconds(s, 30, NULL) && ts_settings_get_refresh_seconds(s) == 30);
+    ts_settings_free(s);
+    CHECK(file_has(path, "[General]") && file_has(path, "TrayIcon=false") &&
+          file_has(path, "ShowOfflineDevices=false") && file_has(path, "RefreshSeconds=30"));
+    s = ts_settings_new(path);
+    CHECK(!ts_settings_get_tray_icon(s) && !ts_settings_get_show_offline(s));
+    CHECK(ts_settings_get_refresh_seconds(s) == 30);
+    /* Brought into the range as they're set. */
+    CHECK(ts_settings_set_refresh_seconds(s, 0, NULL) && ts_settings_get_refresh_seconds(s) == 1);
+    CHECK(file_has(path, "RefreshSeconds=1\n"));
+    CHECK(ts_settings_set_refresh_seconds(s, 61, NULL) && ts_settings_get_refresh_seconds(s) == 60);
+    CHECK(ts_settings_set_tray_icon(s, TRUE, NULL) && file_has(path, "TrayIcon=true"));
+    ts_settings_free(s);
+
+    /* Values of another kind are as if unset; seconds out of the range are brought into it. */
+    CHECK(g_file_set_contents(path, "[General]\nTrayIcon=maybe\nShowOfflineDevices=7\nRefreshSeconds=fast\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_show_offline(s));
+    CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=-3\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == 1);
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=99999999999\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == 60);
+    ts_settings_free(s);
+
+    /* Not written, as the folder can't be written to (root could write it anyway): the setting as it
+     * was, and the file without it, as the next setting written shows; a key the file holds keeps
+     * its value, and its group's other keys stay. */
+    CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/srv/files\n", -1, NULL));
+    s = ts_settings_new(path);
+    if (geteuid() != 0) {
+        CHECK(g_chmod(sub, 0500) == 0);
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) && error != NULL);
+        g_clear_error(&error);
+        CHECK(!ts_settings_set_refresh_seconds(s, 20, &error) && error != NULL);
+        g_clear_error(&error);
+        CHECK(ts_settings_get_tray_icon(s) &&
+              ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+        CHECK(g_chmod(sub, 0700) == 0);
+        CHECK(ts_settings_set_receive_folder(s, "/srv/other", NULL));
+        CHECK(file_has(path, "ReceiveFolder=/srv/other") && !file_has(path, "[General]"));
+        CHECK(ts_settings_set_show_offline(s, FALSE, NULL));
+        CHECK(file_has(path, "ShowOfflineDevices=false") && !file_has(path, "TrayIcon") &&
+              !file_has(path, "RefreshSeconds"));
+        CHECK(g_chmod(sub, 0500) == 0);
+        CHECK(!ts_settings_set_show_offline(s, TRUE, NULL) && !ts_settings_get_show_offline(s));
+        CHECK(!ts_settings_set_refresh_seconds(s, 20, NULL));
+        CHECK(g_chmod(sub, 0700) == 0);
+        CHECK(ts_settings_set_receive_folder(s, "/srv/third", NULL));
+        CHECK(file_has(path, "ShowOfflineDevices=false") && !file_has(path, "RefreshSeconds") &&
+              file_has(path, "ReceiveFolder=/srv/third"));
+    }
+    ts_settings_free(s);
+
+    /* Two Tailspins on one file, or the user editing it meanwhile: each write changes its own
+     * setting alone, keeping the others'. */
+    CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/srv/old\n", -1, NULL));
+    s = ts_settings_new(path);
+    other = ts_settings_new(path);
+    CHECK(ts_settings_set_show_offline(s, FALSE, NULL));
+    CHECK(ts_settings_set_receive_folder(s, "/srv/new", NULL));
+    CHECK(ts_settings_set_tray_icon(other, FALSE, NULL));
+    CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "ReceiveFolder=/srv/new") &&
+          file_has(path, "TrayIcon=false"));
+    CHECK(g_file_get_contents(path, &text, NULL, NULL));
+    edited = g_strconcat(text, "\n[Mine]\nKept=yes\nKept[de]=ja\n", NULL);
+    CHECK(g_file_set_contents(path, edited, -1, NULL));
+    CHECK(ts_settings_set_refresh_seconds(s, 12, NULL));
+    CHECK(file_has(path, "Kept=yes") && file_has(path, "Kept[de]=ja") && file_has(path, "TrayIcon=false") &&
+          file_has(path, "RefreshSeconds=12"));
+    g_free(text);
+    g_free(edited);
+    /* A file that can't be read by the time of a write is left as it is. */
+    CHECK(g_file_set_contents(path, "not a key file\n", -1, NULL));
+    CHECK(!ts_settings_set_tray_icon(other, TRUE, &error) && error != NULL &&
+          strstr(error->message, "couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(!ts_settings_get_tray_icon(other) && file_has(path, "not a key file"));
+    ts_settings_free(other);
+    ts_settings_free(s);
+
+    /* An emptied group stays, with the comments the user wrote, the one above the next group too, which
+     * GLib keeps in it. */
+    CHECK(g_file_set_contents(path,
+                              "[Taildrop]\n# where my files go\nReceiveFolder=/srv/files\n\n"
+                              "# the window's settings\n[General]\nRefreshSeconds=10\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_set_receive_folder(s, NULL, NULL) && !file_has(path, "ReceiveFolder"));
+    CHECK(file_has(path, "# where my files go") && file_has(path, "# the window's settings") &&
+          file_has(path, "RefreshSeconds=10"));
+    ts_settings_free(s);
+
+    /* A file that couldn't be read as Tailspin started, mended since, is written. */
+    CHECK(g_file_set_contents(path, "not a key file\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(!ts_settings_set_tray_icon(s, FALSE, NULL) && file_has(path, "not a key file"));
+    CHECK(g_file_set_contents(path, "[General]\n", -1, NULL));
+    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && file_has(path, "TrayIcon=false"));
+    ts_settings_free(s);
+
+    /* A number past 64 bits is out of the range too. */
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=99999999999999999999\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_MAX);
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=-99999999999999999999\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_MIN);
+    ts_settings_free(s);
+
+    /* Spaces around the number, as around a boolean, are let be; each key is its own setting's. */
+    CHECK(g_file_set_contents(path,
+                              "[General]\nRefreshSeconds=30 \nTrayIcon=false \nShowOfflineDevices=true\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == 30 && !ts_settings_get_tray_icon(s) &&
+          ts_settings_get_show_offline(s));
+    ts_settings_free(s);
+
+    /* Through a symbolic link, as dotfiles kept elsewhere are: the link stays, its target gets the
+     * setting, and the target's mode stays, a group's write too, which the usual umask would take. */
+    {
+        char *real = g_build_filename(dir, "dotfiles.ini", NULL);
+        char *hop = g_build_filename(sub, "hop.ini", NULL);
+        GStatBuf st;
+        mode_t mask;
+
+        CHECK(g_unlink(path) == 0);
+        CHECK(g_file_set_contents(real, "[General]\n", -1, NULL) && g_chmod(real, 0664) == 0);
+        CHECK(symlink(real, path) == 0);
+        s = ts_settings_new(path);
+        mask = umask(022);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        umask(mask);
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && file_has(real, "TrayIcon=false"));
+        CHECK(g_stat(real, &st) == 0 && (st.st_mode & 0777) == 0664);
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0);
+        /* A link whose target isn't there yet, by a relative name: the target is made, the link
+         * kept; and one into a folder that isn't there fails, the link kept. */
+        CHECK(symlink("../dotfiles.ini", path) == 0);
+        s = ts_settings_new(path);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && file_has(real, "TrayIcon=false"));
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0);
+        CHECK(symlink("../missing/settings.ini", path) == 0);
+        s = ts_settings_new(path);
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) && error != NULL);
+        g_clear_error(&error);
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK));
+        CHECK(g_unlink(path) == 0);
+        /* A chain of links, the last one's target not there yet, by relative names and by an
+         * absolute one: made, every link kept; and links that go round: not written, the links
+         * kept. */
+        CHECK(symlink("hop.ini", path) == 0 && symlink("../dotfiles.ini", hop) == 0);
+        s = ts_settings_new(path);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(hop, G_FILE_TEST_IS_SYMLINK) &&
+              file_has(real, "TrayIcon=false"));
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0 && symlink(hop, path) == 0);
+        s = ts_settings_new(path);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(hop, G_FILE_TEST_IS_SYMLINK) &&
+              file_has(real, "TrayIcon=false"));
+        CHECK(g_unlink(path) == 0 && symlink("hop.ini", path) == 0);
+        CHECK(g_unlink(hop) == 0 && g_unlink(real) == 0 && symlink("settings.ini", hop) == 0);
+        s = ts_settings_new(path);
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) &&
+              g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_LOOP));
+        g_clear_error(&error);
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(hop, G_FILE_TEST_IS_SYMLINK));
+        CHECK(g_unlink(path) == 0 && g_unlink(hop) == 0);
+        CHECK(g_file_set_contents(path, "", -1, NULL));
+        g_free(hop);
+        g_free(real);
+    }
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && !ts_settings_get_tray_icon(s));
+    CHECK(ts_settings_set_refresh_seconds(s, 9, NULL) && ts_settings_get_refresh_seconds(s) == 9);
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+}
+
 /*
  * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
  * is loopback, slow.fake.invalid is never answered, until the lookup is
@@ -1307,6 +1536,7 @@ int main(int argc, char **argv)
     test_netcheck_cancel(&fake);
     test_netcheck_failure(&fake);
     test_settings();
+    test_general_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);

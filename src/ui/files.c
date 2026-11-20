@@ -151,6 +151,11 @@ gboolean ts_files_choosing_receive_folder(TsFiles *files)
     return files->choosing;
 }
 
+gboolean ts_files_get_auto_save(TsFiles *files)
+{
+    return ts_files_get_receive_folder(files) != NULL || files->choosing;
+}
+
 const char *ts_files_get_save_failure(TsFiles *files, const char *name)
 {
     Held *h = g_hash_table_lookup(files->auto_failed, name);
@@ -806,6 +811,10 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
     GtkFileDialog *dialog;
     GFile *folder;
 
+    /* So already, as when GLib runs a switch's handler again, the switch set back as turning it off
+     * couldn't be kept: a folder kept isn't asked for again. */
+    if (!on == !ts_files_get_auto_save(files))
+        return;
     if (!on) {
         keep_receive_folder(files, NULL);
         drop_automatic(files, NULL);
@@ -823,6 +832,7 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
                                   ask_new(files, NULL, NULL));
     g_object_unref(folder);
     g_object_unref(dialog);
+    ts_window_files_changed(files->window); /* the switches, on while it's asked for */
 }
 
 /* ---- Files named on the command line ---- */
