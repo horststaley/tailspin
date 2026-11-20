@@ -79,21 +79,24 @@ them. It wasn't part of the run itself.
 ## The tray's menu
 
 Aristotle is to be asked again, once the owner approves the run, to prove three properties of all
-of `src/ui/dbusmenu.c`, as [#7](https://github.com/horststaley/tailspin/pull/7) left it on `main`,
-as 95af029, with two fixes: new IDs start again from 1 after 2^31 − 1, past those items still
-have, and `ts_dbus_menu_free` stops following everything before it lets go of anything. There's
-no result yet. The run gets `dbusmenu.c`, `dbusmenu.h` and the Makefile from
-[#10](https://github.com/horststaley/tailspin/pull/10), where they're the same as on `main` at
-8446879. If Aristotle has only another GLib's headers, such as 2.84.4's, it's asked to compile
-against those and still take GLib's behaviour as 2.80's.
+of `src/ui/dbusmenu.c` as CDT-40 has since fixed it on `main`.
+[#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029, has new IDs start again
+from 1 after 2^31 − 1, past those items still have, and has `ts_dbus_menu_free` stop following
+everything before it lets go of anything. [#11](https://github.com/horststaley/tailspin/pull/11),
+merged as 005d523, has a rebuild count the menu as current from before it reads it, follow each
+model as it meets it, and let go of the old tree and of the models it no longer shows last, and
+has the menu rebuild until it's current. There's no result yet. The run gets `dbusmenu.c`,
+`dbusmenu.h` and the Makefile from [#10](https://github.com/horststaley/tailspin/pull/10), where
+they're the same as on `main` at 005d523. If Aristotle has only another GLib's headers, such as
+2.84.4's, it's asked to compile against those and still take GLib's behaviour as 2.80's.
 
 The run before, at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8), had
 `dbusmenu.c` as it was before #7: 40 of 40 properties proved. It assumed two things this run
 doesn't: that a menu gives out at most 2^31 − 1 new IDs, as one more would overflow the counter,
 which only grew; and that the menu never holds the last reference to what it follows or to the
-connection, so letting go of one runs no code, where this run assumes only that such code calls
-no function in `dbusmenu.h` and doesn't run the main loop. Its property 3 also said that an ID
-whose key is gone from the menu is never given to an item again. The
+connection, so letting go of one runs no code, where this run lets such code run, as the
+assumptions below say. Its property 3 also said that an ID whose key is gone from the menu is
+never given to an item again. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
 says the three properties asked for are proved for the code as submitted, and that they cover
 calls that return: termination isn't claimed. Its text stops partway through the first of the
@@ -143,10 +146,13 @@ Tailspin, which the run doesn't get, so the run assumes:
   makes no tray icon, `src/ui/screenshot.c` instead makes a menu to check the tray menu's layout
   and frees it in the same call, while the window is in the application; and GLib 2.80
   unregisters the application only as `g_application_run` returns.
-- Letting go of the menu model, a section or submenu that is or has been in it, an action group
-  or the connection, in a rebuild or in `ts_dbus_menu_free`, may run code, such as a finalizer,
-  that changes the menu model and the actions, but none that calls a function in `dbusmenu.h` or
-  runs the main loop.
+- A model may run code as the menu reads it, and letting go of the last reference to a model (the
+  menu model, or a section or submenu that is or has been in it), an item's target, an action's
+  state, an action group or the connection, in a rebuild or in `ts_dbus_menu_free`, may run code,
+  such as a finalizer. That code may change the menu model and the actions, and, outside
+  `ts_dbus_menu_free`, read the layout or click with `ts_dbus_menu_get_layout` and
+  `ts_dbus_menu_click`, but it doesn't free the menu, call another function in `dbusmenu.h` or
+  run the main loop.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
@@ -162,10 +168,11 @@ and after it:
    freed menu.
 2. **Only an existing item's action runs.** The menu activates an action only for a click: an
    `Event` or `EventGroup` with the event `clicked`, or `ts_dbus_menu_click`. It's the action of
-   the item that has the clicked ID in the menu as it is when the click is handled, after any
-   pending rebuild, activated at most once per click, with the item's target, and only if its
-   group still has it, enabled and taking that target. A click on an ID no item has, on a
-   separator, a submenu or the root, and any other event, activates nothing.
+   the item that has the clicked ID in the menu as it is when the click is handled, once the menu
+   has rebuilt until it's current, activated at most once per click, with the item's target, and
+   only if its group still has it, enabled and taking that target. A click made while a rebuild
+   reads the menu, a click on an ID no item has, on a separator, a submenu or the root, and any
+   other event, activate nothing.
 3. **Every item has its own ID, and keeps it.** In every layout the root's ID is 0 and every other
    item's is a distinct positive number. Across a rebuild an item keeps its ID while the menu
    still has an item with its key, and otherwise gets an ID no item had in the menu before the
