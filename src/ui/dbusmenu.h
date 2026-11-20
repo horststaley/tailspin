@@ -29,12 +29,16 @@ gboolean ts_dbus_menu_export(TsDbusMenu *menu, GDBusConnection *connection, cons
 /*
  * The whole layout, as GetLayout(0, -1, []) answers it: (ia{sv}av), its root
  * the item 0, with the revision it has. It's rebuilt from the menu and its
- * actions when they change, from an idle callback, or now if it's out of date.
+ * actions when they change, from an idle callback, or now if it's out of date,
+ * until it's current; but while the menu reads its model in a rebuild, as
+ * when code a model runs then asks for it, it's the layout from before.
  */
 GVariant *ts_dbus_menu_get_layout(TsDbusMenu *menu, guint *revision);
 
 /* Acts as Event(id, "clicked") does, the item picked: activates its action
- * with its target, if it can be picked. False if there's no item with this ID. */
+ * with its target, if it can be picked. False if there's no item with this ID,
+ * or the menu is reading its model in a rebuild, as when code a model runs
+ * then clicks: nothing is done. */
 gboolean ts_dbus_menu_click(TsDbusMenu *menu, gint32 id);
 
 /* Calls func(data) whenever an item is clicked, before its action runs. */

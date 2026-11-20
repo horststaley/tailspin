@@ -97,7 +97,8 @@ struct _TsDbusMenu {
      * it at once, so their states all go out again, though unchanged. */
     gboolean resend_toggles;
     guint revision;
-    gboolean stale; /* the menu or the actions changed since root was built */
+    gboolean stale;   /* the menu or the actions changed since the latest rebuild began reading them */
+    gboolean walking; /* a rebuild is reading the menu, so it can't rebuild, nor be clicked, meanwhile */
     guint rebuild_id;
     GDBusConnection *connection;
     char *path;
@@ -133,7 +134,6 @@ typedef struct {
     GHashTable *ids;   /* the new key -> ID map */
     GHashTable *seen;  /* key -> how often it came up, to tell like items apart */
     GHashTable *nodes; /* ID -> Node */
-    GPtrArray *watched;
 } Build;
 
 /* Whether a key in ids, a key -> ID map, has this ID. */
@@ -250,6 +250,8 @@ static void add_action_props(Build *b, Node *node, const char *action, GVariantB
 }
 
 static void add_children(Build *b, GMenuModel *model, GPtrArray *children);
+static void on_items_changed(GMenuModel *model, int position, int removed, int added,
+                             gpointer data);
 
 static Node *item(Build *b, GMenuModel *model, int i)
 {
@@ -297,10 +299,13 @@ static Node *item(Build *b, GMenuModel *model, int i)
 static void add_children(Build *b, GMenuModel *model, GPtrArray *children)
 {
     gboolean separate = FALSE; /* the next item begins a new group */
-    int n = g_menu_model_get_n_items(model);
 
-    g_ptr_array_add(b->watched, g_object_ref(model));
-    for (int i = 0; i < n; i++) {
+    /* followed from before it's read, as code a model runs as it's read may change it */
+    g_ptr_array_add(b->menu->watched, g_object_ref(model));
+    g_signal_connect(model, "items-changed", G_CALLBACK(on_items_changed), b->menu);
+    /* counted again for each item, as code a model runs as it's read may change it; the menu is then
+     * stale */
+    for (int i = 0; i < g_menu_model_get_n_items(model); i++) {
         GMenuModel *section = g_menu_model_get_item_link(model, i, G_MENU_LINK_SECTION);
 
         if (section != NULL) {
@@ -357,14 +362,11 @@ static GVariant *node_layout(const Node *node, int depth, const char *const *nam
     return g_variant_new("(i@a{sv}av)", node->id, node_props(node, names), &children);
 }
 
-static void on_items_changed(GMenuModel *model, int position, int removed, int added,
-                             gpointer data);
-
+/* Stops following the models watched, without letting go of them. */
 static void unwatch(TsDbusMenu *m)
 {
     for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
         g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
-    g_clear_pointer(&m->watched, g_ptr_array_unref);
 }
 
 /* Whether two items list the same items in them, by ID. */
@@ -496,8 +498,15 @@ static void announce(TsDbusMenu *m, GHashTable *nodes)
     m->resend_toggles = FALSE;
 }
 
-/* Builds the layout from the menu and the actions as they are now, and
- * announces it if it changed. */
+/*
+ * Builds the layout from the menu and the actions as they are now, and
+ * announces it if it changed. It counts as current from before it reads the
+ * menu, so that a change made meanwhile, even by code a model runs as it's
+ * read, leaves it stale, for another rebuild; and it lets go of the old tree
+ * and the models it no longer shows last, once it follows the new ones, as
+ * letting go of an item's target or a model's last reference may run code
+ * that changes the menu or an action.
+ */
 static void rebuild(TsDbusMenu *m)
 {
     Build b = {
@@ -505,9 +514,9 @@ static void rebuild(TsDbusMenu *m)
         .ids = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL),
         .seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL),
         .nodes = g_hash_table_new(NULL, NULL),
-        .watched = g_ptr_array_new_with_free_func(g_object_unref),
     };
-    Node *root = g_new0(Node, 1);
+    Node *root = g_new0(Node, 1), *old_root;
+    GPtrArray *old;
     GVariantBuilder props;
 
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
@@ -515,30 +524,42 @@ static void rebuild(TsDbusMenu *m)
     root->props = g_variant_ref_sink(g_variant_builder_end(&props));
     root->children = children_new();
     g_hash_table_insert(b.nodes, GINT_TO_POINTER(0), root);
+    m->stale = FALSE;
+    unwatch(m); /* the walk follows the models it meets, in a list of their own */
+    old = g_steal_pointer(&m->watched);
+    m->watched = g_ptr_array_new_with_free_func(g_object_unref);
+    m->walking = TRUE;
     add_children(&b, m->menu, root->children);
+    m->walking = FALSE;
 
-    unwatch(m);
-    m->watched = b.watched;
-    for (guint i = 0; i < b.watched->len; i++)
-        g_signal_connect(b.watched->pdata[i], "items-changed", G_CALLBACK(on_items_changed), m);
     if (m->root == NULL)
         m->revision = 1;
     else
         announce(m, b.nodes);
-    node_free(m->root);
+    old_root = m->root;
     m->root = root;
     g_clear_pointer(&m->nodes, g_hash_table_unref);
     m->nodes = b.nodes;
     g_clear_pointer(&m->ids, g_hash_table_unref);
     m->ids = b.ids;
     g_hash_table_unref(b.seen);
-    m->stale = FALSE;
+    node_free(old_root);
+    g_clear_pointer(&old, g_ptr_array_unref);
 }
 
-static void ensure_current(TsDbusMenu *m)
+/*
+ * Rebuilds until the layout is current: what a rebuild reads or lets go of may
+ * change the menu or an action again, as may the end of another model that
+ * change lets go of. A menu whose models change it whenever they're read, or
+ * whose items' targets do as they go, keeps it rebuilding. Not while a
+ * rebuild reads the menu: a read then, by code a model runs, gets the layout
+ * from before. True once the layout is current, false while a rebuild reads.
+ */
+static gboolean ensure_current(TsDbusMenu *m)
 {
-    if (m->stale)
+    while (m->stale && !m->walking)
         rebuild(m);
+    return !m->walking; /* current, as the loop has ended */
 }
 
 static gboolean on_rebuild(gpointer data)
@@ -627,8 +648,7 @@ void ts_dbus_menu_free(TsDbusMenu *m)
         if (m->groups[i] != NULL)
             g_signal_handlers_disconnect_by_data(m->groups[i], m);
     }
-    for (guint i = 0; m->watched != NULL && i < m->watched->len; i++)
-        g_signal_handlers_disconnect_by_data(m->watched->pdata[i], m);
+    unwatch(m);
     g_clear_handle_id(&m->rebuild_id, g_source_remove);
     if (m->registration != 0)
         g_dbus_connection_unregister_object(m->connection, m->registration);
@@ -664,7 +684,9 @@ gboolean ts_dbus_menu_click(TsDbusMenu *m, gint32 id)
     gboolean enabled = FALSE;
     Node *node;
 
-    ensure_current(m);
+    /* Not when clicked by code a model runs as a rebuild reads it: the menu can't be current then. */
+    if (!ensure_current(m))
+        return FALSE;
     node = find(m, id);
     if (node == NULL)
         return FALSE;
