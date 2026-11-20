@@ -908,11 +908,12 @@ class Daemon:
     def suggest(self):
         """The exit node tailscaled recommends, as its suggestExitNode picks one, which
         /localapi/v0/suggest-exit-node answers with; NoSuggestion while it can't, as without a
-        network map. Called with the lock held."""
+        network map. Disconnected, it still can, as tailscaled keeps its network map and its last
+        netcheck then. Called with the lock held."""
         if self.suggest_error:
             raise NoSuggestion(self.suggest_error)
         peers = self.status.get("Peer")
-        if self.state != "running" or peers is None:
+        if self.state not in ("running", "stopped") or peers is None:
             raise NoSuggestion("no preferred DERP, try again later")
         candidates = sorted(
             (

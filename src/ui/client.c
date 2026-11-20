@@ -181,14 +181,15 @@ static void fetch_daemon_policy(const ts_localapi_addr *addr, TsSnapshot *snapsh
     ts_localapi_response_free(&resp);
 }
 
-/* Asks which exit node tailscaled recommends, while it's connected: tailscaled before 1.66
- * answers 404, and one that can't recommend one yet 500, which leave the snapshot without one, as
- * does an answer that can't be read. */
+/* Asks which exit node tailscaled recommends, while it's connected, or disconnected, as it keeps
+ * its network map then: tailscaled before 1.66 answers 404, and one that can't recommend one yet
+ * 500, which leave the snapshot without one, as does an answer that can't be read. */
 static void fetch_suggestion(const ts_localapi_addr *addr, TsSnapshot *snapshot)
 {
     ts_localapi_response resp;
 
-    if (snapshot->status.backend_state != TS_BACKEND_RUNNING)
+    if (snapshot->status.backend_state != TS_BACKEND_RUNNING &&
+        snapshot->status.backend_state != TS_BACKEND_STOPPED)
         return;
     if (get(addr, TS_SUGGEST_PATH, &resp))
         ts_suggestion_parse(resp.body, resp.body_len, &snapshot->suggestion);

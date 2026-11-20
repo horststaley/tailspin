@@ -469,12 +469,13 @@ static void test_suggestion(const fake_daemon *fake)
     CHECK_STR(body, "{\"ID\":\"\",\"Name\":\"\"}\n");
     ts_suggestion_clear(&g);
 
-    /* Without a network map, or not running, it can't recommend one yet. */
+    /* Disconnected, it still recommends one, from the network map it keeps; without one, as
+     * before it has logged in, it can't recommend one yet. */
     scenario(fake, "{\"state\": \"stopped\"}");
+    CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+    scenario(fake, "{\"state\": \"needs-login\"}");
     CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 500);
     CHECK_STR(body, "tailscaled answered with status 500: no preferred DERP, try again later");
-    scenario(fake, "{\"state\": \"needs-login\"}");
-    CHECK_SUGGESTED(fake, "-");
     scenario(fake, "{\"suggest_error\": \"unable to suggest an exit node, try again later\"}");
     CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 500);
     CHECK_STR(body, "tailscaled answered with status 500: unable to suggest an exit node, try again "

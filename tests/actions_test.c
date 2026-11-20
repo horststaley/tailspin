@@ -498,6 +498,13 @@ static void test_use_exit_node(const fake_daemon *fake, TsActions *actions, Watc
     run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
     run_ok(actions, TS_ACTION_USE_EXIT_NODE, NULL);
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "nBackup4CNTRL");
+    /* Disconnected, tailscaled still recommends one, from the network map it keeps then: it's
+     * asked which, and Use Exit Node turns it on. */
+    scenario(fake, "{\"state\": \"stopped\"}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    run_ok(actions, TS_ACTION_USE_EXIT_NODE, NULL);
+    CHECK(count_requests(fake, "GET", TS_SUGGEST_PATH) == 1);
+    CHECK_EXIT_NODE(fake, "nMullvad13CNTRL", "");
     g_string_truncate(w->said, 0);
 
     /* tailscaled turns it back on only while this device doesn't offer to be one. */
@@ -657,6 +664,17 @@ static void test_auto_exit_node(const fake_daemon *fake, TsActions *actions, Wat
     scenario(fake, "{\"suggest_error\": \"no preferred DERP, try again later\"}");
     run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NO_EXIT_NODE, NULL);
     CHECK(count_requests(fake, NULL, NULL) == 0);
+    /* Disconnected, the same: tailscaled is asked, as it still recommends one then, and Automatic
+     * is refused only for want of one. */
+    scenario(fake, "{\"state\": \"stopped\"}");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "auto:any");
+    CHECK_AUTO(fake, "any");
+    scenario(fake, "{\"state\": \"stopped\", \"suggestable\": []}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: tailscaled recommends no exit node now, so it can't "
+              "choose one automatically.");
+    CHECK(count_requests(fake, "GET", TS_SUGGEST_PATH) == 1 && count_requests(fake, NULL, NULL) == 0);
+    CHECK_AUTO(fake, "");
 
     /* Stopped, tailscaled remembers it chose it itself, and Use Exit Node has it choose again. */
     scenario(fake, "{}");

@@ -224,9 +224,9 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
     }
 }
 
-/* tailscaled recommends an exit node from 1.66 on, while it's connected and has one to recommend;
- * otherwise, or when its answer can't be read, the snapshot has none, and is still made, and it isn't
- * asked while it isn't connected. */
+/* tailscaled recommends an exit node from 1.66 on, while it's connected, or disconnected, and has
+ * one to recommend; otherwise, or when its answer can't be read, the snapshot has none, and is still
+ * made, and it isn't asked while it's neither, as before it has logged in. */
 static void test_fetch_suggestion(const fake_daemon *fake)
 {
     static const struct {
@@ -238,7 +238,7 @@ static void test_fetch_suggestion(const fake_daemon *fake)
         {"{\"broken_suggest\":true}", 1},
         {"{\"suggest_error\":\"no preferred DERP, try again later\"}", 1},
         {"{\"suggestable\":[]}", 1},
-        {"{\"state\":\"stopped\"}", 0},
+        {"{\"state\":\"stopped\",\"suggestable\":[]}", 1},
         {"{\"state\":\"needs-login\"}", 0},
         {"{\"state\":\"starting\"}", 0},
     };
@@ -263,6 +263,21 @@ static void test_fetch_suggestion(const fake_daemon *fake)
             fprintf(stderr, "client: %s: asked %d times\n", cases[i].scenario, asked);
         CHECK(asked == cases[i].asked);
         free(requests);
+    }
+    /* Disconnected, the one it recommends is the snapshot's, as Use Exit Node and Automatic need
+     * it then too. */
+    {
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"state\":\"stopped\"}") == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s != NULL) {
+            CHECK(s->status.backend_state == TS_BACKEND_STOPPED);
+            CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
+            CHECK(ts_suggestion_find(&s->suggestion, &s->status) != NULL);
+            ts_snapshot_free(s);
+        }
     }
 }
 

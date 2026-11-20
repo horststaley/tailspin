@@ -42,8 +42,9 @@ typedef struct {
     /* What tailscaled's own system policy sets of what Tailspin's policy can lock, which
      * tailscaled enforces: nothing when it has no policy, or doesn't say. */
     ts_daemon_policy daemon_policy;
-    /* The exit node tailscaled recommends, which it says from 1.66 on, while it's connected: its
-     * ID is NULL or "" while it recommends none, or couldn't be asked, or answered otherwise. */
+    /* The exit node tailscaled recommends, which it says from 1.66 on, while it's connected or
+     * disconnected: its ID is NULL or "" while it recommends none, or couldn't be asked, or
+     * answered otherwise. */
     ts_suggestion suggestion;
 } TsSnapshot;
 
