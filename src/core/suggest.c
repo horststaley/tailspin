@@ -33,6 +33,16 @@ void ts_suggestion_clear(ts_suggestion *suggestion)
     memset(suggestion, 0, sizeof *suggestion);
 }
 
+bool ts_suggestion_copy(const ts_suggestion *from, ts_suggestion *to)
+{
+    to->id = strdup(from->id != NULL ? from->id : "");
+    to->name = strdup(from->name != NULL ? from->name : "");
+    if (to->id != NULL && to->name != NULL)
+        return true;
+    ts_suggestion_clear(to);
+    return false;
+}
+
 static const ts_peer *find_in(const ts_peer *nodes, size_t n, const char *id)
 {
     for (size_t i = 0; i < n; i++) {
@@ -62,6 +72,49 @@ bool ts_use_exit_node_available(const ts_prefs *prefs, const ts_status *status,
     if (!ts_prefs_uses_exit_node(prefs) && ts_prefs_remembers_auto_exit_node(prefs))
         return recommended;
     return ts_prefs_can_toggle_exit_node(prefs) || recommended;
+}
+
+/* This device's stable ID, "" before tailscaled knows it. */
+static const char *self_id(const ts_status *status)
+{
+    return status->have_self && status->self.id != NULL ? status->self.id : "";
+}
+
+void ts_suggestion_asked_set(ts_suggestion_asked *asked, const ts_status *status,
+                             const ts_suggestion *suggestion, int64_t now)
+{
+    const ts_peer *recommended = ts_suggestion_find(suggestion, status);
+
+    free(asked->self_id);
+    asked->self_id = strdup(self_id(status));
+    asked->asked = asked->self_id != NULL; /* else it asks again */
+    asked->state = status->backend_state;
+    asked->online = recommended != NULL && recommended->online;
+    asked->at = now;
+}
+
+void ts_suggestion_asked_clear(ts_suggestion_asked *asked)
+{
+    free(asked->self_id);
+    memset(asked, 0, sizeof *asked);
+}
+
+bool ts_suggestion_due(const ts_suggestion_asked *asked, const ts_status *status,
+                       const ts_suggestion *suggestion, int64_t now)
+{
+    const ts_peer *recommended;
+
+    if (!asked->asked || status->backend_state != asked->state ||
+        strcmp(self_id(status), asked->self_id) != 0)
+        return true;
+    if (status->backend_state != TS_BACKEND_RUNNING)
+        return false;
+    if (now - asked->at >= TS_SUGGEST_KEEP_US || now < asked->at)
+        return true;
+    /* One gone offline: tailscaled recommends another from 1.86 on. One offline when it was
+     * recommended, as older ones may recommend, waits its minute. */
+    recommended = ts_suggestion_find(suggestion, status);
+    return asked->online && (recommended == NULL || !recommended->online);
 }
 
 /* Reads a decimal number of up to 9 digits at *p, and moves *p past it. */

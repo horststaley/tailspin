@@ -75,6 +75,17 @@ static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable
     return w.snapshot;
 }
 
+/* A fetch that keeps the recommendation known rather than ask for it. */
+static TsSnapshot *fetch_keeping(const ts_localapi_addr *addr, const ts_suggestion *known)
+{
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
+
+    ts_client_fetch_keeping_async(addr, known, NULL, NULL, on_fetched, &w);
+    wait_for(&w);
+    g_main_loop_unref(w.loop);
+    return w.snapshot;
+}
+
 static ts_localapi_response *send_request(const ts_localapi_addr *addr, const char *method,
                                           const char *path, const char *body, int timeout_ms)
 {
@@ -264,6 +275,50 @@ static void test_fetch_suggestion(const fake_daemon *fake)
             fprintf(stderr, "client: %s: asked %d times\n", cases[i].scenario, asked);
         CHECK(asked == cases[i].asked);
         free(requests);
+    }
+    /* A fetch that keeps the one it was given asks nothing, and keeps it in the states it would
+     * have asked in; a plain one asks. */
+    {
+        static const ts_suggestion known = {"nExit3CNTRL", "exit-amsterdam.example-tailnet.ts.net."};
+        static const struct {
+            const char *scenario;
+            const char *id; /* the snapshot's: known's, or none */
+        } kept[] = {
+            {"{}", "nExit3CNTRL"},
+            {"{\"state\":\"stopped\"}", "nExit3CNTRL"},
+            {"{\"state\":\"needs-login\"}", NULL},
+        };
+
+        for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) {
+            TsSnapshot *s;
+            char *requests = NULL;
+
+            CHECK(fake_control(fake, "POST", "/fake/scenario", kept[i].scenario) == 200);
+            s = fetch_keeping(&fake->addr, &known);
+            CHECK(s != NULL && s->ok);
+            if (s != NULL) {
+                CHECK(!s->asked_suggestion);
+                if (kept[i].id != NULL) {
+                    CHECK_STR(s->suggestion.id, kept[i].id);
+                    CHECK_STR(s->suggestion.name, known.name);
+                } else {
+                    CHECK(s->suggestion.id == NULL || s->suggestion.id[0] == '\0');
+                }
+                ts_snapshot_free(s);
+            }
+            CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &requests) == 200);
+            CHECK(requests != NULL && strstr(requests, TS_SUGGEST_PATH) == NULL);
+            free(requests);
+        }
+        CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+        {
+            TsSnapshot *s = fetch(&fake->addr, NULL, FALSE);
+
+            CHECK(s != NULL && s->asked_suggestion);
+            CHECK_STR(s != NULL ? s->suggestion.id : NULL, "nMullvad13CNTRL");
+            if (s != NULL)
+                ts_snapshot_free(s);
+        }
     }
     /* Disconnected, or connecting again, the one it recommends is the snapshot's, as Use Exit Node
      * and Automatic need it then too. */

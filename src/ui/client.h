@@ -46,6 +46,9 @@ typedef struct {
      * or an admin's approval: its ID is NULL or "" while it recommends none, or couldn't be asked,
      * or answered otherwise. */
     ts_suggestion suggestion;
+    /* This read asked tailscaled for it, rather than keep the one it was given (see
+     * ts_client_fetch_keeping_async). */
+    gboolean asked_suggestion;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
@@ -55,6 +58,13 @@ void ts_snapshot_free(TsSnapshot *snapshot);
  * isn't a failure. source is the GTask's source object. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
+
+/* Reads as ts_client_fetch_async does, but doesn't ask which exit node tailscaled recommends:
+ * the snapshot keeps known, a copy, in the states it would have asked in (see
+ * ts_suggestion_due). */
+void ts_client_fetch_keeping_async(const ts_localapi_addr *addr, const ts_suggestion *known,
+                                   gpointer source, GCancellable *cancellable,
+                                   GAsyncReadyCallback callback, gpointer user_data);
 
 /* NULL if the fetch was cancelled. */
 TsSnapshot *ts_client_fetch_finish(GAsyncResult *result);

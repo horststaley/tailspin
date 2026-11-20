@@ -347,24 +347,28 @@ recommends one: else it's greyed out too, as `tailscaled` would block internet t
 could choose one.
 
 `tailscaled` 1.66 and newer recommend an exit node, as `tailscale exit-node suggest` does: of the
-online exit nodes the control server marks for it, one whose home DERP region is the nearest, or
-else, as Mullvad's have none, one of the nearest, with the highest priority. Tailspin asks for it
-each time it reads `tailscaled`'s state, but while it needs a login or an admin's approval, as it
-keeps its network map while disconnected and while connecting again, and lists it above the other
-exit nodes, right under Automatic, marked Recommended, with a Use button that turns it on, hidden
-while it's in use. With an older `tailscaled`, or one that has none to recommend, as before it has
-a network map, no exit node is marked. Automatic, at the top of the exit nodes, has `tailscaled`
-1.86 or newer choose the exit node itself, as `tailscale set --exit-node=auto:any` does: it uses
-the one it recommends, and moves to another as that changes, such as when it goes offline. Until it
-has one to recommend, `tailscaled` keeps the exit node in use, or, without one, blocks internet
-traffic, so Tailspin turns Automatic on, from its switch, the command line or D-Bus, only while
-`tailscaled` recommends an exit node, and the switch says so while it waits for one. Nor does it
-while this device offers to be an exit node: `tailscaled` would take it, then refuse every change
-till this device stops one or the other. Choosing an exit node, or turning Automatic off, which
-stops using an exit node, ends it. With an older `tailscaled`, Automatic's page says so where its
-switch would be. An administrator's policy that locks choosing exit nodes locks Automatic's switch
-and the Use button too, saying why; one that hides it hides them, and Automatic's row with them,
-but keeps the exit nodes listed, the one recommended still marked.
+exit nodes the control server marks for it, online ones from 1.86 on, one whose home DERP region is
+the nearest, or else, as Mullvad's have none, one of the nearest, with the highest priority; an
+older `tailscaled` may recommend one that's offline, which Tailspin marks and turns on as it would
+another. Tailspin asks for it as an action needs it, and, for its window and menus, as
+`tailscaled`'s state changes, as the node it recommended goes offline, and else once a minute while
+connected, as each answer can cost a line in `tailscaled`'s log. It asks in every state but those
+that need a login or an admin's approval, as `tailscaled` keeps its network map while disconnected
+and while connecting again. It lists the node above the other exit nodes, right under Automatic,
+marked Recommended, with a Use button that turns it on, hidden while it's in use. With an older
+`tailscaled`, or one that has none to recommend, as before it has a network map, no exit node is
+marked. Automatic, at the top of the exit nodes, has `tailscaled` 1.86 or newer choose the exit
+node itself, as `tailscale set --exit-node=auto:any` does: it uses the one it recommends, and moves
+to another as that changes, such as when it goes offline. Until it has one to recommend,
+`tailscaled` keeps the exit node in use, or, without one, blocks internet traffic, so Tailspin
+turns Automatic on, from its switch, the command line or D-Bus, only while `tailscaled` recommends
+an exit node, and the switch says so while it waits for one. Nor does it while this device offers
+to be an exit node: `tailscaled` would take it, then refuse every change till this device stops one
+or the other. Choosing an exit node, or turning Automatic off, which stops using an exit node, ends
+it. With an older `tailscaled`, Automatic's page says so where its switch would be. An
+administrator's policy that locks choosing exit nodes locks Automatic's switch and the Use button
+too, saying why; one that hides it hides them, and Automatic's row with them, but keeps the exit
+nodes listed, the one recommended still marked.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`

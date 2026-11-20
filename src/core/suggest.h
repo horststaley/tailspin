@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "status.h"
 
@@ -34,6 +35,9 @@ typedef struct {
 bool ts_suggestion_parse(const char *json, size_t len, ts_suggestion *out);
 void ts_suggestion_clear(ts_suggestion *suggestion);
 
+/* Copies a suggestion, a NULL string as ""; false, with *to empty, if memory runs out. */
+bool ts_suggestion_copy(const ts_suggestion *from, ts_suggestion *to);
+
 /*
  * The node recommended, if the status lists it as offering to be an exit
  * node: among the peers, else among Mullvad's nodes, which the status lists
@@ -50,6 +54,41 @@ const ts_peer *ts_suggestion_find(const ts_suggestion *suggestion, const ts_stat
  */
 bool ts_use_exit_node_available(const ts_prefs *prefs, const ts_status *status,
                                 const ts_suggestion *suggestion);
+
+/* How long the window keeps the recommendation it was given, while connected, before it asks
+ * again, in microseconds: a minute. */
+#define TS_SUGGEST_KEEP_US ((int64_t)60 * 1000000)
+
+/*
+ * When the window last asked tailscaled which exit node it recommends, for
+ * ts_suggestion_due. tailscaled 1.104 logs a line each time it's asked and
+ * can't recommend one, and, with traffic steering, each time it can, so the
+ * window doesn't ask each time it reads tailscaled's state.
+ */
+typedef struct {
+    bool asked;             /* the window has asked */
+    ts_backend_state state; /* tailscaled's state then */
+    char *self_id;          /* this device's stable ID then, "" before tailscaled knew it */
+    bool online;            /* the node recommended then was online */
+    int64_t at;             /* when, in microseconds of a monotonic clock */
+} ts_suggestion_asked;
+
+/* Notes that the window asked, tailscaled's status being this, and was answered this, at now. */
+void ts_suggestion_asked_set(ts_suggestion_asked *asked, const ts_status *status,
+                             const ts_suggestion *suggestion, int64_t now);
+void ts_suggestion_asked_clear(ts_suggestion_asked *asked);
+
+/*
+ * Whether the window's next read should ask tailscaled which exit node it
+ * recommends, rather than keep suggestion, the answer it has, status being
+ * what it read last: when it hasn't asked; when tailscaled's state, or this
+ * device, has changed since it did; and, while connected, once the node
+ * recommended online then isn't any more, and else every TS_SUGGEST_KEEP_US.
+ * Disconnected or connecting, tailscaled has nothing new to recommend till its
+ * state changes. The actions ask each time, as they act on the answer.
+ */
+bool ts_suggestion_due(const ts_suggestion_asked *asked, const ts_status *status,
+                       const ts_suggestion *suggestion, int64_t now);
 
 /*
  * Whether a tailscaled version, as its status gives it ("1.86.2-t1a2b3c4d5-

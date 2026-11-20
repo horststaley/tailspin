@@ -1374,6 +1374,95 @@ static void test_suggestion(void)
     ts_status_clear(&s);
 }
 
+/* The window asks which exit node tailscaled recommends when it hasn't, when tailscaled's state or
+ * this device changes, and, while connected, once the node it recommended online goes offline, and
+ * else once a minute; disconnected or connecting, only as the state changes. */
+static void test_suggestion_due(void)
+{
+    ts_suggestion_asked asked = {0};
+    ts_suggestion g = {"nExit3CNTRL", "exit-amsterdam.example-tailnet.ts.net."}, none = {"", ""};
+    ts_suggestion copy;
+    ts_status s;
+    ts_peer *recommended;
+    const int64_t t = 1000000000;
+
+    load_status(&s);
+    CHECK(s.backend_state == TS_BACKEND_RUNNING);
+    recommended = (ts_peer *)ts_status_find_peer(&s, "nExit3CNTRL");
+    CHECK(recommended != NULL && recommended->online);
+    if (recommended == NULL) {
+        ts_status_clear(&s);
+        return;
+    }
+    CHECK(ts_suggestion_due(&asked, &s, &g, t)); /* never asked */
+    ts_suggestion_asked_set(&asked, &s, &g, t);
+    CHECK(asked.asked && asked.online && asked.state == TS_BACKEND_RUNNING);
+    CHECK_STR(asked.self_id, "nSelf1CNTRL");
+    CHECK(!ts_suggestion_due(&asked, &s, &g, t));
+    CHECK(!ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US - 1));
+    CHECK(ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US));
+    CHECK(ts_suggestion_due(&asked, &s, &g, t - 1)); /* the clock went back */
+    /* The node recommended goes offline: at once. */
+    recommended->online = false;
+    CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
+    /* One recommended offline, as tailscaled before 1.86 may, waits its minute. */
+    ts_suggestion_asked_set(&asked, &s, &g, t);
+    CHECK(!asked.online);
+    CHECK(!ts_suggestion_due(&asked, &s, &g, t + 1));
+    CHECK(ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US));
+    recommended->online = true;
+    /* One gone from the tailnet: at once. */
+    ts_suggestion_asked_set(&asked, &s, &g, t);
+    g.id = "nGone7CNTRL";
+    CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
+    g.id = "nExit3CNTRL";
+    /* None recommended: a minute too. */
+    ts_suggestion_asked_set(&asked, &s, &none, t);
+    CHECK(!asked.online);
+    CHECK(!ts_suggestion_due(&asked, &s, &none, t + 1));
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + TS_SUGGEST_KEEP_US));
+    /* Disconnected: at once, then not again till the state changes. */
+    s.backend_state = TS_BACKEND_STOPPED;
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
+    ts_suggestion_asked_set(&asked, &s, &none, t);
+    CHECK(!ts_suggestion_due(&asked, &s, &none, t + 10 * TS_SUGGEST_KEEP_US));
+    s.backend_state = TS_BACKEND_STARTING;
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
+    ts_suggestion_asked_set(&asked, &s, &none, t);
+    CHECK(!ts_suggestion_due(&asked, &s, &none, t + 10 * TS_SUGGEST_KEEP_US));
+    s.backend_state = TS_BACKEND_RUNNING;
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
+    /* Another device, as after a switch to another account: at once. */
+    ts_suggestion_asked_set(&asked, &s, &none, t);
+    free(s.self.id);
+    s.self.id = strdup("nWork1CNTRL");
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
+    /* Before tailscaled knows this device, its ID is "". */
+    s.have_self = false;
+    ts_suggestion_asked_set(&asked, &s, &none, t);
+    CHECK_STR(asked.self_id, "");
+    CHECK(!ts_suggestion_due(&asked, &s, &none, t + 1));
+    s.have_self = true;
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
+    ts_suggestion_asked_clear(&asked);
+    CHECK(!asked.asked && asked.self_id == NULL);
+    CHECK(ts_suggestion_due(&asked, &s, &none, t));
+    ts_status_clear(&s);
+
+    /* A copy has its own strings, "" for none. */
+    CHECK(ts_suggestion_copy(&g, &copy));
+    CHECK(copy.id != g.id && copy.name != g.name);
+    CHECK_STR(copy.id, "nExit3CNTRL");
+    CHECK_STR(copy.name, "exit-amsterdam.example-tailnet.ts.net.");
+    ts_suggestion_clear(&copy);
+    g.id = NULL;
+    g.name = NULL;
+    CHECK(ts_suggestion_copy(&g, &copy));
+    CHECK_STR(copy.id, "");
+    CHECK_STR(copy.name, "");
+    ts_suggestion_clear(&copy);
+}
+
 static void test_auto_exit_node(void)
 {
     ts_prefs p;
@@ -4253,6 +4342,7 @@ int main(int argc, char **argv)
     test_status_variants();
     test_prefs();
     test_suggestion();
+    test_suggestion_due();
     test_auto_exit_node();
     test_admin_console();
     test_logged_in();

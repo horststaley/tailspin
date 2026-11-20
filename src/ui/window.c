@@ -61,6 +61,7 @@ struct _TsWindow {
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
+    ts_suggestion_asked suggestion_asked; /* when a fetch last asked which exit node to recommend */
     AdwDialog *permission_dialog;
 
     AdwToastOverlay *toasts;
@@ -1798,6 +1799,9 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
         return;
     }
     self->snapshot = snapshot;
+    if (snapshot->asked_suggestion)
+        ts_suggestion_asked_set(&self->suggestion_asked, &snapshot->status, &snapshot->suggestion,
+                                g_get_monotonic_time());
     status = &snapshot->status;
     update_policy(self);
     /* Another account, however it came: the last network check measured its tailnet's DERP servers,
@@ -1894,8 +1898,17 @@ static void ts_window_refresh(TsWindow *self)
         return;
     }
     self->fetching = TRUE;
-    ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
-                          GUINT_TO_POINTER(self->edit_changes));
+    /* The window asks which exit node tailscaled recommends only as often as it may have changed:
+     * each answer can cost a line in tailscaled's log. */
+    if (self->snapshot != NULL &&
+        !ts_suggestion_due(&self->suggestion_asked, &self->snapshot->status,
+                           &self->snapshot->suggestion, g_get_monotonic_time()))
+        ts_client_fetch_keeping_async(&self->addr, &self->snapshot->suggestion, self,
+                                      self->cancellable, on_fetched,
+                                      GUINT_TO_POINTER(self->edit_changes));
+    else
+        ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
+                              GUINT_TO_POINTER(self->edit_changes));
 }
 
 void ts_window_changed(TsWindow *self)
@@ -2830,6 +2843,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_object(&self->cancellable);
     g_clear_object(&self->actions);
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
+    ts_suggestion_asked_clear(&self->suggestion_asked);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
     g_free(self->self_node);
     g_free(self->tray_bus);

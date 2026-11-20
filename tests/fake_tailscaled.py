@@ -640,8 +640,9 @@ class Daemon:
         # tailscaled's version, as the status gives it, says what it can do: before 1.64 ("old"),
         # it has no set-use-exit-node-enabled; before 1.66, it recommends no exit node; before
         # 1.70, its system policy's "auto:any" is an exit node ID like another; before 1.86, it
-        # can't choose one itself. The fixture's lists services as if it were 1.98 or newer,
-        # unless a scenario says "pre_services" or gives the version.
+        # can't choose one itself, and may recommend one that's offline. The fixture's lists
+        # services as if it were 1.98 or newer, unless a scenario says "pre_services" or gives
+        # the version.
         self.old = bool(options.get("old", False))
         self.version = options.get("version") or ("1.62.1" if self.old else None)
         release = version_tuple(self.version or self.base_status["Version"])
@@ -919,7 +920,10 @@ class Daemon:
             (
                 p
                 for p in peers.values()
-                if p.get("Online") and p.get("ExitNodeOption") and "suggest-exit-node" in (p.get("CapMap") or {})
+                # Online ones alone from 1.86 on; before, offline ones too.
+                if (p.get("Online") or self.pre_auto)
+                and p.get("ExitNodeOption")
+                and "suggest-exit-node" in (p.get("CapMap") or {})
             ),
             key=lambda p: p["ID"],
         )

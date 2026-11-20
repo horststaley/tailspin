@@ -456,11 +456,14 @@ static void test_suggestion(const fake_daemon *fake)
     /* One with a home region goes before Mullvad's. */
     scenario(fake, "{\"suggestable\": [\"nExit3CNTRL\", \"nMullvad13CNTRL\"]}");
     CHECK_SUGGESTED(fake, "nExit3CNTRL");
-    /* An offline one isn't recommended: backup-exit alone is, once it's online. */
+    /* An offline one isn't recommended: backup-exit alone is, once it's online. Before 1.86,
+     * offline, it is all the same. */
     scenario(fake, "{\"suggestable\": [\"nBackup4CNTRL\"]}");
     CHECK_SUGGESTED(fake, "");
     CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nBackup4CNTRL\", \"online\": true}") ==
           200);
+    CHECK_SUGGESTED(fake, "nBackup4CNTRL");
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\", \"suggestable\": [\"nBackup4CNTRL\"]}");
     CHECK_SUGGESTED(fake, "nBackup4CNTRL");
     /* None marked: none to recommend, as tailscaled answers it. */
     scenario(fake, "{\"suggestable\": [\"nLaptop2CNTRL\"]}");

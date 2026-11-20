@@ -59,6 +59,8 @@ typedef struct {
     char *body;
     int timeout_ms;
     char *edit; /* a prefs edit to send instead if tailscaled answers 404, or NULL */
+    gboolean keep;     /* a fetch that keeps known rather than ask for the recommendation */
+    ts_suggestion known;
 } Request;
 
 /* Built on the worker thread; the message is written on the main thread,
@@ -78,6 +80,7 @@ static void request_free(gpointer data)
     g_free(request->path);
     g_free(request->body);
     free(request->edit);
+    ts_suggestion_clear(&request->known);
     g_free(request);
 }
 
@@ -185,19 +188,24 @@ static void fetch_daemon_policy(const ts_localapi_addr *addr, TsSnapshot *snapsh
  * Asks which exit node tailscaled recommends, in every state the actions
  * change the exit node in (all but those that need a login or an admin's
  * approval: see in_tailnet in actions.c), as tailscaled keeps its network map
- * while disconnected and while connecting again. tailscaled before 1.66
- * answers 404, and one that can't recommend one yet 500, as without a network
- * map, which leave the snapshot without one, as does an answer that can't be
- * read.
+ * while disconnected and while connecting again; or, for a fetch that keeps
+ * the one it was given, copies that. tailscaled before 1.66 answers 404, and
+ * one that can't recommend one yet 500, as without a network map, which leave
+ * the snapshot without one, as does an answer that can't be read.
  */
-static void fetch_suggestion(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+static void fetch_suggestion(const Request *request, TsSnapshot *snapshot)
 {
     ts_localapi_response resp;
 
+    snapshot->asked_suggestion = !request->keep;
     if (snapshot->status.backend_state == TS_BACKEND_NEEDS_LOGIN ||
         snapshot->status.backend_state == TS_BACKEND_NEEDS_MACHINE_AUTH)
         return;
-    if (get(addr, TS_SUGGEST_PATH, &resp))
+    if (request->keep) {
+        ts_suggestion_copy(&request->known, &snapshot->suggestion);
+        return;
+    }
+    if (get(&request->addr, TS_SUGGEST_PATH, &resp))
         ts_suggestion_parse(resp.body, resp.body_len, &snapshot->suggestion);
     ts_localapi_response_free(&resp);
 }
@@ -230,7 +238,7 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                     fetch_files(&request->addr, snapshot);
                     fetch_services(&request->addr, snapshot);
                     fetch_daemon_policy(&request->addr, snapshot);
-                    fetch_suggestion(&request->addr, snapshot);
+                    fetch_suggestion(request, snapshot);
                 }
             }
         }
@@ -250,14 +258,31 @@ static Request *request_new(const ts_localapi_addr *addr, const char *method, co
     return request;
 }
 
+static void fetch_async(const ts_localapi_addr *addr, const ts_suggestion *known, gpointer source,
+                        GCancellable *cancellable, GAsyncReadyCallback callback,
+                        gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    Request *request = request_new(addr, NULL, NULL, NULL);
+
+    /* Memory run out, it asks after all. */
+    request->keep = known != NULL && ts_suggestion_copy(known, &request->known);
+    g_task_set_task_data(task, request, request_free);
+    g_task_run_in_thread(task, fetch_thread);
+    g_object_unref(task);
+}
+
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    fetch_async(addr, NULL, source, cancellable, callback, user_data);
+}
 
-    g_task_set_task_data(task, request_new(addr, NULL, NULL, NULL), request_free);
-    g_task_run_in_thread(task, fetch_thread);
-    g_object_unref(task);
+void ts_client_fetch_keeping_async(const ts_localapi_addr *addr, const ts_suggestion *known,
+                                   gpointer source, GCancellable *cancellable,
+                                   GAsyncReadyCallback callback, gpointer user_data)
+{
+    fetch_async(addr, known, source, cancellable, callback, user_data);
 }
 
 TsSnapshot *ts_client_fetch_finish(GAsyncResult *result)
