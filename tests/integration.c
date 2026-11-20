@@ -1025,6 +1025,11 @@ static void test_services(const fake_daemon *fake)
     ts_localapi_response_free(&r);
     CHECK(fetch_services(fake, &list, NULL, 0) == 404);
 
+    /* Sent in chunks, as tailscaled sends an answer of more than 2 KiB. */
+    scenario(fake, "{\"chunked\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+
     /* None; and an answer cut short, which can't be read. */
     scenario(fake, "{\"services\":{}}");
     CHECK(fetch_services(fake, &list, body, sizeof body) == 200 && list.n_services == 0);

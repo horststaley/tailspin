@@ -1177,7 +1177,8 @@ class Handler(BaseHTTPRequestHandler):
             elif d.broken_services:
                 self.send_bytes(200, "application/json", b'{"svc:web":{"Name":"svc:w')
             else:
-                self.send_bytes(200, "application/json", go_json(dict(sorted(d.services.items()))))
+                services = go_json(dict(sorted(d.services.items())))
+                self.send_bytes(200, "application/json", services, chunked=d.chunked)
         elif path.startswith("/localapi/v0/profiles/"):
             self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
         elif path.startswith("/localapi/v0/files/"):
