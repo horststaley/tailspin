@@ -2,7 +2,6 @@
 
 #include <errno.h>
 #include <glib/gstdio.h>
-#include <sys/stat.h>
 
 #define TAILDROP "Taildrop"
 #define RECEIVE_FOLDER "ReceiveFolder"
@@ -71,8 +70,7 @@ TsSettings *ts_settings_new(const char *path)
     settings->show_offline = TRUE;
     /* Missing: the defaults. There but unreadable, as with a line that isn't a
      * key's: the defaults too, and the file isn't written over while it can't be
-     * read (see write_key), so what it holds isn't lost. Comments the user wrote
-     * stay. */
+     * read (see write_key), so what it holds isn't lost. */
     if (path != NULL) {
         GKeyFile *keys = g_key_file_new();
 
@@ -109,16 +107,6 @@ void ts_settings_free(TsSettings *settings)
 const char *ts_settings_get_receive_folder(TsSettings *settings)
 {
     return settings->receive_folder;
-}
-
-/* "PATH couldn't be read, so it's left as it is: WHY", in error. */
-static void left_as_it_is(GError **error, const char *path, const GError *why)
-{
-    char *shown = g_filename_display_name(path);
-
-    g_set_error(error, why->domain, why->code, "%s couldn't be read, so it's left as it is: %s", shown,
-                why->message);
-    g_free(shown);
 }
 
 /* Sets a key's value, or takes the key out. An emptied group stays, as GLib keeps a comment the user
@@ -171,11 +159,11 @@ static gboolean save(GKeyFile *keys, const char *path, GError **error)
     char *target = write_target(path);
     gsize length;
     char *data;
-    struct stat st;
+    GStatBuf st;
     gboolean had_mode, ok;
 
     data = g_key_file_to_data(keys, &length, NULL);
-    had_mode = stat(target, &st) == 0;
+    had_mode = g_stat(target, &st) == 0;
     ok = g_file_set_contents_full(
         target, data, (gssize)length, G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_ONLY_EXISTING,
         had_mode ? (int)(st.st_mode & 07777) : 0666, error);
@@ -208,8 +196,11 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
     if (!g_key_file_load_from_file(keys, settings->path,
                                    G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS, &unreadable) &&
         !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
-        left_as_it_is(error, settings->path, unreadable);
-        g_error_free(unreadable);
+        char *shown = g_filename_display_name(settings->path);
+
+        g_propagate_prefixed_error(error, unreadable, "%s couldn't be read, so it's left as it is: ",
+                                   shown);
+        g_free(shown);
         g_key_file_unref(keys);
         return FALSE;
     }

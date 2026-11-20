@@ -51,6 +51,10 @@ const char *ts_files_get_receive_folder(TsFiles *files);
 /* Whether that folder is being asked for, as turning saving them as they come on does. */
 gboolean ts_files_choosing_receive_folder(TsFiles *files);
 
+/* Whether saving them as they come is on, as its switches show it: a folder is kept for them, or
+ * is being asked for, as the user turned it on. */
+gboolean ts_files_get_auto_save(TsFiles *files);
+
 /* What happened to the waiting file's save as it came, which isn't tried again
  * while it waits, for its row; NULL if nothing did, or it was cancelled. */
 const char *ts_files_get_save_failure(TsFiles *files, const char *name);
@@ -61,8 +65,8 @@ const char *ts_files_get_save_failure(TsFiles *files, const char *name);
 void ts_files_save_into(TsFiles *files, const char *const *names, GFile *folder,
                         const char *profile_id);
 
-/* Asks for that folder and turns saving as they come on; or turns it off. Nothing if it's so
- * already, a folder being asked for counting as on. */
+/* Asks for that folder and turns saving as they come on; or turns it off; either way the window
+ * shows it. Nothing if it's so already, as ts_files_get_auto_save says. */
 void ts_files_set_auto_save(TsFiles *files, gboolean on);
 
 /*

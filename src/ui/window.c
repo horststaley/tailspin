@@ -139,6 +139,7 @@ const TsSnapshot *ts_window_get_snapshot(TsWindow *self)
 void ts_window_toast(TsWindow *self, const char *text)
 {
     AdwToast *toast;
+    AdwDialog *dialog;
 
     if (self->toasts == NULL) /* the window is closing */
         return;
@@ -146,9 +147,9 @@ void ts_window_toast(TsWindow *self, const char *text)
     adw_toast_set_use_markup(toast, FALSE);
     adw_toast_set_title(toast, text);
     /* On the preferences window while it's shown, as it dims the window's own, and blocks it. */
-    if (self->preferences != NULL &&
-        adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(self)) == self->preferences)
-        adw_preferences_dialog_add_toast(ADW_PREFERENCES_DIALOG(self->preferences), toast);
+    dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(self));
+    if (ADW_IS_PREFERENCES_DIALOG(dialog))
+        adw_preferences_dialog_add_toast(ADW_PREFERENCES_DIALOG(dialog), toast);
     else
         adw_toast_overlay_add_toast(self->toasts, toast);
 }
@@ -1192,8 +1193,7 @@ static void show_peers(TsWindow *self)
     set_action_enabled(self, "search", TRUE);
 }
 
-static void schedule_poll(TsWindow *self, guint seconds);
-static guint poll_seconds(TsWindow *self);
+static void schedule_poll(TsWindow *self);
 
 /* Enables the menu's actions that apply to what the last fetch found. */
 static void update_actions(TsWindow *self)
@@ -1404,7 +1404,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         apply_snapshot(self, snapshot);
         g_signal_emit(self, updated_signal, 0);
     }
-    schedule_poll(self, poll_seconds(self));
+    schedule_poll(self);
     if (self->fetch_again) {
         self->fetch_again = FALSE;
         ts_window_refresh(self);
@@ -1434,14 +1434,13 @@ static gboolean on_poll(gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
-/* How many seconds apart the window reads tailscaled's state now. */
-static guint poll_seconds(TsWindow *self)
+/* Reads tailscaled's state every second while a login link is awaited, else as often as the
+ * settings say; a poll that far apart already goes on. */
+static void schedule_poll(TsWindow *self)
 {
-    return self->login_pending ? LOGIN_POLL_SECONDS : ts_settings_get_refresh_seconds(self->settings);
-}
+    guint seconds =
+        self->login_pending ? LOGIN_POLL_SECONDS : ts_settings_get_refresh_seconds(self->settings);
 
-static void schedule_poll(TsWindow *self, guint seconds)
-{
     if (self->poll_id != 0 && self->poll_seconds == seconds)
         return;
     g_clear_handle_id(&self->poll_id, g_source_remove);
@@ -1467,10 +1466,10 @@ static void on_search_action(GSimpleAction *action, GVariant *parameter, gpointe
     gtk_widget_grab_focus(self->search_entry);
 }
 
-/* Tells the user that a setting, in effect for now, couldn't be written to be kept. */
-static void setting_not_kept(TsWindow *self, GError *error)
+/* Says in a toast what didn't happen, and why: error, which it frees. */
+static void toast_error(TsWindow *self, const char *what, GError *error)
 {
-    char *text = g_strdup_printf("Couldn't keep the setting: %s", error->message);
+    char *text = g_strdup_printf("%s: %s", what, error->message);
 
     ts_window_toast(self, text);
     g_free(text);
@@ -1496,7 +1495,7 @@ static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpoi
     g_simple_action_set_state(action, value);
     show_offline(self, g_variant_get_boolean(value));
     if (!ts_settings_set_show_offline(self->settings, self->show_offline, &error))
-        setting_not_kept(self, error);
+        toast_error(self, "Couldn't keep the setting", error);
 }
 
 static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -1919,11 +1918,7 @@ static void make_tray(TsWindow *self)
                                          G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
                                          G_ACTION_GROUP(self), &callbacks, self, &error);
     if (self->tray == NULL) {
-        char *text = g_strdup_printf("Couldn't put the icon in the tray: %s", error->message);
-
-        ts_window_toast(self, text);
-        g_free(text);
-        g_error_free(error);
+        toast_error(self, "Couldn't put the icon in the tray", error);
         return;
     }
     update_tray(self, self->snapshot);
@@ -1943,7 +1938,7 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
     GError *error = NULL;
 
     if (!ts_settings_set_tray_icon(self->settings, shown, &error)) {
-        setting_not_kept(self, error);
+        toast_error(self, "Couldn't keep the setting", error);
         return;
     }
     if (shown) {
@@ -1961,11 +1956,11 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
     GError *error = NULL;
 
     if (!ts_settings_set_refresh_seconds(self->settings, seconds, &error)) {
-        setting_not_kept(self, error);
+        toast_error(self, "Couldn't keep the setting", error);
         return;
     }
     if (self->poll_id != 0) /* not once the window has left the application */
-        schedule_poll(self, poll_seconds(self));
+        schedule_poll(self);
 }
 
 static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -2374,6 +2369,6 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSet
     show_offline(self, ts_settings_get_show_offline(settings));
     g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
-    schedule_poll(self, poll_seconds(self));
+    schedule_poll(self);
     return self;
 }
