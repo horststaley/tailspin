@@ -51,6 +51,17 @@ GO_BOOLS = {s: True for s in ("1", "t", "T", "TRUE", "true", "True")}
 GO_BOOLS.update({s: False for s in ("0", "f", "F", "FALSE", "false", "False")})
 
 
+def go_json(value):
+    """value as tailscaled's Go encoder writes it: compact, with <, >, &, U+2028 and U+2029
+    escaped, and a newline after it. Those characters appear only in strings, where the escapes
+    stand for them."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    for c, escaped in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"),
+                       ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+        text = text.replace(c, escaped)
+    return (text + "\n").encode("utf-8")
+
+
 def zero_like(value):
     """The zero value Go would decode a missing MaskedPrefs field to."""
     if value is None:
@@ -567,6 +578,10 @@ class Daemon:
             self.base_status = json.load(f)
         with open(os.path.join(fixtures, "prefs.json"), encoding="utf-8") as f:
             self.base_prefs = json.load(f)
+        # The services this device can reach, as /localapi/v0/services lists them; the status
+        # routes some of their addresses to the device that hosts them.
+        with open(os.path.join(fixtures, "services.json"), encoding="utf-8") as f:
+            self.base_services = json.load(f)
         self.netcheck = Netcheck()
         self.held_pings = 0  # pings waiting for their clients to hang up
         self.reset({})
@@ -585,6 +600,9 @@ class Daemon:
         self.chunked = bool(options.get("chunked", False))
         # tailscaled before 1.64, without set-use-exit-node-enabled.
         self.old = bool(options.get("old", False))
+        # tailscaled before 1.98, without /localapi/v0/services, as before 1.64.
+        self.pre_services = self.old or bool(options.get("pre_services", False))
+        self.broken_services = bool(options.get("broken_services", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
         # The next logout can't reach the control server.
@@ -625,6 +643,11 @@ class Daemon:
         self.netcheck.reset(options.get("netcheck", {}))
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
+        # From the network map, which tailscaled has once it has logged in: None before, and in
+        # NoState, which it leaves once the first one comes.
+        self.services = copy.deepcopy(options.get("services", self.base_services))
+        if state == "no-state":
+            self.services = None
         peers = self.status["Peer"]
         for i in range(int(options.get("extra_peers", 0))):
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
@@ -636,6 +659,7 @@ class Daemon:
             self.status["Self"]["TailscaleIPs"] = None
             self.status["Peer"] = None
             self.status["User"] = None
+            self.services = None
             self.profiles = []
             self.profile = copy.deepcopy(NEW_PROFILE)
         else:
@@ -645,6 +669,13 @@ class Daemon:
         self.saved = {WORK_PROFILE["ID"]: self.saved_work_profile()} if self.profiles else {}
         self.status["BackendState"] = BACKEND_STATES[state]
         self.sync()
+
+    def lasting(self, options):
+        """options, and what a login or logout doesn't change, for a reset: whether the client is
+        root, how answers are sent, and tailscaled's version. Failures a scenario sets up don't
+        last."""
+        return dict(options, root=self.root, chunked=self.chunked, old=self.old,
+                    pre_services=self.pre_services)
 
     def denied(self):
         """Whether tailscaled refuses the client a write."""
@@ -670,11 +701,25 @@ class Daemon:
         status["User"] = {str(WORK_PROFILE["UserProfile"]["ID"]): dict(WORK_PROFILE["UserProfile"])}
         if not self.work_operator:  # as after a plain `sudo tailscale login`
             prefs["OperatorUser"] = ""
-        return {"state": "stopped", "status": status, "prefs": prefs, "deny_writes": not self.work_operator}
+        # tailscaled drops the network map as it switches, then fetches this account's, though it
+        # doesn't want to run, before it pauses, as the status shows: its tailnet has no services.
+        return {
+            "state": "stopped",
+            "status": status,
+            "prefs": prefs,
+            "deny_writes": not self.work_operator,
+            "services": {},
+        }
 
     def capture(self):
         """The current profile's state, to save as tailscaled switches away from it."""
-        return {"state": self.state, "status": self.status, "prefs": self.prefs, "deny_writes": self.deny_writes}
+        return {
+            "state": self.state,
+            "status": self.status,
+            "prefs": self.prefs,
+            "deny_writes": self.deny_writes,
+            "services": self.services,
+        }
 
     def switch_profile(self, pid):
         """Switches to a saved profile, as tailscaled does: with its own prefs, the
@@ -691,6 +736,7 @@ class Daemon:
         self.status = loaded["status"]
         self.prefs = loaded["prefs"]
         self.deny_writes = loaded["deny_writes"]
+        self.services = loaded["services"]
         self.profile = target
         self.control_client_keyless = False
         self.sync()
@@ -701,7 +747,7 @@ class Daemon:
         if self.profile["ID"]:
             self.saved[self.profile["ID"]] = self.capture()
         profiles, saved, requests = self.profiles, self.saved, self.requests
-        self.reset({"state": "needs-login", "deny_writes": True, "root": self.root, "chunked": self.chunked})
+        self.reset(self.lasting({"state": "needs-login", "deny_writes": True}))
         self.prefs = new_profile_prefs(self.base_prefs)
         self.profiles, self.saved, self.requests = profiles, saved, requests
 
@@ -844,7 +890,7 @@ class Daemon:
         self.apply_prefs(prefs)
 
     def complete_login(self):
-        self.reset({"state": "running", "deny_writes": self.deny_writes, "root": self.root, "chunked": self.chunked})
+        self.reset(self.lasting({"state": "running", "deny_writes": self.deny_writes}))
 
     def log_out(self):
         """Logs out as tailscaled does: it deletes the profile and switches to a
@@ -854,7 +900,7 @@ class Daemon:
         gone = self.profile["ID"]
         profiles = [p for p in self.profiles if p["ID"] != gone]
         saved, requests = self.saved, self.requests
-        self.reset({"state": "needs-login", "deny_writes": True, "root": self.root, "chunked": self.chunked})
+        self.reset(self.lasting({"state": "needs-login", "deny_writes": True}))
         self.prefs = new_profile_prefs(self.base_prefs)
         self.profiles, self.saved, self.requests = profiles, saved, requests
 
@@ -872,6 +918,8 @@ class Daemon:
         # Stopped with one, which the fake's other states stand for.
         self.state = "needs-login" if self.state in ("no-state", "needs-login") else "stopped"
         self.status["BackendState"] = BACKEND_STATES[self.state]
+        if self.state == "needs-login":
+            self.services = None
         self.sync()
 
     def restart(self):
@@ -885,6 +933,7 @@ class Daemon:
             self.status["BackendState"] = BACKEND_STATES[self.state]
             self.status["Self"]["TailscaleIPs"] = None
             self.status["Peer"] = None
+            self.services = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1117,6 +1166,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, d.prefs)
         elif path == "/localapi/v0/ping":
             self.ping(method, query)
+        elif path == "/localapi/v0/services" and d.pre_services:
+            self.send_text(404, "404 page not found\n")
+        elif path == "/localapi/v0/services":
+            # As tailscaled's serveServices answers: the services of its network map, by name.
+            if method != "GET":
+                self.send_text(405, "only GET allowed\n")
+            elif d.services is None:
+                self.send_text(503, "no netmap\n")
+            elif d.broken_services:
+                self.send_bytes(200, "application/json", b'{"svc:web":{"Name":"svc:w')
+            else:
+                services = go_json(dict(sorted(d.services.items())))
+                self.send_bytes(200, "application/json", services, chunked=d.chunked)
         elif path.startswith("/localapi/v0/profiles/"):
             self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
         elif path.startswith("/localapi/v0/files/"):

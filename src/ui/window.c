@@ -12,6 +12,7 @@
 #include "ui/mullvad-page.h"
 #include "ui/peer-page.h"
 #include "ui/search.h"
+#include "ui/service-page.h"
 #include "ui/tray-status.h"
 #include "ui/tray.h"
 
@@ -97,15 +98,18 @@ struct _TsWindow {
     char *query;            /* the search entry's text, folded */
     gboolean show_offline;  /* the Offline Devices section is shown */
     GtkListBox *sidebar;
-    GtkWidget *placeholder; /* says that no device matches the search */
+    GtkWidget *placeholder; /* says that no device or service matches the search */
     AdwNavigationPage *content;
-    GtkStack *content_stack; /* a device's page, or Mullvad's exit nodes */
+    GtkStack *content_stack; /* a device's page, Mullvad's exit nodes, or a service's page */
     TsPeerPage *page;
     TsMullvadPage *mullvad_page;
+    TsServicePage *service_page;
     char *selected_id; /* "" for this device */
     GHashTable *rows;  /* stable ID ("" for this device) to sidebar row */
     GtkListBoxRow *mullvad_row; /* leads to Mullvad's exit nodes, while the status lists any */
     gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
+    GHashTable *service_rows;   /* service name to sidebar row */
+    char *service_shown; /* the service whose page the content shows, not selected_id's, or NULL */
 };
 
 G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -593,13 +597,14 @@ static const ts_peer *row_peer(const ts_status *status, const ts_sidebar_entry *
 
 /* What a sidebar row shows, kept on the row so it can be updated in place. */
 typedef struct {
-    char *id; /* "" for this device */
+    char *id; /* "" for this device; NULL for Mullvad's row and services' */
+    char *service; /* a service's row: the service's name; else NULL */
     ts_section section;
     size_t position; /* in the order ts_sidebar_build gives */
     GtkWidget *icon;
     GtkWidget *label;
     GtkWidget *check; /* marks the exit node in use */
-    char *search_text; /* what a search finds the device by: see ts_search_text */
+    char *search_text; /* what a search finds it by: see ts_search_text, ts_search_service_text */
 } SidebarRow;
 
 static void sidebar_row_free(gpointer data)
@@ -607,6 +612,7 @@ static void sidebar_row_free(gpointer data)
     SidebarRow *row = data;
 
     g_free(row->id);
+    g_free(row->service);
     g_free(row->search_text);
     g_free(row);
 }
@@ -649,6 +655,36 @@ static GtkListBoxRow *mullvad_row_new(void)
     gtk_widget_set_tooltip_text(GTK_WIDGET(row), "Mullvad's exit nodes, by country and city");
     data->search_text = ts_search_fold("Mullvad");
     return row;
+}
+
+/* A service's row. */
+static GtkListBoxRow *service_row_new(const char *name)
+{
+    GtkListBoxRow *row = sidebar_row_new(NULL);
+    SidebarRow *data = sidebar_row_data(row);
+
+    data->service = g_strdup(name);
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "network-server-symbolic");
+    gtk_widget_set_visible(data->check, FALSE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row), "A Tailscale Service");
+    return row;
+}
+
+/* Returns whether what a search finds the service by changed. */
+static gboolean service_row_fill(GtkListBoxRow *row, const ts_service *service,
+                                 const char *magic_dns_suffix)
+{
+    SidebarRow *data = sidebar_row_data(row);
+    char *dns_name = ts_service_dns_name(service, magic_dns_suffix);
+    char *search_text = ts_search_service_text(service, dns_name);
+    gboolean search_changed = g_strcmp0(data->search_text, search_text) != 0;
+
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), service->label) != 0)
+        gtk_label_set_text(GTK_LABEL(data->label), service->label);
+    g_free(data->search_text);
+    data->search_text = search_text;
+    free(dns_name);
+    return search_changed;
 }
 
 /* Returns whether what a search finds the device by changed. */
@@ -728,11 +764,12 @@ static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer d
 }
 
 /*
- * Brings the rows in line with the filter: the row of the device shown, or of
- * Mullvad's exit nodes, is selected only while the filter shows it, and rows
- * the filter hides can't be selected, activated or focused. GtkListBox would
- * otherwise still reach a hidden row: a selected one with Tab, and the one
- * that last had the focus with Enter or Space. The page shown stays the same.
+ * Brings the rows in line with the filter: the row of the device shown, of
+ * Mullvad's exit nodes or of the service shown, is selected only while the
+ * filter shows it, and rows the filter hides can't be selected, activated or
+ * focused. GtkListBox would otherwise still reach a hidden row: a selected
+ * one with Tab, and the one that last had the focus with Enter or Space. The
+ * page shown stays the same.
  */
 static void sync_row(GtkListBoxRow *row)
 {
@@ -748,7 +785,9 @@ static void sync_row(GtkListBoxRow *row)
 static void sync_rows(TsWindow *self)
 {
     GtkListBoxRow *row = self->mullvad_shown ? self->mullvad_row
-                                             : g_hash_table_lookup(self->rows, self->selected_id);
+                         : self->service_shown != NULL
+                             ? g_hash_table_lookup(self->service_rows, self->service_shown)
+                             : g_hash_table_lookup(self->rows, self->selected_id);
     GtkListBoxRow *selected = gtk_list_box_get_selected_row(self->sidebar);
     gboolean was_updating = self->updating;
     GHashTableIter iter;
@@ -762,6 +801,9 @@ static void sync_rows(TsWindow *self)
     g_hash_table_iter_init(&iter, self->rows);
     while (g_hash_table_iter_next(&iter, NULL, &value))
         sync_row(value);
+    g_hash_table_iter_init(&iter, self->service_rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        sync_row(value);
     if (self->mullvad_row != NULL)
         sync_row(self->mullvad_row);
     if (row != NULL && selected != row)
@@ -773,11 +815,22 @@ static void update_content(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
     const ts_peer *peer = ts_status_find_peer(status, self->selected_id);
+    const ts_service *service = ts_services_find(&self->snapshot->services, self->service_shown);
     gboolean is_self = peer == NULL;
 
-    /* The ping's page closes as another device's, this device's or Mullvad's shows. */
-    if (self->mullvad_shown || is_self || g_strcmp0(self->ping_peer, self->selected_id) != 0)
+    /* The ping's page closes as another device's, this device's, Mullvad's or a service's shows. */
+    if (service != NULL || self->mullvad_shown || is_self ||
+        g_strcmp0(self->ping_peer, self->selected_id) != 0)
         drop_ping(self);
+    if (service != NULL) {
+        adw_navigation_page_set_title(self->content, service->label);
+        self->updating = TRUE;
+        ts_service_page_update(self->service_page, status, service);
+        self->updating = FALSE;
+        gtk_stack_set_visible_child(self->content_stack,
+                                    ts_service_page_get_widget(self->service_page));
+        return;
+    }
     if (self->mullvad_shown) {
         adw_navigation_page_set_title(self->content, "Mullvad");
         self->updating = TRUE;
@@ -873,7 +926,8 @@ static void on_ping_changed(TsPingRun *run, gpointer data)
 
 void ts_window_ping(TsWindow *self, const char *ip)
 {
-    if (self->page == NULL || self->mullvad_shown || self->selected_id[0] == '\0' ||
+    if (self->page == NULL || self->mullvad_shown || self->service_shown != NULL ||
+        self->selected_id[0] == '\0' ||
         (self->ping != NULL && ts_ping_run_get_state(self->ping) == TS_PING_RUNNING))
         return;
     drop_ping(self);
@@ -929,17 +983,19 @@ void ts_window_files_changed(TsWindow *self)
 }
 
 /*
- * Brings the sidebar in line with the status: updates rows in place, adds and
- * removes rows only for devices that come and go, so selection and keyboard
- * focus stay put.
+ * Brings the sidebar in line with the status and the services: updates rows in
+ * place, adds and removes rows only for devices and services that come and go,
+ * so selection and keyboard focus stay put.
  */
 static void update_sidebar(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
-    size_t cap = status->n_peers + 2;
+    const ts_services *services = &self->snapshot->services;
+    size_t cap = status->n_peers + services->n_services + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
-    size_t n = ts_sidebar_build(status, entries, cap);
+    size_t n = ts_sidebar_build(status, services->n_services, entries, cap);
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+    GHashTable *services_seen = g_hash_table_new(g_str_hash, g_str_equal);
     gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE;
     GHashTableIter iter;
     gpointer key, value;
@@ -949,6 +1005,7 @@ static void update_sidebar(TsWindow *self)
     for (size_t i = 0; i < n; i++) {
         gboolean is_self = entries[i].peer == TS_SIDEBAR_SELF;
         const ts_peer *peer = NULL;
+        const ts_service *service = NULL;
         gboolean added = FALSE;
         SidebarRow *data;
 
@@ -959,6 +1016,14 @@ static void update_sidebar(TsWindow *self)
             }
             row = self->mullvad_row;
             mullvad_listed = TRUE;
+        } else if (entries[i].peer == TS_SIDEBAR_SERVICE) {
+            service = &services->services[entries[i].service];
+            row = g_hash_table_lookup(self->service_rows, service->name);
+            if (row == NULL) {
+                row = service_row_new(service->name);
+                g_hash_table_insert(self->service_rows, g_strdup(service->name), row);
+                added = TRUE;
+            }
         } else {
             const char *id;
 
@@ -980,10 +1045,14 @@ static void update_sidebar(TsWindow *self)
         data->section = entries[i].section;
         if (peer != NULL && sidebar_row_fill(row, peer, is_self) && !added)
             refilter = TRUE;
+        if (service != NULL && service_row_fill(row, service, status->magic_dns_suffix) && !added)
+            refilter = TRUE;
         if (added) /* the list box filters a row as it is added */
             gtk_list_box_append(self->sidebar, GTK_WIDGET(row));
         if (peer != NULL)
             g_hash_table_add(seen, data->id);
+        if (service != NULL)
+            g_hash_table_add(services_seen, data->service);
     }
     g_hash_table_iter_init(&iter, self->rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
@@ -1003,6 +1072,21 @@ static void update_sidebar(TsWindow *self)
             self->selected_id = g_strdup("");
         }
     }
+    g_hash_table_iter_init(&iter, self->service_rows);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        if (!g_hash_table_contains(services_seen, key)) {
+            gtk_list_box_remove(self->sidebar, GTK_WIDGET(value));
+            g_hash_table_iter_remove(&iter);
+            reorder = TRUE;
+        }
+    }
+    if (self->service_shown != NULL &&
+        !g_hash_table_contains(self->service_rows, self->service_shown)) {
+        /* This device can't reach it any more: its own page shows. */
+        g_clear_pointer(&self->service_shown, g_free);
+        g_free(self->selected_id);
+        self->selected_id = g_strdup("");
+    }
     if (reorder) {
         gtk_list_box_invalidate_sort(self->sidebar);
         gtk_list_box_invalidate_headers(self->sidebar);
@@ -1016,6 +1100,7 @@ static void update_sidebar(TsWindow *self)
     }
     sync_rows(self);
     self->updating = FALSE;
+    g_hash_table_unref(services_seen);
     g_hash_table_unref(seen);
     g_free(entries);
 }
@@ -1028,7 +1113,10 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
     if (self->updating || row == NULL || self->snapshot == NULL)
         return;
     self->mullvad_shown = row == self->mullvad_row;
-    if (!self->mullvad_shown) {
+    g_clear_pointer(&self->service_shown, g_free);
+    if (sidebar_row_data(row)->service != NULL) {
+        self->service_shown = g_strdup(sidebar_row_data(row)->service);
+    } else if (!self->mullvad_shown) {
         g_free(self->selected_id);
         self->selected_id = g_strdup(sidebar_row_data(row)->id);
     }
@@ -1049,6 +1137,7 @@ void ts_window_show_peer(TsWindow *self, const char *id)
     if (self->snapshot == NULL || !g_hash_table_contains(self->rows, id))
         return;
     self->mullvad_shown = FALSE;
+    g_clear_pointer(&self->service_shown, g_free);
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
     update_content(self);
@@ -1061,9 +1150,23 @@ void ts_window_show_mullvad(TsWindow *self)
     if (self->snapshot == NULL || self->mullvad_row == NULL)
         return;
     self->mullvad_shown = TRUE;
+    g_clear_pointer(&self->service_shown, g_free);
     update_content(self);
     sync_rows(self);
     adw_navigation_split_view_set_show_content(self->split, TRUE);
+}
+
+gboolean ts_window_show_service(TsWindow *self, const char *name)
+{
+    if (self->snapshot == NULL || !g_hash_table_contains(self->service_rows, name))
+        return FALSE;
+    self->mullvad_shown = FALSE;
+    g_free(self->service_shown);
+    self->service_shown = g_strdup(name);
+    update_content(self);
+    sync_rows(self);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
+    return TRUE;
 }
 
 static void show_peers(TsWindow *self)
@@ -1352,8 +1455,9 @@ static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpoi
     g_simple_action_set_state(action, value);
     self->show_offline = g_variant_get_boolean(value);
     gtk_label_set_text(GTK_LABEL(self->placeholder),
-                       self->show_offline ? "No matching devices"
-                                          : "No matching devices. Offline devices are hidden.");
+                       self->show_offline
+                           ? "No matching devices or services"
+                           : "No matching devices or services. Offline devices are hidden.");
     gtk_list_box_invalidate_filter(self->sidebar);
     sync_rows(self);
 }
@@ -1930,7 +2034,7 @@ GtkWidget *ts_window_popup_menu(TsWindow *self)
     return GTK_WIDGET(gtk_menu_button_get_popover(button));
 }
 
-/* Enter in the search entry shows the first device found. */
+/* Enter in the search entry shows the first device or service found. */
 static void on_search_activate(GtkSearchEntry *entry, gpointer data)
 {
     TsWindow *self = data;
@@ -1949,7 +2053,8 @@ static void on_search_activate(GtkSearchEntry *entry, gpointer data)
 static GtkWidget *build_search(TsWindow *self)
 {
     self->search_entry = gtk_search_entry_new();
-    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(self->search_entry), "Search devices");
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(self->search_entry),
+                                          "Search devices and services");
     gtk_widget_set_hexpand(self->search_entry, TRUE);
     g_signal_connect(self->search_entry, "search-changed", G_CALLBACK(on_search_changed), self);
     g_signal_connect(self->search_entry, "activate", G_CALLBACK(on_search_activate), self);
@@ -1964,9 +2069,9 @@ static GtkWidget *search_button(TsWindow *self)
     GtkWidget *button = gtk_toggle_button_new();
 
     gtk_button_set_icon_name(GTK_BUTTON(button), "system-search-symbolic");
-    gtk_widget_set_tooltip_text(button, "Search Devices");
+    gtk_widget_set_tooltip_text(button, "Search Devices and Services");
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Search devices", -1);
+                                   "Search devices and services", -1);
     g_object_bind_property(button, "active", self->search_bar, "search-mode-enabled",
                            G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
     return button;
@@ -2003,7 +2108,7 @@ static GtkWidget *build_peers_view(TsWindow *self)
     gtk_list_box_set_sort_func(self->sidebar, compare_sidebar_rows, NULL, NULL);
     gtk_list_box_set_header_func(self->sidebar, section_header, NULL, NULL);
     gtk_list_box_set_filter_func(self->sidebar, filter_sidebar_row, self, NULL);
-    self->placeholder = gtk_label_new("No matching devices");
+    self->placeholder = gtk_label_new("No matching devices or services");
     gtk_widget_add_css_class(self->placeholder, "dim-label");
     gtk_label_set_wrap(GTK_LABEL(self->placeholder), TRUE);
     gtk_label_set_justify(GTK_LABEL(self->placeholder), GTK_JUSTIFY_CENTER);
@@ -2025,9 +2130,11 @@ static GtkWidget *build_peers_view(TsWindow *self)
 
     self->page = ts_peer_page_new(self);
     self->mullvad_page = ts_mullvad_page_new(self);
+    self->service_page = ts_service_page_new(self);
     self->content_stack = GTK_STACK(gtk_stack_new());
     gtk_stack_add_child(self->content_stack, ts_peer_page_get_widget(self->page));
     gtk_stack_add_child(self->content_stack, ts_mullvad_page_get_widget(self->mullvad_page));
+    gtk_stack_add_child(self->content_stack, ts_service_page_get_widget(self->service_page));
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(content_view), adw_header_bar_new());
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(content_view), GTK_WIDGET(self->content_stack));
     self->content = adw_navigation_page_new(content_view, "Tailspin");
@@ -2046,6 +2153,7 @@ static void ts_window_dispose(GObject *object)
         self->mullvad_row = NULL;
         g_clear_pointer(&self->page, ts_peer_page_free);
         g_clear_pointer(&self->mullvad_page, ts_mullvad_page_free);
+        g_clear_pointer(&self->service_page, ts_service_page_free);
     }
     G_OBJECT_CLASS(ts_window_parent_class)->dispose(object);
 }
@@ -2059,6 +2167,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
     g_free(self->self_node);
     g_free(self->selected_id);
+    g_free(self->service_shown);
     g_free(self->login_url);
     g_free(self->query);
     g_free(self->accounts_shown);
@@ -2069,6 +2178,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_object(&self->tray_state);
     g_clear_object(&self->tray_menu);
     g_clear_pointer(&self->rows, g_hash_table_unref);
+    g_clear_pointer(&self->service_rows, g_hash_table_unref);
     G_OBJECT_CLASS(ts_window_parent_class)->finalize(object);
 }
 
@@ -2111,6 +2221,7 @@ static void ts_window_init(TsWindow *self)
     self->query = g_strdup("");
     self->show_offline = TRUE;
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);

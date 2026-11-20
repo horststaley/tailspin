@@ -102,6 +102,11 @@ static void test_fetch(const fake_daemon *fake)
     CHECK_STR(s->profile.id, "a1b2");
     if (s->n_profiles == 2)
         CHECK_STR(s->profiles[1].name, "alex_w@work.example");
+    CHECK(s->services.n_services == 4);
+    if (s->services.n_services == 4) {
+        CHECK_STR(s->services.services[0].name, "svc:intranet");
+        CHECK_STR(s->services.services[3].label, "Team <Wiki> & Docs");
+    }
     ts_snapshot_free(s);
 
     /* tailscaled shows the accounts to root and its operator alone; the rest
@@ -115,6 +120,30 @@ static void test_fetch(const fake_daemon *fake)
     CHECK(!s->have_profiles && s->n_profiles == 0 && s->profiles == NULL && s->profile.id == NULL);
     CHECK(s->profiles_refused);
     ts_snapshot_free(s);
+}
+
+/* tailscaled lists services from 1.98 on, once it has a network map; otherwise, or when its answer
+ * can't be read, the snapshot has none, and is still made. */
+static void test_fetch_services(const fake_daemon *fake)
+{
+    static const char *const scenarios[] = {
+        "{\"pre_services\":true}",
+        "{\"broken_services\":true}",
+        "{\"services\":{}}",
+        "{\"state\":\"needs-login\"}",
+    };
+
+    for (size_t i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", scenarios[i]) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->services.n_services == 0 && s->services.services == NULL);
+        ts_snapshot_free(s);
+    }
 }
 
 /* After a switch to an account whose settings don't name the user its operator,
@@ -1269,6 +1298,7 @@ int main(int argc, char **argv)
         return 1;
     }
     test_fetch(&fake);
+    test_fetch_services(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_stop_exit_node(&fake);
