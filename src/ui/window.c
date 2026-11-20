@@ -1606,7 +1606,8 @@ static void update_actions(TsWindow *self)
         g_variant_new_boolean(snapshot != NULL && ts_prefs_uses_exit_node(&snapshot->prefs)));
     set_action_enabled(self, "show-this-device", ts_tray_device_address(snapshot) != NULL);
     set_action_enabled(self, "copy-address", ts_tray_device_address(snapshot) != NULL);
-    set_action_enabled(self, "exit-node", ts_exit_node_can_pick(snapshot) && !changing);
+    set_action_enabled(self, "exit-node", ts_exit_node_can_pick(snapshot) && !changing &&
+                                              states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN);
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "exit-node")),
         g_variant_new_string(ts_exit_node_choice(snapshot)));
@@ -1807,6 +1808,9 @@ const TsPolicy *ts_window_read_policy(TsWindow *self)
     update_policy(self);
     update_actions(self);
     update_accounts(self);
+    /* The mini window's menus too, shown after a read that worked: see apply_snapshot. */
+    if (self->mini != NULL && self->snapshot != NULL)
+        ts_mini_window_update(self->mini, self->snapshot);
     return self->policy;
 }
 

@@ -33,6 +33,11 @@ const char *ts_exit_node_label(const ts_status *status, const ts_prefs *prefs);
  */
 GMenu *ts_exit_node_menu_new(const TsSnapshot *snapshot, const ts_pins *pins, const char *action);
 
+/* Adds to the picker, last, a section with a line that says why, escaped as the names are, the
+ * administrator's policy or tailscaled's locks picking an exit node, which runs action: one never
+ * enabled, so that the menu shows it greyed, as the main menu shows why. */
+void ts_exit_node_menu_add_why_locked(GMenu *menu, const char *why, const char *action);
+
 /* A text that two menus share only if they show the same items, in the same sections and submenus:
  * to replace a menu only when it changes, as replacing it closes it while it's open. */
 char *ts_menu_shape(GMenuModel *menu);

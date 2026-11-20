@@ -23,24 +23,34 @@ struct _TsMiniWindow {
 
 G_DEFINE_FINAL_TYPE(TsMiniWindow, ts_mini_window, ADW_TYPE_WINDOW)
 
+static void update_menus(TsMiniWindow *self);
+
 /*
  * Shows title over subtitle in a row, and gives them to screen readers as its
  * name and description, which GTK doesn't take from a list's row on its own:
- * the name is name_format, with title for its %s, or else title. Only when they
- * change, as a screen reader may say them again each time.
+ * the name is name_format, with title for its %s, or else title; the
+ * description is subtitle, then why, while the policies lock what the row's menu
+ * does, as its menu says too. Only when they change, as a screen reader may say
+ * them again each time.
  */
-static void set_row(GtkWidget *row, const char *name_format, const char *title, const char *subtitle)
+static void set_row(GtkWidget *row, const char *name_format, const char *title, const char *subtitle,
+                    const char *why)
 {
+    char *description = why != NULL ? g_strdup_printf("%s. %s", subtitle, why) : g_strdup(subtitle);
     char *name;
 
     if (g_strcmp0(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(row)), title) == 0 &&
-        g_strcmp0(adw_action_row_get_subtitle(ADW_ACTION_ROW(row)), subtitle) == 0)
+        g_strcmp0(adw_action_row_get_subtitle(ADW_ACTION_ROW(row)), subtitle) == 0 &&
+        g_strcmp0(g_object_get_data(G_OBJECT(row), "description"), description) == 0) {
+        g_free(description);
         return;
+    }
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
     adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);
     name = name_format != NULL ? g_strdup_printf(name_format, title) : g_strdup(title);
     gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL, name,
-                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, subtitle, -1);
+                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, description, -1);
+    g_object_set_data_full(G_OBJECT(row), "description", description, g_free);
     g_free(name);
 }
 
@@ -61,8 +71,13 @@ static const char *state_detail(const TsSnapshot *snapshot)
 static void update_exit_nodes(TsMiniWindow *self, const TsSnapshot *snapshot)
 {
     ts_pins pins = ts_window_get_pins(self->window);
+    const char *why = ts_window_get_item_reason(self->window, TS_POLICY_EXIT_NODES);
     GMenu *menu = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
-    char *shape = ts_menu_shape(G_MENU_MODEL(menu));
+    char *shape;
+
+    if (why != NULL)
+        ts_exit_node_menu_add_why_locked(menu, why, "win." TS_WINDOW_WHY_LOCKED);
+    shape = ts_menu_shape(G_MENU_MODEL(menu));
 
     if (g_strcmp0(shape, self->exit_node_shape) != 0) {
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(self->exit_node_button), G_MENU_MODEL(menu));
@@ -87,7 +102,8 @@ static void update_account(TsMiniWindow *self, const TsSnapshot *snapshot)
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(self->account_button), accounts);
     /* A new profile, before its login finishes, is no account yet. */
     title = snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile) : g_strdup("None");
-    set_row(self->account_row, NULL, "Account", title);
+    set_row(self->account_row, NULL, "Account", title,
+            ts_window_get_item_reason(self->window, TS_POLICY_ACCOUNTS));
     g_free(title);
 }
 
@@ -96,16 +112,19 @@ void ts_mini_window_update(TsMiniWindow *self, const TsSnapshot *snapshot)
     const char *address = ts_tray_device_address(snapshot);
     gboolean pick = ts_exit_node_can_pick(snapshot);
 
-    set_row(self->state_row, NULL, ts_tray_state_text(snapshot), state_detail(snapshot));
+    set_row(self->state_row, NULL, ts_tray_state_text(snapshot), state_detail(snapshot), NULL);
     gtk_widget_set_visible(self->device_row, address != NULL);
     if (address != NULL)
-        set_row(self->device_row, "This device, %s", snapshot->status.self.name, address);
+        set_row(self->device_row, "This device, %s", snapshot->status.self.name, address, NULL);
+    /* Shown while the policies hide the picker too, as this device's page names the exit node. */
     gtk_widget_set_visible(self->exit_node_row, pick);
     if (pick)
         set_row(self->exit_node_row, NULL, "Exit Node",
-                ts_exit_node_label(&snapshot->status, &snapshot->prefs));
+                ts_exit_node_label(&snapshot->status, &snapshot->prefs),
+                ts_window_get_item_reason(self->window, TS_POLICY_EXIT_NODES));
     update_exit_nodes(self, snapshot);
     update_account(self, snapshot);
+    update_menus(self);
 }
 
 void ts_mini_window_add_toast(TsMiniWindow *self, AdwToast *toast)
@@ -132,28 +151,56 @@ GtkWidget *ts_mini_window_popup_accounts(TsMiniWindow *self)
     return popup(self->account_row, self->account_button);
 }
 
+/* What a row's menu button does. */
+typedef enum {
+    MENU_OPENS,    /* opens its menu */
+    MENU_DISABLED, /* nothing, for now */
+    MENU_HIDDEN,   /* nothing: the policies hide what its menu does */
+} MenuState;
+
 /*
- * A menu button can open its menu only while the action its items run is enabled, which it isn't
- * while an account switch or a logout is under way. Its row, which libadwaita makes as activatable
- * as the button, tells screen readers so; it stays the keyboard's stop, as GTK would take the focus
- * from a row made insensitive, as when a switch picked from its own menu starts.
+ * A menu opens while the action its items run is enabled, and while the policies lock it, as the
+ * main menu shows what they lock: its items greyed, and why. It doesn't while an account switch or
+ * a logout is under way: its row, which libadwaita makes as activatable as the button, tells screen
+ * readers so, and stays the keyboard's stop, as GTK would take the focus from a row made
+ * insensitive, as when a switch picked from its own menu starts. The policies hide it as the full
+ * window hides what they hide.
  */
-static void set_menu_enabled(GtkWidget *row, GtkWidget *button, gboolean enabled)
+static MenuState menu_state(TsMiniWindow *self, const char *action, ts_policy_item item)
 {
-    gtk_widget_set_sensitive(button, enabled);
-    gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_DISABLED, !enabled, -1);
+    ts_item_state state = ts_window_get_item_state(self->window, item);
+
+    if (state == TS_ITEM_HIDDEN)
+        return MENU_HIDDEN;
+    if (state != TS_ITEM_SHOWN || g_action_group_get_action_enabled(G_ACTION_GROUP(self->window), action))
+        return MENU_OPENS;
+    return MENU_DISABLED;
+}
+
+static void set_menu(GtkWidget *row, GtkWidget *button, MenuState state)
+{
+    gtk_widget_set_visible(button, state != MENU_HIDDEN);
+    gtk_widget_set_sensitive(button, state == MENU_OPENS);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_HAS_POPUP,
+                                   state != MENU_HIDDEN, -1);
+    gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_DISABLED,
+                                state == MENU_DISABLED, -1);
+}
+
+static void update_menus(TsMiniWindow *self)
+{
+    set_menu(self->exit_node_row, self->exit_node_button,
+             menu_state(self, "exit-node", TS_POLICY_EXIT_NODES));
+    set_menu(self->account_row, self->account_button, menu_state(self, "account", TS_POLICY_ACCOUNTS));
 }
 
 static void on_action_enabled_changed(GActionGroup *group, const char *name, gboolean enabled,
                                       gpointer data)
 {
-    TsMiniWindow *self = data;
-
     (void)group;
-    if (strcmp(name, "exit-node") == 0)
-        set_menu_enabled(self->exit_node_row, self->exit_node_button, enabled);
-    else if (strcmp(name, "account") == 0)
-        set_menu_enabled(self->account_row, self->account_button, enabled);
+    (void)name;
+    (void)enabled;
+    update_menus(data);
 }
 
 /* A row with a title and a subtitle, text from tailscaled, not markup: see set_row. */
@@ -197,7 +244,6 @@ static GtkWidget *menu_row_button(GtkWidget *row, const char *tooltip)
         gtk_widget_set_focusable(inner, FALSE);
     adw_action_row_add_suffix(ADW_ACTION_ROW(row), button);
     adw_action_row_set_activatable_widget(ADW_ACTION_ROW(row), button);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_HAS_POPUP, TRUE, -1);
     return button;
 }
 
@@ -286,10 +332,6 @@ TsMiniWindow *ts_mini_window_new(TsWindow *window)
     gtk_widget_insert_action_group(GTK_WIDGET(self), "win", G_ACTION_GROUP(window));
     g_signal_connect_object(window, "action-enabled-changed", G_CALLBACK(on_action_enabled_changed),
                             self, 0);
-    set_menu_enabled(self->exit_node_row, self->exit_node_button,
-                     g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node"));
-    set_menu_enabled(self->account_row, self->account_button,
-                     g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account"));
     ts_mini_window_update(self, ts_window_get_snapshot(window));
     return self;
 }

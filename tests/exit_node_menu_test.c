@@ -92,7 +92,8 @@ static GMenuModel *link_of(GMenuModel *menu, int i, const char *link)
     return i < g_menu_model_get_n_items(menu) ? g_menu_model_get_item_link(menu, i, link) : NULL;
 }
 
-/* Whether the menu's i-th item is a submenu labelled label, with n items. */
+/* The menu's i-th item's submenu, if the item is labelled label and its submenu holds n items;
+ * else NULL. */
 static GMenuModel *submenu_of(GMenuModel *menu, int i, const char *label, int n)
 {
     GMenuModel *submenu = link_of(menu, i, G_MENU_LINK_SUBMENU);
@@ -366,6 +367,45 @@ static void test_shape(void)
     clear_snapshot(&s);
 }
 
+/* While a policy locks picking an exit node: the picker lists them as before, then, last, why, in a
+ * line of its own, whose action is never enabled, so that it shows greyed. */
+static void test_why_locked(void)
+{
+    TsSnapshot s;
+    GMenu *menu;
+    GMenuModel *first, *last;
+    char *label = NULL, *action = NULL, *before, *after;
+    int n;
+
+    CHECK(read_snapshot(&s));
+    menu = ts_exit_node_menu_new(&s, NULL, ACTION);
+    n = g_menu_model_get_n_items(G_MENU_MODEL(menu));
+    before = ts_menu_shape(G_MENU_MODEL(menu));
+    ts_exit_node_menu_add_why_locked(menu, "Locked by the_policy", "win.why-locked");
+    after = ts_menu_shape(G_MENU_MODEL(menu));
+    CHECK(g_menu_model_get_n_items(G_MENU_MODEL(menu)) == n + 1);
+    CHECK(strcmp(before, after) != 0); /* so the window shows the line as it comes */
+    first = link_of(G_MENU_MODEL(menu), 0, G_MENU_LINK_SECTION);
+    CHECK(first != NULL && item_picks(first, 0, "_Off", ""));
+    last = link_of(G_MENU_MODEL(menu), n, G_MENU_LINK_SECTION);
+    CHECK(last != NULL && g_menu_model_get_n_items(last) == 1);
+    if (last != NULL) {
+        g_menu_model_get_item_attribute(last, 0, G_MENU_ATTRIBUTE_LABEL, "s", &label);
+        g_menu_model_get_item_attribute(last, 0, G_MENU_ATTRIBUTE_ACTION, "s", &action);
+    }
+    /* Escaped, as the names are, so that no underscore becomes a mnemonic. */
+    CHECK(label != NULL && strcmp(label, "Locked by the__policy") == 0);
+    CHECK(action != NULL && strcmp(action, "win.why-locked") == 0);
+    g_free(label);
+    g_free(action);
+    g_free(before);
+    g_free(after);
+    g_clear_object(&first);
+    g_clear_object(&last);
+    g_object_unref(menu);
+    clear_snapshot(&s);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -377,5 +417,6 @@ int main(int argc, char **argv)
     test_connected();
     test_other_states();
     test_shape();
+    test_why_locked();
     return check_report("exit-node-menu");
 }

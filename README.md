@@ -260,7 +260,10 @@ and out. `./tailspin --mini-window` shows the mini window, in the Tailspin runni
 arrow keys go from row to row, Tab goes to the switch, the copy button and the full window's
 button, and Enter opens a row's menu, whose arrow keys pick; screen readers read each row by its
 name and what it shows, the switch by the connection's state, and a menu's row as disabled while
-an account switch or a logout is under way, when its menu can't open.
+an account switch or a logout is under way, when its menu can't open. An [administrator's
+policy](#an-administrators-policy) locks or hides its menus as it does the main menu's: locked,
+they open with their items greyed, and a line that says why, which screen readers hear on the
+row too; hidden, the exit node's row only names the exit node in use, and the account's goes.
 
 Taildrop sends files to your own devices, and to others' when your tailnet's access controls
 let you; a device's page says when it can't take files, and why. Each device gets one file at a
@@ -533,8 +536,8 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 
 | Key | What it locks or hides |
 | --- | --- |
-| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Automatic, the recommended exit node's Use button, Use Exit Node in the menus, and `exit-node`, `auto:any` too, `use-exit-node` and `stop-using-exit-node` |
-| `Accounts` | Switching accounts, and the Add an Account dialog: the accounts in the menus, and `switch-account` |
+| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Automatic, the recommended exit node's Use button, Use Exit Node in the menus, the mini window's exit node menu, and `exit-node`, `auto:any` too, `use-exit-node` and `stop-using-exit-node` |
+| `Accounts` | Switching accounts, and the Add an Account dialog: the accounts in the menus, the mini window's too, and `switch-account` |
 | `LogOut` | Log Out, in the main menu |
 | `AdminConsole` | Open the Admin Console, in the main menu |
 | `Taildrop` | Sending files, from a device's page, by dropping them on it, or by naming them on the command line, and saving or deleting the files received, by hand or as they come |
