@@ -43,6 +43,59 @@ static void fail(TsPolicy *p, const char *path, gboolean unreadable, const char 
 }
 
 /*
+ * After opening path failed with err: whether nothing is there, the file nor a
+ * folder on the way to it, which is no policy. Anything else in the way fails
+ * p, as a mistake in setting the policy up would otherwise lift its locks: a
+ * link to a file that isn't there, a file where a folder should be, or a link
+ * to a folder that isn't there.
+ */
+static gboolean nothing_there(TsPolicy *p, const char *path, int err)
+{
+    char *at = g_strdup(path), *shown;
+    gboolean none = FALSE;
+    struct stat st, target;
+
+    if (err != ENOENT && err != ENOTDIR) {
+        fail(p, path, TRUE, "%s", g_strerror(err));
+        g_free(at);
+        return FALSE;
+    }
+    /* Up from the file to the first thing that's there. */
+    while (lstat(at, &st) != 0) {
+        char *up;
+
+        if (errno != ENOENT && errno != ENOTDIR) {
+            fail(p, path, TRUE, "%s", g_strerror(errno));
+            g_free(at);
+            return FALSE;
+        }
+        up = g_path_get_dirname(at);
+        if (strcmp(up, at) == 0) { /* not even the root: nothing */
+            g_free(up);
+            g_free(at);
+            return TRUE;
+        }
+        g_free(at);
+        at = up;
+    }
+    shown = g_filename_display_name(at);
+    if (strcmp(at, path) == 0 && S_ISLNK(st.st_mode))
+        fail(p, path, TRUE, "it's a link to a file that isn't there");
+    else if (strcmp(at, path) == 0) /* there now: it came after the open */
+        fail(p, path, TRUE, "%s", g_strerror(err));
+    else if (S_ISDIR(st.st_mode) ||
+             (S_ISLNK(st.st_mode) && stat(at, &target) == 0 && S_ISDIR(target.st_mode)))
+        none = TRUE; /* the folder's there, and what's below it isn't */
+    else if (S_ISLNK(st.st_mode) && stat(at, &target) != 0)
+        fail(p, path, TRUE, "%s is a link to a folder that isn't there", shown);
+    else
+        fail(p, path, TRUE, "%s isn't a folder", shown);
+    g_free(shown);
+    g_free(at);
+    return none;
+}
+
+/*
  * The file's contents, NUL-terminated, in *len bytes besides; NULL when there's
  * none, or when it fails p. It's opened without waiting, so that a named pipe
  * can't hold Tailspin up, and must be a regular file of MAX_BYTES at most.
@@ -53,19 +106,9 @@ static char *read_contents(TsPolicy *p, const char *path, gsize *len)
     struct stat st;
     char *data;
     gsize n = 0;
-    int err;
 
     if (fd < 0) {
-        gboolean there;
-
-        err = errno;
-        there = lstat(path, &st) == 0;
-        if (!there && (errno == ENOENT || errno == ENOTDIR) && (err == ENOENT || err == ENOTDIR))
-            return NULL; /* nothing there: no policy */
-        if (there && err == ENOENT && S_ISLNK(st.st_mode))
-            fail(p, path, TRUE, "it's a link to a file that isn't there");
-        else
-            fail(p, path, TRUE, "%s", g_strerror(err));
+        nothing_there(p, path, errno); /* no policy, or it fails p */
         return NULL;
     }
     if (fstat(fd, &st) != 0)
@@ -220,43 +263,21 @@ const char *ts_policy_lock_reason(const TsPolicy *policy)
     return "Locked by this computer's administrator";
 }
 
-char *ts_policy_enforced_reason(const char *key)
+char *ts_policy_enforced_reason(ts_policy_item item, const char *key)
 {
-    return g_strdup_printf("Set by tailscaled's system policy (%s)", key);
-}
-
-/* Whether tailscaled's policy sets the item, which Tailspin's doesn't hide. */
-static gboolean daemon_shows(const TsPolicy *policy, const ts_daemon_policy *daemon,
-                             ts_policy_item item, const ts_prefs *prefs)
-{
-    return daemon != NULL &&
-           ts_policy_item_state(&policy->policy, daemon, item, prefs) == TS_ITEM_ENFORCED;
-}
-
-char *ts_policy_banner(const TsPolicy *policy, const ts_daemon_policy *daemon,
-                       const ts_prefs *prefs)
-{
-    GString *text = g_string_new(NULL);
-    gboolean locks = FALSE;
-
-    for (int i = 0; i < TS_POLICY_N_ITEMS; i++)
-        locks = locks || policy->policy.values[i] == TS_POLICY_LOCK;
-    if (policy->policy.state == TS_POLICY_FAILED)
-        g_string_append_printf(text, "Tailspin locks what its policy can, as %s.", policy->error);
-    else if (policy->policy.state == TS_POLICY_READ && locks)
-        g_string_append(text, "This computer's administrator has locked some of Tailspin's controls.");
-    if (daemon_shows(policy, daemon, TS_POLICY_LOG_OUT, prefs))
-        g_string_append_printf(text, "%stailscaled's system policy keeps this device connected (%s), "
-                                     "so it can't log out.",
-                               text->len > 0 ? " " : "",
-                               ts_daemon_policy_sets(daemon, TS_POLICY_LOG_OUT, prefs));
-    if (daemon_shows(policy, daemon, TS_POLICY_EXIT_NODES, prefs))
-        g_string_append_printf(text, "%stailscaled's system policy chooses the exit node (%s).",
-                               text->len > 0 ? " " : "",
-                               ts_daemon_policy_sets(daemon, TS_POLICY_EXIT_NODES, prefs));
-    if (text->len == 0) {
-        g_string_free(text, TRUE);
-        return NULL;
+    switch (item) {
+    case TS_POLICY_EXIT_NODES:
+        return g_strdup_printf("Chosen by tailscaled's system policy (%s)", key);
+    case TS_POLICY_LOG_OUT:
+        return g_strdup_printf("tailscaled's system policy keeps this device connected (%s)", key);
+    default:
+        return g_strdup_printf("Set by tailscaled's system policy (%s)", key);
     }
-    return g_string_free(text, FALSE);
+}
+
+char *ts_policy_banner(const TsPolicy *policy)
+{
+    if (policy->policy.state != TS_POLICY_FAILED)
+        return NULL;
+    return g_strdup_printf("Tailspin locks what its policy can, as %s.", policy->error);
 }

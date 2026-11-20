@@ -199,8 +199,8 @@ static void start_next(TsFiles *files);
 
 static void toastf(TsWindow *window, const char *format, ...) G_GNUC_PRINTF(2, 3);
 
-/* Whether the administrator's policy, as the window last read it, lets Taildrop be used; else
- * says why, after what, unless what is NULL. */
+/* Whether the administrator's policy lets Taildrop be used: read again, as the user asks for
+ * something, unless what is NULL; then, as the window last read it. Else says why, after what. */
 static gboolean allowed(TsFiles *files, const char *what);
 
 static void toastf(TsWindow *window, const char *format, ...)
@@ -217,7 +217,8 @@ static void toastf(TsWindow *window, const char *format, ...)
 
 static gboolean allowed(TsFiles *files, const char *what)
 {
-    const TsPolicy *policy = ts_window_get_policy(files->window);
+    const TsPolicy *policy = what != NULL ? ts_window_read_policy(files->window)
+                                          : ts_window_get_policy(files->window);
     char *why;
 
     if (ts_policy_allows(&policy->policy, TS_POLICY_TAILDROP))
@@ -427,16 +428,59 @@ static gboolean sending_to(TsFiles *files, const char *peer_id)
 }
 
 /*
+ * Drops what waits its turn, as the administrator's policy has come to lock
+ * Taildrop since it was asked for; what runs ends as it would. Says so once.
+ */
+static void drop_waiting(TsFiles *files)
+{
+    GPtrArray *peers = g_ptr_array_new_with_free_func(g_free); /* peer ID, then name, of each */
+    gboolean saves = FALSE;
+    char *why;
+
+    for (guint i = files->transfers->len; i-- > 0;) {
+        Transfer *t = files->transfers->pdata[i];
+
+        if (t->info.started)
+            continue;
+        if (t->info.peer_id != NULL) {
+            g_ptr_array_add(peers, g_strdup(t->info.peer_id));
+            g_ptr_array_add(peers, g_strdup(t->peer_name));
+        } else {
+            saves = TRUE;
+        }
+        g_ptr_array_remove_index(files->transfers, i);
+        transfer_free(t);
+    }
+    if (peers->len > 0 || saves) {
+        why = ts_policy_refusal(ts_window_get_policy(files->window));
+        toastf(files->window, "Didn't send or save the files waiting their turn: %s", why);
+        g_free(why);
+        /* Of those that ended before. */
+        for (guint i = 0; i < peers->len; i += 2)
+            tell_done(files, peers->pdata[i], peers->pdata[i + 1]);
+        if (saves)
+            tell_done(files, NULL, NULL);
+        ts_window_files_changed(files->window);
+    }
+    g_ptr_array_unref(peers);
+}
+
+/*
  * Starts what waits: MAX_RUNNING sends and MAX_RUNNING saves at once, so that
  * sends waiting for their devices, which may take minutes, don't hold saves
  * up; and one send to a device at a time, as two of one name at once would
  * meet in the device's unfinished copy, which it then refuses to take, or
- * resumes one over the other.
+ * resumes one over the other. While the policy locks Taildrop, nothing more
+ * starts.
  */
 static void start_next(TsFiles *files)
 {
     guint sends = 0, saves = 0;
 
+    if (!allowed(files, NULL)) {
+        drop_waiting(files);
+        return;
+    }
     for (guint i = 0; i < files->transfers->len; i++) {
         Transfer *t = files->transfers->pdata[i];
         if (t->info.started && t->info.peer_id != NULL)
@@ -1080,9 +1124,10 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
      * tell of what's forgotten till the next. */
     if (forgot)
         ts_window_files_changed(files->window);
-    /* Locked, files wait to be saved till Taildrop isn't. */
-    if (folder != NULL && snapshot != NULL && snapshot->have_files && snapshot->n_files > 0 &&
-        allowed(files, NULL)) {
+    /* Locked, files wait to be saved till Taildrop isn't, and nothing more starts. */
+    if (!allowed(files, NULL)) {
+        drop_waiting(files);
+    } else if (folder != NULL && snapshot != NULL && snapshot->have_files && snapshot->n_files > 0) {
         GFile *dir = g_file_new_for_path(folder);
         save_waiting(files, snapshot, dir);
         g_object_unref(dir);

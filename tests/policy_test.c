@@ -76,26 +76,61 @@ static void check_values(const TsPolicy *policy, const ts_policy_value *values)
         CHECK(ts_policy_get(&policy->policy, (ts_policy_item)i) == values[i]);
 }
 
-static void test_missing(void)
+/* Checks that nothing is at path: no policy, nothing locked or hidden, nothing to say. */
+static void check_none(const char *path)
 {
-    char *path = path_of("nowhere.ini");
-    char *file = path_of("plain");
-    char *under_file = g_build_filename(file, "policy.ini", NULL);
     TsPolicy *policy = ts_policy_read(path);
 
-    /* Nothing there: nothing locked or hidden, nothing to say. */
     CHECK(policy->policy.state == TS_POLICY_NONE && policy->error == NULL);
     for (int i = 0; i < TS_POLICY_N_ITEMS; i++)
         CHECK(ts_policy_allows(&policy->policy, (ts_policy_item)i));
     ts_policy_free(policy);
-    /* Under something that's no folder, it can't be there either. */
-    write_file(file, "", 0);
-    policy = ts_policy_read(under_file);
-    CHECK(policy->policy.state == TS_POLICY_NONE && policy->error == NULL);
-    ts_policy_free(policy);
+}
+
+static void test_missing(void)
+{
+    char *path = path_of("nowhere.ini");
+    char *absent = path_of("absent/deeper/policy.ini");
+    char *folder = path_of("empty-folder");
+    char *folder_link = path_of("folder-link");
+    char *in_link = g_build_filename(folder_link, "policy.ini", NULL);
+    char *file = path_of("plain");
+    char *under_file = g_build_filename(file, "policy.ini", NULL);
+    char *gone = path_of("gone");
+    char *under_gone = g_build_filename(gone, "policy.ini", NULL);
+    char *after;
+    TsPolicy *policy;
+
+    /* Nothing there, nor the folders on the way, nor in a folder through a link. */
+    check_none(path);
+    check_none(absent);
+    CHECK(g_mkdir(folder, 0700) == 0);
+    CHECK(symlink("empty-folder", folder_link) == 0);
+    check_none(in_link);
     ts_policy_free(NULL);
+    /* What's in the way is a mistake that would lift the locks: a file where the folder should
+     * be, as when the policy was written to /etc/tailspin, and a link to a folder that isn't
+     * there, as before a disk is mounted. */
+    write_file(file, "[Policy]\nLogOut=lock\n", -1);
+    policy = ts_policy_read(under_file);
+    after = g_strdup_printf(" couldn't be read: %s isn't a folder", file);
+    check_failed(policy, "plain/policy.ini", after);
+    g_free(after);
+    ts_policy_free(policy);
+    CHECK(symlink("unmounted", gone) == 0);
+    policy = ts_policy_read(under_gone);
+    after = g_strdup_printf(" couldn't be read: %s is a link to a folder that isn't there", gone);
+    check_failed(policy, "gone/policy.ini", after);
+    g_free(after);
+    ts_policy_free(policy);
+    g_free(under_gone);
+    g_free(gone);
     g_free(under_file);
     g_free(file);
+    g_free(in_link);
+    g_free(folder_link);
+    g_free(folder);
+    g_free(absent);
     g_free(path);
 }
 
@@ -269,11 +304,8 @@ static void test_texts(void)
     TsPolicy locks = {{TS_POLICY_READ, {[TS_POLICY_SUBNET_ROUTES] = TS_POLICY_LOCK}}, NULL};
     TsPolicy failed = {{TS_POLICY_FAILED, {0}}, (char *)"/etc/tailspin/policy.ini couldn't be read: "
                                                        "Permission denied"};
-    ts_daemon_policy daemon = {0};
-    ts_prefs running = {0};
     char *text;
 
-    running.want_running = true;
     text = ts_policy_refusal(&locks);
     CHECK_STR(text, "this computer's administrator doesn't allow it.");
     g_free(text);
@@ -283,38 +315,24 @@ static void test_texts(void)
     g_free(text);
     CHECK_STR(ts_policy_lock_reason(&locks), "Locked by this computer's administrator");
     CHECK_STR(ts_policy_lock_reason(&failed), "Locked, as Tailspin's policy file has a problem");
-    text = ts_policy_enforced_reason("UseTailscaleDNSSettings");
+    text = ts_policy_enforced_reason(TS_POLICY_TAILSCALE_DNS, "UseTailscaleDNSSettings");
     CHECK_STR(text, "Set by tailscaled's system policy (UseTailscaleDNSSettings)");
     g_free(text);
-
-    /* The banner: nothing to say without locks, as hidden items aren't shown. */
-    CHECK(ts_policy_banner(&none, &daemon, &running) == NULL);
-    CHECK(ts_policy_banner(&read, NULL, &running) == NULL);
-    text = ts_policy_banner(&locks, &daemon, &running);
-    CHECK_STR(text, "This computer's administrator has locked some of Tailspin's controls.");
+    text = ts_policy_enforced_reason(TS_POLICY_EXIT_NODES, "ExitNodeIP");
+    CHECK_STR(text, "Chosen by tailscaled's system policy (ExitNodeIP)");
     g_free(text);
-    text = ts_policy_banner(&failed, NULL, &running);
+    text = ts_policy_enforced_reason(TS_POLICY_LOG_OUT, "AlwaysOn.Enabled");
+    CHECK_STR(text, "tailscaled's system policy keeps this device connected (AlwaysOn.Enabled)");
+    g_free(text);
+
+    /* The banner names the file and what's wrong with it; locks say why where they are. */
+    CHECK(ts_policy_banner(&none) == NULL);
+    CHECK(ts_policy_banner(&read) == NULL);
+    CHECK(ts_policy_banner(&locks) == NULL);
+    text = ts_policy_banner(&failed);
     CHECK_STR(text, "Tailspin locks what its policy can, as /etc/tailspin/policy.ini couldn't be "
                     "read: Permission denied.");
     g_free(text);
-    /* tailscaled's settings that lock the menus' items, whose rows can't say why. */
-    daemon.always_on = TRUE;
-    daemon.exit_node_ip = TRUE;
-    daemon.tailscale_dns = TS_DAEMON_ALWAYS; /* its row says so */
-    text = ts_policy_banner(&none, &daemon, &running);
-    CHECK_STR(text, "tailscaled's system policy keeps this device connected (AlwaysOn.Enabled), so "
-                    "it can't log out. tailscaled's system policy chooses the exit node "
-                    "(ExitNodeIP).");
-    g_free(text);
-    text = ts_policy_banner(&failed, &daemon, &(ts_prefs){0});
-    CHECK_STR(text, "Tailspin locks what its policy can, as /etc/tailspin/policy.ini couldn't be "
-                    "read: Permission denied. tailscaled's system policy chooses the exit node "
-                    "(ExitNodeIP).");
-    g_free(text);
-    /* Not of what Tailspin's policy hides. */
-    read.policy.values[TS_POLICY_EXIT_NODES] = TS_POLICY_HIDE;
-    read.policy.values[TS_POLICY_LOG_OUT] = TS_POLICY_HIDE;
-    CHECK(ts_policy_banner(&read, &daemon, &running) == NULL);
 }
 
 int main(void)

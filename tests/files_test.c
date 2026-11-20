@@ -53,6 +53,13 @@ const TsPolicy *ts_window_get_policy(TsWindow *self)
     return &policy;
 }
 
+/* What the test set is what the file says now. */
+const TsPolicy *ts_window_read_policy(TsWindow *self)
+{
+    (void)self;
+    return &policy;
+}
+
 /* Draws the waiting files' rows, as peer-page.c does, from what the window
  * read last: why a file's save as it came didn't go, while none of it runs. */
 static void draw(void)
@@ -800,6 +807,31 @@ static void test_policy(TsSettings *settings, const char *dir)
     g_free(text);
     CHECK(!waiting("held.txt"));
     CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
+
+    /* Locked while files wait their turn: the one under way ends, as it was allowed to start,
+     * and the rest don't start. */
+    {
+        GFile *w[3] = {new_file(dir, "w1.txt", "1"), new_file(dir, "w2.txt", "2"),
+                       new_file(dir, "w3.txt", "3")};
+
+        scenario("{\"put_delay\":0.2}");
+        reread();
+        g_ptr_array_set_size(toasts, 0);
+        ts_files_send(the_files, "nLaptop2CNTRL", w, 3);
+        CHECK(transfer(0) != NULL && transfer(0)->started && transfer(2) != NULL &&
+              !transfer(2)->started);
+        policy.policy.state = TS_POLICY_READ;
+        policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_LOCK;
+        run_transfers();
+        CHECK(sent_at("w1.txt") >= 0 && sent_at("w2.txt") < 0 && sent_at("w3.txt") < 0);
+        CHECK(toasted("Didn't send or save the files waiting their turn: this computer's "
+                      "administrator doesn't allow it."));
+        CHECK(toasted("Sent “w1.txt” to laptop."));
+        CHECK(toasts->len == 2);
+        memset(&policy, 0, sizeof policy);
+        for (int i = 0; i < 3; i++)
+            g_object_unref(w[i]);
+    }
     g_object_unref(folder);
     g_object_unref(a);
     g_free(inbox);

@@ -75,10 +75,11 @@ struct _TsWindow {
     TsPolicy *policy;     /* the administrator's, as last read */
     ts_item_state item_states[TS_POLICY_N_ITEMS]; /* by it, and tailscaled's, as last read */
     char *item_reasons[TS_POLICY_N_ITEMS];        /* why each locked one is, or NULL */
-    gboolean menus_built; /* the menus' sections that leave out what the policy hides */
-    guint menus_hidden;   /* what they leave out: 1 << each item hidden */
-    GtkWidget *message_banner; /* why the menus' items are locked, over the messages */
-    GtkWidget *content_banner; /* and over the page shown */
+    char *menus_shown;    /* what the menus' sections the policies change show, or NULL before */
+    char *banner;         /* why everything is locked, when the policy can't be used, or NULL */
+    GtkWidget *message_banner; /* says it over the messages */
+    GtkWidget *content_banner; /* over the page shown */
+    GtkWidget *sidebar_banner; /* and over the list, while the window is too narrow for both */
     TsSettings *settings; /* Tailspin's own, which outlive the window */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without one */
     char *tray_bus;       /* the session bus's address, or NULL without one or once the window has left */
@@ -427,24 +428,34 @@ static void send_edit(TsWindow *self, char *body, const char *what)
 
 static void update_content(TsWindow *self);
 
+/* Shows the page again after a refused change, the switch the user turned among it. */
+static gboolean on_refused(gpointer data)
+{
+    TsWindow *self = data;
+
+    if (self->snapshot != NULL && self->page != NULL)
+        update_content(self);
+    return G_SOURCE_REMOVE;
+}
+
 /*
- * Whether the administrator's policy, as last read, lets the user change the
- * item; else says why, after what, and shows the page again, as a switch
- * changed from elsewhere, as over D-Bus, may show what didn't happen.
+ * Whether the administrator's policy, read again now, lets the user change the
+ * item; else says why, after what, and shows the page again once the handler
+ * that asked has returned, as a switch set back within its own handler would
+ * ask again.
  */
 static gboolean allowed(TsWindow *self, ts_policy_item item, const char *what)
 {
     char *why, *text;
 
-    if (ts_policy_allows(&self->policy->policy, item))
+    if (ts_policy_allows(&ts_window_read_policy(self)->policy, item))
         return TRUE;
     why = ts_policy_refusal(self->policy);
     text = g_strdup_printf("%s: %s", what, why);
     ts_window_toast(self, text);
     g_free(text);
     g_free(why);
-    if (self->snapshot != NULL && self->page != NULL)
-        update_content(self);
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, on_refused, g_object_ref(self), g_object_unref);
     return FALSE;
 }
 
@@ -1101,9 +1112,13 @@ static void on_hidden(GtkWidget *widget, gpointer data)
     drop_ping(TS_WINDOW(widget));
 }
 
+static void update_sidebar_banner(TsWindow *self);
+
 static void on_split_changed(GObject *split, GParamSpec *pspec, gpointer data)
 {
     (void)pspec;
+    if (TS_WINDOW(data)->sidebar_banner != NULL) /* not while the window is being built */
+        update_sidebar_banner(data);
     if (adw_navigation_split_view_get_collapsed(ADW_NAVIGATION_SPLIT_VIEW(split)) &&
         !adw_navigation_split_view_get_show_content(ADW_NAVIGATION_SPLIT_VIEW(split)))
         drop_ping(data);
@@ -1422,6 +1437,7 @@ static void update_accounts(TsWindow *self)
     GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), "account");
     gboolean add = snapshot != NULL && snapshot->have_profiles &&
                    ts_accounts_offer_add(&snapshot->profile);
+    const char *locked = self->item_reasons[TS_POLICY_ACCOUNTS];
     GString *shown;
 
     if (snapshot == NULL || !snapshot->have_profiles || (snapshot->n_profiles == 0 && !add) ||
@@ -1435,6 +1451,9 @@ static void update_accounts(TsWindow *self)
     }
     g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(snapshot->profile.id));
     shown = g_string_new(add ? "+" : "-");
+    /* Why they're locked, after its length, so no two lists read the same. */
+    g_string_append_printf(shown, "%zu:%s", locked != NULL ? strlen(locked) : 0,
+                           locked != NULL ? locked : "");
     for (size_t i = 0; i < snapshot->n_profiles; i++) {
         const ts_profile *p = &snapshot->profiles[i];
         /* Each string after its length, so no two lists read the same. */
@@ -1458,6 +1477,8 @@ static void update_accounts(TsWindow *self)
     }
     if (add)
         g_menu_append(self->accounts, TS_ADD_ACCOUNT_LABEL, "win.add-account");
+    if (locked != NULL) /* a line that says why, which can't be picked */
+        g_menu_append(self->accounts, locked, NULL);
     if (self->accounts_shown == NULL) {
         g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts",
                               G_MENU_MODEL(self->accounts));
@@ -1467,39 +1488,53 @@ static void update_accounts(TsWindow *self)
     self->accounts_shown = g_string_free(shown, FALSE);
 }
 
+/* Adds an item, unless the policies hide it, and, while they lock it, a line after it that says why,
+ * which can't be picked. */
+static void append_item(TsWindow *self, GMenu *menu, const char *label, const char *action,
+                        ts_policy_item item)
+{
+    if (self->item_states[item] == TS_ITEM_HIDDEN)
+        return;
+    g_menu_append(menu, label, action);
+    if (self->item_reasons[item] != NULL)
+        g_menu_append(menu, self->item_reasons[item], NULL);
+}
+
 /*
- * Fills the menus' sections whose items the policy may hide: the main menu's
- * view and tailnet, and the tray's state, whose This Device keeps its label.
- * They're made again only when what they leave out changes, as an open menu
- * redraws its items then.
+ * Fills the menus' sections whose items the policies may hide or lock: the
+ * main menu's view and tailnet, and the tray's state, whose This Device keeps
+ * its label. They're made again only when what they show changes, as an open
+ * menu redraws its items then.
  */
 static void update_menus(TsWindow *self)
 {
     static const ts_policy_item items[] = {TS_POLICY_EXIT_NODES, TS_POLICY_ADMIN_CONSOLE,
                                            TS_POLICY_LOG_OUT};
-    guint hidden = 0;
+    GString *shown = g_string_new(NULL);
 
     for (size_t i = 0; i < G_N_ELEMENTS(items); i++) {
-        if (self->item_states[items[i]] == TS_ITEM_HIDDEN)
-            hidden |= 1u << items[i];
+        const char *why = self->item_reasons[items[i]];
+
+        /* Each reason after its length, so no two read the same. */
+        g_string_append_printf(shown, "%d%zu:%s", (int)self->item_states[items[i]],
+                               why != NULL ? strlen(why) : 0, why != NULL ? why : "");
     }
-    if (self->menus_built && hidden == self->menus_hidden)
+    if (self->menus_shown != NULL && strcmp(shown->str, self->menus_shown) == 0) {
+        g_string_free(shown, TRUE);
         return;
-    self->menus_built = TRUE;
-    self->menus_hidden = hidden;
+    }
+    g_free(self->menus_shown);
+    self->menus_shown = g_string_free(shown, FALSE);
     g_menu_remove_all(self->menu_view);
-    if (!(hidden & 1u << TS_POLICY_EXIT_NODES))
-        g_menu_append(self->menu_view, "Use _Exit Node", "win.use-exit-node");
+    append_item(self, self->menu_view, "Use _Exit Node", "win.use-exit-node", TS_POLICY_EXIT_NODES);
     g_menu_append(self->menu_view, "Show _Offline Devices", "win.show-offline");
     g_menu_remove_all(self->menu_tailnet);
-    if (!(hidden & 1u << TS_POLICY_ADMIN_CONSOLE))
-        g_menu_append(self->menu_tailnet, "Open the _Admin Console", "win.admin-console");
-    if (!(hidden & 1u << TS_POLICY_LOG_OUT))
-        g_menu_append(self->menu_tailnet, "_Log Out…", "win.logout");
+    append_item(self, self->menu_tailnet, "Open the _Admin Console", "win.admin-console",
+                TS_POLICY_ADMIN_CONSOLE);
+    append_item(self, self->menu_tailnet, "_Log Out…", "win.logout", TS_POLICY_LOG_OUT);
     g_menu_remove_all(self->tray_state);
     g_menu_append(self->tray_state, "_Connected", "win.connected");
-    if (!(hidden & 1u << TS_POLICY_EXIT_NODES))
-        g_menu_append(self->tray_state, "Use _Exit Node", "win.use-exit-node");
+    append_item(self, self->tray_state, "Use _Exit Node", "win.use-exit-node", TS_POLICY_EXIT_NODES);
     if (self->device_label != NULL)
         g_menu_append(self->tray_state, self->device_label, "win.show-this-device");
 }
@@ -1510,18 +1545,25 @@ static void set_banner(GtkWidget *banner, const char *text)
     adw_banner_set_revealed(ADW_BANNER(banner), text != NULL);
 }
 
+/* Shows the banner over the list too while the window is too narrow to show the page beside it. */
+static void update_sidebar_banner(TsWindow *self)
+{
+    set_banner(self->sidebar_banner,
+               adw_navigation_split_view_get_collapsed(self->split) ? self->banner : NULL);
+}
+
 /*
  * Reads the administrator's policy again, and works out how each item shows,
- * by it and by tailscaled's policy as the snapshot shown, if any, read it;
- * then leaves out of the menus what they hide, and says in the banners why the
- * menus' items are locked. The actions, the accounts and the pages follow.
+ * by it and by tailscaled's policy as the snapshot shown, if any, read it, and
+ * why; then shows it in the menus, the preferences and the banners, which say
+ * why everything is locked when the policy can't be used. The actions, the
+ * accounts and the pages follow.
  */
 static void update_policy(TsWindow *self)
 {
     static const ts_prefs no_prefs;
     const ts_daemon_policy *daemon = self->snapshot != NULL ? &self->snapshot->daemon_policy : NULL;
     const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : &no_prefs;
-    char *banner;
 
     ts_policy_free(self->policy);
     self->policy = ts_policy_read(ts_policy_file_path());
@@ -1534,15 +1576,24 @@ static void update_policy(TsWindow *self)
         if (self->item_states[i] == TS_ITEM_LOCKED)
             self->item_reasons[i] = g_strdup(ts_policy_lock_reason(self->policy));
         else if (self->item_states[i] == TS_ITEM_ENFORCED && key != NULL)
-            self->item_reasons[i] = ts_policy_enforced_reason(key);
+            self->item_reasons[i] = ts_policy_enforced_reason(item, key);
     }
     update_menus(self);
     if (self->preferences != NULL)
         ts_preferences_update(self->preferences);
-    banner = ts_policy_banner(self->policy, daemon, prefs);
-    set_banner(self->message_banner, banner);
-    set_banner(self->content_banner, banner);
-    g_free(banner);
+    g_free(self->banner);
+    self->banner = ts_policy_banner(self->policy);
+    set_banner(self->message_banner, self->banner);
+    set_banner(self->content_banner, self->banner);
+    update_sidebar_banner(self);
+}
+
+const TsPolicy *ts_window_read_policy(TsWindow *self)
+{
+    update_policy(self);
+    update_actions(self);
+    update_accounts(self);
+    return self->policy;
 }
 
 /* Shows what a fetch found; takes the snapshot. */
@@ -2361,7 +2412,7 @@ static GtkWidget *connect_switch(TsWindow *self)
     return sw;
 }
 
-/* A banner that says why the menus' items are locked, while they are: see update_policy. */
+/* A banner that says why everything is locked, while the policy can't be used: see update_policy. */
 static GtkWidget *policy_banner(void)
 {
     GtkWidget *banner = adw_banner_new("");
@@ -2527,6 +2578,8 @@ static GtkWidget *build_peers_view(TsWindow *self)
     adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), self->peers_menu_button);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), sidebar_header);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), build_search(self));
+    self->sidebar_banner = policy_banner();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), self->sidebar_banner);
     adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), search_button(self));
 
     self->sidebar = GTK_LIST_BOX(gtk_list_box_new());
@@ -2607,6 +2660,8 @@ static void ts_window_finalize(GObject *object)
     ts_policy_free(self->policy);
     for (int i = 0; i < TS_POLICY_N_ITEMS; i++)
         g_free(self->item_reasons[i]);
+    g_free(self->menus_shown);
+    g_free(self->banner);
     g_clear_object(&self->accounts);
     g_clear_object(&self->menu_view);
     g_clear_object(&self->menu_tailnet);

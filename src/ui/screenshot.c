@@ -203,10 +203,13 @@ static gboolean item_is(GMenuModel *menu, int i, const char *want_label, const c
 }
 
 /* Whether the accounts' items, a menu section or the tray's submenu, list
- * each saved profile with its ID as target, then the offer to add one. */
-static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot, gboolean add)
+ * each saved profile with its ID as target, then the offer to add one, then,
+ * while the policies lock them, why, in a line that can't be picked. */
+static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot, gboolean add,
+                                const char *locked)
 {
-    gboolean ok = g_menu_model_get_n_items(accounts) == (int)snapshot->n_profiles + (add ? 1 : 0);
+    int n = (int)snapshot->n_profiles + (add ? 1 : 0);
+    gboolean ok = g_menu_model_get_n_items(accounts) == n + (locked != NULL ? 1 : 0);
 
     for (size_t i = 0; ok && i < snapshot->n_profiles; i++) {
         char *label = ts_account_label(&snapshot->profiles[i]);
@@ -217,6 +220,8 @@ static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot
     if (ok && add)
         ok = item_is(accounts, (int)snapshot->n_profiles, TS_ADD_ACCOUNT_LABEL, "win.add-account",
                      NULL);
+    if (ok && locked != NULL)
+        ok = item_is(accounts, n, locked, NULL, NULL);
     return ok;
 }
 
@@ -234,7 +239,8 @@ static gboolean enabled_as_policy(TsWindow *window, const char *action, ts_polic
 }
 
 /* Whether the menu's section at i holds, of the items given, those the policies show, in order:
- * each a label, an action and the item that holds it, or TS_POLICY_N_ITEMS for none. */
+ * each a label, an action and the item that holds it, or TS_POLICY_N_ITEMS for none; each the
+ * policies lock followed by why, in a line that can't be picked. */
 static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const char *const *labels,
                               const char *const *actions, const ts_policy_item *items, int n)
 {
@@ -243,10 +249,15 @@ static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const c
     gboolean ok = section != NULL;
 
     for (int j = 0; ok && j < n; j++) {
+        const char *why;
+
         if (items[j] != TS_POLICY_N_ITEMS && !shown(window, items[j]))
             continue;
         ok = item_is(section, at++, labels[j], actions[j], NULL) &&
              (items[j] == TS_POLICY_N_ITEMS || enabled_as_policy(window, actions[j] + 4, items[j]));
+        why = items[j] != TS_POLICY_N_ITEMS ? ts_window_get_item_reason(window, items[j]) : NULL;
+        if (ok && why != NULL)
+            ok = item_is(section, at++, why, NULL, NULL);
     }
     ok = ok && g_menu_model_get_n_items(section) == at;
     g_clear_object(&section);
@@ -298,7 +309,9 @@ static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
     if (state != NULL)
         g_variant_unref(state);
     section = g_menu_model_get_item_link(menu, 1, G_MENU_LINK_SECTION);
-    ok = ok && section != NULL && accounts_listed(section, snapshot, add);
+    ok = ok && section != NULL &&
+         accounts_listed(section, snapshot, add,
+                         ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS));
     g_clear_object(&section);
     return ok;
 }
@@ -358,11 +371,11 @@ static gboolean layout_item_is(GVariant *item, const char *label, gboolean enabl
 }
 
 /* Whether the tray's Accounts submenu lists the accounts, the current one picked, which can be
- * picked while enabled. */
+ * picked while enabled, then, while the policies lock them, why, in a line that can't be. */
 static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapshot, gboolean add,
-                                     gboolean enabled)
+                                     gboolean enabled, const char *locked)
 {
-    gsize n = snapshot->n_profiles + (add ? 1 : 0);
+    gsize n = snapshot->n_profiles + (add ? 1 : 0) + (locked != NULL ? 1 : 0);
     gboolean ok = layout_item_is(submenu, "_Accounts", TRUE, "", FALSE) &&
                   layout_n_children(submenu) == n;
 
@@ -375,8 +388,10 @@ static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapsh
             ok = layout_item_is(item, label, enabled, "radio",
                                 strcmp(snapshot->profiles[i].id, snapshot->profile.id) == 0);
             g_free(label);
-        } else {
+        } else if (add && i == snapshot->n_profiles) {
             ok = layout_item_is(item, TS_ADD_ACCOUNT_LABEL, enabled, "", FALSE);
+        } else {
+            ok = layout_item_is(item, locked, FALSE, "", FALSE);
         }
         if (item != NULL)
             g_variant_unref(item);
@@ -397,7 +412,8 @@ static gboolean tray_menu_matches(TsWindow *window)
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(window));
     ts_item_state exit_node = ts_window_get_item_state(window, TS_POLICY_EXIT_NODES);
-    GVariant *layout, *items[9] = {NULL};
+    const char *exit_why = ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES);
+    GVariant *layout, *items[10] = {NULL};
     gboolean accounts, add, ok;
     TsDbusMenu *menu;
     char *device, *printed;
@@ -415,7 +431,7 @@ static gboolean tray_menu_matches(TsWindow *window)
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
     accounts = snapshot->have_profiles && (snapshot->n_profiles > 0 || add) &&
                shown(window, TS_POLICY_ACCOUNTS);
-    n = (accounts ? 9 : 7) - (exit_node == TS_ITEM_HIDDEN ? 1 : 0);
+    n = (accounts ? 9 : 7) - (exit_node == TS_ITEM_HIDDEN ? 1 : 0) + (exit_why != NULL ? 1 : 0);
     for (gsize j = 0; j < n; j++)
         items[j] = layout_child(layout, j);
     device = ts_tray_device_label(snapshot);
@@ -428,12 +444,15 @@ static gboolean tray_menu_matches(TsWindow *window)
                             exit_node == TS_ITEM_SHOWN &&
                                 ts_prefs_can_toggle_exit_node(&snapshot->prefs),
                             "checkmark", ts_prefs_uses_exit_node(&snapshot->prefs));
+    if (ok && exit_why != NULL) /* why it's locked, which can't be picked */
+        ok = layout_item_is(items[i++], exit_why, FALSE, "", FALSE);
     ok = ok && layout_item_is(items[i++], device, ts_tray_device_address(snapshot) != NULL, "", FALSE) &&
          layout_item_is(items[i++], NULL, TRUE, "", FALSE);
     if (ok && accounts) {
         ok = tray_accounts_listed(items[i], snapshot, add,
                                   ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) ==
-                                      TS_ITEM_SHOWN) &&
+                                      TS_ITEM_SHOWN,
+                                  ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS)) &&
              layout_item_is(items[i + 1], NULL, TRUE, "", FALSE);
         i += 2;
     }
@@ -700,6 +719,15 @@ static const char *refusals_fail(TsWindow *window)
 
 static void show_next(Screenshots *s);
 
+/* The window has read tailscaled's state again since it tried what the policy locks: done. */
+static void on_refusals_read(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+
+    g_clear_signal_handler(&s->updated_handler, window);
+    finish(s, TRUE);
+}
+
 static void on_after_paint(GdkFrameClock *clock, gpointer data)
 {
     Screenshots *s = data;
@@ -744,10 +772,15 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
     } else if (s->policy != NULL) {
         const char *problem = refusals_fail(s->window);
 
-        if (problem != NULL)
+        if (problem != NULL) {
             fail(s, problem);
-        else
-            finish(s, TRUE);
+            return;
+        }
+        /* An attempt that wasn't refused may still be on its way to tailscaled, an action after
+         * its reads: the window shows what it reads only once every change it, or an action,
+         * made is answered, which the fake then has. */
+        s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_refusals_read), s);
+        ts_window_changed(s->window);
     } else {
         finish(s, TRUE);
     }

@@ -119,6 +119,10 @@ gboolean ts_window_is_updating(TsWindow *self);
  * state; never NULL. */
 const TsPolicy *ts_window_get_policy(TsWindow *self);
 
+/* Reads the administrator's policy again, as the user asks for something it may lock, and shows
+ * what it locks or hides; returns it. */
+const TsPolicy *ts_window_read_policy(TsWindow *self);
+
 /* How an item shows, by the administrator's policy and tailscaled's, as last read. */
 ts_item_state ts_window_get_item_state(TsWindow *self, ts_policy_item item);
 
