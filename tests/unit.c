@@ -18,6 +18,7 @@
 #include "core/localapi.h"
 #include "core/mullvad.h"
 #include "core/netcheck.h"
+#include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/sidebar.h"
@@ -2708,6 +2709,301 @@ static void test_route_files(void)
     free(v6);
 }
 
+/* ---- Pings ---- */
+
+static void test_ping_path(void)
+{
+    static const char *const refused[] = {"",          "laptop",       "100.100.7",   "100.100.7.256",
+                                          "01.2.3.4",  "1.2.3.4 ",     " 1.2.3.4",    "1.2.3.4&x=y",
+                                          "[::1]",     "fe80::1%eth0", "::1::2",      "100.100.7.7/32"};
+    char *path;
+
+    path = ts_ping_path("100.100.7.7");
+    CHECK_STR(path, "/localapi/v0/ping?ip=100.100.7.7&size=0&type=disco");
+    free(path);
+    /* Escaped as Go's url.Values escapes it, so the request is tailscale ping's own. */
+    path = ts_ping_path("fd7a:115c:a1e0::7");
+    CHECK_STR(path, "/localapi/v0/ping?ip=fd7a%3A115c%3Aa1e0%3A%3A7&size=0&type=disco");
+    free(path);
+    path = ts_ping_path("::ffff:192.0.2.1");
+    CHECK_STR(path, "/localapi/v0/ping?ip=%3A%3Affff%3A192.0.2.1&size=0&type=disco");
+    free(path);
+    CHECK(ts_ping_path(NULL) == NULL);
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        path = ts_ping_path(refused[i]);
+        if (path != NULL)
+            fprintf(stderr, "ts_ping_path took \"%s\"\n", refused[i]);
+        CHECK(path == NULL);
+        free(path);
+    }
+}
+
+/* The microseconds a number of seconds comes to, or -1 if ts_ping_parse_seconds refuses it. */
+static int64_t seconds_us(const char *s, int64_t max_us)
+{
+    int64_t us = -2;
+
+    if (!ts_ping_parse_seconds(s, strlen(s), max_us, &us))
+        return -1;
+    return us;
+}
+
+static void test_ping_seconds(void)
+{
+    static const char *const refused[] = {"",     "-",     "+1",    "01",   "1.",    ".5",  "1e",
+                                          "1e+",  "1e-",   "1x",    " 1",   "1 ",    "0x10", "NaN",
+                                          "1e5.5", "1.5.2", "--1",  "-1",   "-0.000001", "1E+-2"};
+    const int64_t max = TS_PING_MAX_LATENCY_US;
+    char *s;
+    size_t n;
+
+    CHECK(seconds_us("0", max) == 0);
+    CHECK(seconds_us("0.0", max) == 0);
+    CHECK(seconds_us("-0", max) == 0);
+    CHECK(seconds_us("-0.0e5", max) == 0);
+    CHECK(seconds_us("0e-5", max) == 0);
+    CHECK(seconds_us("1", max) == 1000000);
+    CHECK(seconds_us("0.012345678", max) == 12346);
+    CHECK(seconds_us("0.0123454", max) == 12345);
+    CHECK(seconds_us("0.0412", max) == 41200);
+    CHECK(seconds_us("1.5e-3", max) == 1500);
+    CHECK(seconds_us("15E-4", max) == 1500);
+    CHECK(seconds_us("1e+0", max) == 1000000);
+    CHECK(seconds_us("2E1", max) == 20000000);
+    /* Rounded half up, to the microsecond. */
+    CHECK(seconds_us("0.0000005", max) == 1);
+    CHECK(seconds_us("0.00000049", max) == 0);
+    CHECK(seconds_us("0.0000015", max) == 2);
+    CHECK(seconds_us("2.5e-7", max) == 0);
+    CHECK(seconds_us("7.5e-7", max) == 1);
+    CHECK(seconds_us("0.9999995", max) == 1000000);
+    CHECK(seconds_us("0.1234567890123456789012345", max) == 123457);
+    /* Digits past the eighteenth are dropped, which can't change the microseconds. */
+    CHECK(seconds_us("0.00000050000000000000000000001", max) == 1);
+    CHECK(seconds_us("0.00000049999999999999999999999", max) == 0);
+    CHECK(seconds_us("1.000000000000000000000000000001", max) == 1000000);
+    /* An hour at most. */
+    CHECK(seconds_us("3600", max) == max);
+    CHECK(seconds_us("3600.0000004", max) == max);
+    CHECK(seconds_us("3600.0000005", max) == -1);
+    CHECK(seconds_us("3.6e3", max) == max);
+    CHECK(seconds_us("3601", max) == -1);
+    CHECK(seconds_us("1e400", max) == -1);
+    CHECK(seconds_us("1e99999999999999999999", max) == -1);
+    CHECK(seconds_us("123456789012345678901234567890", max) == -1);
+    CHECK(seconds_us("1e-400", max) == 0);
+    CHECK(seconds_us("1e-99999999999999999999", max) == 0);
+    CHECK(seconds_us("0.000000000000000000000000000001", max) == 0);
+    CHECK(seconds_us("0.0000004", 0) == 0);
+    CHECK(seconds_us("0.0000005", 0) == -1);
+    CHECK(seconds_us("1", -1) == -1);
+    CHECK(seconds_us("9.223372036854775807e12", INT64_MAX) == INT64_MAX);
+    CHECK(seconds_us("9.223372036854775808e12", INT64_MAX) == -1);
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        if (seconds_us(refused[i], max) != -1)
+            fprintf(stderr, "ts_ping_parse_seconds took \"%s\"\n", refused[i]);
+        CHECK(seconds_us(refused[i], max) == -1);
+    }
+    /* A NUL ends nothing: it's a byte the number can't hold. */
+    {
+        int64_t us = -2;
+        CHECK(!ts_ping_parse_seconds("1\0", 2, max, &us) && us == -2);
+        CHECK(ts_ping_parse_seconds("1\0", 1, max, &us) && us == 1000000);
+    }
+    /* Exact past the 19th digit too, at the largest microseconds an int64_t holds. */
+    CHECK(seconds_us("1234567890123456789.5e-6", INT64_MAX) == 1234567890123456790);
+    CHECK(seconds_us("1234567890123456789.4999999e-6", INT64_MAX) == 1234567890123456789);
+    CHECK(seconds_us("12345678901234567895e-7", INT64_MAX) == 1234567890123456790);
+    CHECK(seconds_us("12345678901234567890123e-10", INT64_MAX) == 1234567890123456789);
+    CHECK(seconds_us("1234567890123456789.5e-7", INT64_MAX) == 123456789012345679);
+    CHECK(seconds_us("9223372036854775807.4e-6", INT64_MAX) == INT64_MAX);
+    CHECK(seconds_us("9223372036854775807.5e-6", INT64_MAX) == -1);
+    CHECK(seconds_us("9223372036854775807.5e-6", INT64_MAX - 1) == -1);
+    CHECK(seconds_us("9223372036854775806.5e-6", INT64_MAX) == INT64_MAX);
+    CHECK(seconds_us("9999999999999999999e-7", INT64_MAX) == 1000000000000000000);
+    CHECK(seconds_us("99999999999999999999e-7", INT64_MAX) == -1); /* 10^19 */
+    /* 256 characters at most, however far the exponent moves the point. */
+    n = 256;
+    s = malloc(n + 1);
+    CHECK(s != NULL);
+    if (s != NULL) {
+        int64_t us = -2;
+
+        memcpy(s, "0.", 2);
+        memset(s + 2, '0', 240);
+        memcpy(s + 242, "7e247", 6);
+        CHECK(ts_ping_parse_seconds(s, strlen(s), INT64_MAX, &us) && us == 7000000000000);
+        memset(s, '0', n);
+        memcpy(s, "1", 1);
+        memcpy(s + 201, "e-195", 6);
+        CHECK(ts_ping_parse_seconds(s, strlen(s), INT64_MAX, &us) && us == 100000000000);
+        CHECK(!ts_ping_parse_seconds(s, strlen(s), max, &us));
+        memset(s, '0', n);
+        memcpy(s, "0.", 2);
+        s[n - 1] = '7';
+        s[n] = '\0';
+        CHECK(ts_ping_parse_seconds(s, n, max, &us) && us == 0);
+        memcpy(s + n - 5, "7e250", 5); /* 0.(249 zeros)7e250: 7 seconds */
+        CHECK(ts_ping_parse_seconds(s, n, max, &us) && us == 7000000);
+        /* 0.(200 zeros)12345678901234567895e213: 1234567890123456789.5 microseconds */
+        memset(s, '0', n);
+        memcpy(s, "0.", 2);
+        memcpy(s + 202, "12345678901234567895e213", 25);
+        CHECK(ts_ping_parse_seconds(s, strlen(s), INT64_MAX, &us) && us == 1234567890123456790);
+        free(s);
+        s = malloc(n + 2);
+        CHECK(s != NULL);
+        if (s != NULL) {
+            memset(s, '0', n + 1);
+            memcpy(s, "0.", 2);
+            s[n + 1] = '\0';
+            CHECK(!ts_ping_parse_seconds(s, n + 1, max, &us)); /* 257 characters */
+            free(s);
+        }
+    }
+}
+
+static bool parse_ping(const char *json, ts_ping_result *r)
+{
+    return ts_ping_parse(json, strlen(json), r);
+}
+
+static void test_ping_parse(void)
+{
+    static const char *const malformed[] = {
+        "",
+        "null",
+        "[]",
+        "\"pong\"",
+        "{",
+        "{\"IP\":\"100.100.2.2\",\"LatencySeconds\":0.01",
+        "{}",
+        "{\"Err\":\"\"}",
+        "{\"Err\":null,\"Endpoint\":\"198.51.100.7:41641\"}",
+        "{\"LatencySeconds\":\"0.01\"}",
+        "{\"LatencySeconds\":null}",
+        "{\"LatencySeconds\":-0.01}",
+        "{\"LatencySeconds\":3601}",
+        "{\"LatencySeconds\":1e999}",
+        "{\"LatencySeconds\":0.01,\"Endpoint\":5}",
+        "{\"LatencySeconds\":0.01,\"PeerRelay\":true}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":-1}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":1.5}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":1e1}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":\"1\"}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":99999999999999999999}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionCode\":[\"fra\"]}",
+        "{\"LatencySeconds\":0.01,\"Endpoint\":\"198.51.100.7\\u0000:41641\"}",
+        "{\"LatencySeconds\":0.01,\"Endpoint\":\"\xff\"}",
+        "{\"Err\":7}",
+        "{\"Err\":{\"text\":\"no matching peer\"}}",
+        "{\"Err\":\"no\\u0000 matching peer\"}",
+        "{\"Err\":\"x\",\"IsLocalIP\":\"yes\"}",
+        "{\"LatencySeconds\":0.01,\"IsLocalIP\":1}",
+        "{\"LatencySeconds\":0.01} {}",
+    };
+    ts_ping_result r;
+
+    /* As tailscaled encodes a reply straight from the device. */
+    CHECK(parse_ping("{\"IP\":\"100.100.2.2\",\"NodeIP\":\"100.100.2.2\",\"NodeName\":\"laptop\","
+                     "\"Err\":\"\",\"LatencySeconds\":0.012345678,\"Endpoint\":\"198.51.100.7:41641\","
+                     "\"PeerRelay\":\"\",\"DERPRegionID\":0,\"DERPRegionCode\":\"\"}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_DIRECT && r.latency_us == 12346 && !r.local_ip && r.derp_region == 0);
+    CHECK_STR(r.err, "");
+    CHECK_STR(r.endpoint, "198.51.100.7:41641");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+    CHECK(r.err == NULL && r.endpoint == NULL && r.derp_code == NULL && r.latency_us == 0);
+
+    /* Relayed by a DERP server. */
+    CHECK(parse_ping("{\"IP\":\"100.100.2.2\",\"NodeIP\":\"100.100.2.2\",\"NodeName\":\"laptop\","
+                     "\"Err\":\"\",\"LatencySeconds\":0.0412,\"Endpoint\":\"\",\"PeerRelay\":\"\","
+                     "\"DERPRegionID\":1,\"DERPRegionCode\":\"fra\"}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 1 && r.latency_us == 41200);
+    CHECK_STR(r.derp_code, "fra");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+
+    /* Through a peer relay, which tailscale ping tells before a DERP region or an endpoint. */
+    CHECK(parse_ping("{\"IP\":\"100.100.5.5\",\"Err\":\"\",\"LatencySeconds\":0.0251,"
+                     "\"Endpoint\":\"198.51.100.5:41641\",\"PeerRelay\":\"203.0.113.9:7777:vni:3\","
+                     "\"DERPRegionID\":1,\"DERPRegionCode\":\"fra\",\"PeerAPIPort\":41000}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_PEER_RELAY && r.latency_us == 25100 && r.derp_region == 0);
+    CHECK_STR(r.endpoint, "203.0.113.9:7777:vni:3");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+
+    /* A DERP region before an endpoint, which is then left out. */
+    CHECK(parse_ping("{\"LatencySeconds\":1,\"Endpoint\":\"198.51.100.7:41641\",\"DERPRegionID\":7}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 7 && r.latency_us == 1000000);
+    CHECK_STR(r.derp_code, "");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+
+    /* Neither, as for a TSMP ping; nulls are as if missing; others' fields are ignored. */
+    CHECK(parse_ping("{\"Err\":null,\"LatencySeconds\":-0,\"Endpoint\":null,\"DERPRegionID\":null,"
+                     "\"DERPRegionCode\":\"fra\",\"PeerAPIURL\":\"http://100.100.2.2:41000\","
+                     "\"IsLocalIP\":null,\"Extra\":[1,{}]}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_UNKNOWN && r.latency_us == 0 && r.derp_region == 0 && !r.local_ip);
+    CHECK_STR(r.err, "");
+    CHECK_STR(r.endpoint, "");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+
+    /* Why there's no reply, as tailscaled says it: the other fields aren't read. */
+    CHECK(parse_ping("{\"IP\":\"100.100.9.99\",\"NodeIP\":\"\",\"NodeName\":\"\","
+                     "\"Err\":\"no matching peer\",\"LatencySeconds\":0,\"Endpoint\":\"\","
+                     "\"PeerRelay\":\"\",\"DERPRegionID\":0,\"DERPRegionCode\":\"\"}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_UNKNOWN && !r.local_ip && r.latency_us == 0);
+    CHECK_STR(r.err, "no matching peer");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+    CHECK(parse_ping("{\"Err\":\"unknown peer\",\"LatencySeconds\":\"soon\",\"DERPRegionID\":-4,"
+                     "\"Endpoint\":5}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_UNKNOWN && r.derp_region == 0 && r.latency_us == 0);
+    CHECK_STR(r.err, "unknown peer");
+    CHECK_STR(r.endpoint, "");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+    CHECK(parse_ping("{\"IP\":\"100.100.1.1\",\"Err\":\"100.100.1.1 is local Tailscale IP\","
+                     "\"LatencySeconds\":0,\"IsLocalIP\":true}",
+                     &r));
+    CHECK(r.local_ip);
+    CHECK_STR(r.err, "100.100.1.1 is local Tailscale IP");
+    ts_ping_result_clear(&r);
+    CHECK(parse_ping(" {\"Err\":\"caf\\u00e9 \xe4\xb8\xad\"} ", &r));
+    CHECK_STR(r.err, "caf\xc3\xa9 \xe4\xb8\xad");
+    ts_ping_result_clear(&r);
+
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+        bool parsed = parse_ping(malformed[i], &r);
+
+        if (parsed)
+            fprintf(stderr, "ts_ping_parse took %s\n", malformed[i]);
+        CHECK(!parsed && r.err == NULL && r.endpoint == NULL && r.derp_code == NULL &&
+              r.latency_us == 0 && r.via == TS_PING_VIA_UNKNOWN);
+        if (parsed)
+            ts_ping_result_clear(&r);
+    }
+    /* Cut short anywhere, a reply isn't one. */
+    {
+        static const char whole[] = "{\"LatencySeconds\":0.0412,\"DERPRegionID\":1,\"DERPRegionCode\":\"fra\"}";
+
+        for (size_t n = 0; n < sizeof whole - 1; n++) {
+            CHECK(!ts_ping_parse(whole, n, &r));
+        }
+        CHECK(ts_ping_parse(whole, sizeof whole - 1, &r) && r.latency_us == 41200);
+        ts_ping_result_clear(&r);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -2755,5 +3051,8 @@ int main(int argc, char **argv)
     test_derp_map();
     test_netcheck_helpers();
     test_route_files();
+    test_ping_path();
+    test_ping_seconds();
+    test_ping_parse();
     return check_report("unit");
 }

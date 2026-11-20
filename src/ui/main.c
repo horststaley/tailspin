@@ -15,6 +15,7 @@
 static ts_localapi_addr daemon_addr;
 static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
+static gboolean screenshot_ping;   /* --screenshot-ping */
 static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
@@ -38,6 +39,11 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     g_variant_dict_lookup(options, "hidden", "b", &start_hidden);
     if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
         g_printerr("tailspin: --screenshot-switch goes with --screenshot\n");
+        return EXIT_FAILURE;
+    }
+    g_variant_dict_lookup(options, "screenshot-ping", "b", &screenshot_ping);
+    if (screenshot_ping && !g_variant_dict_contains(options, "screenshot")) {
+        g_printerr("tailspin: --screenshot-ping goes with --screenshot\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-netcheck", "s", &screenshot_netcheck)) {
@@ -112,7 +118,8 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
-                            screenshot_netcheck != NULL ? &netcheck_options : NULL, &screenshot_status);
+                            screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
+                            &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -195,6 +202,11 @@ int main(int argc, char **argv)
                                   "With --screenshot, also switch tailscaled to another saved "
                                   "account, as the menu does, and save that page; tailscaled stays "
                                   "on that account. For tests against a fake tailscaled",
+                                  NULL);
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-ping", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_NONE,
+                                  "With --screenshot, also ping the exit node from its page, with "
+                                  "the page's Ping button, and save that page with the replies",
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-netcheck", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,

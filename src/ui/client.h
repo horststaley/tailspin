@@ -7,6 +7,7 @@
 #include "core/derpmap.h"
 #include "core/localapi.h"
 #include "core/netcheck.h"
+#include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/status.h"
@@ -149,6 +150,29 @@ void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_op
 
 /* NULL if the check was cancelled. Free with ts_netcheck_free. */
 TsNetcheck *ts_client_netcheck_finish(GAsyncResult *result);
+
+/* What one ping came to. */
+typedef struct {
+    gboolean timed_out;    /* no answer came in time */
+    char *error;           /* else why tailscaled couldn't be asked, or its answer read, for people */
+    ts_ping_result result; /* else tailscaled's answer: a reply, or why there's none */
+    char *region_name;     /* a reply through DERP: its region's name in tailscaled's DERP map, or NULL */
+} TsPinged;
+
+void ts_pinged_free(TsPinged *pinged);
+
+/*
+ * Pings ip, a device's Tailscale address, once, as `tailscale ping` does,
+ * waiting up to timeout_ms for the answer, as tailscaled waits for the
+ * device's as long as the request lasts. A reply through DERP has its region
+ * named from tailscaled's DERP map. Finish with ts_client_ping_finish.
+ */
+void ts_client_ping_async(const ts_localapi_addr *addr, const char *ip, int timeout_ms,
+                          gpointer source, GCancellable *cancellable,
+                          GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if the ping was cancelled. Free with ts_pinged_free. */
+TsPinged *ts_client_ping_finish(GAsyncResult *result);
 
 /*
  * The application ID of a Tailspin that talks to tailscaled at addr: base_id

@@ -73,6 +73,8 @@ struct _TsWindow {
     char *self_node;      /* this device's node ID, as the last fetch that had it said, or NULL */
     guint node_changes;   /* bumped as it changes, as another account's node has another ID */
     ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go; zeros else */
+    TsPingRun *ping;      /* the ping of the device shown, from its page, or NULL */
+    char *ping_peer;      /* that device's stable ID */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
     gboolean close_on_logout; /* closed while a logout waits, and not into the tray */
     guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
@@ -110,8 +112,10 @@ G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 
 static guint updated_signal;
 static guint network_checked_signal;
+static guint pinged_signal;
 
 static void ts_window_refresh(TsWindow *self);
+static void drop_ping(TsWindow *self);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -461,6 +465,7 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
 {
     char *markup = g_markup_escape_text(description, -1);
 
+    drop_ping(self); /* the device's page is gone */
     adw_status_page_set_icon_name(self->message, icon);
     adw_status_page_set_title(self->message, title);
     adw_status_page_set_description(self->message, markup);
@@ -770,6 +775,9 @@ static void update_content(TsWindow *self)
     const ts_peer *peer = ts_status_find_peer(status, self->selected_id);
     gboolean is_self = peer == NULL;
 
+    /* The ping's page closes as another device's, this device's or Mullvad's shows. */
+    if (self->mullvad_shown || is_self || g_strcmp0(self->ping_peer, self->selected_id) != 0)
+        drop_ping(self);
     if (self->mullvad_shown) {
         adw_navigation_page_set_title(self->content, "Mullvad");
         self->updating = TRUE;
@@ -791,6 +799,7 @@ static void update_content(TsWindow *self)
     if (self->files != NULL)
         ts_peer_page_update_files(self->page, self->files, self->snapshot);
     ts_peer_page_update_network(self->page, self->netcheck, self->netchecking);
+    ts_peer_page_update_ping(self->page, self->ping);
     self->updating = FALSE;
 }
 
@@ -839,6 +848,75 @@ void ts_window_show_network(TsWindow *self)
 {
     if (self->page != NULL)
         ts_peer_page_show_network(self->page);
+}
+
+/* Stops the ping, if any, and forgets it, as its page has closed. */
+static void drop_ping(TsWindow *self)
+{
+    if (self->ping == NULL)
+        return;
+    g_clear_pointer(&self->ping, ts_ping_run_free);
+    g_clear_pointer(&self->ping_peer, g_free);
+    if (self->page != NULL)
+        ts_peer_page_update_ping(self->page, NULL);
+}
+
+static void on_ping_changed(TsPingRun *run, gpointer data)
+{
+    TsWindow *self = data;
+
+    if (self->page != NULL)
+        ts_peer_page_update_ping(self->page, run);
+    if (ts_ping_run_get_state(run) != TS_PING_RUNNING)
+        g_signal_emit(self, pinged_signal, 0);
+}
+
+void ts_window_ping(TsWindow *self, const char *ip)
+{
+    if (self->page == NULL || self->mullvad_shown || self->selected_id[0] == '\0' ||
+        (self->ping != NULL && ts_ping_run_get_state(self->ping) == TS_PING_RUNNING))
+        return;
+    drop_ping(self);
+    self->ping = ts_ping_run_start(&self->addr, ip, on_ping_changed, self);
+    self->ping_peer = g_strdup(self->selected_id);
+    ts_peer_page_update_ping(self->page, self->ping);
+}
+
+void ts_window_stop_ping(TsWindow *self)
+{
+    if (self->ping == NULL || ts_ping_run_get_state(self->ping) != TS_PING_RUNNING)
+        return;
+    ts_ping_run_stop(self->ping);
+    if (self->page != NULL)
+        ts_peer_page_update_ping(self->page, self->ping);
+    g_signal_emit(self, pinged_signal, 0);
+}
+
+const TsPingRun *ts_window_get_ping(TsWindow *self)
+{
+    return self->ping;
+}
+
+void ts_window_show_ping(TsWindow *self)
+{
+    if (self->page != NULL)
+        ts_peer_page_show_ping(self->page);
+}
+
+/* The window hidden, as in the tray, or the narrow window's list shown in the page's stead: the
+ * page is closed. */
+static void on_hidden(GtkWidget *widget, gpointer data)
+{
+    (void)data;
+    drop_ping(TS_WINDOW(widget));
+}
+
+static void on_split_changed(GObject *split, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    if (adw_navigation_split_view_get_collapsed(ADW_NAVIGATION_SPLIT_VIEW(split)) &&
+        !adw_navigation_split_view_get_show_content(ADW_NAVIGATION_SPLIT_VIEW(split)))
+        drop_ping(data);
 }
 
 void ts_window_files_changed(TsWindow *self)
@@ -1662,6 +1740,7 @@ static gboolean on_start_timeout(gpointer data)
  * its icon. */
 static void stop_work(TsWindow *self)
 {
+    drop_ping(self);
     g_clear_pointer(&self->files, ts_files_free);
     g_cancellable_cancel(self->cancellable);
     g_clear_handle_id(&self->poll_id, g_source_remove);
@@ -1903,6 +1982,8 @@ static GtkWidget *build_peers_view(TsWindow *self)
     GtkWidget *sidebar_page;
 
     self->split = ADW_NAVIGATION_SPLIT_VIEW(split);
+    g_signal_connect(split, "notify::collapsed", G_CALLBACK(on_split_changed), self);
+    g_signal_connect(split, "notify::show-content", G_CALLBACK(on_split_changed), self);
     /* Room for the header's title beside the switch and two buttons. */
     adw_navigation_split_view_set_min_sidebar_width(self->split, 220);
     adw_navigation_split_view_set_max_sidebar_width(self->split, 320);
@@ -2001,6 +2082,8 @@ static void ts_window_class_init(TsWindowClass *klass)
                                   NULL, NULL, G_TYPE_NONE, 0);
     network_checked_signal = g_signal_new("network-checked", G_TYPE_FROM_CLASS(klass),
                                           G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+    pinged_signal = g_signal_new("pinged", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
+                                 NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void ts_window_init(TsWindow *self)
@@ -2035,6 +2118,7 @@ static void ts_window_init(TsWindow *self)
     build_menu(self);
     build_tray_menu(self);
     g_signal_connect(self, "close-request", G_CALLBACK(on_close_request), NULL);
+    g_signal_connect(self, "hide", G_CALLBACK(on_hidden), NULL);
     g_signal_connect(self, "notify::is-active", G_CALLBACK(on_active_changed), NULL);
 
     self->stack = GTK_STACK(gtk_stack_new());

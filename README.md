@@ -41,6 +41,11 @@ Tailspin is not made by or affiliated with Tailscale.
   whether that address varies with the server, which port mapping protocols the router offers
   (UPnP, NAT-PMP, PCP), a captive portal, and the latency to each DERP region, the nearest
   first.
+- Pings another device from its page, as `tailscale ping` does, a few times: how long each
+  reply took, and which way it came, straight from the device, with the address it answered
+  from, through a peer relay, or relayed by a DERP server, with the server's region. It says
+  when the device is offline or doesn't answer, and when a ping gets no reply in time. Pinging
+  can be stopped, and stops when you leave the page.
 
 ## Requirements
 
@@ -67,8 +72,9 @@ This builds everything, then runs unit tests of the core, of the device search, 
 accounts' menu labels and the commands the dialogs give, and tests that drive the core, its
 GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
-either) and the window's Taildrop, with a stand-in for the window, against
-`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The network check's tests run
+either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as
+its Ping and Stop buttons start and stop them, against `tests/fake_tailscaled.py`, a fake of
+`tailscaled`'s local API. The network check's tests run
 against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and
 ::1), and look names up with a resolver of their own: they never probe your network's router or
 Tailscale's servers, nor ask DNS. The tests never talk to a real `tailscaled`. They are built
@@ -84,7 +90,8 @@ make check-daemon TAILSCALED=unix:PATH
 This runs a few tests against a real `tailscaled` that listens on the socket `PATH` and has
 never logged in, such as a throwaway one started as CI starts it:
 `tailscaled --tun=userspace-networking --socket=PATH --statedir=FOLDER --port=0 --no-logs-no-support`.
-They only read its state. Never point them at the `tailscaled` your computer uses.
+They only read its state, but for a ping, which, never logged in, it has no device to send to.
+Never point them at the `tailscaled` your computer uses.
 
 ```sh
 make screenshots
@@ -92,7 +99,8 @@ make screenshots
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
-Mullvad's exit nodes, with none in use and with one in use, a peer, a search, the main menu, the
+an exit node's replies to a ping, Mullvad's exit nodes, with none in use and with one in use, a
+peer, a search, the main menu, the
 Add an Account dialog, the question of which device to send a file named on the command line to,
 the tray icon's menu as GTK draws it, the switch to another account, logged out and needs login.
 It also checks the tray's menu, as it goes to the tray, in each state. It needs an X display, but
@@ -102,7 +110,8 @@ no tray. It runs
 that it never saves your own tailnet's pages by mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
-UPnP and the DERP servers' plain HTTP. Connected, the tests run it again with
+UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
+of the exit node's page, and saves that page with the replies. Connected, the tests run it again with
 `--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
 menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
@@ -204,6 +213,15 @@ not the exit node's; that needs Linux 5.7 or newer, and a default route in the m
 table, and otherwise the probes go where the routes take them. Tailspin checks only when you
 ask, and drops the result when you switch to another account, whose tailnet may have other DERP
 servers.
+
+Ping, on another device's page, pings it through `tailscaled`, as `tailscale ping` does: four
+times, at the device's first Tailscale address, a second after each reply, or at once after a
+ping that got no reply within five seconds. Each reply shows how long it took and which way it
+came: straight from the device, with the address and port it answered from; through a peer
+relay, another device that relays traffic for the tailnet; or relayed by one of the tailnet's
+DERP servers, with its region, as `tailscaled`'s DERP map names it. Stop stops pinging, as does
+leaving the page: showing another one, hiding or closing the window, or, in a narrow window,
+going back to the list of devices.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices but for the one in use, as `tailscale status` leaves
