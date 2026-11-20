@@ -1,8 +1,9 @@
 /*
  * Stands in for the desktop's notification server on a test's own bus, as the
- * window's test needs: owns org.freedesktop.Notifications there, says it reads
- * markup in bodies, and writes each notification it's asked to show to stdout,
- * a line each: its application's name, summary, body and desktop-entry hint,
+ * window's test needs, as tests/actions_test.c's Notifications does within that
+ * test: owns org.freedesktop.Notifications there, says it reads markup in
+ * bodies, and writes each notification it's asked to show to stdout, a line
+ * each: its application's name, summary, body and desktop-entry hint,
  * tab-separated, each escaped as a C string is. It writes "ready" first, once
  * it owns the name, and ends once stdin does.
  * Run as `notifications BUS_ADDRESS`.

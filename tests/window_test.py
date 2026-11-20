@@ -45,6 +45,8 @@ READ_DELAY = 1
 TIMEOUT_SECONDS = 60
 # The change a connect sends, and an exit node too.
 EDIT = ("PATCH", "/localapi/v0/prefs")
+# The last of the reads the window makes of tailscaled's state as it starts.
+SERVICES = ("GET", "/localapi/v0/services")
 # What the command line and the notification say when tailscaled refuses a change.
 EXIT_NODE_REFUSED = ("tailspin: Couldn't change the exit node: only root and Tailscale's operator "
                      "can change its settings.\n")
@@ -127,6 +129,11 @@ def changes(address):
     return [(r["method"], r["path"]) for r in requests_made(address) if r["method"] != "GET"]
 
 
+def requested(address, made):
+    """Whether the fake had this request, as (method, path), since its state was last set."""
+    return made in [(r["method"], r["path"]) for r in requests_made(address)]
+
+
 def read_after_change(address):
     """Whether the fake had a read of the status after a change, as the window makes once the
     change's answer comes."""
@@ -203,6 +210,9 @@ def check(bus, address, tailspin):
 def check_failures(bus, address, tailspin, command_line):
     """The test, Tailspin run again: actions that fail once its last window has closed."""
     app_id = wait_for_window(bus, tailspin)
+    # The window reads tailscaled's state as it starts, before the fake slows, and then not again
+    # till a change is answered: the first read after is the exit node's.
+    wait_until("the window's first reads", lambda: requested(address, SERVICES))
     set_state(address, {"state": "stopped", "read_delay": READ_DELAY, "deny_writes": True})
     # An exit node asked for on the command line, which hands it to Tailspin, and says why it
     # failed itself; then a connect, over D-Bus, which waits for it.
@@ -310,6 +320,7 @@ def main():
                 return commands[-1]
 
             check(bus, address, start())
+            set_state(address, {"state": "stopped"})  # the reads quick again, for the window's first
             check_failures(bus, address, start(), command_line)
         except Failed as e:
             problems.append(str(e))
