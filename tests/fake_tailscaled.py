@@ -1051,7 +1051,10 @@ class Daemon:
         return {"status": 200, "body": body, "delay": delay}
 
     def edit_prefs(self, masked):
-        if (masked.get("ExitNodeIDSet") is True or masked.get("ExitNodeIPSet") is True) and \
+        # From 1.86, tailscaled refuses Automatic too, as it refuses choosing the exit node; before
+        # then, it doesn't know the field, which its JSON decoder skips (see below).
+        if (masked.get("ExitNodeIDSet") is True or masked.get("ExitNodeIPSet") is True or
+                (masked.get("AutoExitNodeSet") is True and not self.pre_auto)) and \
                 self.exit_node_managed():
             raise Refused("exit node cannot be changed: managed by policy")
         if masked.get("WantRunningSet") is True and not masked.get("WantRunning"):

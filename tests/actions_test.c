@@ -723,6 +723,15 @@ static void test_auto_exit_node(const fake_daemon *fake, TsActions *actions, Wat
     CHECK(count_requests(fake, NULL, NULL) == 0);
     CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
 
+    /* While tailscaled's own policy picks the exit node, Tailspin leaves refusing Automatic to
+     * tailscaled, as it leaves it the rest, and says why it did. */
+    scenario(fake, "{\"syspolicy\": {\"ExitNodeID\": \"nExit3CNTRL\"}}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_REFUSED,
+              "Couldn't change the exit node: tailscaled answered with status 400: exit node "
+              "cannot be changed: managed by policy");
+    CHECK_AUTO(fake, "");
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+
     /* Neither root nor the operator. */
     scenario(fake, "{\"deny_writes\": true}");
     run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NOT_OPERATOR,

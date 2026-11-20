@@ -154,9 +154,17 @@ static void test_fetch_services(const fake_daemon *fake)
 }
 
 /* tailscaled's system policy comes with what the window reads, as tailscaled enforces it: the
- * prefs show what it sets. Without one, or without the request, or before 1.64, nothing is set. */
+ * prefs show what it sets, "auto:any" for the exit node too. Without one, or without the request,
+ * or before 1.64, nothing is set. */
 static void test_fetch_daemon_policy(const fake_daemon *fake)
 {
+    static const struct {
+        const char *scenario, *exit_node, *automatic;
+    } autos[] = {
+        {"{\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nMullvad13CNTRL", "any"},
+        {"{\"suggestable\":[],\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nExit3CNTRL", "any"},
+        {"{\"version\":\"1.84.1\",\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "auto:any", ""},
+    };
     static const char *const unset[] = {
         "{}",
         "{\"pre_policy\":true,\"syspolicy\":{\"AlwaysOn.Enabled\":true}}",
@@ -180,6 +188,19 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
               s->daemon_policy.run_exit_node == TS_DAEMON_USER_DECIDES);
         CHECK_STR(s->prefs.exit_node_id, "nBackup4CNTRL");
         CHECK(!s->prefs.corp_dns && s->prefs.route_all && s->prefs.want_running);
+        ts_snapshot_free(s);
+    }
+    /* "auto:any" has tailscaled 1.86 and newer choose the exit node itself, as Automatic does: the
+     * one it recommends, else the one it has. Before then, as in 1.66, it's an ID like another. */
+    for (size_t i = 0; i < sizeof autos / sizeof autos[0]; i++) {
+        CHECK(fake_control(fake, "POST", "/fake/scenario", autos[i].scenario) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->daemon_policy.exit_node_id && ts_prefs_uses_auto_exit_node(&s->prefs));
+        CHECK_STR(s->prefs.auto_exit_node, autos[i].automatic);
+        CHECK_STR(s->prefs.exit_node_id, autos[i].exit_node);
         ts_snapshot_free(s);
     }
     for (size_t i = 0; i < sizeof unset / sizeof unset[0]; i++) {

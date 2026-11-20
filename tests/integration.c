@@ -597,8 +597,27 @@ static void test_auto_exit_node(const fake_daemon *fake)
     CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200); /* stopping still goes */
     ts_prefs_clear(&after);
 
+    /* While tailscaled's own policy picks the exit node, it refuses Automatic, as it refuses
+     * choosing another node. */
+    scenario(fake, "{\"syspolicy\": {\"ExitNodeID\": \"nExit3CNTRL\"}}");
+    request(fake, "PATCH", "/localapi/v0/prefs", "{\"AutoExitNode\":\"any\",\"AutoExitNodeSet\":true}", &r);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 400: exit node cannot be changed: managed by "
+                    "policy");
+    ts_localapi_response_free(&r);
+    CHECK(fetch_prefs(fake, &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "nExit3CNTRL");
+    ts_prefs_clear(&after);
+
     /* tailscaled before 1.86 doesn't know the field, and its JSON decoder skips it: the edit
-     * changes nothing, but answers as if it went. */
+     * changes nothing, but answers as if it went, its policy picking the exit node or not. */
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\", \"syspolicy\": {\"ExitNodeID\": "
+                   "\"nExit3CNTRL\"}}");
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "nExit3CNTRL");
+    ts_prefs_clear(&after);
     scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\"}");
     check_version(fake, "1.84.2-t1a2b3c4d5-g6e7f8a9b0");
     CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
