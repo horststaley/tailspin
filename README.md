@@ -157,14 +157,14 @@ hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy
 make check-window
 ```
 
-This runs `./tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of its
-own, where `tests/notifications.c` stands in for the desktop's notification server, with the tray
-icon off in settings of its own. It asks Tailspin to connect, as `gapplication` does, and closes
-the last window, as Quit does, while the action still reads `tailscaled`'s state, which the fake
-answers slowly: Tailspin must run on till the fake has had the change, and then exit. Run again,
-with the fake refusing the change, Tailspin must say why in a notification, then exit; it must
-send none for an action that succeeds, nor while its window is open, nor for the command line's
-actions, which say why themselves. It needs an X display and `dbus-daemon`.
+This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon
+of its own, where `tests/notifications.c` stands in for the desktop's notification server, with
+the tray icon off in settings of its own. It asks Tailspin to connect, as `gapplication` does, and
+closes the last window, as Quit does, while the action still reads `tailscaled`'s state, which the
+fake answers slowly: Tailspin must run on till the fake has had the change, and then exit. Run
+again, with the fake refusing the change, Tailspin must say why in a notification, then exit; it
+must send none for an action that succeeds, nor while its window is open, nor for the command
+line's actions, which say why themselves. It needs an X display and `dbus-daemon`.
 
 GitHub Actions runs all four on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
