@@ -183,6 +183,11 @@ $(BUILD)/test/ping: $(BUILD)/test/tests/ping_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/ping-run.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+# The window's test stands in for the desktop's notification server with this.
+$(BUILD)/test/notifications: tests/notifications.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -o $@ $< $(GIO_LIBS)
+
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 # Every source, read without being built, and without _FORTIFY_SOURCE: an implicit declaration
 # the app's optimized build would let through is refused, in CI's check too.
@@ -215,8 +220,8 @@ check-daemon: $(BUILD)/test/daemon
 screenshots: $(BUILD)/test/tailspin
 	$(PYTHON) tests/screenshots.py $(BUILD)/test/tailspin "$(SCREENSHOTS)" "$(TEST_POLICY)"
 
-check-window: tailspin
-	$(PYTHON) tests/window_test.py ./tailspin tests/dbus.conf
+check-window: tailspin $(BUILD)/test/notifications
+	$(PYTHON) tests/window_test.py ./tailspin tests/dbus.conf $(BUILD)/test/notifications
 
 clean:
 	rm -rf $(BUILD) tailspin

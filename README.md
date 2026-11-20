@@ -158,10 +158,13 @@ make check-window
 ```
 
 This runs `./tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of its
-own, with the tray icon off in settings of its own. It asks Tailspin to connect, as `gapplication`
-does, and closes the last window, as Quit does, while the action still reads `tailscaled`'s
-state, which the fake answers slowly: Tailspin must run on till the fake has had the change, and
-then exit. It needs an X display and `dbus-daemon`.
+own, where `tests/notifications.c` stands in for the desktop's notification server, with the tray
+icon off in settings of its own. It asks Tailspin to connect, as `gapplication` does, and closes
+the last window, as Quit does, while the action still reads `tailscaled`'s state, which the fake
+answers slowly: Tailspin must run on till the fake has had the change, and then exit. Run again,
+with the fake refusing the change, Tailspin must say why in a notification, then exit; it must
+send none for an action that succeeds, nor while its window is open, nor for the command line's
+actions, which say why themselves. It needs an X display and `dbus-daemon`.
 
 GitHub Actions runs all four on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
@@ -352,8 +355,9 @@ can the desktop's launcher, through Tailspin's desktop file:
 | Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
 Whoever asks for an action, Tailspin runs on till `tailscaled` has answered it, though its last
-window closes meanwhile. If the action fails then, there's no window left to say why in; the
-command line still says why for its own actions.
+window closes meanwhile. If the action fails then, with no window left to say why in, Tailspin
+says it in a desktop notification, as `--notify` does, without opening the window again; the
+command line says why for its own actions itself.
 
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing
@@ -401,10 +405,10 @@ gapplication action io.github.horststaley.Tailspin switch-account "'alex@example
 ```
 
 When an action asked for over D-Bus can't be done, the Tailspin running says why in its window,
-and asks the desktop to bring the window forward, as for its own menus; it leaves the command
-line's to the command line, unless that was asked to notify and the desktop shows no
-notifications. D-Bus gets no answer once the action is done, so a script that needs the error,
-or an exit status, uses the command line.
+and asks the desktop to bring the window forward, as for its own menus; with no window open, it
+says why in a desktop notification. It leaves the command line's to the command line, unless that
+was asked to notify and the desktop shows no notifications. D-Bus gets no answer once the action
+is done, so a script that needs the error, or an exit status, uses the command line.
 `io.github.horststaley.Tailspin` is the ID of the Tailspin that talks to the default socket; one
 started with another address has an ID of its own, ending in `.Socket_` and a checksum, which
 `busctl --user list | grep Tailspin` shows. The command line, given the same `--socket`, finds
@@ -492,6 +496,7 @@ there: set them in its own file.
 - `src/core/`: the local API client, JSON and HTTP parsing, and the models, in plain C
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
-- `tests/`: the unit and integration tests, the fake `tailscaled` they use, and the D-Bus
-  daemon's config for the tray icon's, the actions' and the window's tests.
+- `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
+  config for the tray icon's, the actions' and the window's tests, and the window test's stand-in
+  for the desktop's notification server.
 - `data/`: the desktop file.

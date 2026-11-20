@@ -36,6 +36,13 @@ gboolean ts_command_line_get_action(GVariantDict *options, gboolean *found, ts_a
 int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_action action,
                         const char *target, gboolean notify);
 
+/*
+ * Says why the action failed, as error does, in a desktop notification, as
+ * --notify does, through the desktop's notification server on bus, waiting
+ * for its answer; best effort, and nothing if the desktop shows none.
+ */
+void ts_command_line_notify_failure(GDBusConnection *bus, ts_action action, const GError *error);
+
 typedef struct _TsCommandLineService TsCommandLineService;
 
 /*
