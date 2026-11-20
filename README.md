@@ -463,7 +463,8 @@ you use, in its window, anything it could lock. Without it, nothing changes. One
 link to it too, but can't be read, or isn't a valid policy, locks all it could lock, and a banner
 over the window's pages says which file, and what's wrong with it, so that a mistake never
 quietly lifts a lock: a typo in a key, a group or a value, a key Tailspin doesn't know, one set
-twice, or one in another language, as `LogOut[de]`. So does something in its way: a link to a
+twice, one in another language, as `LogOut[de]`, or no `Policy` group at all, as in a file left
+empty. So does something in its way: a link to a
 file that isn't there, a file where its folder should be, or a link to a folder that isn't there,
 as before a disk is mounted. Keys and values are written as above, case and all, though a value
 may have spaces around it.

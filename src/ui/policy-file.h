@@ -30,10 +30,10 @@ const char *ts_policy_file_path(void);
  * way, is no policy; a file that can't be read, or isn't a valid policy,
  * locks every item, and says why: a link to a file, or a folder, that isn't
  * there, a file where a folder should be, one that isn't a regular file, or
- * is over 64 KiB, holds a NUL byte or isn't a key file, has a group other
- * than [Policy], a key there of none of the items, or one set twice, or a
- * value other than show, lock and hide. Values may have spaces around them.
- * Never NULL.
+ * is over 64 KiB, holds a NUL byte or isn't a key file, has no [Policy]
+ * group, as an empty file, or a group other than it, a key there of none of
+ * the items, or one set twice, or a value other than show, lock and hide.
+ * Values may have spaces around them. Never NULL.
  */
 TsPolicy *ts_policy_read(const char *path);
 void ts_policy_free(TsPolicy *policy);

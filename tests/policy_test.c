@@ -150,13 +150,7 @@ static void test_valid(void)
     GString *big = g_string_new("[Policy]\nTaildrop=hide\n");
     TsPolicy *policy;
 
-    /* Empty, comments alone, or an empty group: read, and nothing locked or hidden. */
-    policy = read_data("empty.ini", "", 0);
-    check_values(policy, none);
-    ts_policy_free(policy);
-    policy = read_data("comments.ini", "# Nothing is locked here.\n\n", -1);
-    check_values(policy, none);
-    ts_policy_free(policy);
+    /* An empty group: read, and nothing locked or hidden. */
     policy = read_data("group.ini", "[Policy]\n", -1);
     check_values(policy, none);
     ts_policy_free(policy);
@@ -263,6 +257,9 @@ static void test_malformed(void)
     GString *long_key = g_string_new("[Policy]\n");
 
     check_invalid("text.ini", "LogOut=lock\n", -1, "Key file does not start with a group");
+    /* Without its group, as a write cut short may leave it, it would lock nothing. */
+    check_invalid("empty.ini", "", 0, "it has no [Policy] group");
+    check_invalid("comments.ini", "# Nothing is locked here.\n\n", -1, "it has no [Policy] group");
     check_invalid("line.ini", "[Policy]\nExitNodesPicker\n", -1,
                   "Key file contains line “ExitNodesPicker” which is not a key-value pair, group, "
                   "or comment");

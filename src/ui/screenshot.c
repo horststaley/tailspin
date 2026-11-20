@@ -650,6 +650,36 @@ static gboolean policy_rows_match(Screenshots *s)
     return row_follows(s->window, "Save Received Files as They Come", TS_POLICY_TAILDROP, TRUE);
 }
 
+/* Looks through the banners the window draws: whether one shows text, and whether one shows
+ * anything else. */
+static void find_banners(GtkWidget *widget, const char *text, gboolean *shown, gboolean *other)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return;
+    if (ADW_IS_BANNER(widget) && adw_banner_get_revealed(ADW_BANNER(widget))) {
+        if (text != NULL && g_strcmp0(adw_banner_get_title(ADW_BANNER(widget)), text) == 0)
+            *shown = TRUE;
+        else
+            *other = TRUE;
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        find_banners(child, text, shown, other);
+}
+
+/* Whether the window shows a banner just while the administrator's policy can't be used, saying
+ * which file, and what's wrong with it. */
+static gboolean banner_matches(TsWindow *window)
+{
+    char *text = ts_policy_banner(ts_window_get_policy(window));
+    gboolean shown = FALSE, other = FALSE, ok;
+
+    find_banners(GTK_WIDGET(window), text, &shown, &other);
+    ok = !other && shown == (text != NULL);
+    g_free(text);
+    return ok;
+}
+
 static gboolean dialog_shown(TsWindow *window, const char *heading);
 
 /*
@@ -751,6 +781,10 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
     g_clear_signal_handler(&s->paint_handler, clock);
     if (s->pages[s->next].policy_rows && !policy_rows_match(s)) {
         fail(s, "the page doesn't show what the policies lock or hide");
+        return;
+    }
+    if (s->pages[s->next].policy_rows && !banner_matches(s->window)) {
+        fail(s, "the window's banner doesn't say why the policy can't be used, or shows without it");
         return;
     }
     file = g_strconcat(s->pages[s->next].name, ".png", NULL);

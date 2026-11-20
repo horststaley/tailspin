@@ -169,6 +169,9 @@ static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
     char **groups = g_key_file_get_groups(keys, NULL);
     char **names;
 
+    /* Empty, or comments alone, as a write cut short may leave it: not a policy that locks nothing. */
+    if (groups[0] == NULL)
+        fail(p, path, FALSE, "it has no [" TS_POLICY_GROUP "] group");
     for (char **g = groups; *g != NULL; g++) {
         if (strcmp(*g, TS_POLICY_GROUP) != 0) {
             char *group = quoted(*g);
@@ -181,6 +184,8 @@ static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
         }
     }
     g_strfreev(groups);
+    if (p->error != NULL)
+        return;
     /* Keys in other languages, as Key[de], are listed too, as GLib keeps them: none is known. */
     names = g_key_file_get_keys(keys, TS_POLICY_GROUP, NULL, NULL);
     for (char **k = names; k != NULL && *k != NULL && p->error == NULL; k++) {
