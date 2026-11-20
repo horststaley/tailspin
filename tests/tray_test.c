@@ -1818,7 +1818,8 @@ static void test_bus(const char *config)
     CHECK(ts_tray_get_state(second.tray) == TS_TRAY_HIDDEN);
     ts_tray_free(second.tray);
 
-    /* A menu exports once: a second export fails, saying why, and it stays where it was. */
+    /* A menu exports once: a second export fails, saying why, on the same connection or
+     * another, and it stays where it was, as it was. */
     {
         static const char *const all[] = {NULL};
         TsDbusMenu *twice = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
@@ -1833,6 +1834,12 @@ static void test_bus(const char *config)
         CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
               strstr(error->message, "/Elsewhere") == NULL); /* where it is */
         g_clear_error(&error);
+        CHECK(!ts_dbus_menu_export(twice, app, "/Elsewhere", &error));
+        CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
+        CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
+              strstr(error->message, "/Elsewhere") == NULL);
+        g_clear_error(&error);
+        /* GLib would refuse this one itself; the menu's own registration stays, as below. */
         CHECK(!ts_dbus_menu_export(twice, other, "/Twice", NULL));
         /* It answers at /Twice, and nothing does at /Elsewhere. */
         reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
@@ -1845,6 +1852,11 @@ static void test_bus(const char *config)
         CHECK(reply == NULL && error != NULL);
         g_clear_error(&error);
         ts_dbus_menu_free(twice);
+        /* Freed, it left /Twice, which it could only do with its registration kept. */
+        reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
+        CHECK(reply == NULL && error != NULL);
+        g_clear_error(&error);
     }
 
     /* Without a watcher, no tray shows it. */
