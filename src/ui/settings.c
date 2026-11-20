@@ -136,7 +136,7 @@ static void set_or_remove(GKeyFile *keys, const char *group, const char *key, co
 
 /* The file writing path writes: the last target of a chain of symbolic links, there yet or not,
  * each relative one from its link's folder, else path itself. Links that go round are left for the
- * system to refuse as the file is written. */
+ * system to refuse, as write_key reads the file first. */
 static char *write_target(const char *path)
 {
     char *target = g_strdup(path);
