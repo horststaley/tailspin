@@ -7,11 +7,11 @@ Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 shows: connected with one of Mullvad's exit nodes in use, the page of
 Mullvad's exit nodes; the tray icon; connected, a network check against the
 fake's DERP, router and HTTP servers, exit nodes, Mullvad's exit nodes, a
-peer, a search, the main menu, the Add an Account dialog and the tray icon's
-menu; connected again with --screenshot-switch, which also switches to
-another account; logged out; needs login. It fails if Tailspin fails, logs a
-GLib warning or critical, leaves out a page, or asks tailscaled for anything
-but reads and the switch --screenshot-switch makes.
+peer, a search, the main menu, the Add an Account dialog, the preferences
+window and the tray icon's menu; connected again with --screenshot-switch,
+which also switches to another account; logged out; needs login. It fails if
+Tailspin fails, logs a GLib warning or critical, leaves out a page, or asks
+tailscaled for anything but reads and the switch --screenshot-switch makes.
 """
 
 import hashlib
@@ -72,6 +72,7 @@ STATES = [
             "search",
             "menu",
             "add-account",
+            "preferences",
             "send-to",
             "tray-menu",
         ],

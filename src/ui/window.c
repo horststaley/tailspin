@@ -11,11 +11,12 @@
 #include "ui/files.h"
 #include "ui/mullvad-page.h"
 #include "ui/peer-page.h"
+#include "ui/preferences.h"
 #include "ui/search.h"
+#include "ui/settings.h"
 #include "ui/tray-status.h"
 #include "ui/tray.h"
 
-#define POLL_SECONDS 5
 #define LOGIN_POLL_SECONDS 1
 #define LOGIN_WAIT_SECONDS 30
 /* A login URL tailscaled hasn't replaced within this long is one it still trusts. */
@@ -66,7 +67,11 @@ struct _TsWindow {
     GMenu *tray_state;    /* its section that connects, uses the exit node, shows this device */
     GMenu *tray_accounts; /* its section with the accounts as a submenu, while the main menu has them */
     char *device_label;   /* the This Device item's label */
-    TsTray *tray;         /* the icon in the desktop's tray, or NULL without a session bus */
+    TsSettings *settings; /* Tailspin's own, which outlive the window */
+    TsTray *tray;         /* the icon in the desktop's tray, or NULL without one */
+    GDBusConnection *tray_connection; /* the session bus the icon goes on, or NULL without one */
+    char *tray_id;        /* the icon's ID */
+    AdwDialog *preferences; /* the preferences window, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
     TsNetcheck *netcheck; /* the last network check's result, or NULL */
     gboolean netchecking; /* a network check is under way */
@@ -843,6 +848,8 @@ void ts_window_show_network(TsWindow *self)
 
 void ts_window_files_changed(TsWindow *self)
 {
+    if (self->preferences != NULL)
+        ts_preferences_update(self->preferences);
     if (self->snapshot == NULL || self->files == NULL)
         return;
     self->updating = TRUE;
@@ -1000,6 +1007,7 @@ static void show_peers(TsWindow *self)
 }
 
 static void schedule_poll(TsWindow *self, guint seconds);
+static guint poll_seconds(TsWindow *self);
 
 /* Enables the menu's actions that apply to what the last fetch found. */
 static void update_actions(TsWindow *self)
@@ -1210,7 +1218,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         apply_snapshot(self, snapshot);
         g_signal_emit(self, updated_signal, 0);
     }
-    schedule_poll(self, self->login_pending ? LOGIN_POLL_SECONDS : POLL_SECONDS);
+    schedule_poll(self, poll_seconds(self));
     if (self->fetch_again) {
         self->fetch_again = FALSE;
         ts_window_refresh(self);
@@ -1240,6 +1248,12 @@ static gboolean on_poll(gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
+/* How many seconds apart the window reads tailscaled's state now. */
+static guint poll_seconds(TsWindow *self)
+{
+    return self->login_pending ? LOGIN_POLL_SECONDS : ts_settings_get_refresh_seconds(self->settings);
+}
+
 static void schedule_poll(TsWindow *self, guint seconds)
 {
     if (self->poll_id != 0 && self->poll_seconds == seconds)
@@ -1267,17 +1281,36 @@ static void on_search_action(GSimpleAction *action, GVariant *parameter, gpointe
     gtk_widget_grab_focus(self->search_entry);
 }
 
+/* Tells the user that a setting, in effect for now, couldn't be written to be kept. */
+static void setting_not_kept(TsWindow *self, GError *error)
+{
+    char *text = g_strdup_printf("Couldn't keep the setting: %s", error->message);
+
+    ts_window_toast(self, text);
+    g_free(text);
+    g_error_free(error);
+}
+
+/* Shows or hides the Offline Devices section. */
+static void show_offline(TsWindow *self, gboolean shown)
+{
+    self->show_offline = shown;
+    gtk_label_set_text(GTK_LABEL(self->placeholder),
+                       shown ? "No matching devices" : "No matching devices. Offline devices are hidden.");
+    gtk_list_box_invalidate_filter(self->sidebar);
+    sync_rows(self);
+}
+
 static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
     TsWindow *self = data;
 
+    GError *error = NULL;
+
     g_simple_action_set_state(action, value);
-    self->show_offline = g_variant_get_boolean(value);
-    gtk_label_set_text(GTK_LABEL(self->placeholder),
-                       self->show_offline ? "No matching devices"
-                                          : "No matching devices. Offline devices are hidden.");
-    gtk_list_box_invalidate_filter(self->sidebar);
-    sync_rows(self);
+    show_offline(self, g_variant_get_boolean(value));
+    if (!ts_settings_set_show_offline(self->settings, self->show_offline, &error))
+        setting_not_kept(self, error);
 }
 
 static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -1668,6 +1701,7 @@ static void stop_work(TsWindow *self)
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
     g_clear_handle_id(&self->start_timeout, g_source_remove);
     g_clear_pointer(&self->tray, ts_tray_free);
+    g_clear_object(&self->tray_connection); /* not made again */
 }
 
 /*
@@ -1684,15 +1718,67 @@ static void on_window_removed(GtkApplication *app, GtkWindow *window, gpointer d
         stop_work(data);
 }
 
-void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id)
+/* Puts the icon in the tray, unless it's there, or the window has no session bus or has left the
+ * application. */
+static void make_tray(TsWindow *self)
 {
     static const TsTrayCallbacks callbacks = {on_tray_activate, on_tray_state_changed};
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
 
-    g_return_if_fail(self->tray == NULL && app != NULL);
-    self->tray = ts_tray_new(connection, id, "Tailspin", G_MENU_MODEL(self->tray_menu),
-                             G_ACTION_GROUP(app), G_ACTION_GROUP(self), &callbacks, self);
+    if (self->tray != NULL || self->tray_connection == NULL || app == NULL)
+        return;
+    self->tray = ts_tray_new(self->tray_connection, self->tray_id, "Tailspin",
+                             G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
+                             G_ACTION_GROUP(self), &callbacks, self);
     update_tray(self, self->snapshot);
+}
+
+void ts_window_add_tray(TsWindow *self, GDBusConnection *connection, const char *id)
+{
+    g_return_if_fail(self->tray_connection == NULL);
+    self->tray_connection = g_object_ref(connection);
+    self->tray_id = g_strdup(id);
+    if (ts_settings_get_tray_icon(self->settings))
+        make_tray(self);
+}
+
+void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
+{
+    GError *error = NULL;
+
+    if (!ts_settings_set_tray_icon(self->settings, shown, &error)) {
+        setting_not_kept(self, error);
+        return;
+    }
+    if (shown)
+        make_tray(self);
+    else
+        g_clear_pointer(&self->tray, ts_tray_free);
+}
+
+void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
+{
+    GError *error = NULL;
+
+    if (!ts_settings_set_refresh_seconds(self->settings, seconds, &error)) {
+        setting_not_kept(self, error);
+        return;
+    }
+    if (self->poll_id != 0) /* not once the window has left the application */
+        schedule_poll(self, poll_seconds(self));
+}
+
+static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)action;
+    (void)parameter;
+    if (self->preferences == NULL) {
+        self->preferences = ts_preferences_new(self, self->settings);
+        g_object_add_weak_pointer(G_OBJECT(self->preferences), (gpointer *)&self->preferences);
+    }
+    adw_dialog_present(self->preferences, GTK_WIDGET(self));
 }
 
 void ts_window_start_hidden(TsWindow *self)
@@ -1724,6 +1810,7 @@ static void build_menu(TsWindow *self)
     g_menu_append(view, "Show _Offline Devices", "win.show-offline");
     g_menu_append(tailnet, "Open the _Admin Console", "win.admin-console");
     g_menu_append(tailnet, "_Log Out…", "win.logout");
+    g_menu_append(app, "_Preferences", "win.preferences");
     g_menu_append(app, "_Refresh", "win.refresh");
     g_menu_append(app, "_Quit", "app.quit");
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(view));
@@ -1977,6 +2064,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
     g_free(self->self_node);
+    g_free(self->tray_id);
     g_free(self->selected_id);
     g_free(self->login_url);
     g_free(self->query);
@@ -2007,6 +2095,7 @@ static void ts_window_init(TsWindow *self)
 {
     static const GActionEntry actions[] = {
         {"refresh", on_refresh_action, NULL, NULL, NULL, {0}},
+        {"preferences", on_preferences_action, NULL, NULL, NULL, {0}},
         {"search", on_search_action, NULL, NULL, NULL, {0}},
         {"show-offline", NULL, NULL, "true", on_show_offline_changed, {0}},
         {"admin-console", on_admin_console_action, NULL, NULL, NULL, {0}},
@@ -2064,9 +2153,14 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSet
     TsWindow *self = g_object_new(TS_TYPE_WINDOW, "application", app, NULL);
 
     self->addr = *addr;
+    self->settings = settings;
     self->files = ts_files_new(self, addr, settings);
+    g_simple_action_set_state(
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "show-offline")),
+        g_variant_new_boolean(ts_settings_get_show_offline(settings)));
+    show_offline(self, ts_settings_get_show_offline(settings));
     g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
-    schedule_poll(self, POLL_SECONDS);
+    schedule_poll(self, poll_seconds(self));
     return self;
 }

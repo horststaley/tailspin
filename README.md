@@ -36,6 +36,9 @@ Tailspin is not made by or affiliated with Tailscale.
 - Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
   naming them on Tailspin's command line. Files sent to this device wait on its page to be
   saved or deleted, or are saved as they come into a folder you choose.
+- A preferences window, in the main menu, sets whether the icon goes in the desktop's tray,
+  how many seconds apart Tailspin reads `tailscaled`'s state, and saving received files as they
+  come. Tailspin remembers whether the Offline Devices section is hidden.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
   whether that address varies with the server, which port mapping protocols the router offers
@@ -145,7 +148,9 @@ With a tray, closing the window leaves Tailspin running, with its icon in the tr
 the icon, with a click in KDE's tray or a double click in GNOME's, or Open Tailspin in its
 menu, shows the window again, and Quit, in the main menu or the icon's menu, ends Tailspin.
 `./tailspin --hidden` starts it with the window hidden; if no tray shows the icon within 10
-seconds, the window shows. A tray that goes away, as GNOME's does while the screen is locked,
+seconds, the window shows. Show the Icon in the Tray, in Preferences, takes the icon out of the
+tray, or puts it back: without it, closing the window ends Tailspin, and `--hidden` shows the
+window at once. A tray that goes away, as GNOME's does while the screen is locked,
 leaves a hidden window hidden: starting Tailspin again shows it. The icon is a
 StatusNotifierItem, which KDE's tray shows, and GNOME's with the AppIndicator extension, which
 Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on this device's page
@@ -181,7 +186,14 @@ leaves a file there it can't read as it is. A file it couldn't save that way isn
 way again while it waits on the page, which says why, till you choose the folder again; nor is
 one whose save you cancelled, which Tailspin forgets when it starts again or switches accounts,
 nor one it saved but whose copy `tailscaled` kept; turning it off drops the saves that haven't
-started.
+started. Preferences has the same switch, Save Received Files as They Come.
+
+Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
+change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false,
+and `RefreshSeconds`, from 1 to 60, 5 unless set; in its `Taildrop` group, `ReceiveFolder`. It
+reads the file as it starts, and a value it can't read is as if unset. A change that can't be
+written, as to a file Tailspin couldn't read, which it leaves as it is, doesn't happen, and a
+message says why; Show Offline Devices still shows or hides them, till Tailspin ends.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
 does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP

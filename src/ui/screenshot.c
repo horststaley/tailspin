@@ -8,12 +8,13 @@
 #include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/dbusmenu.h"
+#include "ui/preferences.h"
 #include "ui/tray-icon.h"
 #include "ui/tray-status.h"
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 12
+#define MAX_PAGES 16
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -31,7 +32,7 @@ typedef struct {
     Saved saved;
     char *switch_to;  /* the account to switch to first, through the window's action, or NULL */
     const char *dialog_action;  /* a window action that presents a dialog first, or NULL */
-    const char *dialog_heading; /* that dialog's heading */
+    const char *dialog_heading; /* that dialog's heading, or an AdwPreferencesDialog's title */
     gboolean send_opened;       /* shows the device chooser for report.pdf, named on the command line */
     gboolean check_network;     /* checks the network, and shows its result */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
@@ -577,11 +578,14 @@ static void draw_page(Screenshots *s)
     gtk_widget_queue_draw(s->target);
 }
 
-/* Whether the dialog on top in the window is the alert with this heading. */
+/* Whether the dialog on top in the window is the alert with this heading, or the preferences
+ * dialog with this title. */
 static gboolean dialog_shown(TsWindow *window, const char *heading)
 {
     AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
 
+    if (ADW_IS_PREFERENCES_DIALOG(dialog))
+        return g_strcmp0(adw_dialog_get_title(dialog), heading) == 0;
     return ADW_IS_ALERT_DIALOG(dialog) &&
            g_strcmp0(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)), heading) == 0;
 }
@@ -778,9 +782,9 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
  * nodes while the tailnet has them (mullvad-in-use while one of them is the
  * exit node in use), and the first device listed online or else offline,
  * then the search for that device's name, the main menu open over it, while
- * the menu offers it the dialog that says how to add an account, the tray
- * icon's menu, and then, if asked to switch accounts and another is saved,
- * the window switched to it.
+ * the menu offers it the dialog that says how to add an account, the
+ * preferences window, the tray icon's menu, and then, if asked to switch
+ * accounts and another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -827,6 +831,9 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "add-account",
                            .dialog_action = "add-account",
                            .dialog_heading = TS_ADD_ACCOUNT_HEADING});
+    add_page(s, (Page){.name = "preferences",
+                       .dialog_action = "preferences",
+                       .dialog_heading = TS_PREFERENCES_TITLE});
     for (size_t i = 0; i < status->n_peers; i++) {
         if (ts_taildrop_can_send(status->peers[i].taildrop_target)) {
             add_page(s, (Page){.name = "send-to", .send_opened = TRUE});

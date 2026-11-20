@@ -177,6 +177,7 @@ int main(int argc, char **argv)
     static const char *const quit_accels[] = {"<Control>q", NULL};
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
     static const char *const search_accels[] = {"<Control>f", NULL};
+    static const char *const preferences_accels[] = {"<Control>comma", NULL};
     AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_HANDLES_OPEN);
     int status;
 
@@ -206,7 +207,8 @@ int main(int argc, char **argv)
                                   G_OPTION_ARG_NONE,
                                   "Start with the window hidden, as the desktop's tray shows "
                                   "Tailspin's icon, which shows the window; if no tray shows the "
-                                  "icon within 10 seconds, the window shows",
+                                  "icon within 10 seconds, or the icon is turned off in "
+                                  "Preferences, the window shows",
                                   NULL);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
@@ -214,6 +216,7 @@ int main(int argc, char **argv)
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit", quit_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.refresh", refresh_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.search", search_accels);
+    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.preferences", preferences_accels);
     g_signal_connect(app, "handle-local-options", G_CALLBACK(on_handle_local_options), NULL);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     g_signal_connect(app, "open", G_CALLBACK(on_open), NULL);

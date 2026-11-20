@@ -96,6 +96,13 @@ void ts_window_use_exit_node(TsWindow *self, const char *id);
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
 
+/* Puts Tailspin's icon in the tray or takes it out, as the preferences window does, and keeps
+ * the setting; a setting that couldn't be kept is told with a toast, and changes nothing. */
+void ts_window_set_tray_icon(TsWindow *self, gboolean shown);
+
+/* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is. */
+void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);
+
 /* Shows a peer's page, and selects its row unless the search or the hidden
  * offline devices leave it out of the sidebar. */
 void ts_window_show_peer(TsWindow *self, const char *id);
