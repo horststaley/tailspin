@@ -96,8 +96,9 @@ doesn't: that a menu gives out at most 2^31 − 1 new IDs, as one more would ove
 which only grew; and that the menu never holds the last reference to what it follows or to the
 connection, so letting go of one runs no code, nor does anything change the menu model or the
 actions, or call a function in `dbusmenu.h`, while a rebuild or `ts_dbus_menu_free` runs. This
-run lets such code run, as the assumptions below say. Its property 3 also said that an ID whose
-key is gone from the menu is never given to an item again. The
+run lets such code run, as the assumptions below say. Its property 2 spoke of a click after any
+pending rebuild, as nothing could change the menu while it rebuilt, and its property 3 also said
+that an ID whose key is gone from the menu is never given to an item again. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7018233531)
 says the three properties asked for are proved for the code as submitted, and that they cover
 calls that return: termination isn't claimed. Its text stops partway through the first of the
@@ -153,8 +154,8 @@ Tailspin, which the run doesn't get, so the run assumes:
   such as a finalizer. That code may change the menu model and the actions, and, outside
   `ts_dbus_menu_new` and `ts_dbus_menu_free`, read the layout or click with
   `ts_dbus_menu_get_layout` and `ts_dbus_menu_click`, but it doesn't free the menu, call another
-  function in `dbusmenu.h` or run the main loop. What runs as the menu reads one of a model's
-  items never takes items out of that model.
+  function in `dbusmenu.h` or run the main loop. What runs as the menu counts a model's items, or
+  reads an item's links and attributes, never takes items out of the model being counted or read.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
