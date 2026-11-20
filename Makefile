@@ -226,7 +226,8 @@ screenshots: $(BUILD)/test/tailspin
 	$(PYTHON) tests/screenshots.py $(BUILD)/test/tailspin "$(SCREENSHOTS)" "$(TEST_POLICY)"
 
 check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications
-	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf $(BUILD)/test/notifications
+	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf \
+		$(BUILD)/test/notifications "$(TEST_POLICY)"
 
 clean:
 	rm -rf $(BUILD) tailspin

@@ -2,13 +2,14 @@
 """Tests that an action under way keeps Tailspin running, though its last window closes, and that
 Tailspin then says why one failed in a desktop notification.
 
-Run as `window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS` with an X display, as CI does under
-Xvfb. It runs Tailspin with its window against tests/fake_tailscaled.py, never a real tailscaled,
-on a D-Bus daemon of its own started with DBUS_CONFIG, as the actions' test does, where
+Run as `window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS POLICY` with an X display, as CI does
+under Xvfb. It runs Tailspin with its window against tests/fake_tailscaled.py, never a real
+tailscaled, on a D-Bus daemon of its own started with DBUS_CONFIG, as the actions' test does, where
 NOTIFICATIONS, built from tests/notifications.c, stands in for the desktop's notification server;
-and with settings of its own, in a temporary folder, that turn the tray icon off, so that closing
-the window ends Tailspin. Then it asks Tailspin for actions over D-Bus, as `gapplication action`
-does:
+with settings of its own, in a temporary folder, that turn the tray icon off, so that closing the
+window ends Tailspin; and with no administrator's policy at POLICY, which TAILSPIN reads, as
+another test cut short may have left one there. Then it asks Tailspin for actions over D-Bus, as
+`gapplication action` does:
 
 - with the window open: once tailscaled has answered a connect, Tailspin and its window run on;
   an exit node no device goes by fails, which the window says itself;
@@ -220,7 +221,11 @@ def check_failures(bus, address, tailspin, command_line):
     # An exit node asked for on the command line, which hands it to Tailspin, and says why it
     # failed itself; then a connect, over D-Bus, which waits for it.
     exit_node = command_line("--exit-node=backup-exit")
-    wait_until("the exit node's reads", lambda: requested(address, STATUS))
+    wait_until("the exit node's reads",
+               lambda: exit_node.poll() is not None or requested(address, STATUS))
+    if exit_node.poll() is not None:
+        raise Failed("the command line ended before the exit node's reads: status %d, %r"
+                     % (exit_node.returncode, exit_node.communicate()[1]))
     activate(bus, app_id, "connect")
     close_window(bus, app_id)
     if changes(address):
@@ -265,12 +270,14 @@ def stop_notifications(notifications):
 
 
 def main():
-    if len(sys.argv) != 4:
-        sys.exit("usage: window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS")
+    if len(sys.argv) != 5:
+        sys.exit("usage: window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS POLICY")
     if not os.environ.get("DISPLAY"):
         sys.exit("window_test: needs an X display, such as Xvfb's")
-    command, config, notifier = sys.argv[1], sys.argv[2], sys.argv[3]
+    command, config, notifier, policy = sys.argv[1:]
     sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
+    if os.path.exists(policy):  # one that locks exit nodes would refuse the second run's
+        os.remove(policy)
 
     problems = []
     shown = None
