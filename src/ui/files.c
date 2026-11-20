@@ -428,13 +428,15 @@ static gboolean sending_to(TsFiles *files, const char *peer_id)
 }
 
 /*
- * Drops what waits its turn, as the administrator's policy has come to lock
- * Taildrop since it was asked for; what runs ends as it would. Says so once.
+ * Drops what waits its turn, and the files named on the command line that
+ * wait to be asked about, as the administrator's policy has come to lock
+ * Taildrop since they were asked for; what runs ends as it would. Says so
+ * once.
  */
 static void drop_waiting(TsFiles *files)
 {
     GPtrArray *peers = g_ptr_array_new_with_free_func(g_free); /* peer ID, then name, of each */
-    gboolean saves = FALSE;
+    gboolean saves = FALSE, opened = files->opened->len > 0;
     char *why;
 
     for (guint i = files->transfers->len; i-- > 0;) {
@@ -451,9 +453,10 @@ static void drop_waiting(TsFiles *files)
         g_ptr_array_remove_index(files->transfers, i);
         transfer_free(t);
     }
-    if (peers->len > 0 || saves) {
+    g_ptr_array_set_size(files->opened, 0);
+    if (peers->len > 0 || saves || opened) {
         why = ts_policy_refusal(ts_window_get_policy(files->window));
-        toastf(files->window, "Didn't send or save the files waiting their turn: %s", why);
+        toastf(files->window, "Didn't send or save the files still waiting: %s", why);
         g_free(why);
         /* Of those that ended before. */
         for (guint i = 0; i < peers->len; i += 2)
@@ -997,6 +1000,10 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
 
     if (files->opened->len == 0 || files->asking || snapshot == NULL)
         return;
+    if (!allowed(files, NULL)) { /* locked since they were named */
+        drop_waiting(files);
+        return;
+    }
     status = &snapshot->status;
     /* tailscaled starting up, as at the session's start, or connecting: the devices
      * come once it's connected. One never logged in starts up till it is. */

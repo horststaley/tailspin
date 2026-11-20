@@ -252,8 +252,32 @@ static void test_unreadable(void)
     g_free(path);
 }
 
+/* Checks a policy GLib can't read says so in a message that's valid UTF-8, begins with start and
+ * ends with end, and is cut short in its middle to 200 characters after the file's name. */
+static void check_parse_error(const char *name, const char *data, const char *start,
+                              const char *end)
+{
+    TsPolicy *policy = read_data(name, data, -1);
+    char *path = path_of(name);
+    char *prefix = g_strconcat(path, " isn't a valid policy: ", NULL);
+    const char *why = policy->error != NULL && g_str_has_prefix(policy->error, prefix)
+                          ? policy->error + strlen(prefix)
+                          : NULL;
+
+    CHECK(policy->policy.state == TS_POLICY_FAILED && why != NULL);
+    CHECK(policy->error == NULL || g_utf8_validate(policy->error, -1, NULL));
+    CHECK(why != NULL && g_str_has_prefix(why, start) && g_str_has_suffix(why, end));
+    CHECK(why != NULL && g_utf8_strlen(why, -1) <= 201);
+    if (why == NULL || !g_str_has_prefix(why, start) || !g_str_has_suffix(why, end))
+        fprintf(stderr, "policy: %s says \"%s\"\n", name, policy->error);
+    g_free(prefix);
+    g_free(path);
+    ts_policy_free(policy);
+}
+
 static void test_malformed(void)
 {
+    char *long_line, *xs;
     GString *long_key = g_string_new("[Policy]\n");
 
     check_invalid("text.ini", "LogOut=lock\n", -1, "Key file does not start with a group");
@@ -292,6 +316,21 @@ static void test_malformed(void)
     check_invalid("long.ini", long_key->str, -1,
                   "“ExitNodesPickerExitNodesPickerExitNodesP…” isn't one of its keys");
     g_string_free(long_key, TRUE);
+    /* GLib quotes the file's bytes as they are, which needn't be UTF-8, as D-Bus and the window
+     * need the message to be; and a whole line, however long. */
+    check_parse_error("bad-key.ini", "[Policy]\n\xff]=lock\n", "Invalid key name: \xef\xbf\xbd]", "]");
+    check_parse_error("bad-locale.ini", "[Policy]\nLogOut[\xff]=lock\n",
+                      "Invalid key name: LogOut[\xef\xbf\xbd]", "]");
+    check_parse_error("bad-group.ini", "[\xff\x01]\nLogOut=lock\n", "Invalid group name: \xef\xbf\xbd",
+                      "\x01");
+    check_invalid("odd-group.ini", "[\xff]\nLogOut=lock\n", -1,
+                  "it has a group [\xef\xbf\xbd]; a policy has [Policy] alone");
+    xs = g_strnfill(3000, 'x');
+    long_line = g_strdup_printf("[Policy]\n%s\n", xs);
+    check_parse_error("long-line.ini", long_line, "Key file contains line “xxxx",
+                      "xxxx” which is not a key-value pair, group, or comment");
+    g_free(long_line);
+    g_free(xs);
 }
 
 static void test_texts(void)

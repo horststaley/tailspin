@@ -691,7 +691,9 @@ static gboolean dialog_shown(TsWindow *window, const char *heading);
  */
 static const char *refusals_fail(TsWindow *window)
 {
-    const ts_policy *policy = &ts_window_get_policy(window)->policy;
+    /* A copy, as each refusal reads the policy again, and frees the one read before. */
+    const ts_policy read = ts_window_get_policy(window)->policy;
+    const ts_policy *policy = &read;
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     const ts_prefs *prefs = &snapshot->prefs;
     GActionGroup *win = G_ACTION_GROUP(window);

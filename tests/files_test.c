@@ -824,7 +824,7 @@ static void test_policy(TsSettings *settings, const char *dir)
         policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_LOCK;
         run_transfers();
         CHECK(sent_at("w1.txt") >= 0 && sent_at("w2.txt") < 0 && sent_at("w3.txt") < 0);
-        CHECK(toasted("Didn't send or save the files waiting their turn: this computer's "
+        CHECK(toasted("Didn't send or save the files still waiting: this computer's "
                       "administrator doesn't allow it."));
         CHECK(toasted("Sent “w1.txt” to laptop."));
         CHECK(toasts->len == 2);
@@ -832,6 +832,23 @@ static void test_policy(TsSettings *settings, const char *dir)
         for (int i = 0; i < 3; i++)
             g_object_unref(w[i]);
     }
+
+    /* Files named on the command line, waiting for tailscaled to start up, then locked before
+     * it has: they're dropped, with the same toast, and never asked about. */
+    scenario("{\"state\":\"starting\"}");
+    reread();
+    g_ptr_array_set_size(toasts, 0);
+    ts_files_send_opened(the_files, &a, 1); /* allowed: it waits for the devices */
+    CHECK(toasts->len == 0);
+    policy.policy.state = TS_POLICY_READ;
+    policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_HIDE;
+    reread();
+    CHECK(toasted("Didn't send or save the files still waiting: this computer's administrator "
+                  "doesn't allow it."));
+    CHECK(toasts->len == 1);
+    reread(); /* nothing left to drop */
+    CHECK(toasts->len == 1);
+    memset(&policy, 0, sizeof policy);
     g_object_unref(folder);
     g_object_unref(a);
     g_free(inbox);

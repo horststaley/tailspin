@@ -16,6 +16,8 @@
 #define MAX_BYTES (64 * 1024)
 /* The most of a key or a value a message quotes. */
 #define MAX_QUOTED 40
+/* The most of GLib's own message on a file it can't read as a key file, which may quote a line. */
+#define MAX_PARSE_ERROR 200
 
 const char *ts_policy_file_path(void)
 {
@@ -162,6 +164,26 @@ static char *quoted(const char *text)
     return valid;
 }
 
+/* GLib's message on a file it can't read as a key file, as a message shows it: valid UTF-8, as
+ * GLib quotes the file's bytes as they are, and cut short in its middle, so that its end, which
+ * says what's wrong with a line it quotes whole, stays. */
+static char *parse_error(const char *message)
+{
+    char *valid = g_utf8_make_valid(message, -1);
+    glong n = g_utf8_strlen(valid, -1);
+    char *head, *tail, *shown;
+
+    if (n <= MAX_PARSE_ERROR)
+        return valid;
+    head = g_utf8_substring(valid, 0, MAX_PARSE_ERROR / 2);
+    tail = g_utf8_substring(valid, n - MAX_PARSE_ERROR / 2, n);
+    shown = g_strconcat(head, "…", tail, NULL);
+    g_free(head);
+    g_free(tail);
+    g_free(valid);
+    return shown;
+}
+
 /* Takes the [Policy] group's values from keys, or fails p. */
 static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
 {
@@ -234,7 +256,10 @@ TsPolicy *ts_policy_read(const char *path)
     }
     keys = g_key_file_new();
     if (!g_key_file_load_from_data(keys, data, len, G_KEY_FILE_KEEP_TRANSLATIONS, &error)) {
-        fail(p, path, FALSE, "%s", error->message);
+        char *why = parse_error(error->message);
+
+        fail(p, path, FALSE, "%s", why);
+        g_free(why);
         g_error_free(error);
     } else {
         take_values(p, path, keys);
