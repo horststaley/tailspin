@@ -79,8 +79,8 @@ void ts_actions_run(TsActions *self, ts_action action, const char *target,
 /*
  * The same, for one who said something of itself, in platform_data (a{sv},
  * its floating reference taken), which "done" passes on, for showing how the
- * action went: "terminal" (b), TRUE if it says why the action failed in a
- * terminal itself. NULL says nothing.
+ * action went: "reports-failures" (b), TRUE if it says why the action failed
+ * itself. NULL says nothing.
  */
 void ts_actions_run_for(TsActions *self, ts_action action, const char *target,
                         GVariant *platform_data, GAsyncReadyCallback callback,

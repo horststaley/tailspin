@@ -135,14 +135,14 @@ static gboolean nobody_answers(const GError *error)
            g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED);
 }
 
-/* What the command line says of itself to the Tailspin running: whether it says why an action
- * failed in a terminal. */
+/* What the command line says of itself to the Tailspin running: that it says why an action
+ * failed itself, in its terminal or a notification, so that the window needn't. */
 static GVariant *platform_data(void)
 {
     GVariantBuilder b;
 
     g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&b, "{sv}", "terminal", g_variant_new_boolean(isatty(STDERR_FILENO)));
+    g_variant_builder_add(&b, "{sv}", "reports-failures", g_variant_new_boolean(TRUE));
     return g_variant_builder_end(&b);
 }
 
@@ -231,10 +231,11 @@ static char *body_markup(const char *text)
 }
 
 /*
- * Tells the desktop why the action failed, in a notification, when no Tailspin
- * running showed it and the command line has no terminal to say it in either,
- * as when the desktop's launcher runs it. Best effort: without a session bus,
- * or a notification server on it, it's said on stderr alone.
+ * Tells the desktop why the action failed, in a notification, when the command
+ * line has no terminal to say it in, as when the desktop's launcher runs it:
+ * the Tailspin running leaves a command line's failures to it. Best effort:
+ * without a session bus, or a notification server on it, it's said on stderr
+ * alone.
  */
 static void notify_failure(ts_action action, const GError *error)
 {
@@ -307,9 +308,7 @@ int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_act
         }
         if (!nobody_answers(error)) {
             g_dbus_error_strip_remote_error(error);
-            /* The running Tailspin's window showed the actions' own failures; not its silence. */
-            if (error->domain != TS_ACTIONS_ERROR)
-                notify_failure(action, error);
+            notify_failure(action, error);
             return report(error);
         }
         g_clear_error(&error);

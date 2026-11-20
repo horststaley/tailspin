@@ -1674,8 +1674,8 @@ static void on_action_sent(TsActions *actions, int action, gpointer data)
 
 /*
  * An action ended, whoever asked for it. If it failed, the window says why, as
- * for a change from its menus, but not for a command line that says why in a
- * terminal itself. Once a change it counted is answered, it fetches again; one
+ * for a change from its menus, but not for one who says why itself, as the
+ * command line does. Once a change it counted is answered, it fetches again; one
  * sent before the window was made isn't counted, but ends its fetches begun
  * before, all the same. The next fetch shows where a switch left tailscaled:
  * see apply_snapshot. A failure may come after the switch, as tailscaled
@@ -1686,14 +1686,14 @@ static void on_action_done(TsActions *actions, int action, gboolean sent, const 
                            GVariant *platform_data, gpointer data)
 {
     TsWindow *self = data;
-    gboolean terminal = FALSE;
+    gboolean reported = FALSE;
 
     (void)actions;
     if (platform_data != NULL)
-        g_variant_lookup(platform_data, "terminal", "b", &terminal);
+        g_variant_lookup(platform_data, "reports-failures", "b", &reported);
     if (sent && action == TS_ACTION_SWITCH_ACCOUNT)
         self->switched = TRUE;
-    if (error != NULL && !terminal) {
+    if (error != NULL && !reported) {
         if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
             show_permission_dialog(self);
         } else {

@@ -177,7 +177,7 @@ static char *changes_made(const fake_daemon *fake)
 typedef struct {
     GString *said;
     guint done;
-    gboolean has_platform_data, terminal;
+    gboolean has_platform_data, reports; /* the last asked by one who says why it failed itself */
 } Watch;
 
 static void on_started(TsActions *actions, int action, gpointer data)
@@ -202,9 +202,9 @@ static void on_done(TsActions *actions, int action, gboolean sent, const GError 
                            error != NULL ? " failed" : "");
     w->done++;
     w->has_platform_data = platform_data != NULL;
-    w->terminal = FALSE;
+    w->reports = FALSE;
     if (platform_data != NULL)
-        CHECK(g_variant_lookup(platform_data, "terminal", "b", &w->terminal));
+        CHECK(g_variant_lookup(platform_data, "reports-failures", "b", &w->reports));
 }
 
 static void watch(Watch *w, TsActions *actions)
@@ -1162,12 +1162,12 @@ static gboolean wait_count(const guint *count, guint want)
 }
 
 /* Platform data as the command line gives it. */
-static GVariant *platform(gboolean terminal)
+static GVariant *platform(gboolean reports)
 {
     GVariantBuilder b;
 
     g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&b, "{sv}", "terminal", g_variant_new_boolean(terminal));
+    g_variant_builder_add(&b, "{sv}", "reports-failures", g_variant_new_boolean(reports));
     return g_variant_builder_end(&b);
 }
 
@@ -1266,7 +1266,7 @@ static void test_on_bus(const fake_daemon *fake, Primary *p, GDBusConnection *cl
     error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "connect", parameter(NULL),
                                                   platform(TRUE)));
     CHECK(error == NULL && wants_running(fake));
-    CHECK(p->watch.has_platform_data && p->watch.terminal);
+    CHECK(p->watch.has_platform_data && p->watch.reports);
     g_clear_error(&error);
     error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "exit-node", parameter("nosuch"),
                                                   platform(FALSE)));
@@ -1322,8 +1322,8 @@ static void test_handed_over(const fake_daemon *fake, Primary *p, const Command 
     scenario(fake, "{\"state\": \"stopped\"}");
     CHECK_HANDED_OVER(cmd, p, "started connect;sent connect;done connect sent;", "--connect");
     CHECK(wants_running(fake));
-    /* What it says of itself: no terminal here, as from the desktop's launcher. */
-    CHECK(p->watch.has_platform_data && !p->watch.terminal);
+    /* What it says of itself: that it says why an action failed itself. */
+    CHECK(p->watch.has_platform_data && p->watch.reports);
     CHECK_HANDED_OVER(cmd, p, "started exit-node;sent exit-node;done exit-node sent;",
                       "--exit-node", "100.100.4.4");
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
@@ -1548,8 +1548,13 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
             test_on_bus(fake, &p, client);
             test_handed_over(fake, &p, &cmd);
             test_desktop_file(fake, desktop, &p, &cmd);
-            /* The Tailspin running shows why one failed: the command line notifies no more. */
-            CHECK(n.shown == 5);
+            /* Handed over, the command line, with no terminal here, still says why one failed
+             * in a notification: the Tailspin running leaves that to it. */
+            CHECK(n.shown == 8);
+            CHECK_STR(n.summary, "Couldn't connect");
+            said = not_operator_body();
+            CHECK_STR(n.body, said);
+            g_free(said);
             g_object_unref(client);
         }
     }
