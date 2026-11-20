@@ -80,10 +80,10 @@ POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k 
 POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
 
 
-def policy_pages(name, mullvad=True, preferences=True):
+def policy_pages(name, mullvad=True, preferences=True, tray_menu=True):
     """The pages --screenshot-policy=NAME saves."""
     return [name, name + "-peer"] + ([name + "-mullvad"] if mullvad else []) + [name + "-menu"] + \
-        ([name + "-preferences"] if preferences else []) + [name + "-tray-menu"]
+        ([name + "-preferences"] if preferences else []) + ([name + "-tray-menu"] if tray_menu else [])
 
 
 # The laptop's ping, which --screenshot-ping sends with its page's button.
@@ -142,14 +142,14 @@ STATES = [
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
     # The administrator's policy, and tailscaled's: what they lock or hide asks tailscaled nothing.
-    (CONNECTED, ["--screenshot-policy=policy-locked"], policy_pages("policy-locked"), set(),
-     POLICY_LOCKED),
+    (CONNECTED, ["--screenshot-policy=policy-locked"], policy_pages("policy-locked", tray_menu=False),
+     set(), POLICY_LOCKED),
     (CONNECTED, ["--screenshot-policy=policy-hidden"],
      policy_pages("policy-hidden", mullvad=False), set(), POLICY_HIDDEN),
     (CONNECTED, ["--screenshot-policy=policy-malformed"], policy_pages("policy-malformed"), set(),
      POLICY_MALFORMED),
     (DAEMON_POLICY, ["--screenshot-policy=policy-tailscaled"],
-     policy_pages("policy-tailscaled", preferences=False), set(), None),
+     policy_pages("policy-tailscaled", preferences=False, tray_menu=False), set(), None),
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or

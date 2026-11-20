@@ -1290,8 +1290,10 @@ static const char *policy_page(Screenshots *s, const char *suffix)
 /*
  * The pages that show what the policies lock or hide, named after the run:
  * this device's; the exit node's; Mullvad's exit nodes, unless hidden; the
- * main menu and the tray's; the preferences, unless Taildrop is shown as
- * without a policy, when they'd show nothing else.
+ * main menu; the preferences, unless Taildrop is shown as without a policy;
+ * and the tray's menu, while Tailspin's policy locks or hides what it shows
+ * at its top, as the accounts' items show only in their submenu, and
+ * tailscaled's lock looks as Tailspin's. Else they'd show nothing new.
  */
 static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
 {
@@ -1308,7 +1310,9 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
                            .dialog_action = "preferences",
                            .dialog_heading = TS_PREFERENCES_TITLE,
                            .policy_rows = TRUE});
-    add_page(s, (Page){.name = policy_page(s, "-tray-menu"), .saved = SAVE_TRAY_MENU});
+    if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_EXIT_NODES) ||
+        !shown(s->window, TS_POLICY_ACCOUNTS))
+        add_page(s, (Page){.name = policy_page(s, "-tray-menu"), .saved = SAVE_TRAY_MENU});
 }
 
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
