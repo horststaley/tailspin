@@ -33,6 +33,7 @@ typedef struct {
     const char *dialog_heading; /* that dialog's heading */
     gboolean send_opened;       /* shows the device chooser for report.pdf, named on the command line */
     gboolean check_network;     /* checks the network, and shows its result */
+    gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
 } Page;
 
 typedef struct {
@@ -630,6 +631,22 @@ static void on_network_checked(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
+/* Opens every country of Mullvad's exit nodes the window shows, as clicking each would; returns how
+ * many it opened. The page of Mullvad's exit nodes is the window's one preferences page. */
+static guint open_countries(GtkWidget *widget)
+{
+    guint opened = 0;
+
+    if (ADW_IS_EXPANDER_ROW(widget) && gtk_widget_get_ancestor(widget, ADW_TYPE_PREFERENCES_PAGE) != NULL) {
+        adw_expander_row_set_expanded(ADW_EXPANDER_ROW(widget), TRUE);
+        return 1;
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        opened += open_countries(child);
+    return opened;
+}
+
 /* Shows the next page, to be saved once a frame has drawn it. */
 static void show_next(Screenshots *s)
 {
@@ -638,6 +655,13 @@ static void show_next(Screenshots *s)
     close_menus(s);
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
+    if (page->mullvad) {
+        ts_window_show_mullvad(s->window);
+        if (open_countries(GTK_WIDGET(s->window)) == 0) {
+            fail(s, "the window didn't show Mullvad's exit nodes");
+            return;
+        }
+    }
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
     if (page->switch_to != NULL || page->dialog_action != NULL || page->send_opened) {
@@ -696,7 +720,8 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
                                        size_t n, ts_section section)
 {
     for (size_t i = 0; i < n; i++) {
-        if (rows[i].section == section && rows[i].peer != TS_SIDEBAR_SELF)
+        if (rows[i].section == section && rows[i].peer != TS_SIDEBAR_SELF &&
+            rows[i].peer != TS_SIDEBAR_MULLVAD)
             return &status->peers[rows[i].peer];
     }
     return NULL;
@@ -704,11 +729,12 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
 
 /*
  * The pages tailscaled's state lets the window show: the login page; or this
- * device, the exit node in use or else the first one listed, and the first
- * device listed online or else offline, then the search for that device's
- * name, the main menu open over it, while the menu offers it the dialog that
- * says how to add an account, the tray icon's menu, and then, if asked to
- * switch accounts and another is saved, the window switched to it.
+ * device, the exit node in use or else the first one listed, Mullvad's exit
+ * nodes while the tailnet has them, and the first device listed online or
+ * else offline, then the search for that device's name, the main menu open
+ * over it, while the menu offers it the dialog that says how to add an
+ * account, the tray icon's menu, and then, if asked to switch accounts and
+ * another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -723,8 +749,8 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
         return;
-    rows = g_new(ts_sidebar_entry, status->n_peers + 1);
-    n = ts_sidebar_build(status, rows, status->n_peers + 1);
+    rows = g_new(ts_sidebar_entry, status->n_peers + 2);
+    n = ts_sidebar_build(status, rows, status->n_peers + 2);
     for (size_t i = 0; i < status->n_peers && exit_node == NULL; i++) {
         if (status->peers[i].exit_node)
             exit_node = &status->peers[i];
@@ -739,6 +765,8 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
     if (exit_node != NULL)
         add_page(s, (Page){.name = "exit-nodes", .peer_id = g_strdup(exit_node->id)});
+    if (status->n_mullvad > 0)
+        add_page(s, (Page){.name = "mullvad", .mullvad = TRUE});
     if (peer != NULL) {
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "search", .search = g_strdup(peer->name)});

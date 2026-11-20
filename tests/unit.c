@@ -16,6 +16,7 @@
 #include "core/derpmap.h"
 #include "core/json.h"
 #include "core/localapi.h"
+#include "core/mullvad.h"
 #include "core/netcheck.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
@@ -885,10 +886,16 @@ static void test_status_variants(void)
 {
     const char *mullvad = "{\"Peer\":{"
                           "\"a\":{\"ID\":\"m1\",\"DNSName\":\"se-sto-wg-001.mullvad.ts.net.\","
-                          "\"ExitNodeOption\":true},"
+                          "\"ExitNodeOption\":true,\"Location\":{\"Country\":\"Sweden\","
+                          "\"CountryCode\":\"SE\",\"City\":\"Stockholm\",\"CityCode\":\"STO\","
+                          "\"Latitude\":59.3,\"Priority\":100}},"
                           "\"b\":{\"ID\":\"m2\",\"DNSName\":\"de-fra-wg-002.mullvad.ts.net.\","
-                          "\"ExitNodeOption\":true,\"ExitNode\":true},"
+                          "\"ExitNodeOption\":true,\"ExitNode\":true,"
+                          "\"Location\":{\"City\":\"Frankfurt\"}},"
                           "\"c\":{\"ID\":\"m3\",\"DNSName\":\"mine.example-tailnet.ts.net.\","
+                          "\"ExitNodeOption\":true},"
+                          "\"d\":{\"ID\":\"m4\",\"DNSName\":\"us-nyc-wg-301.mullvad.ts.net.\"},"
+                          "\"e\":{\"ID\":\"\",\"DNSName\":\"jp-tyo-wg-001.mullvad.ts.net.\","
                           "\"ExitNodeOption\":true}}}";
     ts_status s;
     const char *login = "{\"BackendState\":\"NeedsLogin\",\"AuthURL\":\"https://login.example.invalid/a/1\","
@@ -899,11 +906,34 @@ static void test_status_variants(void)
                       "\"c\":{}},\"User\":{\"0\":{\"LoginName\":\"zero@example.com\"}}}";
 
     CHECK(ts_status_parse(mullvad, strlen(mullvad), &s));
-    CHECK(s.n_peers == 2);
+    CHECK(s.n_peers == 3);
     CHECK(ts_status_find_peer(&s, "m1") == NULL);
     CHECK(ts_status_find_peer(&s, "m2") != NULL && ts_status_find_peer(&s, "m2")->exit_node);
     CHECK(ts_status_find_peer(&s, "m3") != NULL);
+    /* Not offering to be an exit node, it isn't one of Mullvad's. */
+    CHECK(ts_status_find_peer(&s, "m4") != NULL && !ts_peer_is_mullvad(ts_status_find_peer(&s, "m4")));
+    /* Mullvad's, idle or in use, in the order tailscaled lists them; without an ID, not at all. */
+    CHECK(s.n_mullvad == 2);
+    if (s.n_mullvad == 2) {
+        const ts_location *loc = &s.mullvad[0].location;
+
+        CHECK_STR(s.mullvad[0].id, "m1");
+        CHECK(!s.mullvad[0].exit_node && ts_peer_is_mullvad(&s.mullvad[0]));
+        CHECK_STR(loc->country, "Sweden");
+        CHECK_STR(loc->country_code, "SE");
+        CHECK_STR(loc->city, "Stockholm");
+        CHECK_STR(loc->city_code, "STO");
+        CHECK(loc->priority == 100);
+        CHECK_STR(s.mullvad[1].id, "m2");
+        CHECK(s.mullvad[1].exit_node && s.mullvad[1].location.priority == 0);
+        CHECK_STR(s.mullvad[1].location.city, "Frankfurt");
+        CHECK_STR(s.mullvad[1].location.country, "");
+        CHECK(s.mullvad[1].id != ts_status_find_peer(&s, "m2")->id); /* a copy of its own */
+    }
+    CHECK_STR(ts_status_find_peer(&s, "m3")->location.country, "");
+    CHECK_STR(ts_status_find_peer(&s, "m3")->location.city_code, "");
     ts_status_clear(&s);
+    CHECK(s.mullvad == NULL && s.n_mullvad == 0);
 
     CHECK(ts_status_parse("{}", 2, &s));
     CHECK(s.backend_state == TS_BACKEND_UNKNOWN && !s.have_self && s.n_peers == 0);
@@ -1242,39 +1272,273 @@ static void test_admin_console(void)
     }
 }
 
+static void test_is_mullvad(void)
+{
+    ts_peer p;
+
+    memset(&p, 0, sizeof p);
+    p.dns_name = "se-sto-wg-001.mullvad.ts.net";
+    p.exit_node_option = true;
+    CHECK(ts_peer_is_mullvad(&p));
+    p.exit_node_option = false;
+    CHECK(!ts_peer_is_mullvad(&p));
+    p.exit_node_option = true;
+    p.dns_name = "mullvad.ts.net.example.com";
+    CHECK(!ts_peer_is_mullvad(&p));
+    p.dns_name = "";
+    CHECK(!ts_peer_is_mullvad(&p));
+}
+
+/* The index of the node with this ID in the status's mullvad, or SIZE_MAX. */
+static size_t mullvad_node(const ts_status *s, const char *id)
+{
+    for (size_t i = 0; i < s->n_mullvad; i++) {
+        if (strcmp(s->mullvad[i].id, id) == 0)
+            return i;
+    }
+    return SIZE_MAX;
+}
+
+/* Checks a city: its name, the ID of the node choosing it uses, and how many nodes it has. */
+static void check_city(const ts_status *s, const ts_mullvad_city *city, const char *name,
+                       const char *node, size_t n_nodes)
+{
+    CHECK_STR(city->name, name);
+    CHECK(city->node < s->n_mullvad && strcmp(s->mullvad[city->node].id, node) == 0);
+    CHECK(city->n_nodes == n_nodes);
+}
+
+static void test_mullvad_fixture(void)
+{
+    static const char *const countries[] = {"Germany", "Japan", "Sweden", "Switzerland", "USA"};
+    static const size_t n_cities[] = {2, 1, 2, 1, 2};
+    ts_mullvad_list list;
+    ts_status s;
+    size_t stockholm_002;
+
+    load_status(&s);
+    CHECK(s.n_mullvad == 10);
+    CHECK(mullvad_node(&s, "nMullvad9CNTRL") < s.n_mullvad);
+    if (mullvad_node(&s, "nMullvad9CNTRL") < s.n_mullvad) {
+        const ts_location *loc = &s.mullvad[mullvad_node(&s, "nMullvad9CNTRL")].location;
+
+        CHECK_STR(loc->country, "Sweden");
+        CHECK_STR(loc->city_code, "STO");
+        CHECK(loc->priority == 100);
+    }
+    CHECK(mullvad_node(&s, "nMullvad18CNTRL") < s.n_mullvad &&
+          s.mullvad[mullvad_node(&s, "nMullvad18CNTRL")].location.priority == 0);
+    CHECK_STR(peer(&s, "nLaptop2CNTRL")->location.country, "");
+
+    /* The prefs' exit node, Amsterdam, isn't Mullvad's. */
+    CHECK(ts_mullvad_build(&s, "nExit3CNTRL", &list));
+    CHECK(list.n_countries == 5 && list.n_cities == 8);
+    for (size_t i = 0; i < list.n_countries && i < 5; i++) {
+        CHECK_STR(list.countries[i].name, countries[i]);
+        CHECK(list.countries[i].n_cities == n_cities[i]);
+        CHECK(list.countries[i].in_use_city == TS_MULLVAD_NONE);
+    }
+    for (size_t i = 0; i < list.n_cities; i++)
+        CHECK(list.cities[i].in_use_node == TS_MULLVAD_NONE);
+    if (list.n_cities == 8) {
+        check_city(&s, &list.cities[0], "Berlin", "nMullvad14CNTRL", 1);
+        /* the higher priority */
+        check_city(&s, &list.cities[1], "Frankfurt", "nMullvad13CNTRL", 2);
+        check_city(&s, &list.cities[2], "Tokyo", "nMullvad16CNTRL", 1);
+        check_city(&s, &list.cities[3], "Gothenburg", "nMullvad11CNTRL", 1);
+        /* online, though its other node has the higher priority */
+        check_city(&s, &list.cities[4], "Stockholm", "nMullvad9CNTRL", 2);
+        /* offline, as none of its nodes is online */
+        check_city(&s, &list.cities[5], "Zurich", "nMullvad15CNTRL", 1);
+        check_city(&s, &list.cities[6], "New York", "nMullvad17CNTRL", 1);
+        check_city(&s, &list.cities[7], "Seattle", "nMullvad18CNTRL", 1);
+        CHECK(list.countries[2].first_city == 3 && list.countries[4].first_city == 6);
+    }
+    ts_mullvad_clear(&list);
+    CHECK(list.countries == NULL && list.cities == NULL && list.n_countries == 0 && list.n_cities == 0);
+
+    /* The prefs naming one of Mullvad's: its city is in use, though choosing it uses another. */
+    stockholm_002 = mullvad_node(&s, "nMullvad10CNTRL");
+    CHECK(ts_mullvad_build(&s, "nMullvad10CNTRL", &list));
+    if (list.n_cities == 8 && stockholm_002 < s.n_mullvad) {
+        CHECK(list.countries[2].in_use_city == 4);
+        CHECK(list.cities[4].in_use_node == stockholm_002);
+        CHECK_STR(s.mullvad[list.cities[4].node].id, "nMullvad9CNTRL");
+        CHECK(list.countries[0].in_use_city == TS_MULLVAD_NONE);
+    }
+    ts_mullvad_clear(&list);
+
+    /* The status's exit node comes before the prefs'. */
+    if (mullvad_node(&s, "nMullvad16CNTRL") < s.n_mullvad)
+        s.mullvad[mullvad_node(&s, "nMullvad16CNTRL")].exit_node = true;
+    CHECK(ts_mullvad_build(&s, "nMullvad10CNTRL", &list));
+    if (list.n_cities == 8) {
+        CHECK(list.countries[1].in_use_city == 2 &&
+              list.cities[2].in_use_node == mullvad_node(&s, "nMullvad16CNTRL"));
+        CHECK(list.countries[2].in_use_city == TS_MULLVAD_NONE &&
+              list.cities[4].in_use_node == TS_MULLVAD_NONE);
+    }
+    ts_mullvad_clear(&list);
+    ts_status_clear(&s);
+}
+
+static ts_peer mullvad_peer(const char *id, const char *country, const char *country_code,
+                            const char *city, const char *city_code, int64_t priority, bool online)
+{
+    ts_peer p;
+
+    memset(&p, 0, sizeof p);
+    p.id = (char *)id;
+    p.name = (char *)id;
+    p.dns_name = (char *)id;
+    p.location.country = (char *)country;
+    p.location.country_code = (char *)country_code;
+    p.location.city = (char *)city;
+    p.location.city_code = (char *)city_code;
+    p.location.priority = priority;
+    p.online = online;
+    p.exit_node_option = true;
+    return p;
+}
+
+static void test_mullvad_list(void)
+{
+    ts_peer nodes[] = {
+        mullvad_peer("h", "USA", "US", "Seattle", "SEA", 0, true),
+        mullvad_peer("b", "Ukraine", "UA", "Kyiv", "IEV", 0, true),
+        mullvad_peer("c", "", "XX", "", "QQQ", 0, true),
+        mullvad_peer("d", "", "", "", "", 0, true),
+        mullvad_peer("e", "", "", "", "", 0, false),
+        mullvad_peer("f", "UK", "GB", "Birmingham", "BHX", 0, true),
+        mullvad_peer("g", "USA", "US", "Birmingham", "BHM", 0, true),
+        mullvad_peer("a", "USA", "US", "Seattle", "SEA", 0, true),
+        mullvad_peer("i", "Sweden", "", "Stockholm", "", 5, false),
+        mullvad_peer("j", "Sweden", "", "Stockholm", "", 1, false),
+    };
+    ts_peer twins[] = {
+        mullvad_peer("t1", "Aland", "AX", "Mariehamn", "MHQ", 0, true),
+        mullvad_peer("t2", "Finland", "FI", "Mariehamn", "MHQ", 0, true),
+    };
+    ts_peer namesakes[] = {
+        mullvad_peer("k1", "", "", "", "", 0, true),
+        mullvad_peer("k2", "", "", "", "", 0, true),
+    };
+    /* Ignoring case, Ukraine comes before USA. */
+    static const char *const countries[] = {"Other", "Sweden", "UK", "Ukraine", "USA", "XX"};
+    ts_mullvad_list list;
+    ts_status s;
+
+    memset(&s, 0, sizeof s);
+    CHECK(ts_mullvad_build(&s, "a", &list));
+    CHECK(list.n_countries == 0 && list.countries == NULL && list.n_cities == 0 && list.cities == NULL);
+
+    s.mullvad = nodes;
+    s.n_mullvad = sizeof nodes / sizeof nodes[0];
+    CHECK(ts_mullvad_build(&s, "g", &list));
+    CHECK(list.n_countries == 6 && list.n_cities == 8);
+    for (size_t i = 0; i < list.n_countries && i < 6; i++)
+        CHECK_STR(list.countries[i].name, countries[i]);
+    if (list.n_countries == 6 && list.n_cities == 8) {
+        /* without a city, each node a city of its own, named after it */
+        CHECK(list.countries[0].n_cities == 2);
+        check_city(&s, &list.cities[0], "d", "d", 1);
+        check_city(&s, &list.cities[1], "e", "e", 1);
+        /* without codes, by names; both offline, the higher priority */
+        check_city(&s, &list.cities[2], "Stockholm", "i", 2);
+        check_city(&s, &list.cities[3], "Birmingham", "f", 1);
+        check_city(&s, &list.cities[4], "Kyiv", "b", 1);
+        /* a city of the same name elsewhere stays apart; equal nodes by name */
+        CHECK(list.countries[4].n_cities == 2 && list.countries[4].first_city == 5);
+        check_city(&s, &list.cities[5], "Birmingham", "g", 1);
+        check_city(&s, &list.cities[6], "Seattle", "a", 2);
+        check_city(&s, &list.cities[7], "QQQ", "c", 1);
+        /* in use, by the prefs */
+        CHECK(list.countries[4].in_use_city == 5 && list.cities[5].in_use_node == 6);
+        CHECK(list.countries[2].in_use_city == TS_MULLVAD_NONE &&
+              list.cities[3].in_use_node == TS_MULLVAD_NONE);
+    }
+    ts_mullvad_clear(&list);
+
+    CHECK(ts_mullvad_build(&s, NULL, &list));
+    for (size_t i = 0; i < list.n_countries; i++)
+        CHECK(list.countries[i].in_use_city == TS_MULLVAD_NONE);
+    ts_mullvad_clear(&list);
+    CHECK(ts_mullvad_build(&s, "", &list));
+    for (size_t i = 0; i < list.n_countries; i++)
+        CHECK(list.countries[i].in_use_city == TS_MULLVAD_NONE);
+    ts_mullvad_clear(&list);
+
+    /* A city of the same name and code in the next country is another. */
+    s.mullvad = twins;
+    s.n_mullvad = sizeof twins / sizeof twins[0];
+    CHECK(ts_mullvad_build(&s, "t2", &list));
+    CHECK(list.n_countries == 2 && list.n_cities == 2);
+    if (list.n_countries == 2 && list.n_cities == 2) {
+        CHECK(list.countries[0].n_cities == 1 && list.countries[0].in_use_city == TS_MULLVAD_NONE);
+        CHECK(list.countries[1].first_city == 1 && list.countries[1].n_cities == 1);
+        CHECK(list.countries[1].in_use_city == 1 && list.cities[1].in_use_node == 1);
+    }
+    ts_mullvad_clear(&list);
+
+    /* Nodes without a city are cities of their own, even of one name. */
+    namesakes[0].name = namesakes[1].name = (char *)"k";
+    s.mullvad = namesakes;
+    s.n_mullvad = sizeof namesakes / sizeof namesakes[0];
+    CHECK(ts_mullvad_build(&s, NULL, &list));
+    CHECK(list.n_countries == 1 && list.n_cities == 2);
+    for (size_t i = 0; i < list.n_cities; i++) {
+        CHECK_STR(list.cities[i].name, "k");
+        CHECK(list.cities[i].n_nodes == 1 && list.cities[i].node == i);
+    }
+    ts_mullvad_clear(&list);
+}
+
 static void test_sidebar(void)
 {
+    /* NULL for this device's row and for Mullvad's, last among the exit nodes. */
     static const char *const order[] = {
-        NULL, "backup-exit", "exit-amsterdam",
+        NULL, "backup-exit", "exit-amsterdam", NULL,
         "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
         "home-router", "laptop", "pixel",
     };
     static const ts_section sections[] = {
-        TS_SECTION_SELF, TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES, TS_SECTION_ONLINE,
-        TS_SECTION_ONLINE, TS_SECTION_ONLINE, TS_SECTION_OFFLINE,
+        TS_SECTION_SELF,   TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES,
+        TS_SECTION_ONLINE, TS_SECTION_ONLINE,     TS_SECTION_ONLINE,     TS_SECTION_OFFLINE,
     };
     ts_status s;
-    ts_sidebar_entry rows[8];
+    ts_sidebar_entry rows[9];
     ts_peer twins[2];
     size_t n;
 
     load_status(&s);
-    n = ts_sidebar_build(&s, rows, 8);
-    CHECK(n == 7);
-    for (size_t i = 0; i < n && i < 7; i++) {
+    CHECK(s.n_peers == 6 && s.n_mullvad == 10);
+    n = ts_sidebar_build(&s, rows, 9);
+    CHECK(n == 8);
+    for (size_t i = 0; i < n && i < 8; i++) {
         CHECK(rows[i].section == sections[i]);
         if (i == 0)
             CHECK(rows[i].peer == TS_SIDEBAR_SELF);
+        else if (i == 3)
+            CHECK(rows[i].peer == TS_SIDEBAR_MULLVAD);
         else
-            CHECK_STR(s.peers[rows[i].peer].name, order[i]);
+            CHECK(rows[i].peer < s.n_peers && strcmp(s.peers[rows[i].peer].name, order[i]) == 0);
     }
-    CHECK(ts_sidebar_build(&s, rows, 3) == 3);
-    CHECK(rows[0].peer == TS_SIDEBAR_SELF);
-    CHECK(ts_sidebar_build(&s, rows, 0) == 0);
+    /* Cut short, the rows keep their order, Mullvad's last among the exit nodes. */
+    for (size_t cap = 0; cap <= 8; cap++) {
+        n = ts_sidebar_build(&s, rows, cap);
+        CHECK(n == cap);
+        CHECK(n == 0 || rows[0].peer == TS_SIDEBAR_SELF);
+        for (size_t i = 1; i < n; i++) {
+            CHECK(rows[i - 1].section <= rows[i].section);
+            CHECK(rows[i - 1].peer != TS_SIDEBAR_MULLVAD || rows[i].section > TS_SECTION_EXIT_NODES);
+            CHECK(rows[i].peer == TS_SIDEBAR_MULLVAD ? rows[i].section == TS_SECTION_EXIT_NODES
+                                                     : rows[i].peer < s.n_peers);
+        }
+    }
 
     s.have_self = false;
-    n = ts_sidebar_build(&s, rows, 8);
-    CHECK(n == 6 && rows[0].section == TS_SECTION_EXIT_NODES);
+    n = ts_sidebar_build(&s, rows, 9);
+    CHECK(n == 7 && rows[0].section == TS_SECTION_EXIT_NODES && rows[2].peer == TS_SIDEBAR_MULLVAD);
     s.have_self = true;
     ts_status_clear(&s);
 
@@ -1291,6 +1555,12 @@ static void test_sidebar(void)
     s.n_peers = 2;
     n = ts_sidebar_build(&s, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
+
+    /* With no exit node but Mullvad's, their row comes before the devices online. */
+    s.n_mullvad = 1;
+    n = ts_sidebar_build(&s, rows, 8);
+    CHECK(n == 3 && rows[0].peer == TS_SIDEBAR_MULLVAD && rows[0].section == TS_SECTION_EXIT_NODES);
+    CHECK(rows[1].peer == 1 && rows[2].peer == 0);
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
@@ -2343,6 +2613,9 @@ int main(int argc, char **argv)
     test_admin_console();
     test_logged_in();
     test_profiles();
+    test_is_mullvad();
+    test_mullvad_fixture();
+    test_mullvad_list();
     test_sidebar();
     test_http_head();
     test_taildrop_target();

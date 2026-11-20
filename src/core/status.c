@@ -66,6 +66,10 @@ static void peer_clear(ts_peer *p)
     ts_strings_free(p->ips, p->n_ips);
     ts_strings_free(p->routes, p->n_routes);
     ts_strings_free(p->allowed_ips, p->n_allowed_ips);
+    free(p->location.country);
+    free(p->location.country_code);
+    free(p->location.city);
+    free(p->location.city_code);
     memset(p, 0, sizeof *p);
 }
 
@@ -83,6 +87,7 @@ static char *owner_login(const ts_json_doc *doc, size_t users, int64_t id)
 
 static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer *p)
 {
+    size_t location = ts_json_object_get(doc, obj, "Location");
     size_t dns_len;
 
     memset(p, 0, sizeof *p);
@@ -95,8 +100,13 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
         !ts_field_string(doc, obj, "PeerRelay", &p->peer_relay) ||
         !ts_field_strings(doc, obj, "TailscaleIPs", &p->ips, &p->n_ips) ||
         !ts_field_strings(doc, obj, "PrimaryRoutes", &p->routes, &p->n_routes) ||
-        !ts_field_strings(doc, obj, "AllowedIPs", &p->allowed_ips, &p->n_allowed_ips))
+        !ts_field_strings(doc, obj, "AllowedIPs", &p->allowed_ips, &p->n_allowed_ips) ||
+        !ts_field_string(doc, location, "Country", &p->location.country) ||
+        !ts_field_string(doc, location, "CountryCode", &p->location.country_code) ||
+        !ts_field_string(doc, location, "City", &p->location.city) ||
+        !ts_field_string(doc, location, "CityCode", &p->location.city_code))
         goto fail;
+    p->location.priority = ts_field_int64(doc, location, "Priority");
 
     dns_len = strlen(p->dns_name);
     if (dns_len > 0 && p->dns_name[dns_len - 1] == '.')
@@ -133,10 +143,9 @@ static bool ends_with(const char *s, const char *suffix)
     return n >= m && strcmp(s + n - m, suffix) == 0;
 }
 
-/* tailscaled lists every Mullvad exit node; `tailscale status` shows only the one in use. */
-static bool is_idle_mullvad_exit(const ts_peer *p)
+bool ts_peer_is_mullvad(const ts_peer *peer)
 {
-    return p->exit_node_option && !p->exit_node && ends_with(p->dns_name, "mullvad.ts.net");
+    return peer->exit_node_option && ends_with(peer->dns_name, "mullvad.ts.net");
 }
 
 static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
@@ -148,7 +157,8 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
     if (count == 0)
         return true;
     out->peers = calloc(count, sizeof *out->peers);
-    if (out->peers == NULL)
+    out->mullvad = calloc(count, sizeof *out->mullvad);
+    if (out->peers == NULL || out->mullvad == NULL)
         return false;
     for (size_t m = 0; m < count && key != TS_JSON_NONE; m++) {
         size_t value = key + 1;
@@ -158,11 +168,22 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
             ts_peer *p = &out->peers[out->n_peers];
             if (!parse_peer(doc, value, users, p))
                 return false;
-            /* Without a stable ID it has left the network map; nothing to show. */
-            if (p->id[0] == '\0' || is_idle_mullvad_exit(p))
+            if (p->id[0] == '\0') {
+                /* Without a stable ID it has left the network map; nothing to show. */
                 peer_clear(p);
-            else
+            } else if (!ts_peer_is_mullvad(p)) {
                 out->n_peers++;
+            } else if (!p->exit_node) {
+                /* tailscaled lists every Mullvad exit node; `tailscale status` shows only the one
+                 * in use. */
+                out->mullvad[out->n_mullvad++] = *p;
+                memset(p, 0, sizeof *p);
+            } else {
+                out->n_peers++;
+                if (!parse_peer(doc, value, users, &out->mullvad[out->n_mullvad]))
+                    return false;
+                out->n_mullvad++;
+            }
         }
         key = ts_json_skip(doc, value);
     }
@@ -220,6 +241,9 @@ void ts_status_clear(ts_status *status)
     for (size_t i = 0; i < status->n_peers; i++)
         peer_clear(&status->peers[i]);
     free(status->peers);
+    for (size_t i = 0; i < status->n_mullvad; i++)
+        peer_clear(&status->mullvad[i]);
+    free(status->mullvad);
     memset(status, 0, sizeof *status);
 }
 

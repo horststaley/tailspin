@@ -9,7 +9,7 @@ ts_section ts_sidebar_section(const ts_peer *peer)
     return peer->online ? TS_SECTION_ONLINE : TS_SECTION_OFFLINE;
 }
 
-static int compare_ignoring_case(const char *a, const char *b)
+int ts_compare_ignoring_case(const char *a, const char *b)
 {
     for (;; a++, b++) {
         unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
@@ -32,7 +32,7 @@ static int compare_rows(const ts_status *status, const ts_sidebar_entry *x,
 
     if (x->section != y->section)
         return x->section < y->section ? -1 : 1;
-    c = compare_ignoring_case(a->name, b->name);
+    c = ts_compare_ignoring_case(a->name, b->name);
     if (c == 0)
         c = strcmp(a->id, b->id);
     if (c == 0 && x->peer != y->peer)
@@ -59,6 +59,20 @@ size_t ts_sidebar_build(const ts_status *status, ts_sidebar_entry *entries, size
         }
         entries[j] = row;
         n++;
+    }
+    if (status->n_mullvad > 0) {
+        size_t at = first_peer;
+
+        while (at < n && entries[at].section <= TS_SECTION_EXIT_NODES)
+            at++;
+        if (at < cap) {
+            if (n == cap)
+                n--; /* the last row makes way */
+            memmove(&entries[at + 1], &entries[at], (n - at) * sizeof *entries);
+            entries[at].section = TS_SECTION_EXIT_NODES;
+            entries[at].peer = TS_SIDEBAR_MULLVAD;
+            n++;
+        }
     }
     return n;
 }
