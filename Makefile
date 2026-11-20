@@ -9,8 +9,10 @@
 #                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
 #                     such as Xvfb's. Like the actions' test, it runs build/test/tailspin, which
 #                     reads the administrator's policy from build/test/policy.ini, not /etc
-#   make check-window closes the window while an action is under way, against the fake
-#                     tailscaled; it needs an X display, such as Xvfb's, and dbus-daemon
+#   make check-window closes the window while an action is under way, and checks the
+#                     notification that says why one failed then, against the fake tailscaled,
+#                     with build/test/tailspin too; it needs an X display, such as Xvfb's, and
+#                     dbus-daemon
 #   make clean        removes what the build made
 
 CC ?= cc
@@ -183,7 +185,14 @@ $(BUILD)/test/ping: $(BUILD)/test/tests/ping_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/ping-run.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
-# check builds the test against a real tailscaled too, but only check-daemon runs it.
+# The window's test stands in for the desktop's notification server with this.
+$(BUILD)/test/notifications: tests/notifications.c
+	@mkdir -p $(@D)
+	$(CC) $(STD) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $< \
+		$(GIO_LIBS)
+
+# check builds the test against a real tailscaled too, and the window test's stand-in for the
+# desktop's notification server, but only check-daemon and check-window use them.
 # Every source, read without being built, and without _FORTIFY_SOURCE: an implicit declaration
 # the app's optimized build would let through is refused, in CI's check too.
 declarations:
@@ -194,7 +203,8 @@ declarations:
 check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/test/integration \
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
 		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
-		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/daemon $(BUILD)/test/ping
+		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/daemon $(BUILD)/test/ping \
+		$(BUILD)/test/notifications
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -215,8 +225,9 @@ check-daemon: $(BUILD)/test/daemon
 screenshots: $(BUILD)/test/tailspin
 	$(PYTHON) tests/screenshots.py $(BUILD)/test/tailspin "$(SCREENSHOTS)" "$(TEST_POLICY)"
 
-check-window: tailspin
-	$(PYTHON) tests/window_test.py ./tailspin tests/dbus.conf
+check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications
+	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf \
+		$(BUILD)/test/notifications "$(TEST_POLICY)"
 
 clean:
 	rm -rf $(BUILD) tailspin

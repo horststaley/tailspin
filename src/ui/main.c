@@ -228,6 +228,36 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
     return created;
 }
 
+/* Whether Tailspin has its window, hidden in the tray or not, which says why an action failed. */
+static gboolean has_window(GApplication *app)
+{
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(app)); l != NULL; l = l->next) {
+        if (TS_IS_WINDOW(l->data))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/*
+ * An action ended. If it failed, and no window is open to say why, as when the
+ * last closed while it ran, a desktop notification says it, as --notify does,
+ * before the action lets Tailspin go; no window opens for it. Not for one who
+ * says why itself, as the command line does.
+ */
+static void on_action_done(TsActions *self, int action, gboolean sent, const GError *error,
+                           GVariant *platform_data, gpointer app)
+{
+    GDBusConnection *bus = g_application_get_dbus_connection(app);
+    gboolean reported = FALSE;
+
+    (void)self;
+    (void)sent;
+    if (platform_data != NULL)
+        g_variant_lookup(platform_data, "reports-failures", "b", &reported);
+    if (error != NULL && !reported && bus != NULL && !has_window(app))
+        ts_command_line_notify_failure(bus, (ts_action)action, error);
+}
+
 /* Once Tailspin is the instance that runs its actions: they go on D-Bus as the
  * application's, and the command line hands them over. */
 static void on_startup(GApplication *app, gpointer data)
@@ -235,6 +265,7 @@ static void on_startup(GApplication *app, gpointer data)
     (void)data;
     actions = ts_actions_new(&daemon_addr);
     ts_actions_add_to(actions, G_ACTION_MAP(app));
+    g_signal_connect(actions, "done", G_CALLBACK(on_action_done), app);
     command_line_service = ts_command_line_service_new(app, actions);
 }
 

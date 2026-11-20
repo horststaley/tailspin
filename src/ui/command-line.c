@@ -303,6 +303,14 @@ static void notify_failure(GDBusConnection *bus, ts_action action, const GError 
     g_string_free(body, TRUE);
 }
 
+void ts_command_line_notify_failure(GDBusConnection *bus, ts_action action, const GError *error)
+{
+    gboolean markup;
+
+    if (shows_notifications(bus, &markup))
+        notify_failure(bus, action, error, markup);
+}
+
 /*
  * Hands the action to the Tailspin that owns app_id on bus, which answers once
  * it's done, telling it whether the command line says why it failed itself:
