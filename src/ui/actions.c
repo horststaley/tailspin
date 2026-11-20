@@ -1,0 +1,602 @@
+#include "ui/actions.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/prefs.h"
+#include "core/profiles.h"
+#include "core/status.h"
+#include "ui/accounts.h"
+#include "ui/client.h"
+#include "ui/search.h"
+
+static const struct {
+    const char *name;
+    gboolean takes_target;
+    const char *what; /* what failed, for people */
+} action_info[TS_N_ACTIONS] = {
+    [TS_ACTION_CONNECT] = {"connect", FALSE, "Couldn't connect"},
+    [TS_ACTION_DISCONNECT] = {"disconnect", FALSE, "Couldn't disconnect"},
+    [TS_ACTION_USE_EXIT_NODE] = {"use-exit-node", FALSE, "Couldn't turn on the exit node"},
+    [TS_ACTION_EXIT_NODE] = {"exit-node", TRUE, "Couldn't change the exit node"},
+    [TS_ACTION_STOP_USING_EXIT_NODE] = {"stop-using-exit-node", FALSE,
+                                        "Couldn't stop using the exit node"},
+    [TS_ACTION_SWITCH_ACCOUNT] = {"switch-account", TRUE, "Couldn't switch accounts"},
+};
+
+static const GDBusErrorEntry error_entries[] = {
+    {TS_ACTIONS_ERROR_FAILED, "io.github.horststaley.Tailspin.Error.Failed"},
+    {TS_ACTIONS_ERROR_REFUSED, "io.github.horststaley.Tailspin.Error.Refused"},
+    {TS_ACTIONS_ERROR_NOT_OPERATOR, "io.github.horststaley.Tailspin.Error.NotOperator"},
+    {TS_ACTIONS_ERROR_NO_EXIT_NODE, "io.github.horststaley.Tailspin.Error.NoExitNode"},
+    {TS_ACTIONS_ERROR_NO_ACCOUNT, "io.github.horststaley.Tailspin.Error.NoAccount"},
+};
+
+GQuark ts_actions_error_quark(void)
+{
+    static gsize quark;
+
+    g_dbus_error_register_error_domain("ts-actions-error-quark", &quark, error_entries,
+                                       G_N_ELEMENTS(error_entries));
+    return (GQuark)quark;
+}
+
+const char *ts_action_get_name(ts_action action)
+{
+    g_return_val_if_fail(action < TS_N_ACTIONS, NULL);
+    return action_info[action].name;
+}
+
+gboolean ts_action_from_name(const char *name, ts_action *action)
+{
+    for (int i = 0; i < TS_N_ACTIONS; i++) {
+        if (strcmp(action_info[i].name, name) == 0) {
+            *action = (ts_action)i;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+gboolean ts_action_takes_target(ts_action action)
+{
+    g_return_val_if_fail(action < TS_N_ACTIONS, FALSE);
+    return action_info[action].takes_target;
+}
+
+struct _TsActions {
+    GObject parent_instance;
+
+    ts_localapi_addr addr;
+    GQueue runs;      /* the actions asked for, as GTasks: the first runs while running is set */
+    gboolean running;
+};
+
+G_DEFINE_FINAL_TYPE(TsActions, ts_actions, G_TYPE_OBJECT)
+
+enum { STARTED, SENT, DONE, N_SIGNALS };
+static guint signals[N_SIGNALS];
+
+/* An action asked for: its GTask's data. */
+typedef struct {
+    ts_action action;
+    char *target;
+    gboolean sent; /* a change went to tailscaled for it */
+} Run;
+
+static void run_free(gpointer data)
+{
+    Run *run = data;
+
+    g_free(run->target);
+    g_free(run);
+}
+
+static const char *what(const Run *run)
+{
+    return action_info[run->action].what;
+}
+
+static void start_next(TsActions *self);
+
+/* Ends the action running: error, which it takes, says why it couldn't be done, else NULL. */
+static void finish(TsActions *self, GTask *task, GError *error)
+{
+    Run *run = g_task_get_task_data(task);
+
+    g_queue_pop_head(&self->runs);
+    self->running = FALSE;
+    g_signal_emit(self, signals[DONE], 0, run->action, run->sent, error);
+    if (error != NULL)
+        g_task_return_error(task, error);
+    else
+        g_task_return_boolean(task, TRUE);
+    g_object_unref(task);
+    start_next(self);
+}
+
+static void fail(TsActions *self, GTask *task, TsActionsError code, const char *reason)
+{
+    Run *run = g_task_get_task_data(task);
+
+    finish(self, task, g_error_new(TS_ACTIONS_ERROR, code, "%s: %s", what(run), reason));
+}
+
+/* Why tailscaled's answer, which wasn't 2xx, or its absence means the action wasn't done. */
+static GError *response_error(TsActions *self, const Run *run, const ts_localapi_response *resp)
+{
+    char reason[512];
+
+    if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
+        return g_error_new(TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR,
+                           "%s: only root and Tailscale's operator can %s.", what(run),
+                           run->action == TS_ACTION_SWITCH_ACCOUNT ? "switch accounts"
+                                                                   : "change its settings");
+    ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
+    return g_error_new(TS_ACTIONS_ERROR,
+                       resp->error == TS_LOCALAPI_OK ? TS_ACTIONS_ERROR_REFUSED
+                                                     : TS_ACTIONS_ERROR_FAILED,
+                       "%s: %s", what(run), reason);
+}
+
+static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TsActions *self = TS_ACTIONS(source);
+    GTask *task = data;
+    ts_localapi_response *resp = ts_client_send_finish(result);
+
+    if (resp == NULL) { /* only a cancel does that, and the actions never cancel */
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Cancelled.");
+        return;
+    }
+    finish(self, task,
+           ts_localapi_succeeded(resp) ? NULL
+                                       : response_error(self, g_task_get_task_data(task), resp));
+    ts_client_response_free(resp);
+}
+
+/* Counts the change as gone to tailscaled, for "sent" and "done". */
+static void mark_sent(TsActions *self, GTask *task)
+{
+    Run *run = g_task_get_task_data(task);
+
+    run->sent = TRUE;
+    g_signal_emit(self, signals[SENT], 0, run->action);
+}
+
+static void send_change(TsActions *self, GTask *task, const char *method, const char *path,
+                        const char *body)
+{
+    mark_sent(self, task);
+    ts_client_send_async(&self->addr, method, path, body, TS_LOCALAPI_TIMEOUT_MS, self, NULL,
+                         on_sent, task);
+}
+
+/* Sends a prefs edit made by ts_prefs_edit_*, and frees it; NULL means memory ran out. */
+static void send_edit(TsActions *self, GTask *task, char *body)
+{
+    if (body == NULL) {
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Out of memory.");
+        return;
+    }
+    send_change(self, task, "PATCH", "/localapi/v0/prefs", body);
+    free(body);
+}
+
+/* ---- Finding the device or the account a target names ---- */
+
+/* The ways a target names a device, the surest first. */
+typedef enum { BY_ID, BY_ADDRESS, BY_DNS_NAME, BY_NAME, BY_HOST_NAME, N_WAYS } Way;
+
+typedef struct {
+    const char *text;
+    char *folded;          /* as the search folds it, so case doesn't count */
+    char *folded_dns;      /* that without the trailing dot a MagicDNS name may be written with */
+    GInetAddress *address; /* the target as an address, or NULL */
+} Target;
+
+static void target_init(Target *t, const char *text)
+{
+    t->text = text;
+    t->folded = ts_search_fold(text);
+    t->folded_dns = g_strdup(t->folded);
+    if (g_str_has_suffix(t->folded_dns, "."))
+        t->folded_dns[strlen(t->folded_dns) - 1] = '\0';
+    t->address = g_inet_address_new_from_string(text);
+}
+
+static void target_clear(Target *t)
+{
+    g_free(t->folded);
+    g_free(t->folded_dns);
+    g_clear_object(&t->address);
+}
+
+static gboolean folds_to(const char *text, const char *folded)
+{
+    char *f;
+    gboolean same;
+
+    if (text[0] == '\0')
+        return FALSE;
+    f = ts_search_fold(text);
+    same = strcmp(f, folded) == 0;
+    g_free(f);
+    return same;
+}
+
+static gboolean has_address(const ts_peer *node, GInetAddress *address)
+{
+    for (size_t i = 0; i < node->n_ips; i++) {
+        GInetAddress *a = g_inet_address_new_from_string(node->ips[i]);
+        gboolean same = a != NULL && g_inet_address_equal(a, address);
+
+        g_clear_object(&a);
+        if (same)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean node_matches(const ts_peer *node, Way way, const Target *t)
+{
+    switch (way) {
+    case BY_ID:
+        return strcmp(node->id, t->text) == 0;
+    case BY_ADDRESS:
+        return t->address != NULL && has_address(node, t->address);
+    case BY_DNS_NAME:
+        return folds_to(node->dns_name, t->folded_dns);
+    case BY_NAME:
+        return folds_to(node->name, t->folded);
+    case BY_HOST_NAME:
+        return folds_to(node->host_name, t->folded);
+    case N_WAYS:
+    default:
+        return FALSE;
+    }
+}
+
+/* The node of nodes the target names the surest way any of them is named:
+ * with *several set if more than one is named that way, else NULL. */
+static const ts_peer *find_node(GPtrArray *nodes, const Target *t, gboolean *several)
+{
+    *several = FALSE;
+    for (int way = 0; way < N_WAYS; way++) {
+        const ts_peer *found = NULL;
+
+        for (guint i = 0; i < nodes->len; i++) {
+            const ts_peer *node = g_ptr_array_index(nodes, i);
+
+            if (!node_matches(node, (Way)way, t))
+                continue;
+            if (found != NULL) {
+                *several = TRUE;
+                return found;
+            }
+            found = node;
+        }
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/*
+ * The exit node the target names, among those that offer one, Mullvad's too;
+ * else NULL, with error saying why: no device goes by it, the one that does
+ * offers no exit node or is this device, or more than one exit node goes by it.
+ */
+static const ts_peer *find_exit_node(const ts_status *status, const char *text, GError **error)
+{
+    GPtrArray *exits = g_ptr_array_new(), *others = g_ptr_array_new();
+    const ts_peer *node, *other;
+    gboolean several;
+    Target t;
+
+    for (size_t i = 0; i < status->n_peers; i++)
+        g_ptr_array_add(status->peers[i].exit_node_option ? exits : others, &status->peers[i]);
+    for (size_t i = 0; i < status->n_mullvad; i++) { /* the one in use is among the peers too */
+        if (ts_status_find_peer(status, status->mullvad[i].id) == NULL)
+            g_ptr_array_add(exits, &status->mullvad[i]);
+    }
+    if (status->have_self)
+        g_ptr_array_add(others, (gpointer)&status->self);
+    target_init(&t, text);
+    node = find_node(exits, &t, &several);
+    if (node != NULL && several) {
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                    "more than one exit node is called \"%s\"; give its MagicDNS name or Tailscale "
+                    "address instead.",
+                    text);
+        node = NULL;
+    } else if (node == NULL) {
+        other = find_node(others, &t, &several);
+        if (other == &status->self && !several)
+            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                        "this device can't be its own exit node.");
+        else if (other != NULL && !several)
+            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                        "%s doesn't offer an exit node.", other->name);
+        else if (other != NULL)
+            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                        "no device called \"%s\" offers an exit node.", text);
+        else if (t.address != NULL)
+            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                        "no device in the tailnet has the address %s.", text);
+        else
+            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                        "there's no device called \"%s\" in the tailnet.", text);
+    }
+    target_clear(&t);
+    g_ptr_array_unref(exits);
+    g_ptr_array_unref(others);
+    return node;
+}
+
+/* The ways a target names an account, the surest first. */
+typedef enum { BY_PROFILE_ID, BY_TITLE, BY_ACCOUNT_NAME, N_ACCOUNT_WAYS } AccountWay;
+
+static gboolean account_matches(const ts_profile *profile, AccountWay way, const Target *t)
+{
+    char *title;
+    gboolean same;
+
+    switch (way) {
+    case BY_PROFILE_ID:
+        return strcmp(profile->id, t->text) == 0;
+    case BY_TITLE:
+        title = ts_account_title(profile);
+        same = folds_to(title, t->folded);
+        g_free(title);
+        return same;
+    case BY_ACCOUNT_NAME:
+        return folds_to(profile->name, t->folded);
+    case N_ACCOUNT_WAYS:
+    default:
+        return FALSE;
+    }
+}
+
+/* The saved account the target names the surest way any is named; else NULL,
+ * with error saying none goes by it, or more than one does. */
+static const ts_profile *find_account(const TsSnapshot *snapshot, const char *text, GError **error)
+{
+    const ts_profile *found = NULL;
+    gboolean several = FALSE;
+    Target t;
+
+    target_init(&t, text);
+    for (int way = 0; way < N_ACCOUNT_WAYS && found == NULL; way++) {
+        for (size_t i = 0; i < snapshot->n_profiles; i++) {
+            if (!account_matches(&snapshot->profiles[i], (AccountWay)way, &t))
+                continue;
+            if (found != NULL) {
+                several = TRUE;
+                break;
+            }
+            found = &snapshot->profiles[i];
+        }
+    }
+    target_clear(&t);
+    if (several) {
+        char *title = ts_account_title(found);
+
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
+                    "more than one account is called \"%s\"; give its tailnet too, as in \"%s\".",
+                    text, title);
+        g_free(title);
+        return NULL;
+    }
+    if (found == NULL)
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
+                    "there's no account called \"%s\" on this device.", text);
+    return found;
+}
+
+/* ---- Running the actions ---- */
+
+static void use_exit_node(TsActions *self, GTask *task, const ts_prefs *prefs)
+{
+    if (ts_prefs_uses_exit_node(prefs))
+        finish(self, task, NULL); /* on already */
+    else if (prefs->exit_node_prior[0] == '\0')
+        fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+             "tailscaled doesn't remember an exit node to turn back on.");
+    else
+        send_change(self, task, "POST", ts_prefs_use_exit_node_path(TRUE), NULL);
+}
+
+static void use_named_exit_node(TsActions *self, GTask *task, const ts_status *status)
+{
+    Run *run = g_task_get_task_data(task);
+    GError *error = NULL;
+    const ts_peer *node = find_exit_node(status, run->target, &error);
+
+    if (node == NULL) {
+        g_prefix_error(&error, "%s: ", what(run));
+        finish(self, task, error);
+        return;
+    }
+    send_edit(self, task, ts_prefs_edit_exit_node(node->id));
+}
+
+static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snapshot)
+{
+    Run *run = g_task_get_task_data(task);
+    const ts_profile *profile;
+    GError *error = NULL;
+    char *path;
+
+    if (snapshot->profiles_refused) {
+        fail(self, task, TS_ACTIONS_ERROR_NOT_OPERATOR,
+             "only root and Tailscale's operator can switch accounts.");
+        return;
+    }
+    if (!snapshot->have_profiles) {
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, "tailscaled's accounts couldn't be read.");
+        return;
+    }
+    profile = find_account(snapshot, run->target, &error);
+    if (profile == NULL) {
+        g_prefix_error(&error, "%s: ", what(run));
+        finish(self, task, error);
+        return;
+    }
+    if (strcmp(profile->id, snapshot->profile.id) == 0) {
+        finish(self, task, NULL); /* on it already */
+        return;
+    }
+    path = ts_profile_switch_path(profile->id);
+    if (path == NULL) {
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Out of memory.");
+        return;
+    }
+    send_change(self, task, "POST", path, NULL);
+    g_free(path);
+}
+
+/* What tailscaled showed, for the actions that look first. */
+static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TsActions *self = TS_ACTIONS(source);
+    GTask *task = data;
+    Run *run = g_task_get_task_data(task);
+    TsSnapshot *snapshot = ts_client_fetch_finish(result);
+
+    if (snapshot == NULL) { /* only a cancel does that */
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Cancelled.");
+        return;
+    }
+    if (!snapshot->ok)
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, snapshot->error);
+    else if (run->action == TS_ACTION_USE_EXIT_NODE)
+        use_exit_node(self, task, &snapshot->prefs);
+    else if (run->action == TS_ACTION_EXIT_NODE)
+        use_named_exit_node(self, task, &snapshot->status);
+    else
+        switch_account(self, task, snapshot);
+    ts_snapshot_free(snapshot);
+}
+
+/* Starts the first action asked for, unless one runs. */
+static void start_next(TsActions *self)
+{
+    GTask *task;
+    Run *run;
+
+    if (self->running || g_queue_is_empty(&self->runs))
+        return;
+    self->running = TRUE;
+    task = g_queue_peek_head(&self->runs);
+    run = g_task_get_task_data(task);
+    g_signal_emit(self, signals[STARTED], 0, run->action);
+    switch (run->action) {
+    case TS_ACTION_CONNECT:
+    case TS_ACTION_DISCONNECT:
+        send_edit(self, task, ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, run->action == TS_ACTION_CONNECT));
+        break;
+    case TS_ACTION_STOP_USING_EXIT_NODE:
+        mark_sent(self, task);
+        ts_client_stop_exit_node_async(&self->addr, TS_LOCALAPI_TIMEOUT_MS, self, NULL, on_sent,
+                                       task);
+        break;
+    case TS_ACTION_EXIT_NODE:
+    case TS_ACTION_SWITCH_ACCOUNT:
+        if (run->target == NULL || run->target[0] == '\0') {
+            fail(self, task,
+                 run->action == TS_ACTION_EXIT_NODE ? TS_ACTIONS_ERROR_NO_EXIT_NODE
+                                                    : TS_ACTIONS_ERROR_NO_ACCOUNT,
+                 run->action == TS_ACTION_EXIT_NODE ? "no device was named."
+                                                    : "no account was named.");
+            break;
+        }
+        ts_client_fetch_async(&self->addr, self, NULL, on_fetched, task);
+        break;
+    case TS_ACTION_USE_EXIT_NODE:
+        ts_client_fetch_async(&self->addr, self, NULL, on_fetched, task);
+        break;
+    case TS_N_ACTIONS:
+    default:
+        g_assert_not_reached();
+    }
+}
+
+void ts_actions_run(TsActions *self, ts_action action, const char *target,
+                    GAsyncReadyCallback callback, gpointer user_data)
+{
+    GTask *task;
+    Run *run;
+
+    g_return_if_fail(TS_IS_ACTIONS(self) && action < TS_N_ACTIONS);
+    task = g_task_new(self, NULL, callback, user_data);
+    run = g_new0(Run, 1);
+    run->action = action;
+    run->target = g_strdup(target);
+    g_task_set_task_data(task, run, run_free);
+    g_queue_push_tail(&self->runs, task);
+    start_next(self);
+}
+
+gboolean ts_actions_run_finish(TsActions *self, GAsyncResult *result, GError **error)
+{
+    g_return_val_if_fail(g_task_is_valid(result, self), FALSE);
+    return g_task_propagate_boolean(G_TASK(result), error);
+}
+
+static void on_action_activated(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    ts_action which;
+
+    if (ts_action_from_name(g_action_get_name(G_ACTION(action)), &which))
+        ts_actions_run(TS_ACTIONS(data), which,
+                       parameter != NULL ? g_variant_get_string(parameter, NULL) : NULL, NULL, NULL);
+}
+
+void ts_actions_add_to(TsActions *self, GActionMap *map)
+{
+    for (int i = 0; i < TS_N_ACTIONS; i++) {
+        GSimpleAction *action = g_simple_action_new(
+            action_info[i].name, action_info[i].takes_target ? G_VARIANT_TYPE_STRING : NULL);
+
+        g_signal_connect_object(action, "activate", G_CALLBACK(on_action_activated), self, 0);
+        g_action_map_add_action(map, G_ACTION(action));
+        g_object_unref(action);
+    }
+}
+
+TsActions *ts_actions_new(const ts_localapi_addr *addr)
+{
+    TsActions *self = g_object_new(TS_TYPE_ACTIONS, NULL);
+
+    self->addr = *addr;
+    return self;
+}
+
+static void ts_actions_finalize(GObject *object)
+{
+    TsActions *self = TS_ACTIONS(object);
+
+    /* Each GTask queued holds the actions: none is left by now. */
+    g_queue_clear(&self->runs);
+    G_OBJECT_CLASS(ts_actions_parent_class)->finalize(object);
+}
+
+static void ts_actions_class_init(TsActionsClass *klass)
+{
+    GObjectClass *object_class = G_OBJECT_CLASS(klass);
+
+    object_class->finalize = ts_actions_finalize;
+    signals[STARTED] = g_signal_new("started", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+                                    NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT);
+    signals[SENT] = g_signal_new("sent", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                                 NULL, G_TYPE_NONE, 1, G_TYPE_INT);
+    signals[DONE] = g_signal_new("done", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                                 NULL, G_TYPE_NONE, 3, G_TYPE_INT, G_TYPE_BOOLEAN,
+                                 G_TYPE_ERROR | G_SIGNAL_TYPE_STATIC_SCOPE);
+}
+
+static void ts_actions_init(TsActions *self)
+{
+    g_queue_init(&self->runs);
+}

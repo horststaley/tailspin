@@ -7,6 +7,7 @@
 #include "core/status.h"
 #include "core/taildrop.h"
 #include "ui/accounts.h"
+#include "ui/actions.h"
 #include "ui/client.h"
 #include "ui/files.h"
 #include "ui/mullvad-page.h"
@@ -42,6 +43,7 @@ struct _TsWindow {
     AdwApplicationWindow parent_instance;
 
     ts_localapi_addr addr;
+    TsActions *actions; /* connect, use exit nodes and switch accounts, whoever asks */
     GCancellable *cancellable;
     guint poll_id;
     guint poll_seconds;
@@ -49,6 +51,7 @@ struct _TsWindow {
     gboolean fetch_again;
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
+    gboolean action_running; /* one of the actions started, counted among the changes */
     gboolean updating;
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
@@ -382,16 +385,6 @@ static void send_change(TsWindow *self, const char *method, const char *path, co
                          callback, data);
 }
 
-/* Stops using the exit node, as a change: see send_change. tailscaled then
- * remembers it, for Use Exit Node to turn back on, but one before 1.64, which
- * can't, gets the edit that forgets it. */
-static void stop_exit_node(TsWindow *self)
-{
-    change_sent(self);
-    ts_client_stop_exit_node_async(&self->addr, TS_LOCALAPI_TIMEOUT_MS, self, self->cancellable,
-                                   on_change_sent, g_strdup("Couldn't stop using the exit node"));
-}
-
 /* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
 static void send_edit(TsWindow *self, char *body, const char *what)
 {
@@ -406,19 +399,15 @@ static void send_edit(TsWindow *self, char *body, const char *what)
 
 void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value)
 {
-    const char *what = "Couldn't change the setting";
-
-    if (flag == TS_PREF_WANT_RUNNING)
-        what = value ? "Couldn't connect" : "Couldn't disconnect";
-    send_edit(self, ts_prefs_edit_flag(flag, value), what);
+    send_edit(self, ts_prefs_edit_flag(flag, value), "Couldn't change the setting");
 }
 
 void ts_window_use_exit_node(TsWindow *self, const char *id)
 {
     if (id == NULL || id[0] == '\0')
-        stop_exit_node(self);
+        ts_actions_run(self->actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL, NULL, NULL);
     else
-        send_edit(self, ts_prefs_edit_exit_node(id), "Couldn't change the exit node");
+        ts_actions_run(self->actions, TS_ACTION_EXIT_NODE, id, NULL, NULL);
 }
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
@@ -589,16 +578,21 @@ static void set_switches(TsWindow *self, gboolean active, gboolean sensitive)
     self->updating = FALSE;
 }
 
+/* Connects or disconnects, as the switches and the tray's menu show it already. */
+static void set_connected(TsWindow *self, gboolean active)
+{
+    set_switches(self, active, TRUE);
+    ts_actions_run(self->actions, active ? TS_ACTION_CONNECT : TS_ACTION_DISCONNECT, NULL, NULL,
+                   NULL);
+}
+
 static void on_switch_toggled(GObject *sw, GParamSpec *pspec, gpointer data)
 {
     TsWindow *self = data;
-    gboolean active = gtk_switch_get_active(GTK_SWITCH(sw));
 
     (void)pspec;
-    if (self->updating)
-        return;
-    set_switches(self, active, TRUE);
-    ts_window_set_flag(self, TS_PREF_WANT_RUNNING, active);
+    if (!self->updating)
+        set_connected(self, gtk_switch_get_active(GTK_SWITCH(sw)));
 }
 
 static const ts_peer *row_peer(const ts_status *status, const ts_sidebar_entry *row)
@@ -1622,25 +1616,6 @@ static gboolean has_account(const TsSnapshot *snapshot, const char *id)
     return FALSE;
 }
 
-/* The next fetch shows where the switch left tailscaled: see apply_snapshot. A
- * failure may come after the switch, as tailscaled answers 500 when starting
- * the other account fails, or when the answer itself times out. */
-static void on_switch_sent(GObject *source, GAsyncResult *result, gpointer data)
-{
-    ts_localapi_response *resp = ts_client_send_finish(result);
-    TsWindow *self;
-
-    (void)data;
-    if (resp == NULL) /* cancelled, as the window is closing */
-        return;
-    self = TS_WINDOW(source);
-    self->switched = TRUE;
-    if (!ts_localapi_succeeded(resp))
-        report_failure(self, resp, "Couldn't switch accounts");
-    ts_client_response_free(resp);
-    change_answered(self);
-}
-
 /*
  * Switches to the account picked in the menu. The action's state also changes
  * from elsewhere, such as over D-Bus, where GTK exports the window's actions,
@@ -1650,29 +1625,74 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
 {
     TsWindow *self = data;
     const char *id = g_variant_get_string(value, NULL);
-    char *path;
 
     (void)action;
     if (self->snapshot == NULL || self->logout_pending || self->switch_pending ||
         !has_account(self->snapshot, id) || strcmp(id, self->snapshot->profile.id) == 0)
         return;
-    path = ts_profile_switch_path(id);
-    if (path == NULL) {
-        ts_window_toast(self, "Out of memory.");
+    ts_actions_run(self->actions, TS_ACTION_SWITCH_ACCOUNT, id, NULL, NULL);
+}
+
+/*
+ * One of the actions starts, whoever asked for it: until it ends, it's counted
+ * as a change, so fetches begun before its answer are dropped, as for the
+ * window's own (see send_change).
+ */
+static void on_action_started(TsActions *actions, int action, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)actions;
+    (void)action;
+    self->action_running = TRUE; /* the actions run one at a time: "done" ends this one */
+    change_sent(self);
+}
+
+/* While an account switch waits, the device pages are hidden, and the connect
+ * switches are off limits, as a change would apply to whichever account is
+ * current when it arrives. */
+static void on_action_sent(TsActions *actions, int action, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)actions;
+    if (action != TS_ACTION_SWITCH_ACCOUNT)
         return;
-    }
     self->switch_pending = TRUE;
     /* A login asked for before can't finish under another account. */
     self->login_pending = FALSE;
     update_actions(self);
-    /* Fetches are dropped until the answer, which a fetch then shows. Meanwhile
-     * the device pages are hidden, and the connect switches are off limits, as
-     * a change would apply to whichever account is current when it arrives. */
     show_message(self, "system-switch-user-symbolic", "Switching Accounts",
                  "Waiting for tailscaled to switch accounts.", TRUE, FALSE);
-    set_switches(self, self->snapshot->prefs.want_running, FALSE);
-    send_change(self, "POST", path, NULL, TS_LOCALAPI_TIMEOUT_MS, on_switch_sent, NULL);
-    g_free(path);
+    set_switches(self, self->snapshot != NULL && self->snapshot->prefs.want_running, FALSE);
+}
+
+/*
+ * An action ended, whoever asked for it: the window says why if it failed, as
+ * for a change from its menus, and once a change it counted is answered,
+ * fetches again; one started before the window was made isn't counted. The next
+ * fetch shows where a switch left tailscaled: see apply_snapshot. A failure
+ * may come after the switch, as tailscaled answers 500 when starting the other
+ * account fails, or when the answer itself times out.
+ */
+static void on_action_done(TsActions *actions, int action, gboolean sent, const GError *error,
+                           gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)actions;
+    if (sent && action == TS_ACTION_SWITCH_ACCOUNT)
+        self->switched = TRUE;
+    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
+        show_permission_dialog(self);
+    } else if (error != NULL) {
+        reveal(self);
+        ts_window_toast(self, error->message);
+    }
+    if (self->action_running) {
+        self->action_running = FALSE;
+        change_answered(self);
+    }
 }
 
 /*
@@ -1729,13 +1749,8 @@ static void on_present_action(GSimpleAction *action, GVariant *parameter, gpoint
  * window's actions, and not only while it's enabled. */
 static void on_connected_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
-    TsWindow *self = data;
-    gboolean active = g_variant_get_boolean(value);
-
-    if (!g_action_get_enabled(G_ACTION(action)))
-        return;
-    set_switches(self, active, TRUE);
-    ts_window_set_flag(self, TS_PREF_WANT_RUNNING, active);
+    if (g_action_get_enabled(G_ACTION(action)))
+        set_connected(data, g_variant_get_boolean(value));
 }
 
 /* Turns the exit node off, which tailscaled then remembers, or the one it
@@ -1748,11 +1763,8 @@ static void on_use_exit_node_changed(GSimpleAction *action, GVariant *value, gpo
     if (!g_action_get_enabled(G_ACTION(action)))
         return;
     g_simple_action_set_state(action, value);
-    if (use)
-        send_change(self, "POST", ts_prefs_use_exit_node_path(TRUE), NULL, TS_LOCALAPI_TIMEOUT_MS,
-                    on_change_sent, g_strdup("Couldn't turn on the exit node"));
-    else
-        stop_exit_node(self);
+    ts_actions_run(self->actions, use ? TS_ACTION_USE_EXIT_NODE : TS_ACTION_STOP_USING_EXIT_NODE,
+                   NULL, NULL, NULL);
 }
 
 static void copy_address(TsWindow *self)
@@ -1880,6 +1892,7 @@ static gboolean on_start_timeout(gpointer data)
  * its icon. */
 static void stop_work(TsWindow *self)
 {
+    g_signal_handlers_disconnect_by_data(self->actions, self);
     drop_ping(self);
     g_clear_pointer(&self->files, ts_files_free);
     g_cancellable_cancel(self->cancellable);
@@ -2262,6 +2275,7 @@ static void ts_window_finalize(GObject *object)
     TsWindow *self = TS_WINDOW(object);
 
     g_clear_object(&self->cancellable);
+    g_clear_object(&self->actions);
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
     g_free(self->self_node);
@@ -2356,12 +2370,17 @@ static void ts_window_init(TsWindow *self)
     update_tray(self, NULL);
 }
 
-TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings)
+TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings,
+                        TsActions *actions)
 {
     TsWindow *self = g_object_new(TS_TYPE_WINDOW, "application", app, NULL);
 
     self->addr = *addr;
     self->settings = settings;
+    self->actions = g_object_ref(actions);
+    g_signal_connect(actions, "started", G_CALLBACK(on_action_started), self);
+    g_signal_connect(actions, "sent", G_CALLBACK(on_action_sent), self);
+    g_signal_connect(actions, "done", G_CALLBACK(on_action_done), self);
     self->files = ts_files_new(self, addr, settings);
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "show-offline")),

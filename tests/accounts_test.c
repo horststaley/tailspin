@@ -13,6 +13,16 @@ static void check_label(const char *id, const char *name, const char *tailnet, c
     g_free(label);
 }
 
+/* What the account goes by, as the actions match it: the label without its escapes. */
+static void check_title(const char *id, const char *name, const char *tailnet, const char *want)
+{
+    ts_profile profile = {(char *)id, (char *)name, (char *)tailnet};
+    char *title = ts_account_title(&profile);
+
+    CHECK_STR(title, want);
+    g_free(title);
+}
+
 static void check_escape(const char *text, const char *want)
 {
     char *escaped = ts_menu_escape(text);
@@ -38,6 +48,9 @@ static void test_label(void)
     check_label("c3d4", "alex_w@work.example", "work_net", "alex__w@work.example (work__net)");
     check_label("c3d4", "__", "", "____");
     check_label("c3d4", "caf\xc3\xa9", "\xe4\xb8\xad", "caf\xc3\xa9 (\xe4\xb8\xad)");
+    check_title("c3d4", "alex_w@work.example", "work_net", "alex_w@work.example (work_net)");
+    check_title("a1b2", "alex@example.com", "alex@example.com", "alex@example.com");
+    check_title("a1b2", "", "Example Tailnet", "a1b2 (Example Tailnet)");
 }
 
 static void test_offer_add(void)

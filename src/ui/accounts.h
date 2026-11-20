@@ -19,8 +19,11 @@
 /* Text as a menu shows it: underscores doubled, as a menu takes one for a mnemonic. */
 char *ts_menu_escape(const char *text);
 
-/* A profile's label in the menu: its name and, unless that's the same, its
- * tailnet, escaped as ts_menu_escape does. */
+/* What a profile goes by: its name, else its ID, and its tailnet in
+ * parentheses unless it has none or it's the same. */
+char *ts_account_title(const ts_profile *profile);
+
+/* A profile's label in the menu: its title, escaped as ts_menu_escape does. */
 char *ts_account_label(const ts_profile *profile);
 
 /* Whether the menu offers to add an account while this profile is current:

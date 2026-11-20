@@ -32,10 +32,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the build dependencies, and dbus-daemon for the tray icon's test
+      - name: Install the build dependencies, dbus-daemon for the tray icon's and the actions' tests, and desktop-file-validate
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES dbus-daemon
+          sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES dbus-daemon \
+            desktop-file-utils
 
       - name: Build
         run: make
