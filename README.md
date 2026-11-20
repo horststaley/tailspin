@@ -473,8 +473,8 @@ change what it locks, as root or Tailscale's operator. `tailscaled` itself enfor
 of a system policy of its own, which one that takes `--syspolicy-file` reads from
 `/etc/tailscale/syspolicy.json`. Of those, Tailspin shows what sets what its own policy could lock,
 rather than locking it again, as locked, saying which setting does, and leaves refusing changes to
-`tailscaled`: the exit node, `ExitNodeID` or `ExitNodeIP`, unless `ExitNode.AllowOverride` lets
-users choose another; `AlwaysOn.Enabled`, which keeps the device connected, so that it can't log
+`tailscaled`: the exit node, `ExitNodeID`, a device's or `auto:any` for `tailscaled` to choose
+it, or `ExitNodeIP`, unless `ExitNode.AllowOverride` lets users choose another; `AlwaysOn.Enabled`, which keeps the device connected, so that it can't log
 out; and `AdvertiseExitNode`, `ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
 `UseTailscaleDNSSettings`, set to `always` or `never`. It reads them through the local API
 (`/localapi/v0/policy/`). `tailscaled` doesn't enforce its settings for Tailscale's apps, such as

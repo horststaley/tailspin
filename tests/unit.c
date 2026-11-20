@@ -3788,6 +3788,11 @@ static void test_daemon_policy(void)
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_TAILDROP, &running) == NULL);
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_N_ITEMS, &running) == NULL);
 
+    /* tailscaled choosing the exit node itself, as auto:any has it do. */
+    CHECK(daemon_policy("{\"Settings\": {\"ExitNodeID\": {\"Value\": \"auto:any\"}}}", &p));
+    CHECK(p.exit_node_id && !p.exit_node_override);
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_EXIT_NODES, &running), "ExitNodeID");
+
     /* The exit node's address; and the user may override either. */
     CHECK(daemon_policy("{\"Settings\": {\"ExitNodeIP\": {\"Value\": \"100.64.0.9\"}}}", &p));
     CHECK(!p.exit_node_id && p.exit_node_ip);
