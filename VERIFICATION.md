@@ -6,17 +6,21 @@ with a concrete counterexample, or leaves it unresolved, which means no result, 
 proof holds for the code at the commit its run names, under the assumptions it states, and in
 Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Where the
 code calls a library other than C's standard library, such as GLib, a run takes the library's
-behaviour as an assumption, and the section says what it assumes. Aristotle doesn't return its
-proofs of C code, so this note records what its reports say. A change to the code needs a new
-run.
+behaviour as an assumption, and the section says what it assumes, or that the run's report doesn't
+say. Aristotle doesn't return its proofs of C code, so this note records what its reports say. A
+change to the code needs a new run.
 
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers
 they call, at 80a6a9c2 in [#7](https://github.com/horststaley/tailspin/pull/7), a run for CDT-40:
 15 of 15 properties proved, none refuted or unresolved. There, `http.c`, `http.h`, `strbuf.c` and
-`strbuf.h` are the same as on `main` since #7 merged as 95af029, which rewrote the parser, and so
-are the Makefile's rules that build the core. The
+`strbuf.h` are the same as on `main` since #7 merged as 95af029, which rewrote the parser. So were
+the Makefile's rules that build the core, until
+[#13](https://github.com/horststaley/tailspin/pull/13), merged as 82a79c2, added
+`-Werror=implicit-function-declaration` to the warnings every compile rule uses and
+`-U_FORTIFY_SOURCE` to the flags the tests are built with, and moved the flags the comment names,
+unchanged, into a new variable, `STD`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/7#issuecomment-7021075378)
 says the code was built with the Makefile's `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on
 x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway through the first
@@ -54,7 +58,8 @@ It lists the run's files as `json.c`, with `json.h` and the Makefile as context.
 `json.h` haven't changed on `main` since 35cea96 added them. The Makefile's rules that build the
 core hadn't either until [#7](https://github.com/horststaley/tailspin/pull/7) added
 `-D_FILE_OFFSET_BITS=64` to the flags every compile rule uses, as 95af029; `json.c` uses nothing
-that flag affects.
+that flag affects. Since then, those rules have changed only as #13 changed them, which the HTTP
+section says.
 
 The three properties cover every input length, including 0, and every content of the input,
 including NUL bytes and invalid UTF-8, when `src` points to `len` readable, initialised bytes,
@@ -76,6 +81,54 @@ and none of them overlap:
 `ts_json_parse` relies on property 3: it counts the tokens, allocates that many, and writes
 them. It wasn't part of the run itself.
 
+## Ping latency
+
+`ts_ping_parse_seconds` in `src/core/ping.c`, with its static helpers `is_digit` and `take_digit`,
+at 34e349e in [#14](https://github.com/horststaley/tailspin/pull/14), a run for CDT-43: 6 of 6
+properties proved, none refuted or unresolved. `ping.c` and `ping.h` are the same on `main` as
+there since #14 merged as 1b1ae95, and so are `json.h` and `strbuf.h`, which the run had as
+context; the Makefile's rules that build the core have changed since only as #13 changed them,
+which the HTTP section says. `ts_ping_parse_seconds` reads a JSON number of seconds as whole
+microseconds, rounded half up exactly, and `ts_ping_parse` reads with it the latency in
+tailscaled's answer to a ping. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/14#issuecomment-7041529060)
+says the four properties asked for are proved of `ts_ping_parse_seconds`, with the behaviour of
+its two helpers, against the code as written, built as C11 with `_POSIX_C_SOURCE=200809L` and
+`_FILE_OFFSET_BITS=64` for Linux x86-64. It states the first two in full: for every `n`, including
+0, every content of `s[0, n)`, NUL and non-ASCII bytes among them, and every `int64_t` `max_us`,
+there's no out-of-bounds access, signed overflow, invalid conversion or read of an uninitialised
+value, and the function reads only `s[0, n)` and writes only `*out_us` and its own locals; and it
+returns only `false` or `true`, and when it returns `false`, `*out_us` holds exactly what it held
+before. Its text stops partway through the third; it links to the run's project on Aristotle's
+site, and lists the run's files as `ping.c`, `ping.h` and the Makefile, which #14 changed, with
+`json.h` and `strbuf.h` as context.
+
+## Tailscale Services
+
+All seven functions in `src/core/services.c`, with their eight static helpers, at 4090883 in
+[#15](https://github.com/horststaley/tailspin/pull/15), a run for CDT-46: 22 of 22 properties
+proved, none refuted or unresolved. `services.c` reads tailscaled's list of the Tailscale Services
+this device can reach, finds one by name, makes its MagicDNS name, and works out which devices host
+it for this device. `services.c` and `services.h` are the same on `main` as there since #15 merged
+as bae1bf8. Of the run's other files, [#19](https://github.com/horststaley/tailspin/pull/19),
+merged as e31ae14, has since changed `sidebar.c` and `sidebar.h`, though not
+`ts_compare_ignoring_case`, the one function of theirs `services.c` calls; `status.h`, giving its
+`ts_peer`, which `services.c` reads, another field; and `prefs.h`, adding a function. The rest are
+as they were, and the Makefile's rules that build the core have changed only as #13 changed them,
+which the HTTP section says. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/15#issuecomment-7045599392)
+says the code wasn't changed, that it was built with
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` for Linux x86-64, and that the results
+are about calls that return: termination isn't claimed. It says the 22 are a property of no
+undefined behaviour for each of the fifteen functions, the properties 2 to 7 asked for, and one
+for the ticket's selection rules and edge cases. Its text stops partway through the second
+property, of `ts_services_parse`, which it says holds whether or not allocations fail: the
+function reads `json` only within `[0, len)`, and on `false`, `*out` is zeroed. That's before the
+caller conditions it says the first property holds under. It links to the run's project on
+Aristotle's site, and lists the run's files as `services.c`, `services.h`, `sidebar.h` and
+`sidebar.c`, which #15 changed, with `status.h`, `format.h`, `prefs.h`, `taildrop.h`, `json.h`,
+`json.c`, `fields.h`, `fields.c`, `format.c`, `strbuf.h`, `strbuf.c` and the Makefile as context.
+
 ## The tray's menu
 
 All of `src/ui/dbusmenu.c` at dba68a5 in [#10](https://github.com/horststaley/tailspin/pull/10),
@@ -86,8 +139,15 @@ from 1 after 2^31 − 1, past those items still have, and has `ts_dbus_menu_free
 everything before it lets go of anything; [#11](https://github.com/horststaley/tailspin/pull/11),
 merged as 005d523, has a rebuild count the menu as current from before it reads it, follow each
 model as it meets it, and let go of the old tree and of the models it no longer shows last, and
-has the menu rebuild until it's current. `dbusmenu.c` and `dbusmenu.h` haven't changed on `main`
-since, nor have the Makefile's rules that build `dbusmenu.c`. The
+has the menu rebuild until it's current. Since then,
+[#17](https://github.com/horststaley/tailspin/pull/17), merged as b4723a4, has changed
+`ts_dbus_menu_export` on `main`, and its comment in `dbusmenu.h`, so that a second export fails
+with an error before anything is allocated; a first export does as it did, and the assumptions
+below have Tailspin export a menu at most once. The rest of `dbusmenu.c` is as the run had it, and
+the Makefile's rules that build it have changed only as #13 changed them, which the HTTP section
+says. #13 also has the window free the tray icon, and with it the menu, and make them again, as
+the preferences say, but only while the window is in the application, and gives the icon a bus
+connection of its own, which `tray.c` closes after it frees the menu. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/10#issuecomment-7039429276)
 says the three properties asked for, below, are proved for the code as it is, under the
 assumptions below as they're stated (the request numbered them 1 to 7; its sixth is the fourth and
@@ -198,3 +258,34 @@ and after it:
    its label; a separator's is the word `separator`. Keys of different kinds never match. Each key
    also counts the earlier items with the same key, in the order a rebuild gives out IDs: a
    submenu after its items, and a separator that opens a section after that section's items.
+
+## Exit nodes by name
+
+`find_exit_node` in `src/ui/actions.c` and the seven helpers it calls, `target_init`,
+`target_clear`, `folds_to`, `has_address`, `node_matches`, `offers_exit_node` and `no_exit_node`,
+at 98557da, a commit of [#16](https://github.com/horststaley/tailspin/pull/16)'s branch from
+before it was rewritten, a run for CDT-48: 14 of 14 properties proved, none refuted or unresolved.
+`find_exit_node` finds the exit node a target names, for Tailspin's action that uses one: a
+device's name, MagicDNS name, host name, Tailscale address or stable ID. `actions.c` at 98557da is
+the one #16 merged as a480eef. The eight functions read the same on `main`, and so does
+`ts_search_fold` in `src/ui/search.c`, which they call. Since the run,
+[#20](https://github.com/horststaley/tailspin/pull/20) and
+[#23](https://github.com/horststaley/tailspin/pull/23) have changed other parts of `actions.c` and
+`actions.h`. Of the run's context, [#15](https://github.com/horststaley/tailspin/pull/15) and #19
+have changed other parts of `search.c`, `search.h` and `client.h`, and #23 of `client.h` too, and
+#19 gave `status.h`'s `ts_peer`, which these functions read, another field and added a function to
+`prefs.h`. The Makefile's rules that build `actions.c` have changed only as #13 changed them, which
+the HTTP section says. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/16#issuecomment-7048554690)
+says each of the eight is proved from its own code: properties 1 to 7 for `find_exit_node`, and a
+memory-safety and behaviour result for each helper, about calls that return; termination, its
+property 8, isn't proved, and as agreed is only an observation. It states the first three in full:
+the result is never `&status->self`; a result that isn't `NULL` has `exit_node_option` true; and
+the first of `BY_ID`, `BY_ADDRESS`, `BY_DNS_NAME`, `BY_NAME` and `BY_HOST_NAME` under which any
+searched device matches decides the result. Its text stops partway through the fourth, and doesn't
+say what the run assumed of GLib, which these functions call, or of `ts_status_find_peer`, which
+`find_exit_node` calls and whose `status.c` the run didn't have. It links to the run's project on
+Aristotle's site, and lists the run's files as `actions.c`, `actions.h`, `accounts.h` and the
+Makefile, which #16 changed, with `client.h`, `search.h` and `search.c`, and `status.h`,
+`format.h`, `prefs.h`, `profiles.h`, `taildrop.h`, `localapi.h`, `derpmap.h`, `netcheck.h` and
+`ping.h` from `src/core`, as context.
