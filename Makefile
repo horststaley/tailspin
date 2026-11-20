@@ -58,15 +58,15 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client, the search, the accounts' labels and commands, and the tray icon are tested with
-# GLib alone, and cairo for the icon.
+# The client, the pings, the search, the accounts' labels and commands, and the tray icon are
+# tested with GLib alone, and cairo for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
-	$(BUILD)/test/tests/tray_test.o
+	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -86,6 +86,11 @@ $(BUILD)/test/tests/files_test.o: tests/files_test.c
 $(BUILD)/test/ui/tray.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
 $(BUILD)/test/ui/dbusmenu.o: TEST_DEFINES := -DTS_DBUS_MENU_MAX_ID=200
 $(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500 -DTS_DBUS_MENU_MAX_ID=200
+# The ping test's pings go a quarter of a second apart, not a second, and give up after a second,
+# not 5.
+PING_TEST_DEFINES := -DTS_PING_INTERVAL_MS=250 -DTS_PING_TIMEOUT_MS=1000
+$(BUILD)/test/ui/ping-run.o: TEST_DEFINES := $(PING_TEST_DEFINES)
+$(BUILD)/test/tests/ping_test.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 
 $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
@@ -138,16 +143,22 @@ $(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/ui/dbusmenu.o 
 $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+$(BUILD)/test/ping: $(BUILD)/test/tests/ping_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui/ping-run.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 # check builds the test against a real tailscaled too, but only check-daemon runs it.
 check: tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
 		$(BUILD)/test/client-fallback $(BUILD)/test/client-rename $(BUILD)/test/files \
-		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon
+		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon \
+		$(BUILD)/test/ping
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
 	$(BUILD)/test/client-fallback $(PYTHON) $(FAKE)
 	$(BUILD)/test/client-rename $(PYTHON) $(FAKE)
 	$(BUILD)/test/files $(PYTHON) $(FAKE)
+	$(BUILD)/test/ping $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf

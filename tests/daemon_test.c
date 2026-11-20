@@ -1,8 +1,9 @@
 /*
  * The core and the GLib client against a real tailscaled over its Unix socket:
  * run as `daemon unix:PATH`. Run it only against a throwaway tailscaled that
- * has never logged in, as CI starts one. It only reads, and of what tailscaled
- * answers it prints at most an HTTP status.
+ * has never logged in, as CI starts one. It only reads, but for a ping, which
+ * has no device to go to, and of what tailscaled answers it prints at most an
+ * HTTP status.
  */
 #include <gio/gio.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 #include "check.h"
 #include "core/derpmap.h"
 #include "core/localapi.h"
+#include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/status.h"
@@ -151,6 +153,38 @@ static void test_not_found(void)
     ts_localapi_response_free(&r);
 }
 
+/* A ping, as Tailspin sends it: never logged in, tailscaled has no device to send it to, and
+ * says so as tailscale ping hears it, which the fake mimics. */
+static void test_ping(void)
+{
+    char *path = ts_ping_path("100.64.0.1");
+    ts_localapi_response r;
+    ts_ping_result result;
+    bool parsed;
+
+    CHECK(path != NULL);
+    if (path == NULL)
+        return;
+    ts_localapi_request(tailscaled, "POST", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
+                        TS_LOCALAPI_MAX_RESPONSE, &r);
+    free(path);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 200);
+    if (r.error == TS_LOCALAPI_OK && r.status != 200)
+        fprintf(stderr, "daemon: tailscaled answered the ping with status %d\n", r.status);
+    parsed = ts_localapi_succeeded(&r) && ts_ping_parse(r.body, r.body_len, &result);
+    ts_localapi_response_free(&r);
+    CHECK(parsed);
+    if (parsed) {
+        CHECK_STR(result.err, "no matching peer");
+        CHECK(!result.local_ip && result.via == TS_PING_VIA_UNKNOWN);
+        ts_ping_result_clear(&result);
+    }
+    /* What servePing checks first, as the fake does. */
+    CHECK(get("/localapi/v0/ping?ip=100.64.0.1&size=0&type=disco", &r) == TS_LOCALAPI_OK &&
+          r.status == 400);
+    ts_localapi_response_free(&r);
+}
+
 typedef struct {
     GMainLoop *loop;
     TsSnapshot *snapshot;
@@ -255,6 +289,7 @@ int main(int argc, char **argv)
     test_prefs();
     test_profiles();
     test_not_found();
+    test_ping();
     test_client_fetch();
     test_derp_map();
     return check_report("daemon");

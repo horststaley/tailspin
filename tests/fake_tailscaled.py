@@ -3,15 +3,18 @@
 
 It never talks to a real tailscaled. It serves a made-up tailnet from
 tests/fixtures on the address given with --listen, follows the edits it is
-sent, and offers test-only controls under /fake/. It prints "LISTENING <addr>"
+sent, answers pings for its peers, and offers test-only controls under /fake/. It prints "LISTENING <addr>"
 once it listens, or "UNAVAILABLE <reason>" if it can't, and exits when its
 standard input closes.
 """
 
 import argparse
 import copy
+import ipaddress
 import json
 import os
+import re
+import select
 import socket
 import socketserver
 import sys
@@ -349,6 +352,16 @@ class Netcheck:
                 m["HomeParams"] = {"RegionScore": {str(k): v for k, v in self.scores.items()}}
             return m
 
+    def region_id(self, code):
+        """The ID of the DERP map's region with this code, or None."""
+        with self.lock:
+            return next((r["id"] for r in self.regions if r["code"] == code), None)
+
+    def region_code(self, region_id):
+        """The code of the DERP map's region with this ID, or ""."""
+        with self.lock:
+            return next((r["code"] for r in self.regions if r["id"] == region_id), "")
+
     def where(self):
         with self.lock:
             return {
@@ -488,6 +501,63 @@ class Netcheck:
             conn.close()
 
 
+# ---- Pings ----
+#
+# POST /localapi/v0/ping answers as tailscaled's servePing does: its checks of
+# the query first, then the engine's ipnstate.PingResult. An address no peer
+# has gets "no matching peer", as does any while tailscaled isn't running, and
+# this device's own the local IP's error. An online peer answers a disco ping
+# the way its status says it's reached: its CurAddr directly, else through its
+# PeerRelay, else through its home DERP region, Relay, if the fake's DERP map
+# has that region; other types of ping, such as TSMP, without saying which way.
+# An offline peer, or one reached none of those ways, never answers, as
+# tailscaled has nowhere to send a ping to one whose home region its map lacks:
+# the request waits till the client hangs up, as tailscaled waits for the
+# request's context to end.
+#
+# A scenario's "pings" script the answers for an address instead, used in turn,
+# the last one kept for the pings after: {"endpoint": "IP:PORT"}, {"peer_relay":
+# "IP:PORT:vni:N"} or {"derp": REGION_ID}, a reply with "latency" in seconds;
+# {"err": TEXT}, tailscaled's reason there's none; {"silent": true}, no answer;
+# {"status": CODE, "text": TEXT}, an HTTP error; {"raw": TEXT}, that body with
+# status 200; each with "delay", the seconds the answer takes.
+
+DEFAULT_LATENCY = {"direct": 0.0123, "peer_relay": 0.0251, "derp": 0.0412}
+# How long a ping without an answer waits for its client to hang up, at most.
+PING_HOLD_SECONDS = 60
+# strconv.Atoi's integers.
+GO_INT = re.compile(r"[+-]?[0-9]+\Z")
+
+
+def same_ip(a, b):
+    try:
+        return ipaddress.ip_address(a) == ipaddress.ip_address(b)
+    except ValueError:
+        return False
+
+
+def ping_result(ip, peer=None, err="", latency=0, endpoint="", peer_relay="", derp_id=0, derp_code="", local=False):
+    """An ipnstate.PingResult as tailscaled encodes it: the peer's address and
+    name once the engine found it, the local IP's flag only when set."""
+    result = {
+        "IP": ip,
+        "NodeIP": "",
+        "NodeName": "",
+        "Err": err,
+        "LatencySeconds": latency,
+        "Endpoint": endpoint,
+        "PeerRelay": peer_relay,
+        "DERPRegionID": derp_id,
+        "DERPRegionCode": derp_code,
+    }
+    if peer is not None:
+        result["NodeIP"] = (peer.get("TailscaleIPs") or [""])[0]
+        result["NodeName"] = (peer.get("DNSName") or "").split(".")[0] or peer.get("HostName", "")
+    if local:
+        result["IsLocalIP"] = True
+    return result
+
+
 class Daemon:
     """What the fake tailscaled knows; guarded by lock."""
 
@@ -498,6 +568,7 @@ class Daemon:
         with open(os.path.join(fixtures, "prefs.json"), encoding="utf-8") as f:
             self.base_prefs = json.load(f)
         self.netcheck = Netcheck()
+        self.held_pings = 0  # pings waiting for their clients to hang up
         self.reset({})
 
     def reset(self, options):
@@ -549,6 +620,8 @@ class Daemon:
         # How long fetching each 64 KiB of a waiting file takes, as on a slow disk.
         self.get_delay = float(options.get("get_delay", 0))
         self.requests = []
+        # An address's scripted answers to pings: see ping_answer.
+        self.pings = {ip: [dict(a) for a in answers] for ip, answers in options.get("pings", {}).items()}
         self.netcheck.reset(options.get("netcheck", {}))
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
@@ -665,6 +738,64 @@ class Daemon:
             if peer["ID"] == stable_id and peer.get("UserID") == self_user:
                 return peer
         return None
+
+    def peer_with_ip(self, ip):
+        """The peer with this Tailscale address, or None."""
+        for peer in (self.status.get("Peer") or {}).values():
+            if any(same_ip(ip, a) for a in peer.get("TailscaleIPs") or []):
+                return peer
+        return None
+
+    def ping_answer(self, ip, kind):
+        """How tailscaled answers a ping of this type to ip: {"status", "body"},
+        {"status", "text"}, {"raw"} or {"silent"}, with a "delay"; called with the
+        lock held."""
+        script = self.pings.get(ip)
+        if script:
+            return self.scripted_ping(ip, script.pop(0) if len(script) > 1 else script[0])
+        if self.state != "running":
+            return {"status": 200, "body": ping_result(ip, err="no matching peer")}
+        if any(same_ip(ip, a) for a in (self.status.get("Self") or {}).get("TailscaleIPs") or []):
+            return {"status": 200, "body": ping_result(ip, err="%s is local Tailscale IP" % ip, local=True)}
+        peer = self.peer_with_ip(ip)
+        if peer is None:
+            return {"status": 200, "body": ping_result(ip, err="no matching peer")}
+        if not peer.get("Online"):
+            return {"silent": True}
+        if kind != "disco":
+            return {"status": 200, "body": ping_result(ip, peer, latency=DEFAULT_LATENCY["direct"])}
+        if peer.get("CurAddr"):
+            return self.scripted_ping(ip, {"endpoint": peer["CurAddr"]})
+        if peer.get("PeerRelay"):
+            return self.scripted_ping(ip, {"peer_relay": peer["PeerRelay"]})
+        region = self.netcheck.region_id(peer.get("Relay"))
+        if region is not None:
+            return self.scripted_ping(ip, {"derp": region})
+        return {"silent": True}
+
+    def scripted_ping(self, ip, answer):
+        """A scripted answer to a ping, as ping_answer gives one."""
+        delay = float(answer.get("delay", 0))
+        if answer.get("silent"):
+            return {"silent": True}
+        if "status" in answer:
+            return {"status": int(answer["status"]), "text": answer.get("text", ""), "delay": delay}
+        if "raw" in answer:
+            return {"raw": answer["raw"], "delay": delay}
+        if "err" in answer:
+            return {"status": 200, "body": ping_result(ip, err=answer["err"]), "delay": delay}
+        peer = self.peer_with_ip(ip)
+        if "derp" in answer:
+            region = int(answer["derp"])
+            latency = answer.get("latency", DEFAULT_LATENCY["derp"])
+            body = ping_result(ip, peer, latency=latency, derp_id=region, derp_code=self.netcheck.region_code(region))
+        elif "peer_relay" in answer:
+            latency = answer.get("latency", DEFAULT_LATENCY["peer_relay"])
+            body = ping_result(ip, peer, latency=latency, peer_relay=answer["peer_relay"])
+        else:
+            latency = answer.get("latency", DEFAULT_LATENCY["direct"])
+            body = ping_result(ip, peer, latency=latency, endpoint=answer.get("endpoint", ""))
+        return {"status": 200, "body": body, "delay": delay}
 
     def edit_prefs(self, masked):
         prefs = copy.deepcopy(self.prefs)
@@ -814,6 +945,7 @@ class Handler(BaseHTTPRequestHandler):
         # is listed first, so that a test sees it begin.
         time.sleep(delay)
         self.paced = None
+        self.ping_plan = None
         with d.lock:
             # tailscaled refuses requests a web page could have made.
             if (
@@ -826,6 +958,8 @@ class Handler(BaseHTTPRequestHandler):
             self.localapi(method, url.path, url.query, body)
         if self.paced is not None:
             self.send_paced(*self.paced)
+        if self.ping_plan is not None:
+            self.answer_ping(self.ping_plan)
 
     def send_paced(self, data, delay):
         """Sends data 64 KiB at a time, delay seconds apart, till the client goes."""
@@ -841,6 +975,66 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(delay)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def wait_for_hangup(self, limit):
+        """Waits till the client hangs up, as tailscaled waits for a request's
+        context to end, or limit seconds."""
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([self.connection], [], [], 0.05)
+            if readable:
+                try:
+                    if not self.connection.recv(1, socket.MSG_PEEK):
+                        return
+                except OSError:
+                    return
+
+    def answer_ping(self, plan):
+        """Answers a ping as ping_answer planned, once the lock is let go: after
+        its delay, or, for no answer, once the client hangs up."""
+        if plan.get("silent"):
+            with self.daemon.lock:
+                self.daemon.held_pings += 1
+            self.wait_for_hangup(PING_HOLD_SECONDS)
+            with self.daemon.lock:
+                self.daemon.held_pings -= 1
+            return
+        time.sleep(plan.get("delay", 0))
+        if "raw" in plan:
+            self.send_bytes(200, "application/json", plan["raw"].encode("utf-8"))
+        elif "text" in plan:
+            self.send_text(plan["status"], plan["text"])
+        else:
+            self.send_json(plan["status"], plan["body"])
+
+    def ping(self, method, query):
+        """A ping, as tailscaled's servePing checks it; called with the lock held."""
+        if method != "POST":
+            self.send_text(400, "want POST\n")
+            return
+        q = parse_qs(query)
+        ip = q.get("ip", [""])[0]
+        if ip == "":
+            self.send_text(400, "missing 'ip' parameter\n")
+            return
+        try:
+            ip = str(ipaddress.ip_address(ip))
+        except ValueError:
+            self.send_text(400, "invalid IP\n")
+            return
+        kind = q.get("type", [""])[0]
+        if kind == "":
+            self.send_text(400, "missing 'type' parameter\n")
+            return
+        size = q.get("size", [""])[0]
+        if size != "":
+            if not GO_INT.match(size):
+                self.send_text(400, "invalid 'size' parameter\n")
+                return
+            if int(size) != 0 and kind != "disco":
+                self.send_text(400, "'size' parameter is only supported with disco pings\n")
+                return
+        self.ping_plan = self.daemon.ping_answer(ip, kind)
 
     def localapi(self, method, path, query, body):
         d = self.daemon
@@ -921,6 +1115,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(500, "%s\n" % e)
                 return
             self.send_json(200, d.prefs)
+        elif path == "/localapi/v0/ping":
+            self.ping(method, query)
         elif path.startswith("/localapi/v0/profiles/"):
             self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
         elif path.startswith("/localapi/v0/files/"):
@@ -1098,6 +1294,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, sent)
         elif method == "GET" and url.path == "/fake/netcheck":
             self.send_json(200, d.netcheck.where())
+        elif method == "GET" and url.path == "/fake/held-pings":
+            with d.lock:
+                self.send_json(200, {"held": d.held_pings})
         elif method == "GET" and url.path == "/fake/waiting":
             with d.lock:
                 self.send_json(200, sorted(d.waiting))

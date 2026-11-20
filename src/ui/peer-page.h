@@ -6,6 +6,7 @@
 
 #include "core/prefs.h"
 #include "core/status.h"
+#include "ui/ping-run.h"
 #include "ui/window.h"
 
 typedef struct _TsPeerPage TsPeerPage;
@@ -32,5 +33,11 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
 
 /* Lists the network check's latencies, and scrolls the page to it once they're laid out. */
 void ts_peer_page_show_network(TsPeerPage *page);
+
+/* Shows the ping of the device shown, on another device's page: the run, or NULL for none. */
+void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run);
+
+/* Scrolls the page to the ping's replies once they're laid out. */
+void ts_peer_page_show_ping(TsPeerPage *page);
 
 #endif

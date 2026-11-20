@@ -1134,6 +1134,158 @@ TsNetcheck *ts_client_netcheck_finish(GAsyncResult *result)
     return check;
 }
 
+/* ---- Pings ---- */
+
+/* A ping's answer is a few hundred bytes. */
+#define PING_MAX_RESPONSE (64 * 1024)
+
+typedef struct {
+    ts_localapi_addr addr;
+    char *ip;
+    int timeout_ms;
+} PingJob;
+
+/* A ping, its failed request told on the main thread, as strerror isn't thread-safe. */
+typedef struct {
+    TsPinged *pinged;
+    ts_localapi_addr addr;
+    gboolean failed;
+    ts_localapi_response failure;
+} PingDone;
+
+static void ping_job_free(gpointer data)
+{
+    PingJob *job = data;
+
+    g_free(job->ip);
+    g_free(job);
+}
+
+void ts_pinged_free(TsPinged *pinged)
+{
+    if (pinged == NULL)
+        return;
+    g_free(pinged->error);
+    ts_ping_result_clear(&pinged->result);
+    g_free(pinged->region_name);
+    g_free(pinged);
+}
+
+static void ping_done_free(gpointer data)
+{
+    PingDone *done = data;
+
+    ts_pinged_free(done->pinged);
+    ts_localapi_response_free(&done->failure);
+    g_free(done);
+}
+
+/* Sends a request without a body that cancel_fd stops, waiting up to timeout_ms for the answer. */
+static void request_cancellable(const ts_localapi_addr *addr, const char *method, const char *path,
+                                int cancel_fd, int timeout_ms, size_t max_response,
+                                ts_localapi_response *resp)
+{
+    ts_localapi_stream stream = {
+        .read = NULL,
+        .response_fd = -1,
+        .cancel_fd = cancel_fd,
+        .idle_timeout_ms = timeout_ms,
+        .answer_timeout_ms = timeout_ms,
+    };
+
+    ts_localapi_request_stream(addr, method, path, &stream, max_response, resp);
+}
+
+/* The name tailscaled's DERP map gives region id, or NULL. */
+static char *region_name(const ts_localapi_addr *addr, int64_t id, int cancel_fd, int timeout_ms)
+{
+    ts_localapi_response resp;
+    ts_derp_map map;
+    char *name = NULL;
+
+    request_cancellable(addr, "GET", TS_DERP_MAP_PATH, cancel_fd, timeout_ms,
+                        TS_LOCALAPI_MAX_RESPONSE, &resp);
+    if (ts_localapi_succeeded(&resp) && ts_derp_map_parse(resp.body, resp.body_len, &map)) {
+        const ts_derp_region *r = ts_derp_map_find(&map, id);
+
+        if (r != NULL && r->name[0] != '\0')
+            name = g_strdup(r->name);
+        ts_derp_map_clear(&map);
+    }
+    ts_localapi_response_free(&resp);
+    return name;
+}
+
+static void ping_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
+{
+    PingJob *job = task_data;
+    PingDone *done = g_new0(PingDone, 1);
+    TsPinged *pinged = g_new0(TsPinged, 1);
+    int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
+    char *path = ts_ping_path(job->ip);
+    ts_localapi_response resp;
+
+    (void)source;
+    done->pinged = pinged;
+    done->addr = job->addr;
+    memset(&resp, 0, sizeof resp);
+    if (path == NULL)
+        resp.error = TS_LOCALAPI_ERR_REQUEST;
+    else
+        request_cancellable(&job->addr, "POST", path, cancel_fd, job->timeout_ms,
+                            PING_MAX_RESPONSE, &resp);
+    if (resp.error == TS_LOCALAPI_ERR_TIMEOUT) {
+        pinged->timed_out = TRUE;
+    } else if (!ts_localapi_succeeded(&resp)) { /* a cancel too: the task's own check tells it */
+        done->failed = TRUE;
+        done->failure = resp;
+        memset(&resp, 0, sizeof resp);
+    } else if (!ts_ping_parse(resp.body, resp.body_len, &pinged->result)) {
+        pinged->error = g_strdup("tailscaled's answer couldn't be read.");
+    } else if (pinged->result.via == TS_PING_VIA_DERP) {
+        pinged->region_name =
+            region_name(&job->addr, pinged->result.derp_region, cancel_fd, job->timeout_ms);
+    }
+    ts_localapi_response_free(&resp);
+    free(path);
+    if (cancel_fd >= 0)
+        g_cancellable_release_fd(cancellable);
+    g_task_return_pointer(task, done, ping_done_free);
+}
+
+void ts_client_ping_async(const ts_localapi_addr *addr, const char *ip, int timeout_ms,
+                          gpointer source, GCancellable *cancellable,
+                          GAsyncReadyCallback callback, gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    PingJob *job = g_new0(PingJob, 1);
+
+    job->addr = *addr;
+    job->ip = g_strdup(ip);
+    job->timeout_ms = timeout_ms;
+    g_task_set_task_data(task, job, ping_job_free);
+    g_task_run_in_thread(task, ping_thread);
+    g_object_unref(task);
+}
+
+TsPinged *ts_client_ping_finish(GAsyncResult *result)
+{
+    PingDone *done = g_task_propagate_pointer(G_TASK(result), NULL);
+    TsPinged *pinged;
+
+    if (done == NULL)
+        return NULL;
+    pinged = g_steal_pointer(&done->pinged);
+    if (done->failed) {
+        char reason[512];
+
+        ts_localapi_describe_failure(&done->addr, &done->failure, reason, sizeof reason);
+        pinged->error = g_strdup(reason);
+    }
+    ping_done_free(done);
+    return pinged;
+}
+
 char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr)
 {
     char text[160]; /* a path fits, as sun_path does */
