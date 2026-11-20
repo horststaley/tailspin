@@ -70,7 +70,6 @@ struct _TsWindow {
     TsSettings *settings; /* Tailspin's own, which outlive the window */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without one */
     char *tray_bus;       /* the session bus's address, or NULL without one or once the window has left */
-    GDBusConnection *tray_connection; /* the icon's own connection to it, which goes with the icon */
     char *tray_id;        /* the icon's ID */
     AdwDialog *preferences; /* the preferences window, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
@@ -1697,16 +1696,6 @@ static gboolean on_start_timeout(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/* Takes the icon out of the tray, closing its connection: some trays, such as GNOME's AppIndicator
- * extension, follow an icon by its connection's unique name, which goes only with the connection. */
-static void free_tray(TsWindow *self)
-{
-    g_clear_pointer(&self->tray, ts_tray_free);
-    if (self->tray_connection != NULL)
-        g_dbus_connection_close(self->tray_connection, NULL, NULL, NULL);
-    g_clear_object(&self->tray_connection);
-}
-
 /* Ends what the window has under way: its requests, its poll and timers, and
  * its icon. */
 static void stop_work(TsWindow *self)
@@ -1716,7 +1705,7 @@ static void stop_work(TsWindow *self)
     g_clear_handle_id(&self->poll_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
     g_clear_handle_id(&self->start_timeout, g_source_remove);
-    free_tray(self);
+    g_clear_pointer(&self->tray, ts_tray_free);
     g_clear_pointer(&self->tray_bus, g_free); /* not made again */
 }
 
@@ -1744,11 +1733,10 @@ static void make_tray(TsWindow *self)
 
     if (self->tray != NULL || self->tray_bus == NULL || app == NULL)
         return;
-    self->tray_connection = g_dbus_connection_new_for_address_sync(
-        self->tray_bus,
-        G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
-        NULL, NULL, &error);
-    if (self->tray_connection == NULL) {
+    self->tray = ts_tray_new_for_address(self->tray_bus, self->tray_id, "Tailspin",
+                                         G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
+                                         G_ACTION_GROUP(self), &callbacks, self, &error);
+    if (self->tray == NULL) {
         char *text = g_strdup_printf("Couldn't put the icon in the tray: %s", error->message);
 
         ts_window_toast(self, text);
@@ -1756,9 +1744,6 @@ static void make_tray(TsWindow *self)
         g_error_free(error);
         return;
     }
-    self->tray = ts_tray_new(self->tray_connection, self->tray_id, "Tailspin",
-                             G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
-                             G_ACTION_GROUP(self), &callbacks, self);
     update_tray(self, self->snapshot);
 }
 
@@ -1785,7 +1770,7 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
          * follows the next read. */
         ts_window_refresh(self);
     } else {
-        free_tray(self);
+        g_clear_pointer(&self->tray, ts_tray_free);
     }
 }
 

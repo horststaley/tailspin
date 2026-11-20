@@ -1178,10 +1178,10 @@ static void test_general_settings(void)
     CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "ReceiveFolder=/srv/new") &&
           file_has(path, "TrayIcon=false"));
     CHECK(g_file_get_contents(path, &text, NULL, NULL));
-    edited = g_strconcat(text, "\n[Mine]\nKept=yes\n", NULL);
+    edited = g_strconcat(text, "\n[Mine]\nKept=yes\nKept[de]=ja\n", NULL);
     CHECK(g_file_set_contents(path, edited, -1, NULL));
     CHECK(ts_settings_set_refresh_seconds(s, 12, NULL));
-    CHECK(file_has(path, "Kept=yes") && file_has(path, "TrayIcon=false") &&
+    CHECK(file_has(path, "Kept=yes") && file_has(path, "Kept[de]=ja") && file_has(path, "TrayIcon=false") &&
           file_has(path, "RefreshSeconds=12"));
     g_free(text);
     g_free(edited);
@@ -1234,20 +1234,38 @@ static void test_general_settings(void)
     ts_settings_free(s);
 
     /* Through a symbolic link, as dotfiles kept elsewhere are: the link stays, its target gets the
-     * setting, and the target's mode stays. */
+     * setting, and the target's mode stays, a group's write too, which the usual umask would take. */
     {
         char *real = g_build_filename(dir, "dotfiles.ini", NULL);
         GStatBuf st;
+        mode_t mask;
 
         CHECK(g_unlink(path) == 0);
-        CHECK(g_file_set_contents(real, "[General]\n", -1, NULL) && g_chmod(real, 0600) == 0);
+        CHECK(g_file_set_contents(real, "[General]\n", -1, NULL) && g_chmod(real, 0664) == 0);
         CHECK(symlink(real, path) == 0);
+        s = ts_settings_new(path);
+        mask = umask(022);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        umask(mask);
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && file_has(real, "TrayIcon=false"));
+        CHECK(g_stat(real, &st) == 0 && (st.st_mode & 0777) == 0664);
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0);
+        /* A link whose target isn't there yet, by a relative name: the target is made, the link
+         * kept; and one into a folder that isn't there fails, the link kept. */
+        CHECK(symlink("../dotfiles.ini", path) == 0);
         s = ts_settings_new(path);
         CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
         ts_settings_free(s);
         CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && file_has(real, "TrayIcon=false"));
-        CHECK(g_stat(real, &st) == 0 && (st.st_mode & 0777) == 0600);
         CHECK(g_unlink(path) == 0 && g_unlink(real) == 0);
+        CHECK(symlink("../missing/settings.ini", path) == 0);
+        s = ts_settings_new(path);
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) && error != NULL);
+        g_clear_error(&error);
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK));
+        CHECK(g_unlink(path) == 0);
         CHECK(g_file_set_contents(path, "", -1, NULL));
         g_free(real);
     }

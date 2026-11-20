@@ -132,24 +132,48 @@ static void set_or_remove(GKeyFile *keys, const char *group, const char *key, co
         g_key_file_remove_key(keys, group, key, NULL);
 }
 
+/* The file writing path writes: a symbolic link's target, there yet or not, else path. */
+static char *write_target(const char *path)
+{
+    char *real = realpath(path, NULL);
+    char *link, *dir, *target;
+
+    if (real != NULL) {
+        target = g_strdup(real);
+        free(real);
+        return target;
+    }
+    link = g_file_read_link(path, NULL); /* NULL unless it's a symbolic link */
+    if (link == NULL || g_path_is_absolute(link))
+        return link != NULL ? link : g_strdup(path);
+    dir = g_path_get_dirname(path);
+    target = g_build_filename(dir, link, NULL);
+    g_free(dir);
+    g_free(link);
+    return target;
+}
+
 /*
  * Writes keys to the file at path, as a whole new file put in its place: a
  * symbolic link's target's, the link kept, as with dotfiles kept elsewhere,
- * and with the mode the file had.
+ * and with the mode the file had, whatever the umask.
  */
 static gboolean save(GKeyFile *keys, const char *path, GError **error)
 {
-    char *real = realpath(path, NULL); /* NULL while there's no file yet */
-    const char *target = real != NULL ? real : path;
+    char *target = write_target(path);
     gsize length;
     char *data = g_key_file_to_data(keys, &length, NULL);
     struct stat st;
+    gboolean had_mode = stat(target, &st) == 0;
     gboolean ok = g_file_set_contents_full(
         target, data, (gssize)length, G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_ONLY_EXISTING,
-        stat(target, &st) == 0 ? (int)(st.st_mode & 07777) : 0666, error);
+        had_mode ? (int)(st.st_mode & 07777) : 0666, error);
 
+    /* The new file is made through the umask, which may take bits the old one had. */
+    if (ok && had_mode)
+        g_chmod(target, (int)(st.st_mode & 07777));
     g_free(data);
-    free(real);
+    g_free(target);
     return ok;
 }
 
@@ -170,7 +194,8 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
     if (settings->path == NULL) /* in memory alone */
         return TRUE;
     keys = g_key_file_new();
-    if (!g_key_file_load_from_file(keys, settings->path, G_KEY_FILE_KEEP_COMMENTS, &unreadable) &&
+    if (!g_key_file_load_from_file(keys, settings->path,
+                                   G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS, &unreadable) &&
         !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
         left_as_it_is(error, settings->path, unreadable);
         g_error_free(unreadable);
