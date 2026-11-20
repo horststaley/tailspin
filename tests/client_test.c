@@ -224,9 +224,9 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
     }
 }
 
-/* tailscaled recommends an exit node from 1.66 on, while it's connected, or disconnected, and has
- * one to recommend; otherwise, or when its answer can't be read, the snapshot has none, and is still
- * made, and it isn't asked while it's neither, as before it has logged in. */
+/* tailscaled recommends an exit node from 1.66 on, while it has one to recommend; otherwise, or when
+ * its answer can't be read, the snapshot has none, and is still made. It's asked in every state but
+ * those that need a login or an admin's approval, where the actions don't change the exit node. */
 static void test_fetch_suggestion(const fake_daemon *fake)
 {
     static const struct {
@@ -239,8 +239,9 @@ static void test_fetch_suggestion(const fake_daemon *fake)
         {"{\"suggest_error\":\"no preferred DERP, try again later\"}", 1},
         {"{\"suggestable\":[]}", 1},
         {"{\"state\":\"stopped\",\"suggestable\":[]}", 1},
+        {"{\"state\":\"no-state\"}", 1}, /* as tailscaled starts, without a network map */
         {"{\"state\":\"needs-login\"}", 0},
-        {"{\"state\":\"starting\"}", 0},
+        {"{\"state\":\"needs-machine-auth\"}", 0},
     };
 
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -264,16 +265,17 @@ static void test_fetch_suggestion(const fake_daemon *fake)
         CHECK(asked == cases[i].asked);
         free(requests);
     }
-    /* Disconnected, the one it recommends is the snapshot's, as Use Exit Node and Automatic need
-     * it then too. */
-    {
+    /* Disconnected, or connecting again, the one it recommends is the snapshot's, as Use Exit Node
+     * and Automatic need it then too. */
+    for (int i = 0; i < 2; i++) {
         TsSnapshot *s;
 
-        CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"state\":\"stopped\"}") == 200);
+        CHECK(fake_control(fake, "POST", "/fake/scenario",
+                           i == 0 ? "{\"state\":\"stopped\"}" : "{\"state\":\"starting\"}") == 200);
         s = fetch(&fake->addr, NULL, FALSE);
         CHECK(s != NULL && s->ok);
         if (s != NULL) {
-            CHECK(s->status.backend_state == TS_BACKEND_STOPPED);
+            CHECK(s->status.backend_state == (i == 0 ? TS_BACKEND_STOPPED : TS_BACKEND_STARTING));
             CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
             CHECK(ts_suggestion_find(&s->suggestion, &s->status) != NULL);
             ts_snapshot_free(s);

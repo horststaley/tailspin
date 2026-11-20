@@ -469,10 +469,14 @@ static void test_suggestion(const fake_daemon *fake)
     CHECK_STR(body, "{\"ID\":\"\",\"Name\":\"\"}\n");
     ts_suggestion_clear(&g);
 
-    /* Disconnected, it still recommends one, from the network map it keeps; without one, as
-     * before it has logged in, it can't recommend one yet. */
+    /* Disconnected, or connecting again, it still recommends one, from the network map it keeps;
+     * without one, as before it has logged in, or as it starts, it can't recommend one yet. */
     scenario(fake, "{\"state\": \"stopped\"}");
     CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+    scenario(fake, "{\"state\": \"starting\"}");
+    CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+    scenario(fake, "{\"state\": \"no-state\"}");
+    CHECK_SUGGESTED(fake, "-");
     scenario(fake, "{\"state\": \"needs-login\"}");
     CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 500);
     CHECK_STR(body, "tailscaled answered with status 500: no preferred DERP, try again later");
