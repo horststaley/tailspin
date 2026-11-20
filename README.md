@@ -300,16 +300,21 @@ can the desktop's launcher, through Tailspin's desktop file:
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing
 once the action is done. When the action can't be done, it says why and exits with status 1:
-`tailscaled` can't be reached, or refuses it; you're neither root nor Tailscale's operator, and
-it gives the command that makes you the operator; no device goes by that name or address, or the
-one that does offers no exit node, or more than one exit node goes by that name, and it says to
-give the MagicDNS name or address; no account goes by that name, or more than one does, and it
-says to add the tailnet, or, for accounts alike in that too, gives their IDs, which name them as
-well. Case doesn't count in names, and a MagicDNS name may end with its dot.
-`--use-exit-node` turns back on the exit node turned off last, which `tailscaled` remembers; if
-it remembers none, it says so. An action goes alone, without files to send. With no Tailspin
-running to show why an action failed, and no terminal to say it in, as when the desktop's
-launcher runs it, the command also says it in a desktop notification.
+
+- `tailscaled` can't be reached, or refuses it;
+- you're neither root nor Tailscale's operator: it gives the command that makes you the operator;
+- this device isn't logged in, or waits for an admin of its tailnet to approve it, which
+  connecting and the exit node need;
+- no device goes by that name or address, the one that does offers no exit node, or more than one
+  exit node goes by that name: give its MagicDNS name or address;
+- no account goes by that name, or more than one does: add the tailnet, or, for accounts alike in
+  that too, give the ID it lists.
+
+Case doesn't count in names, and a MagicDNS name may end with its dot. `--use-exit-node` turns
+back on the exit node turned off last, which `tailscaled` remembers; if it remembers none, it
+says so. An action goes alone, without files to send. With no Tailspin running to show why an
+action failed, and no terminal to say it in, as when the desktop's launcher runs it, the command
+also says it in a desktop notification.
 
 ```sh
 tailspin --connect

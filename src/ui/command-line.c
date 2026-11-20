@@ -252,7 +252,7 @@ static void notify_failure(ts_action action, const GError *error)
     if (g_str_has_prefix(reason, title) && g_str_has_prefix(reason + strlen(title), ": "))
         reason += strlen(title) + 2;
     body = g_string_new(reason);
-    if (body->len > 0)
+    if (body->len > 0 && !g_str_has_prefix(body->str, "tailscaled")) /* a sentence, but a name */
         body->str[0] = g_ascii_toupper(body->str[0]);
     if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
         char *hint = operator_hint();

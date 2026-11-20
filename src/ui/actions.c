@@ -30,6 +30,7 @@ static const GDBusErrorEntry error_entries[] = {
     {TS_ACTIONS_ERROR_NOT_OPERATOR, "io.github.horststaley.Tailspin.Error.NotOperator"},
     {TS_ACTIONS_ERROR_NO_EXIT_NODE, "io.github.horststaley.Tailspin.Error.NoExitNode"},
     {TS_ACTIONS_ERROR_NO_ACCOUNT, "io.github.horststaley.Tailspin.Error.NoAccount"},
+    {TS_ACTIONS_ERROR_NOT_LOGGED_IN, "io.github.horststaley.Tailspin.Error.NotLoggedIn"},
 };
 
 GQuark ts_actions_error_quark(void)
@@ -495,6 +496,23 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
     g_free(path);
 }
 
+/* Whether this device can reach its tailnet; else fails the action, saying why: it isn't
+ * logged in, or waits for an admin of the tailnet to approve it. */
+static gboolean in_tailnet(TsActions *self, GTask *task, const ts_status *status)
+{
+    if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
+        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+             "this device isn't logged in to a tailnet; log in from Tailspin's window.");
+        return FALSE;
+    }
+    if (status->backend_state == TS_BACKEND_NEEDS_MACHINE_AUTH) {
+        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+             "an admin of your tailnet has to approve this device first.");
+        return FALSE;
+    }
+    return TRUE;
+}
+
 /* What tailscaled showed, for the actions that look first. */
 static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
 {
@@ -507,14 +525,18 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         fail(self, task, TS_ACTIONS_ERROR_FAILED, "Cancelled.");
         return;
     }
-    if (!snapshot->ok)
+    if (!snapshot->ok) {
         fail(self, task, TS_ACTIONS_ERROR_FAILED, snapshot->error);
-    else if (run->action == TS_ACTION_USE_EXIT_NODE)
-        use_exit_node(self, task, &snapshot->prefs);
-    else if (run->action == TS_ACTION_EXIT_NODE)
-        use_named_exit_node(self, task, &snapshot->status);
-    else
+    } else if (run->action == TS_ACTION_SWITCH_ACCOUNT) {
         switch_account(self, task, snapshot);
+    } else if (in_tailnet(self, task, &snapshot->status)) {
+        if (run->action == TS_ACTION_CONNECT)
+            send_edit(self, task, ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, TRUE));
+        else if (run->action == TS_ACTION_USE_EXIT_NODE)
+            use_exit_node(self, task, &snapshot->prefs);
+        else
+            use_named_exit_node(self, task, &snapshot->status);
+    }
     ts_snapshot_free(snapshot);
 }
 
@@ -531,9 +553,8 @@ static void start_next(TsActions *self)
     run = g_task_get_task_data(task);
     g_signal_emit(self, signals[STARTED], 0, run->action);
     switch (run->action) {
-    case TS_ACTION_CONNECT:
     case TS_ACTION_DISCONNECT:
-        send_edit(self, task, ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, run->action == TS_ACTION_CONNECT));
+        send_edit(self, task, ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, FALSE));
         break;
     case TS_ACTION_STOP_USING_EXIT_NODE:
         mark_sent(self, task);
@@ -552,6 +573,7 @@ static void start_next(TsActions *self)
         }
         ts_client_fetch_async(&self->addr, self, NULL, on_fetched, task);
         break;
+    case TS_ACTION_CONNECT:
     case TS_ACTION_USE_EXIT_NODE:
         ts_client_fetch_async(&self->addr, self, NULL, on_fetched, task);
         break;

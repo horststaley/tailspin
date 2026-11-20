@@ -338,6 +338,21 @@ static void test_connect(const fake_daemon *fake, TsActions *actions, Watch *w)
               "Couldn't disconnect: only root and Tailscale's operator can change its settings.");
     g_string_truncate(w->said, 0);
 
+    /* Not logged in, or not approved yet: it can't connect, and asks nothing of tailscaled, which
+     * would take the change and stay as it is. Disconnecting is still a change it takes. */
+    scenario(fake, "{\"state\": \"needs-login\"}");
+    run_fails(actions, TS_ACTION_CONNECT, NULL, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+              "Couldn't connect: this device isn't logged in to a tailnet; log in from Tailspin's "
+              "window.");
+    CHECK_SAID(w, "started connect;done connect failed;");
+    CHECK(count_requests(fake, NULL, NULL) == 0);
+    run_ok(actions, TS_ACTION_DISCONNECT, NULL);
+    scenario(fake, "{\"state\": \"needs-machine-auth\"}");
+    run_fails(actions, TS_ACTION_CONNECT, NULL, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+              "Couldn't connect: an admin of your tailnet has to approve this device first.");
+    CHECK(count_requests(fake, NULL, NULL) == 0);
+    g_string_truncate(w->said, 0);
+
     /* No tailscaled there. */
     error = run(unreachable, TS_ACTION_CONNECT, NULL);
     prefix = g_strdup_printf("Couldn't connect: Nothing is listening at 127.0.0.1:%s.",
@@ -492,6 +507,16 @@ static void test_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w
     run_fails(actions, TS_ACTION_EXIT_NODE, "backup-exit", TS_ACTIONS_ERROR_REFUSED,
               "Couldn't change the exit node: tailscaled answered with status 400: Cannot "
               "advertise an exit node and use an exit node at the same time.");
+
+    /* Not logged in, the tailnet's devices are out of reach: that's why, not their names. */
+    scenario(fake, "{\"state\": \"needs-login\"}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "backup-exit", TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+              "Couldn't change the exit node: this device isn't logged in to a tailnet; log in "
+              "from Tailspin's window.");
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+              "Couldn't turn on the exit node: this device isn't logged in to a tailnet; log in "
+              "from Tailspin's window.");
+    CHECK(count_requests(fake, NULL, NULL) == 0);
 
     /* Neither root nor the operator: anyone may read the status, but not change the prefs. */
     scenario(fake, "{\"deny_writes\": true}");
@@ -764,6 +789,11 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
     CHECK_TAILSPIN_FAILS(cmd, said, "--disconnect");
     g_free(said);
     CHECK(wants_running(fake));
+    scenario(fake, "{\"state\": \"needs-login\"}");
+    CHECK_TAILSPIN_FAILS(cmd,
+                         "tailspin: Couldn't connect: this device isn't logged in to a tailnet; "
+                         "log in from Tailspin's window.\n",
+                         "--connect");
 }
 
 
@@ -1478,6 +1508,16 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     said = not_operator_body();
     CHECK_STR(n.body, said);
     g_free(said);
+    /* A body that starts with tailscaled's name keeps it as it's written. */
+    scenario(fake, "{}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    CHECK_TAILSPIN_FAILS(&cmd,
+                         "tailspin: Couldn't turn on the exit node: tailscaled doesn't remember an "
+                         "exit node to turn back on.\n",
+                         "--use-exit-node");
+    CHECK(n.shown == 4);
+    CHECK_STR(n.summary, "Couldn't turn on the exit node");
+    CHECK_STR(n.body, "tailscaled doesn't remember an exit node to turn back on.");
 
     /* A Tailspin that quits while it runs the action: the command line says so, and tells the
      * desktop too, as that Tailspin's window can't. */
@@ -1487,7 +1527,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
                          "tailspin: The Tailspin running for this tailscaled quit before saying "
                          "how the action went.\n",
                          "--connect");
-    CHECK(q.invocation != NULL && n.shown == 4);
+    CHECK(q.invocation != NULL && n.shown == 5);
     CHECK_STR(n.summary, "Couldn't connect");
     CHECK_STR(n.body,
               "The Tailspin running for this tailscaled quit before saying how the action went.");
@@ -1509,7 +1549,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
             test_handed_over(fake, &p, &cmd);
             test_desktop_file(fake, desktop, &p, &cmd);
             /* The Tailspin running shows why one failed: the command line notifies no more. */
-            CHECK(n.shown == 4);
+            CHECK(n.shown == 5);
             g_object_unref(client);
         }
     }

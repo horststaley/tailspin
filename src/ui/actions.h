@@ -36,6 +36,8 @@ typedef enum {
     /* No exit node goes by that, or more than one does, or none is remembered to turn back on. */
     TS_ACTIONS_ERROR_NO_EXIT_NODE,
     TS_ACTIONS_ERROR_NO_ACCOUNT, /* no account goes by that, or more than one does */
+    /* This device isn't logged in to a tailnet, or waits for an admin of it to approve it. */
+    TS_ACTIONS_ERROR_NOT_LOGGED_IN,
 } TsActionsError;
 
 /* Also names the errors on D-Bus, as io.github.horststaley.Tailspin.Error.*. */
