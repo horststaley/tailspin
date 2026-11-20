@@ -90,7 +90,7 @@ AdwDialog *ts_preferences_new(TsWindow *window, TsSettings *settings)
 
     group = add_group(ADW_PREFERENCES_PAGE(page), "Window");
     p->tray_icon = switch_row(group, "Show the Icon in the Tray",
-                              "Closing the window then leaves Tailspin running there",
+                              "While a tray shows it, closing the window leaves Tailspin running there",
                               G_CALLBACK(on_tray_icon_toggled), dialog);
     p->refresh = adw_spin_row_new_with_range(TS_SETTINGS_REFRESH_MIN, TS_SETTINGS_REFRESH_MAX, 1);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->refresh), "Refresh Every");

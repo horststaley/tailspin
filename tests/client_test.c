@@ -1194,10 +1194,34 @@ static void test_general_settings(void)
     ts_settings_free(other);
     ts_settings_free(s);
 
-    /* A group left empty goes. */
-    CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/srv/files\n", -1, NULL));
+    /* An emptied group stays, with the comments the user wrote, the one above the next group too, which
+     * GLib keeps in it. */
+    CHECK(g_file_set_contents(path,
+                              "[Taildrop]\n# where my files go\nReceiveFolder=/srv/files\n\n"
+                              "# the window's settings\n[General]\nRefreshSeconds=10\n",
+                              -1, NULL));
     s = ts_settings_new(path);
-    CHECK(ts_settings_set_receive_folder(s, NULL, NULL) && !file_has(path, "[Taildrop]"));
+    CHECK(ts_settings_set_receive_folder(s, NULL, NULL) && !file_has(path, "ReceiveFolder"));
+    CHECK(file_has(path, "# where my files go") && file_has(path, "# the window's settings") &&
+          file_has(path, "RefreshSeconds=10"));
+    ts_settings_free(s);
+
+    /* A file that couldn't be read as Tailspin started, mended since, is written. */
+    CHECK(g_file_set_contents(path, "not a key file\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(!ts_settings_set_tray_icon(s, FALSE, NULL) && file_has(path, "not a key file"));
+    CHECK(g_file_set_contents(path, "[General]\n", -1, NULL));
+    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && file_has(path, "TrayIcon=false"));
+    ts_settings_free(s);
+
+    /* A number past 64 bits is out of the range too. */
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=99999999999999999999\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_MAX);
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=-99999999999999999999\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_MIN);
     ts_settings_free(s);
 
     /* Spaces around the number, as around a boolean, are let be. */

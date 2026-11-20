@@ -12,12 +12,10 @@
 
 struct _TsSettings {
     char *path; /* NULL: in memory alone */
-    GKeyFile *keys;
     char *receive_folder;
     gboolean tray_icon;
     guint refresh_seconds;
     gboolean show_offline;
-    GError *unreadable; /* why the file, there, couldn't be read: it's left as it is */
 };
 
 char *ts_settings_default_path(void)
@@ -43,18 +41,23 @@ static guint clamp_refresh(gint64 seconds)
 }
 
 /* The General group's settings, as the file holds them, else their defaults. */
-static void read_general(TsSettings *settings)
+static void read_general(TsSettings *settings, GKeyFile *keys)
 {
-    char *value = g_key_file_get_value(settings->keys, GENERAL, REFRESH_SECONDS, NULL);
+    char *value = g_key_file_get_value(keys, GENERAL, REFRESH_SECONDS, NULL);
+    GError *error = NULL;
     gint64 seconds;
 
-    /* Spaces around the number, as around a boolean, are let be. */
+    /* Spaces around the number, as around a boolean, are let be; a number past 64 bits is out of the
+     * range too. */
     if (value != NULL &&
-        g_ascii_string_to_signed(g_strstrip(value), 10, G_MININT64, G_MAXINT64, &seconds, NULL))
+        g_ascii_string_to_signed(g_strstrip(value), 10, G_MININT64, G_MAXINT64, &seconds, &error))
         settings->refresh_seconds = clamp_refresh(seconds);
+    else if (g_error_matches(error, G_NUMBER_PARSER_ERROR, G_NUMBER_PARSER_ERROR_OUT_OF_BOUNDS))
+        settings->refresh_seconds = value[0] == '-' ? TS_SETTINGS_REFRESH_MIN : TS_SETTINGS_REFRESH_MAX;
+    g_clear_error(&error);
     g_free(value);
-    settings->tray_icon = read_boolean(settings->keys, GENERAL, TRAY_ICON, TRUE);
-    settings->show_offline = read_boolean(settings->keys, GENERAL, SHOW_OFFLINE, TRUE);
+    settings->tray_icon = read_boolean(keys, GENERAL, TRAY_ICON, TRUE);
+    settings->show_offline = read_boolean(keys, GENERAL, SHOW_OFFLINE, TRUE);
 }
 
 TsSettings *ts_settings_new(const char *path)
@@ -62,18 +65,18 @@ TsSettings *ts_settings_new(const char *path)
     TsSettings *settings = g_new0(TsSettings, 1);
 
     settings->path = g_strdup(path);
-    settings->keys = g_key_file_new();
     settings->tray_icon = TRUE;
     settings->refresh_seconds = TS_SETTINGS_REFRESH_DEFAULT;
     settings->show_offline = TRUE;
     /* Missing: the defaults. There but unreadable, as with a line that isn't a
-     * key's: the defaults too, and the file isn't written over, so what it
-     * holds isn't lost. Comments the user wrote stay. */
+     * key's: the defaults too, and the file isn't written over while it can't be
+     * read (see write_key), so what it holds isn't lost. Comments the user wrote
+     * stay. */
     if (path != NULL) {
-        GError *error = NULL;
+        GKeyFile *keys = g_key_file_new();
 
-        if (g_key_file_load_from_file(settings->keys, path, G_KEY_FILE_KEEP_COMMENTS, &error)) {
-            char *value = g_key_file_get_string(settings->keys, TAILDROP, RECEIVE_FOLDER, NULL);
+        if (g_key_file_load_from_file(keys, path, G_KEY_FILE_NONE, NULL)) {
+            char *value = g_key_file_get_string(keys, TAILDROP, RECEIVE_FOLDER, NULL);
             char *folder = NULL, *host = NULL;
 
             /* A path, or a file: URI for one whose name isn't UTF-8. */
@@ -86,12 +89,9 @@ TsSettings *ts_settings_new(const char *path)
             g_free(folder);
             g_free(host);
             g_free(value);
-            read_general(settings);
-        } else if (g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
-            g_clear_error(&error);
-        } else {
-            settings->unreadable = error;
+            read_general(settings, keys);
         }
+        g_key_file_unref(keys);
     }
     return settings;
 }
@@ -101,9 +101,7 @@ void ts_settings_free(TsSettings *settings)
     if (settings == NULL)
         return;
     g_free(settings->path);
-    g_key_file_unref(settings->keys);
     g_free(settings->receive_folder);
-    g_clear_error(&settings->unreadable);
     g_free(settings);
 }
 
@@ -122,28 +120,20 @@ static void left_as_it_is(GError **error, const char *path, const GError *why)
     g_free(shown);
 }
 
-/* Sets a key's value, or takes the key out, its group too once empty. */
+/* Sets a key's value, or takes the key out. An emptied group stays, as GLib keeps a comment the user
+ * wrote above the next group in it. */
 static void set_or_remove(GKeyFile *keys, const char *group, const char *key, const char *value)
 {
-    gsize left = 0;
-    char **names;
-
-    if (value != NULL) {
+    if (value != NULL)
         g_key_file_set_string(keys, group, key, value);
-        return;
-    }
-    g_key_file_remove_key(keys, group, key, NULL);
-    names = g_key_file_get_keys(keys, group, &left, NULL);
-    g_strfreev(names);
-    if (left == 0)
-        g_key_file_remove_group(keys, group, NULL);
+    else
+        g_key_file_remove_key(keys, group, key, NULL);
 }
 
 /*
- * Sets a key's value, or takes the key out when value is NULL, and writes the
- * settings: the file as it is now, read again, so that what another Tailspin,
- * or the user, changed in it since stays, with this one key changed. That's
- * the settings' own once it's written; if it isn't, nothing changes. A file
+ * Sets a key's value, or takes the key out when value is NULL, in the settings
+ * file: the file as it is now, read again, so that what another Tailspin, or
+ * the user, changed in it since stays, with this one key changed. A file
  * there that can't be read is never written over.
  */
 static gboolean write_key(TsSettings *settings, const char *group, const char *key, const char *value,
@@ -153,14 +143,8 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
     GError *unreadable = NULL;
     char *dir;
 
-    if (settings->path == NULL) { /* in memory alone */
-        set_or_remove(settings->keys, group, key, value);
+    if (settings->path == NULL) /* in memory alone */
         return TRUE;
-    }
-    if (settings->unreadable != NULL) {
-        left_as_it_is(error, settings->path, settings->unreadable);
-        return FALSE;
-    }
     keys = g_key_file_new();
     if (!g_key_file_load_from_file(keys, settings->path, G_KEY_FILE_KEEP_COMMENTS, &unreadable) &&
         !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
@@ -184,8 +168,7 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
         g_key_file_unref(keys);
         return FALSE;
     }
-    g_key_file_unref(settings->keys);
-    settings->keys = keys;
+    g_key_file_unref(keys);
     return TRUE;
 }
 
