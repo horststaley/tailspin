@@ -35,6 +35,7 @@ typedef struct {
     size_t n_files;
     /* The Tailscale Services this device can reach, which tailscaled lists from 1.98 on, once it
      * has a network map: none before, or when it answers otherwise. */
+    gboolean have_services; /* it listed them */
     ts_services services;
 } TsSnapshot;
 

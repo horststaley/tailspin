@@ -29,6 +29,10 @@ typedef struct {
 bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out);
 void ts_prefs_clear(ts_prefs *prefs);
 
+/* Whether the node's control server is Tailscale's own: tailscaled's default, at either address
+ * it has had. */
+bool ts_prefs_tailscale_control(const ts_prefs *prefs);
+
 /*
  * The web address of the admin console for the node's control server, when
  * that is Tailscale's own; NULL for other control servers, such as Headscale,

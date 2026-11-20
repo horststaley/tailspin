@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <glib/gstdio.h>
+#include <string.h>
 
 #define TAILDROP "Taildrop"
 #define RECEIVE_FOLDER "ReceiveFolder"
@@ -9,6 +10,9 @@
 #define TRAY_ICON "TrayIcon"
 #define REFRESH_SECONDS "RefreshSeconds"
 #define SHOW_OFFLINE "ShowOfflineDevices"
+/* An account's pins are in a group of its own: this, then the account. */
+#define PINS_PREFIX "Pins "
+#define PINNED "Pinned"
 
 struct _TsSettings {
     char *path; /* NULL: in memory alone */
@@ -16,6 +20,7 @@ struct _TsSettings {
     gboolean tray_icon;
     guint refresh_seconds;
     gboolean show_offline;
+    GHashTable *pins; /* group name to its pins, NULL-terminated */
 };
 
 char *ts_settings_default_path(void)
@@ -60,17 +65,73 @@ static void read_general(TsSettings *settings, GKeyFile *keys)
     settings->show_offline = read_boolean(keys, GENERAL, SHOW_OFFLINE, TRUE);
 }
 
+/* The group an account's pins are kept in: the account's, escaped as %XX where it has a character
+ * a group's name can't hold, or one past ASCII, or %. */
+static char *pins_group(const char *account)
+{
+    GString *group = g_string_new(PINS_PREFIX);
+
+    for (const guchar *p = (const guchar *)account; *p != '\0'; p++) {
+        if (*p < 0x20 || *p >= 0x7f || *p == '[' || *p == ']' || *p == '%')
+            g_string_append_printf(group, "%%%02X", *p);
+        else
+            g_string_append_c(group, (char)*p);
+    }
+    return g_string_free(group, FALSE);
+}
+
+static gboolean has_pin(GPtrArray *pins, const char *id)
+{
+    for (guint i = 0; i < pins->len; i++) {
+        if (strcmp(g_ptr_array_index(pins, i), id) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* A group's pins as the file holds them, in their order: each without the spaces around it, the
+ * empty ones and those listed before left out; none if the list isn't UTF-8. */
+static char **read_pins(GKeyFile *keys, const char *group)
+{
+    char **items = g_key_file_get_string_list(keys, group, PINNED, NULL, NULL);
+    GPtrArray *pins = g_ptr_array_new();
+
+    for (char **item = items; item != NULL && *item != NULL; item++) {
+        char *pin = g_strstrip(*item);
+
+        if (pin[0] != '\0' && !has_pin(pins, pin))
+            g_ptr_array_add(pins, g_strdup(pin));
+    }
+    g_ptr_array_add(pins, NULL);
+    g_strfreev(items);
+    return (char **)g_ptr_array_free(pins, FALSE);
+}
+
+/* Every account's pins, as the file holds them. */
+static void read_all_pins(TsSettings *settings, GKeyFile *keys)
+{
+    char **groups = g_key_file_get_groups(keys, NULL);
+
+    for (char **group = groups; *group != NULL; group++) {
+        if (g_str_has_prefix(*group, PINS_PREFIX))
+            g_hash_table_replace(settings->pins, g_strdup(*group), read_pins(keys, *group));
+    }
+    g_strfreev(groups);
+}
+
 TsSettings *ts_settings_new(const char *path)
 {
     TsSettings *settings = g_new0(TsSettings, 1);
 
     settings->path = g_strdup(path);
+    settings->pins =
+        g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
     settings->tray_icon = TRUE;
     settings->refresh_seconds = TS_SETTINGS_REFRESH_DEFAULT;
     settings->show_offline = TRUE;
     /* Missing: the defaults. There but unreadable, as with a line that isn't a
      * key's: the defaults too, and the file isn't written over while it can't be
-     * read (see write_key), so what it holds isn't lost. */
+     * read (see write_edit), so what it holds isn't lost. */
     if (path != NULL) {
         GKeyFile *keys = g_key_file_new();
 
@@ -89,6 +150,7 @@ TsSettings *ts_settings_new(const char *path)
             g_free(host);
             g_free(value);
             read_general(settings, keys);
+            read_all_pins(settings, keys);
         }
         g_key_file_unref(keys);
     }
@@ -101,6 +163,7 @@ void ts_settings_free(TsSettings *settings)
         return;
     g_free(settings->path);
     g_free(settings->receive_folder);
+    g_hash_table_unref(settings->pins);
     g_free(settings);
 }
 
@@ -124,7 +187,7 @@ static void set_or_remove(GKeyFile *keys, const char *group, const char *key, co
 
 /* The file writing path writes: the last target of a chain of symbolic links, there yet or not,
  * each relative one from its link's folder, else path itself. Links that go round are left for the
- * system to refuse, as write_key reads the file first. */
+ * system to refuse, as write_edit reads the file first. */
 static char *write_target(const char *path)
 {
     char *target = g_strdup(path);
@@ -176,23 +239,21 @@ static gboolean save(GKeyFile *keys, const char *path, GError **error)
     return ok;
 }
 
+/* Changes one key of the settings, as the file holds them now. */
+typedef void (*Edit)(GKeyFile *keys, gpointer data);
+
 /*
- * Sets a key's value, or takes the key out when value is NULL, in the settings
- * file: the file as it is now, read again, so that what another Tailspin, or
- * the user, changed in it since stays, with this one key changed. A file
- * there that can't be read is never written over.
+ * Makes an edit to the settings file: to the file as it is now, read again,
+ * so that what another Tailspin, or the user, changed in it since stays, with
+ * this one key changed. A file there that can't be read is never written over.
  */
-static gboolean write_key(TsSettings *settings, const char *group, const char *key, const char *value,
-                          GError **error)
+static gboolean write_edit(TsSettings *settings, Edit edit, gpointer data, GError **error)
 {
-    GKeyFile *keys;
+    GKeyFile *keys = g_key_file_new();
     GError *unreadable = NULL;
     char *dir;
     gboolean ok;
 
-    if (settings->path == NULL) /* in memory alone */
-        return TRUE;
-    keys = g_key_file_new();
     if (!g_key_file_load_from_file(keys, settings->path,
                                    G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS, &unreadable) &&
         !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
@@ -205,7 +266,7 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
         return FALSE;
     }
     g_clear_error(&unreadable);
-    set_or_remove(keys, group, key, value);
+    edit(keys, data);
     dir = g_path_get_dirname(settings->path);
     if (g_mkdir_with_parents(dir, 0700) != 0) {
         int err = errno;
@@ -218,6 +279,31 @@ static gboolean write_key(TsSettings *settings, const char *group, const char *k
     ok = save(keys, settings->path, error);
     g_key_file_unref(keys);
     return ok;
+}
+
+typedef struct {
+    const char *group;
+    const char *key;
+    const char *value;
+} KeyEdit;
+
+static void edit_key(GKeyFile *keys, gpointer data)
+{
+    const KeyEdit *e = data;
+
+    set_or_remove(keys, e->group, e->key, e->value);
+}
+
+/* Sets a key's value in the settings file, or takes the key out when value is NULL: see
+ * write_edit. */
+static gboolean write_key(TsSettings *settings, const char *group, const char *key, const char *value,
+                          GError **error)
+{
+    KeyEdit edit = {group, key, value};
+
+    if (settings->path == NULL) /* in memory alone */
+        return TRUE;
+    return write_edit(settings, edit_key, &edit, error);
 }
 
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error)
@@ -284,4 +370,109 @@ gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GErr
         return FALSE;
     settings->show_offline = shown;
     return TRUE;
+}
+
+/* The pins the settings have for a group, or NULL for none. */
+static char **group_pins(TsSettings *settings, const char *group)
+{
+    return g_hash_table_lookup(settings->pins, group);
+}
+
+const char *const *ts_settings_get_pins(TsSettings *settings, const char *account)
+{
+    static const char *const none[] = {NULL};
+    char *group = pins_group(account);
+    char **pins = group_pins(settings, group);
+
+    g_free(group);
+    return pins != NULL ? (const char *const *)pins : none;
+}
+
+/* A change to an account's pins: one pinned or unpinned, or those no longer listed dropped. */
+typedef struct {
+    const char *group;
+    const char *id; /* the one pinned or unpinned; NULL to drop those listed says are gone */
+    gboolean pinned;
+    TsPinListed listed;
+    gconstpointer data;
+    char **after; /* the pins it made */
+} PinEdit;
+
+/* The pins after the change, from those before, which may be NULL for none. */
+static char **change_pins(char *const *before, const PinEdit *e)
+{
+    GPtrArray *after = g_ptr_array_new();
+
+    for (char *const *p = before; p != NULL && *p != NULL; p++) {
+        if (e->id != NULL ? e->pinned || strcmp(*p, e->id) != 0 : e->listed(*p, e->data))
+            g_ptr_array_add(after, g_strdup(*p));
+    }
+    if (e->id != NULL && e->pinned &&
+        (before == NULL || !g_strv_contains((const char *const *)before, e->id)))
+        g_ptr_array_add(after, g_strdup(e->id));
+    g_ptr_array_add(after, NULL);
+    return (char **)g_ptr_array_free(after, FALSE);
+}
+
+static void edit_pins(GKeyFile *keys, gpointer data)
+{
+    PinEdit *e = data;
+    char **before = read_pins(keys, e->group);
+
+    e->after = change_pins(before, e);
+    if (e->after[0] != NULL)
+        g_key_file_set_string_list(keys, e->group, PINNED, (const char *const *)e->after,
+                                   g_strv_length(e->after));
+    else
+        g_key_file_remove_key(keys, e->group, PINNED, NULL);
+    g_strfreev(before);
+}
+
+/* Makes the change to an account's pins, and writes them: FALSE, with error set, if they couldn't
+ * be written, the pins then as they were. */
+static gboolean change_account_pins(TsSettings *settings, const char *account, PinEdit *e,
+                                    GError **error)
+{
+    char *group = pins_group(account);
+    gboolean ok = TRUE;
+
+    e->group = group;
+    if (settings->path != NULL) /* else in memory alone */
+        ok = write_edit(settings, edit_pins, e, error);
+    else
+        e->after = change_pins(group_pins(settings, group), e);
+    if (ok) {
+        g_hash_table_replace(settings->pins, group, e->after); /* takes both */
+    } else {
+        g_strfreev(e->after);
+        g_free(group);
+    }
+    e->after = NULL;
+    return ok;
+}
+
+gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const char *id,
+                                gboolean pinned, GError **error)
+{
+    PinEdit edit = {.id = id, .pinned = pinned};
+
+    g_return_val_if_fail(id != NULL && id[0] != '\0', FALSE);
+    return change_account_pins(settings, account, &edit, error);
+}
+
+gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinListed listed,
+                               gconstpointer data)
+{
+    const char *const *pins = ts_settings_get_pins(settings, account);
+    PinEdit edit = {.listed = listed, .data = data};
+    gboolean gone = FALSE;
+
+    for (const char *const *p = pins; *p != NULL && !gone; p++)
+        gone = !listed(*p, data);
+    if (gone && !change_account_pins(settings, account, &edit, NULL)) {
+        char *group = pins_group(account);
+
+        g_hash_table_replace(settings->pins, group, change_pins(group_pins(settings, group), &edit));
+    }
+    return gone;
 }

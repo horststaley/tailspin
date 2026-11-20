@@ -49,4 +49,32 @@ gboolean ts_settings_set_refresh_seconds(TsSettings *settings, guint seconds, GE
 gboolean ts_settings_get_show_offline(TsSettings *settings);
 gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GError **error);
 
+/*
+ * The devices and services pinned on an account, account being what
+ * ts_pins_account gives, in the order pinned: devices by their stable IDs,
+ * services by their names, NULL-terminated, empty for none. Each account's
+ * pins are kept apart from the others'. Empty strings, and those listed
+ * before, are left out.
+ */
+const char *const *ts_settings_get_pins(TsSettings *settings, const char *account);
+
+/*
+ * Pins id on the account, after those pinned before, or unpins it, and writes
+ * the settings as the setters above do. The account's pins are those of the
+ * file as it is now, read again, so that what another Tailspin pinned stays,
+ * with this one change; one pinned already keeps its place.
+ */
+gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const char *id,
+                                gboolean pinned, GError **error);
+
+/*
+ * Unpins quietly, on the account, those pinned that listed says are no longer
+ * listed, as devices that left the tailnet, and writes the settings as
+ * ts_settings_set_pinned does; if they can't be written, they're unpinned
+ * here alone. Returns whether it unpinned any.
+ */
+typedef gboolean (*TsPinListed)(const char *id, gconstpointer data);
+gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinListed listed,
+                               gconstpointer data);
+
 #endif

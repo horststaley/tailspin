@@ -904,7 +904,7 @@ static void test_big_tailnet(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(s.n_peers == 2006);
     rows = calloc(s.n_peers + 2, sizeof *rows);
-    n = ts_sidebar_build(&s, 0, rows, s.n_peers + 2);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, s.n_peers + 2);
     CHECK(n == s.n_peers + 2); /* this device, every peer, and Mullvad's exit nodes */
     CHECK(n > 0 && rows[0].peer == TS_SIDEBAR_SELF);
     for (size_t i = 2; i < n; i++) {

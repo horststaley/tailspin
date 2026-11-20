@@ -74,11 +74,14 @@ static bool is_tailscale_control(const char *url)
     return false;
 }
 
+bool ts_prefs_tailscale_control(const ts_prefs *prefs)
+{
+    return prefs->control_url != NULL && is_tailscale_control(prefs->control_url);
+}
+
 const char *ts_prefs_admin_console_url(const ts_prefs *prefs)
 {
-    if (prefs->control_url == NULL || !is_tailscale_control(prefs->control_url))
-        return NULL;
-    return TAILSCALE_ADMIN_CONSOLE;
+    return ts_prefs_tailscale_control(prefs) ? TAILSCALE_ADMIN_CONSOLE : NULL;
 }
 
 bool ts_route_is_exit(const char *route)

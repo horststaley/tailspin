@@ -102,7 +102,7 @@ static void test_fetch(const fake_daemon *fake)
     CHECK_STR(s->profile.id, "a1b2");
     if (s->n_profiles == 2)
         CHECK_STR(s->profiles[1].name, "alex_w@work.example");
-    CHECK(s->services.n_services == 4);
+    CHECK(s->have_services && s->services.n_services == 4);
     if (s->services.n_services == 4) {
         CHECK_STR(s->services.services[0].name, "svc:intranet");
         CHECK_STR(s->services.services[3].label, "Team <Wiki> & Docs");
@@ -123,25 +123,30 @@ static void test_fetch(const fake_daemon *fake)
 }
 
 /* tailscaled lists services from 1.98 on, once it has a network map; otherwise, or when its answer
- * can't be read, the snapshot has none, and is still made. */
+ * can't be read, the snapshot has none, and is still made. Only a list it read says that there are
+ * none, which drops the pinned services. */
 static void test_fetch_services(const fake_daemon *fake)
 {
-    static const char *const scenarios[] = {
-        "{\"pre_services\":true}",
-        "{\"broken_services\":true}",
-        "{\"services\":{}}",
-        "{\"state\":\"needs-login\"}",
+    static const struct {
+        const char *scenario;
+        gboolean listed;
+    } cases[] = {
+        {"{\"pre_services\":true}", FALSE},
+        {"{\"broken_services\":true}", FALSE},
+        {"{\"services\":{}}", TRUE},
+        {"{\"state\":\"needs-login\"}", FALSE},
     };
 
-    for (size_t i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         TsSnapshot *s;
 
-        CHECK(fake_control(fake, "POST", "/fake/scenario", scenarios[i]) == 200);
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
         s = fetch(&fake->addr, NULL, FALSE);
         CHECK(s != NULL && s->ok);
         if (s == NULL)
             continue;
         CHECK(s->services.n_services == 0 && s->services.services == NULL);
+        CHECK(s->have_services == cases[i].listed);
         ts_snapshot_free(s);
     }
 }
@@ -1337,6 +1342,186 @@ static void test_general_settings(void)
     g_free(path);
 }
 
+/* Whether the pins are these, in this order. */
+static gboolean pins_are(const char *const *pins, const char *const *want)
+{
+    for (; *pins != NULL && *want != NULL; pins++, want++) {
+        if (strcmp(*pins, *want) != 0)
+            return FALSE;
+    }
+    return *pins == NULL && *want == NULL;
+}
+
+/* Those whose names start with "gone" have left the tailnet. */
+static gboolean listed_unless_gone(const char *id, gconstpointer data)
+{
+    (void)data;
+    return !g_str_has_prefix(id, "gone");
+}
+
+#define PINS(...) ((const char *const[]){__VA_ARGS__, NULL})
+
+/* Pins, in the settings file: devices and services in one order, the order pinned, each account's
+ * apart from the others', kept across restarts; from a missing file, one that isn't a key file,
+ * and lists written by hand; and those that left the tailnet dropped. */
+static void test_pins_settings(void)
+{
+    static const char *const none[] = {NULL};
+    static const char *const odd = "3 https://[fd7a::1]:8080/a%b caf\xc3\xa9";
+    char *dir = g_dir_make_tmp("tailspin-pins-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    GError *error = NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+
+    /* None in a missing file; pinning makes it. */
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "svc:web", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nB", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "svc:web", "nB")));
+    CHECK(file_has(path, "[Pins 1 a.example]\nPinned=nA;svc:web;nB;\n"));
+    /* Pinned again, one keeps its place; unpinned and pinned, it goes last; unpinning one that isn't
+     * pinned changes nothing. */
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "svc:web", "nB")));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("svc:web", "nB")) &&
+          file_has(path, "Pinned=svc:web;nB;\n"));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nZ", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("svc:web", "nB", "nA")));
+
+    /* Each account's apart: another's aren't these, as another user's on the same tailnet, or the
+     * same user ID and tailnet on another control server, and pinning on it leaves these. */
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), none));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example https://hs.example.com"), none));
+    CHECK(ts_settings_set_pinned(s, "2 a.example", "nA", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "1 a.example https://hs.example.com", "nC", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), PINS("nA")));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example https://hs.example.com"), PINS("nC")));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("svc:web", "nB", "nA")));
+    /* An account with what a group's name can't hold, or with a character past ASCII, written as
+     * %XX, % too, so no other account's group is its. */
+    CHECK(ts_settings_set_pinned(s, odd, "nD", TRUE, NULL));
+    CHECK(file_has(path, "[Pins 3 https://%5Bfd7a::1%5D:8080/a%25b caf%C3%A9]\n"));
+    ts_settings_free(s);
+
+    /* Kept across restarts. */
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("svc:web", "nB", "nA")));
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), PINS("nA")));
+    CHECK(pins_are(ts_settings_get_pins(s, odd), PINS("nD")));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example https://hs.example.com"), PINS("nC")));
+    CHECK(pins_are(ts_settings_get_pins(s, "3 https://%5Bfd7a::1%5D:8080/a%25b caf%C3%A9"), none));
+
+    /* Two Tailspins on one file: each change is to the file's pins as they are, so neither undoes
+     * the other's. */
+    other = ts_settings_new(path);
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nE", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(other, "1 a.example", "nF", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(other, "1 a.example"), PINS("svc:web", "nB", "nA", "nE", "nF")));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nB", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("svc:web", "nA", "nE", "nF")));
+    ts_settings_free(other);
+    /* Unpinning the last one takes the key out; the group and the other settings stay. */
+    CHECK(ts_settings_set_show_offline(s, FALSE, NULL));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "svc:web", FALSE, NULL) &&
+          ts_settings_set_pinned(s, "1 a.example", "nA", FALSE, NULL) &&
+          ts_settings_set_pinned(s, "1 a.example", "nE", FALSE, NULL) &&
+          ts_settings_set_pinned(s, "1 a.example", "nF", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none) && file_has(path, "[Pins 1 a.example]\n"));
+    CHECK(!file_has(path, "[Pins 1 a.example]\nPinned"));
+    CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "[Pins 2 a.example]\nPinned=nA;\n"));
+    ts_settings_free(s);
+
+    /* Lists written by hand: each pin without the spaces around it, the empty ones and those listed
+     * before left out; a list that isn't UTF-8 is as if unset, and pinning writes over it; groups
+     * and keys that aren't an account's pins are left alone. */
+    CHECK(g_file_set_contents(path,
+                              "[Pins 1 a.example]\nPinned= nA ;;svc:b;nA; \nOther=x\n"
+                              "[Pins 2 a.example]\nPinned=nC;\xff;\n"
+                              "[Pins]\nPinned=nX;\n[Other 1 a.example]\nPinned=nY;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "svc:b")));
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), none));
+    CHECK(ts_settings_set_pinned(s, "2 a.example", "nD", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), PINS("nD")) &&
+          file_has(path, "[Pins 2 a.example]\nPinned=nD;\n"));
+    CHECK(file_has(path, "Other=x\n") && file_has(path, "[Pins]\nPinned=nX;\n") &&
+          file_has(path, "[Other 1 a.example]\nPinned=nY;\n"));
+    ts_settings_free(s);
+
+    /* A file that isn't a key file: no pins, and pinning, which would write over it, fails, the pins
+     * as they were and the file as it is. */
+    CHECK(g_file_set_contents(path, "[Pins 1 a.example]\nPinned=nA;\nnot a pair\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    CHECK(!ts_settings_set_pinned(s, "1 a.example", "nB", TRUE, &error) && error != NULL &&
+          strstr(error->message, "couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none) && file_has(path, "not a pair"));
+    ts_settings_free(s);
+
+    /* Those that left the tailnet are dropped, in the file too; with none to drop, nothing's
+     * written. */
+    CHECK(g_file_set_contents(path, "[Pins 1 a.example]\nPinned=nA;goneB;svc:a;nC;gone:svc;\n", -1,
+                              NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_drop_pins(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "svc:a", "nC")) &&
+          file_has(path, "Pinned=nA;svc:a;nC;\n"));
+    CHECK(g_file_set_contents(path, "", -1, NULL));
+    CHECK(!ts_settings_drop_pins(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(!ts_settings_drop_pins(s, "2 a.example", listed_unless_gone, NULL));
+    CHECK(!file_has(path, "Pins"));
+    ts_settings_free(s);
+    /* Where they can't be written (root could write them anyway): dropped here alone, the file as
+     * it was, and a pin that can't be written isn't made; once it can be, the file's, read again,
+     * bring back those dropped here, which the next drop drops. */
+    if (geteuid() != 0) {
+        CHECK(g_file_set_contents(path, "[Pins 1 a.example]\nPinned=nA;goneB;\n", -1, NULL));
+        s = ts_settings_new(path);
+        CHECK(g_chmod(sub, 0500) == 0);
+        CHECK(ts_settings_drop_pins(s, "1 a.example", listed_unless_gone, NULL));
+        CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA")) &&
+              file_has(path, "Pinned=nA;goneB;\n"));
+        CHECK(!ts_settings_set_pinned(s, "1 a.example", "nH", TRUE, &error) && error != NULL);
+        g_clear_error(&error);
+        CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA")));
+        CHECK(g_chmod(sub, 0700) == 0);
+        CHECK(ts_settings_set_pinned(s, "1 a.example", "nH", TRUE, NULL));
+        CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "goneB", "nH")));
+        CHECK(ts_settings_drop_pins(s, "1 a.example", listed_unless_gone, NULL));
+        CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "nH")) &&
+              file_has(path, "Pinned=nA;nH;\n"));
+        ts_settings_free(s);
+    }
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", TRUE, NULL) &&
+          ts_settings_set_pinned(s, "1 a.example", "goneB", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "goneB")) &&
+          pins_are(ts_settings_get_pins(s, "2 a.example"), none));
+    CHECK(ts_settings_drop_pins(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA")));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+}
+
 /*
  * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
  * is loopback, slow.fake.invalid is never answered, until the lookup is
@@ -1537,6 +1722,7 @@ int main(int argc, char **argv)
     test_netcheck_failure(&fake);
     test_settings();
     test_general_settings();
+    test_pins_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);
