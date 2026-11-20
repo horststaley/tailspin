@@ -19,8 +19,9 @@ they call, at 80a6a9c2 in [#7](https://github.com/horststaley/tailspin/pull/7), 
 the Makefile's rules that build the core, until
 [#13](https://github.com/horststaley/tailspin/pull/13), merged as 82a79c2, added
 `-Werror=implicit-function-declaration` to the warnings every compile rule uses and
-`-U_FORTIFY_SOURCE` to the flags the tests are built with, and moved the flags the comment names,
-unchanged, into a new variable, `STD`. The
+`-U_FORTIFY_SOURCE` to the flags the tests are built with, and moved `COMMON`'s
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc`, unchanged, into a new variable,
+`STD`, which `COMMON` now includes. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/7#issuecomment-7021075378)
 says the code was built with the Makefile's `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on
 x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway through the first
@@ -141,13 +142,13 @@ merged as 005d523, has a rebuild count the menu as current from before it reads 
 model as it meets it, and let go of the old tree and of the models it no longer shows last, and
 has the menu rebuild until it's current. Since then,
 [#17](https://github.com/horststaley/tailspin/pull/17), merged as b4723a4, has changed
-`ts_dbus_menu_export` on `main`, and its comment in `dbusmenu.h`, so that a second export fails
-with an error before anything is allocated; a first export does as it did, and the assumptions
-below have Tailspin export a menu at most once. The rest of `dbusmenu.c` is as the run had it, and
-the Makefile's rules that build it have changed only as #13 changed them, which the HTTP section
-says. #13 also has the window free the tray icon, and with it the menu, and make them again, as
-the preferences say, but only while the window is in the application, and gives the icon a bus
-connection of its own, which `tray.c` closes after it frees the menu. The
+`ts_dbus_menu_export` on `main`, and its comment in `dbusmenu.h`, so that a second export fails,
+setting the error, before it allocates anything else; a first export does as it did, and the
+assumptions below have Tailspin export a menu at most once. The rest of `dbusmenu.c` is as the run
+had it, and the Makefile's rules that build it have changed only as #13 changed them, which the
+HTTP section says. #13 also has the window free the tray icon, and with it the menu, and make them
+again, as the preferences say, but only while the window is in the application, and gives the icon
+a bus connection of its own, which `tray.c` closes after it frees the menu. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/10#issuecomment-7039429276)
 says the three properties asked for, below, are proved for the code as it is, under the
 assumptions below as they're stated (the request numbered them 1 to 7; its sixth is the fourth and
