@@ -18,12 +18,17 @@ CFLAGS ?= -O2 -g
 BUILD := build
 SCREENSHOTS ?= $(BUILD)/screenshots
 
-WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes
+# -Werror=implicit-function-declaration: a function a header leaves out under COMMON's feature
+# macros is an error, as in GCC 14, not a pointer cut to an int.
+WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
+	-Werror=implicit-function-declaration
 CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
 # _FILE_OFFSET_BITS: files of 2 GiB and more, on 32-bit systems too.
 COMMON := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc -MMD -MP
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-TEST_CFLAGS := -O1 -g $(SANITIZE)
+# -U_FORTIFY_SOURCE: some compilers define it as they optimize, and its headers declare functions
+# COMMON's feature macros leave out, which would hide them from the error above in CI's builds.
+TEST_CFLAGS := -O1 -g -U_FORTIFY_SOURCE $(SANITIZE)
 
 # -isystem: warnings in the libraries' headers aren't ours to fix.
 GTK_CFLAGS = $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags gtk4 libadwaita-1))

@@ -119,7 +119,9 @@ void ts_preferences_update(AdwDialog *dialog)
 
     p->updating = TRUE;
     adw_switch_row_set_active(ADW_SWITCH_ROW(p->tray_icon), ts_settings_get_tray_icon(p->settings));
-    adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));
+    /* Set only when it changed, as setting it rewrites what the user may be typing in it. */
+    if (adw_spin_row_get_value(ADW_SPIN_ROW(p->refresh)) != ts_settings_get_refresh_seconds(p->settings))
+        adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));
     /* On while its folder is asked for, as the user turned it on. */
     adw_switch_row_set_active(ADW_SWITCH_ROW(p->auto_save),
                               folder != NULL || (files != NULL && ts_files_choosing_receive_folder(files)));

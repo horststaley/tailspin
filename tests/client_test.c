@@ -1237,6 +1237,7 @@ static void test_general_settings(void)
      * setting, and the target's mode stays, a group's write too, which the usual umask would take. */
     {
         char *real = g_build_filename(dir, "dotfiles.ini", NULL);
+        char *hop = g_build_filename(sub, "hop.ini", NULL);
         GStatBuf st;
         mode_t mask;
 
@@ -1266,7 +1267,32 @@ static void test_general_settings(void)
         ts_settings_free(s);
         CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK));
         CHECK(g_unlink(path) == 0);
+        /* A chain of links, the last one's target not there yet, by relative names and by an
+         * absolute one: made, every link kept; and links that go round: not written, the links
+         * kept. */
+        CHECK(symlink("hop.ini", path) == 0 && symlink("../dotfiles.ini", hop) == 0);
+        s = ts_settings_new(path);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(hop, G_FILE_TEST_IS_SYMLINK) &&
+              file_has(real, "TrayIcon=false"));
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0 && symlink(hop, path) == 0);
+        s = ts_settings_new(path);
+        CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(hop, G_FILE_TEST_IS_SYMLINK) &&
+              file_has(real, "TrayIcon=false"));
+        CHECK(g_unlink(path) == 0 && symlink("hop.ini", path) == 0);
+        CHECK(g_unlink(hop) == 0 && g_unlink(real) == 0 && symlink("settings.ini", hop) == 0);
+        s = ts_settings_new(path);
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) &&
+              g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_LOOP));
+        g_clear_error(&error);
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(hop, G_FILE_TEST_IS_SYMLINK));
+        CHECK(g_unlink(path) == 0 && g_unlink(hop) == 0);
         CHECK(g_file_set_contents(path, "", -1, NULL));
+        g_free(hop);
         g_free(real);
     }
 

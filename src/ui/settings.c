@@ -2,7 +2,6 @@
 
 #include <errno.h>
 #include <glib/gstdio.h>
-#include <stdlib.h>
 #include <sys/stat.h>
 
 #define TAILDROP "Taildrop"
@@ -132,24 +131,33 @@ static void set_or_remove(GKeyFile *keys, const char *group, const char *key, co
         g_key_file_remove_key(keys, group, key, NULL);
 }
 
-/* The file writing path writes: a symbolic link's target, there yet or not, else path. */
+/* Links followed at most, as the system follows them. */
+#define MAX_LINKS 40
+
+/* The file writing path writes: the last target of a chain of symbolic links, there yet or not,
+ * each relative one from its link's folder, else path itself. Links that go round are left for the
+ * system to refuse as the file is written. */
 static char *write_target(const char *path)
 {
-    char *real = realpath(path, NULL);
-    char *link, *dir, *target;
+    char *target = g_strdup(path);
 
-    if (real != NULL) {
-        target = g_strdup(real);
-        free(real);
-        return target;
+    for (int links = 0; links < MAX_LINKS; links++) {
+        char *link = g_file_read_link(target, NULL); /* NULL unless it's a symbolic link */
+        char *dir;
+
+        if (link == NULL)
+            break;
+        if (g_path_is_absolute(link)) {
+            g_free(target);
+            target = link;
+            continue;
+        }
+        dir = g_path_get_dirname(target);
+        g_free(target);
+        target = g_build_filename(dir, link, NULL);
+        g_free(dir);
+        g_free(link);
     }
-    link = g_file_read_link(path, NULL); /* NULL unless it's a symbolic link */
-    if (link == NULL || g_path_is_absolute(link))
-        return link != NULL ? link : g_strdup(path);
-    dir = g_path_get_dirname(path);
-    target = g_build_filename(dir, link, NULL);
-    g_free(dir);
-    g_free(link);
     return target;
 }
 
@@ -162,10 +170,13 @@ static gboolean save(GKeyFile *keys, const char *path, GError **error)
 {
     char *target = write_target(path);
     gsize length;
-    char *data = g_key_file_to_data(keys, &length, NULL);
+    char *data;
     struct stat st;
-    gboolean had_mode = stat(target, &st) == 0;
-    gboolean ok = g_file_set_contents_full(
+    gboolean had_mode, ok;
+
+    data = g_key_file_to_data(keys, &length, NULL);
+    had_mode = stat(target, &st) == 0;
+    ok = g_file_set_contents_full(
         target, data, (gssize)length, G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_ONLY_EXISTING,
         had_mode ? (int)(st.st_mode & 07777) : 0666, error);
 
