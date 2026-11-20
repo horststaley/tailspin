@@ -1337,6 +1337,180 @@ static void test_general_settings(void)
     g_free(path);
 }
 
+/* Whether the pins are these, in this order. */
+static gboolean pins_are(const char *const *pins, const char *const *want)
+{
+    for (; *pins != NULL && *want != NULL; pins++, want++) {
+        if (strcmp(*pins, *want) != 0)
+            return FALSE;
+    }
+    return *pins == NULL && *want == NULL;
+}
+
+/* Those whose names start with "gone" have left the tailnet. */
+static gboolean listed_unless_gone(const char *id, gconstpointer data)
+{
+    (void)data;
+    return !g_str_has_prefix(id, "gone");
+}
+
+#define PINS(...) ((const char *const[]){__VA_ARGS__, NULL})
+#define DEVICES(s, account) ts_settings_get_pins(s, account, TS_PINNED_DEVICES)
+#define SERVICES(s, account) ts_settings_get_pins(s, account, TS_PINNED_SERVICES)
+
+/* Pins, in the settings file: in the order pinned, each account's apart from the others', kept
+ * across restarts; from a missing file, one that isn't a key file, and lists written by hand; and
+ * those that left the tailnet dropped. */
+static void test_pins_settings(void)
+{
+    static const char *const none[] = {NULL};
+    static const char *const odd = "n3 https://[fd7a::1]:8080/a%b caf\xc3\xa9";
+    char *dir = g_dir_make_tmp("tailspin-pins-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    GError *error = NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+
+    /* None in a missing file; pinning makes it. */
+    s = ts_settings_new(path);
+    CHECK(pins_are(DEVICES(s, "n1"), none) && pins_are(SERVICES(s, "n1"), none));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nB", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_SERVICES, "svc:web", TRUE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "nB")) && pins_are(SERVICES(s, "n1"), PINS("svc:web")));
+    CHECK(file_has(path, "[Pins n1]\n") && file_has(path, "Devices=nA;nB;\n") &&
+          file_has(path, "Services=svc:web;\n"));
+    /* Pinned again, one keeps its place; unpinned and pinned, it goes last; unpinning one that isn't
+     * pinned changes nothing. */
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", TRUE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "nB")));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", FALSE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nB")) && file_has(path, "Devices=nB;\n"));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nZ", FALSE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nB", "nA")));
+
+    /* Each account's apart: another's aren't these, as with the same node ID on another control
+     * server, and pinning on it leaves these. */
+    CHECK(pins_are(DEVICES(s, "n2"), none) && pins_are(DEVICES(s, "n1 https://hs.example.com"), none));
+    CHECK(ts_settings_set_pinned(s, "n2", TS_PINNED_DEVICES, "nA", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(s, "n1 https://hs.example.com", TS_PINNED_DEVICES, "nC", TRUE, NULL));
+    CHECK(pins_are(DEVICES(s, "n2"), PINS("nA")) && pins_are(SERVICES(s, "n2"), none));
+    CHECK(pins_are(DEVICES(s, "n1 https://hs.example.com"), PINS("nC")));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nB", "nA")) && pins_are(SERVICES(s, "n1"), PINS("svc:web")));
+    /* An account with what a group's name can't hold, or with a character past ASCII, written as
+     * %XX, % too, so no other account's group is its. */
+    CHECK(ts_settings_set_pinned(s, odd, TS_PINNED_DEVICES, "nD", TRUE, NULL));
+    CHECK(file_has(path, "[Pins n3 https://%5Bfd7a::1%5D:8080/a%25b caf%C3%A9]\n"));
+    ts_settings_free(s);
+
+    /* Kept across restarts. */
+    s = ts_settings_new(path);
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nB", "nA")) && pins_are(SERVICES(s, "n1"), PINS("svc:web")));
+    CHECK(pins_are(DEVICES(s, "n2"), PINS("nA")) && pins_are(DEVICES(s, odd), PINS("nD")));
+    CHECK(pins_are(DEVICES(s, "n1 https://hs.example.com"), PINS("nC")));
+    CHECK(pins_are(DEVICES(s, "n3 https://%5Bfd7a::1%5D:8080/a%25b caf%C3%A9"), none));
+
+    /* Two Tailspins on one file: each change is to the file's pins as they are, so neither undoes
+     * the other's. */
+    other = ts_settings_new(path);
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nE", TRUE, NULL));
+    CHECK(ts_settings_set_pinned(other, "n1", TS_PINNED_DEVICES, "nF", TRUE, NULL));
+    CHECK(pins_are(DEVICES(other, "n1"), PINS("nB", "nA", "nE", "nF")));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nB", FALSE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "nE", "nF")));
+    ts_settings_free(other);
+    /* Unpinning the last one takes its key out; the group, with the account's services, and the
+     * other settings stay. */
+    CHECK(ts_settings_set_show_offline(s, FALSE, NULL));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", FALSE, NULL) &&
+          ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nE", FALSE, NULL) &&
+          ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nF", FALSE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), none) && file_has(path, "[Pins n1]\nServices=svc:web;\n"));
+    CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "[Pins n2]\nDevices=nA;\n"));
+    ts_settings_free(s);
+
+    /* Lists written by hand: each pin without the spaces around it, the empty ones and those listed
+     * before left out; a list that isn't UTF-8 is as if unset, and pinning writes over it; groups
+     * that aren't an account's pins are left alone. */
+    CHECK(g_file_set_contents(path,
+                              "[Pins n1]\nDevices= nA ;;nB;nA; \nServices=svc:a;\xff;\n"
+                              "[Pins]\nDevices=nX;\n[Other n1]\nDevices=nY;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "nB")) && pins_are(SERVICES(s, "n1"), none));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_SERVICES, "svc:b", TRUE, NULL));
+    CHECK(pins_are(SERVICES(s, "n1"), PINS("svc:b")) && file_has(path, "Services=svc:b;\n"));
+    CHECK(file_has(path, "[Pins]\nDevices=nX;\n") && file_has(path, "[Other n1]\nDevices=nY;\n"));
+    ts_settings_free(s);
+
+    /* A file that isn't a key file: no pins, and pinning, which would write over it, fails, the pins
+     * as they were and the file as it is. */
+    CHECK(g_file_set_contents(path, "[Pins n1]\nDevices=nA;\nnot a pair\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(DEVICES(s, "n1"), none));
+    CHECK(!ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nB", TRUE, &error) && error != NULL &&
+          strstr(error->message, "couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(pins_are(DEVICES(s, "n1"), none) && file_has(path, "not a pair"));
+    ts_settings_free(s);
+
+    /* Those that left the tailnet are dropped, in the file too; with none to drop, nothing's
+     * written. */
+    CHECK(g_file_set_contents(path, "[Pins n1]\nDevices=nA;goneB;nC;goneD;\nServices=svc:a;goneE;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_drop_pins(s, "n1", TS_PINNED_DEVICES, listed_unless_gone, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "nC")) && file_has(path, "Devices=nA;nC;\n"));
+    CHECK(pins_are(SERVICES(s, "n1"), PINS("svc:a", "goneE")));
+    CHECK(ts_settings_drop_pins(s, "n1", TS_PINNED_SERVICES, listed_unless_gone, NULL));
+    CHECK(pins_are(SERVICES(s, "n1"), PINS("svc:a")) && file_has(path, "Services=svc:a;\n"));
+    CHECK(g_file_set_contents(path, "", -1, NULL));
+    CHECK(!ts_settings_drop_pins(s, "n1", TS_PINNED_DEVICES, listed_unless_gone, NULL));
+    CHECK(!ts_settings_drop_pins(s, "n2", TS_PINNED_DEVICES, listed_unless_gone, NULL));
+    CHECK(!file_has(path, "Pins"));
+    ts_settings_free(s);
+    /* Where they can't be written (root could write them anyway): dropped here alone, the file as
+     * it was, and a pin that can't be written isn't made; once it can be, the file's, read again,
+     * bring back those dropped here, which the next drop drops. */
+    if (geteuid() != 0) {
+        CHECK(g_file_set_contents(path, "[Pins n1]\nDevices=nA;goneB;\n", -1, NULL));
+        s = ts_settings_new(path);
+        CHECK(g_chmod(sub, 0500) == 0);
+        CHECK(ts_settings_drop_pins(s, "n1", TS_PINNED_DEVICES, listed_unless_gone, NULL));
+        CHECK(pins_are(DEVICES(s, "n1"), PINS("nA")) && file_has(path, "Devices=nA;goneB;\n"));
+        CHECK(!ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nH", TRUE, &error) && error != NULL);
+        g_clear_error(&error);
+        CHECK(pins_are(DEVICES(s, "n1"), PINS("nA")));
+        CHECK(g_chmod(sub, 0700) == 0);
+        CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nH", TRUE, NULL));
+        CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "goneB", "nH")));
+        CHECK(ts_settings_drop_pins(s, "n1", TS_PINNED_DEVICES, listed_unless_gone, NULL));
+        CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "nH")) && file_has(path, "Devices=nA;nH;\n"));
+        ts_settings_free(s);
+    }
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", TRUE, NULL) &&
+          ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "goneB", TRUE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA", "goneB")) && pins_are(DEVICES(s, "n2"), none));
+    CHECK(ts_settings_drop_pins(s, "n1", TS_PINNED_DEVICES, listed_unless_gone, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), PINS("nA")));
+    CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nA", FALSE, NULL));
+    CHECK(pins_are(DEVICES(s, "n1"), none));
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+}
+
 /*
  * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
  * is loopback, slow.fake.invalid is never answered, until the lookup is
@@ -1537,6 +1711,7 @@ int main(int argc, char **argv)
     test_netcheck_failure(&fake);
     test_settings();
     test_general_settings();
+    test_pins_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);

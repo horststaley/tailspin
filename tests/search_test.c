@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/sidebar.h"
 #include "ui/search.h"
 
 static void check_fold(const char *text, const char *want)
@@ -127,6 +128,47 @@ static void test_matches(void)
     CHECK(matches("Office\xe2\x84\xa2", "\xe2\x84\xa2"));
 }
 
+/* The rows the sidebar shows for a search, as its filter shows them: in the sidebar's order, so
+ * among what the search finds, the pinned come first, and it finds the others all the same. */
+static void test_pinned_first(void)
+{
+    static const char *const names[] = {"web-a", "web-b", "web-c", "db", "web-d"};
+    static const char *const ids[] = {"n1", "n2", "n3", "n4", "n5"};
+    static const char *const pinned[] = {"n4", "n3", "n5"};
+    static const char *const found_web[] = {"web-c", "web-a", "web-b", "web-d"};
+    ts_peer peers[5];
+    ts_status status;
+    ts_pins pins = {pinned, 3, NULL, 0};
+    ts_sidebar_entry rows[7];
+    char *query = ts_search_fold("WEB");
+    size_t n, found = 0;
+
+    memset(peers, 0, sizeof peers);
+    memset(&status, 0, sizeof status);
+    for (size_t i = 0; i < 5; i++) {
+        peers[i].name = (char *)names[i];
+        peers[i].id = (char *)ids[i];
+        peers[i].host_name = peers[i].dns_name = "";
+        peers[i].online = i != 4; /* web-d is offline, pinned first in its section */
+    }
+    status.peers = peers;
+    status.n_peers = 5;
+    n = ts_sidebar_build(&status, NULL, &pins, rows, 7);
+    CHECK(n == 5);
+    for (size_t i = 0; i < n; i++) {
+        char *text = ts_search_text(&peers[rows[i].peer]);
+
+        if (ts_search_matches(text, query)) {
+            CHECK(found < 4 && strcmp(peers[rows[i].peer].name, found_web[found]) == 0);
+            CHECK((rows[i].pin != TS_PINS_NONE) == (found == 0 || found == 3));
+            found++;
+        }
+        g_free(text);
+    }
+    CHECK(found == 4);
+    g_free(query);
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -134,5 +176,6 @@ int main(void)
     test_text();
     test_service_text();
     test_matches();
+    test_pinned_first();
     return check_report("search");
 }

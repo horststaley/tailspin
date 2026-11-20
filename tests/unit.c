@@ -19,6 +19,7 @@
 #include "core/mullvad.h"
 #include "core/netcheck.h"
 #include "core/ping.h"
+#include "core/pins.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/services.h"
@@ -1269,14 +1270,15 @@ static void test_admin_console(void)
     ts_prefs p;
 
     memset(&p, 0, sizeof p);
-    CHECK(ts_prefs_admin_console_url(&p) == NULL);
+    CHECK(ts_prefs_admin_console_url(&p) == NULL && !ts_prefs_tailscale_control(&p));
     for (size_t i = 0; i < sizeof tailscale / sizeof tailscale[0]; i++) {
         p.control_url = (char *)tailscale[i];
         CHECK_STR(ts_prefs_admin_console_url(&p), "https://login.tailscale.com/admin/machines");
+        CHECK(ts_prefs_tailscale_control(&p));
     }
     for (size_t i = 0; i < sizeof others / sizeof others[0]; i++) {
         p.control_url = (char *)others[i];
-        CHECK(ts_prefs_admin_console_url(&p) == NULL);
+        CHECK(ts_prefs_admin_console_url(&p) == NULL && !ts_prefs_tailscale_control(&p));
     }
 }
 
@@ -1625,7 +1627,7 @@ static void test_sidebar(void)
 
     load_status(&s);
     CHECK(s.n_peers == 6 && s.n_mullvad == 10);
-    n = ts_sidebar_build(&s, 0, rows, 9);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, 9);
     CHECK(n == 8);
     for (size_t i = 0; i < n && i < 8; i++) {
         CHECK(rows[i].section == sections[i]);
@@ -1642,7 +1644,7 @@ static void test_sidebar(void)
     for (size_t cap = 0; cap <= 8; cap++) {
         bool mullvad = false;
 
-        n = ts_sidebar_build(&s, 0, rows, cap);
+        n = ts_sidebar_build(&s, NULL, NULL, rows, cap);
         CHECK(n == cap);
         CHECK(n == 0 || rows[0].peer == TS_SIDEBAR_SELF);
         for (size_t i = 0; i < n; i++)
@@ -1657,7 +1659,7 @@ static void test_sidebar(void)
     }
 
     s.have_self = false;
-    n = ts_sidebar_build(&s, 0, rows, 9);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, 9);
     CHECK(n == 7 && rows[0].section == TS_SECTION_EXIT_NODES && rows[2].peer == TS_SIDEBAR_MULLVAD);
     s.have_self = true;
     ts_status_clear(&s);
@@ -1673,12 +1675,12 @@ static void test_sidebar(void)
     twins[1].online = true;
     s.peers = twins;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, 0, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
 
     /* With no exit node but Mullvad's, their row comes before the devices online. */
     s.n_mullvad = 1;
-    n = ts_sidebar_build(&s, 0, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
     CHECK(n == 3 && rows[0].peer == TS_SIDEBAR_MULLVAD && rows[0].section == TS_SECTION_EXIT_NODES);
     CHECK(rows[1].peer == 1 && rows[2].peer == 0);
 
@@ -1686,14 +1688,14 @@ static void test_sidebar(void)
      * alone; cut short before it, it's left out. */
     s.have_self = true;
     s.n_peers = 0;
-    n = ts_sidebar_build(&s, 0, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
     CHECK(n == 2 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_MULLVAD);
     twins[0].exit_node_option = twins[1].exit_node_option = true;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, 0, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
     CHECK(n == 4 && rows[1].peer == 1 && rows[2].peer == 0 && rows[3].peer == TS_SIDEBAR_MULLVAD);
     CHECK(rows[1].section == TS_SECTION_EXIT_NODES && rows[3].section == TS_SECTION_EXIT_NODES);
-    CHECK(ts_sidebar_build(&s, 0, rows, 3) == 3 && rows[2].peer == 0);
+    CHECK(ts_sidebar_build(&s, NULL, NULL, rows, 3) == 3 && rows[2].peer == 0);
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
@@ -1716,13 +1718,15 @@ static void test_sidebar_services(void)
         TS_SECTION_SERVICES, TS_SECTION_SERVICES,   TS_SECTION_SERVICES,   TS_SECTION_ONLINE,
         TS_SECTION_ONLINE,   TS_SECTION_ONLINE,     TS_SECTION_OFFLINE,
     };
+    ts_service named[3] = {{.name = "svc:a"}, {.name = "svc:b"}, {.name = "svc:c"}};
+    ts_services three = {named, 3}, two = {named, 2}, one = {named, 1};
     ts_status s;
     ts_sidebar_entry rows[12];
     ts_peer peers[2];
     size_t n;
 
     load_status(&s);
-    n = ts_sidebar_build(&s, 3, rows, 12);
+    n = ts_sidebar_build(&s, &three, NULL, rows, 12);
     CHECK(n == 11);
     for (size_t i = 0; i < n && i < 11; i++) {
         CHECK(rows[i].section == sections[i]);
@@ -1741,7 +1745,7 @@ static void test_sidebar_services(void)
     for (size_t cap = 0; cap <= 11; cap++) {
         size_t services = 0;
 
-        n = ts_sidebar_build(&s, 3, rows, cap);
+        n = ts_sidebar_build(&s, &three, NULL, rows, cap);
         CHECK(n == cap);
         for (size_t i = 0; i < n; i++) {
             if (rows[i].peer != TS_SIDEBAR_SERVICE)
@@ -1767,25 +1771,161 @@ static void test_sidebar_services(void)
     peers[1].id = "n2";
     s.peers = peers;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, 2, rows, 12);
+    n = ts_sidebar_build(&s, &two, NULL, rows, 12);
     CHECK(n == 4 && rows[0].peer == TS_SIDEBAR_SERVICE && rows[0].service == 0);
     CHECK(rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 1);
     CHECK(rows[2].peer == 0 && rows[2].section == TS_SECTION_ONLINE);
     CHECK(rows[3].peer == 1 && rows[3].section == TS_SECTION_OFFLINE);
     s.have_self = true;
-    n = ts_sidebar_build(&s, 2, rows, 12);
+    n = ts_sidebar_build(&s, &two, NULL, rows, 12);
     CHECK(n == 5 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_SERVICE &&
           rows[2].peer == TS_SIDEBAR_SERVICE && rows[3].peer == 0 && rows[4].peer == 1);
     /* Cut short before them, they're left out; within them, the last ones are. */
-    n = ts_sidebar_build(&s, 2, rows, 1);
+    n = ts_sidebar_build(&s, &two, NULL, rows, 1);
     CHECK(n == 1 && rows[0].peer == TS_SIDEBAR_SELF);
-    n = ts_sidebar_build(&s, 2, rows, 2);
+    n = ts_sidebar_build(&s, &two, NULL, rows, 2);
     CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 0);
-    CHECK(ts_sidebar_build(&s, 2, rows, 0) == 0);
+    CHECK(ts_sidebar_build(&s, &two, NULL, rows, 0) == 0);
     /* Alone. */
     s.n_peers = 0;
-    n = ts_sidebar_build(&s, 1, rows, 12);
+    n = ts_sidebar_build(&s, &one, NULL, rows, 12);
     CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].section == TS_SECTION_SERVICES);
+}
+
+/* What a row lists, for checks: "self", "mullvad", a service's name, or a peer's. */
+static const char *row_name(const ts_status *s, const ts_services *services,
+                            const ts_sidebar_entry *row)
+{
+    if (row->peer == TS_SIDEBAR_SELF)
+        return "self";
+    if (row->peer == TS_SIDEBAR_MULLVAD)
+        return "mullvad";
+    if (row->peer == TS_SIDEBAR_SERVICE)
+        return services->services[row->service].name;
+    return s->peers[row->peer].name;
+}
+
+/* Pinned devices and services come first in their sections, in the order pinned, ahead of the
+ * others in their usual order; a pin of something the status doesn't list, or of this device,
+ * changes nothing. */
+static void test_sidebar_pins(void)
+{
+    static const char *const devices[] = {
+        "nLaptop2CNTRL", "nGone9CNTRL", "nExit3CNTRL", "nSelf1CNTRL",
+        "nRouter5CNTRL", "nLaptop2CNTRL", "nPhone6CNTRL", "nMullvad9CNTRL",
+    };
+    static const char *const services[] = {"svc:c", "svc:gone", "svc:a", "svc:c"};
+    static const char *const order[] = {
+        "self", "exit-amsterdam", "backup-exit", "mullvad", "svc:c", "svc:a", "svc:b", "laptop",
+        "home-router", "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
+        "pixel",
+    };
+    static const size_t places[] = {
+        TS_PINS_NONE, 2, TS_PINS_NONE, TS_PINS_NONE, 0, 2, TS_PINS_NONE, 0, 4, TS_PINS_NONE, 6,
+    };
+    ts_service named[3] = {{.name = "svc:a"}, {.name = "svc:b"}, {.name = "svc:c"}};
+    ts_services three = {named, 3};
+    ts_pins pins = {devices, 8, services, 4}, none = {NULL, 0, NULL, 0};
+    ts_sidebar_entry rows[12], unpinned[12];
+    ts_status s;
+    ts_peer twins[2];
+    size_t n;
+
+    load_status(&s);
+    n = ts_sidebar_build(&s, &three, &pins, rows, 12);
+    CHECK(n == 11);
+    for (size_t i = 0; i < n && i < 11; i++) {
+        CHECK_STR(row_name(&s, &three, &rows[i]), order[i]);
+        CHECK(rows[i].pin == places[i]);
+    }
+    /* Cut short, each section still lists its pinned rows first, in the order pinned. */
+    for (size_t cap = 0; cap <= 11; cap++) {
+        n = ts_sidebar_build(&s, &three, &pins, rows, cap);
+        CHECK(n == cap);
+        for (size_t i = 1; i < n; i++) {
+            CHECK(rows[i - 1].section <= rows[i].section);
+            if (rows[i - 1].section == rows[i].section && rows[i].pin != TS_PINS_NONE)
+                CHECK(rows[i - 1].pin < rows[i].pin);
+        }
+    }
+    /* No pins: as without any. */
+    n = ts_sidebar_build(&s, &three, &none, rows, 12);
+    CHECK(n == 11 && ts_sidebar_build(&s, &three, NULL, unpinned, 12) == 11);
+    for (size_t i = 0; i < n && i < 11; i++) {
+        CHECK(rows[i].pin == TS_PINS_NONE && unpinned[i].pin == TS_PINS_NONE);
+        CHECK(rows[i].peer == unpinned[i].peer && rows[i].service == unpinned[i].service);
+    }
+    /* Services pinned with no services listed, or none pinned with services listed. */
+    pins.n_devices = 0;
+    n = ts_sidebar_build(&s, NULL, &pins, rows, 12);
+    CHECK(n == 8 && rows[4].peer < s.n_peers);
+    pins.n_services = 0;
+    n = ts_sidebar_build(&s, &three, &pins, rows, 12);
+    CHECK(n == 11 && rows[4].service == 0 && rows[5].service == 1 && rows[6].service == 2);
+    ts_status_clear(&s);
+
+    /* Pinned, a device goes before one whose name comes first. */
+    memset(&s, 0, sizeof s);
+    memset(twins, 0, sizeof twins);
+    twins[0].name = "Twin";
+    twins[0].id = "n2";
+    twins[0].online = true;
+    twins[1].name = "twin";
+    twins[1].id = "n1";
+    twins[1].online = true;
+    s.peers = twins;
+    s.n_peers = 2;
+    pins = (ts_pins){(const char *const[]){"n2"}, 1, NULL, 0};
+    n = ts_sidebar_build(&s, NULL, &pins, rows, 8);
+    CHECK(n == 2 && rows[0].peer == 0 && rows[0].pin == 0 && rows[1].peer == 1 &&
+          rows[1].pin == TS_PINS_NONE);
+}
+
+static void test_pins(void)
+{
+    static const char *const list[] = {"a", "b", "a"};
+    ts_status s;
+    ts_prefs p;
+    char *account, *self_id;
+
+    CHECK(ts_pins_rank(list, 3, "a") == 0 && ts_pins_rank(list, 3, "b") == 1);
+    CHECK(ts_pins_rank(list, 3, "c") == TS_PINS_NONE && ts_pins_rank(list, 1, "b") == TS_PINS_NONE);
+    CHECK(ts_pins_rank(NULL, 0, "a") == TS_PINS_NONE && ts_pins_rank(list, 3, NULL) == TS_PINS_NONE);
+
+    /* The account: this device's node, and the control server unless it's Tailscale's. */
+    load_status(&s);
+    memset(&p, 0, sizeof p);
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "nSelf1CNTRL");
+    free(account);
+    p.control_url = "";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "nSelf1CNTRL");
+    free(account);
+    p.control_url = "https://login.tailscale.com/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "nSelf1CNTRL");
+    free(account);
+    p.control_url = "https://hs.example.com";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "nSelf1CNTRL https://hs.example.com");
+    free(account);
+    /* None without a node ID: before a network map, or without this device. */
+    self_id = s.self.id;
+    s.self.id = "";
+    CHECK(ts_pins_account(&s, &p) == NULL);
+    s.self.id = self_id;
+    s.have_self = false;
+    CHECK(ts_pins_account(&s, &p) == NULL);
+    s.have_self = true;
+
+    /* Still in the tailnet: a peer, or one of Mullvad's exit nodes, in use or not. */
+    CHECK(ts_pins_device_listed(&s, "nLaptop2CNTRL") && ts_pins_device_listed(&s, "nExit3CNTRL"));
+    CHECK(ts_pins_device_listed(&s, "nMullvad9CNTRL"));
+    CHECK(!ts_pins_device_listed(&s, "nSelf1CNTRL") && !ts_pins_device_listed(&s, "nSharee8CNTRL"));
+    CHECK(!ts_pins_device_listed(&s, "nGone9CNTRL") && !ts_pins_device_listed(&s, ""));
+    CHECK(!ts_pins_device_listed(&s, NULL));
+    ts_status_clear(&s);
 }
 
 static bool parse_services(const char *json, ts_services *out)
@@ -3516,6 +3656,8 @@ int main(int argc, char **argv)
     test_mullvad_names_and_codes();
     test_sidebar();
     test_sidebar_services();
+    test_sidebar_pins();
+    test_pins();
     test_services_fixture();
     test_services_variants();
     test_services_many();

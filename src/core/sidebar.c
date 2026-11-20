@@ -22,7 +22,7 @@ int ts_compare_ignoring_case(const char *a, const char *b)
     }
 }
 
-/* Orders peer rows by section, name, stable ID, then position. */
+/* Orders peer rows by section, place among the pinned, name, stable ID, then position. */
 static int compare_rows(const ts_status *status, const ts_sidebar_entry *x,
                         const ts_sidebar_entry *y)
 {
@@ -32,6 +32,8 @@ static int compare_rows(const ts_status *status, const ts_sidebar_entry *x,
 
     if (x->section != y->section)
         return x->section < y->section ? -1 : 1;
+    if (x->pin != y->pin)
+        return x->pin < y->pin ? -1 : 1;
     c = ts_compare_ignoring_case(a->name, b->name);
     if (c == 0)
         c = strcmp(a->id, b->id);
@@ -54,20 +56,25 @@ static size_t insert_row(ts_sidebar_entry *entries, size_t n, size_t cap, size_t
     return n + 1;
 }
 
-size_t ts_sidebar_build(const ts_status *status, size_t n_services, ts_sidebar_entry *entries,
-                        size_t cap)
+static ts_sidebar_entry service_row(size_t service, size_t pin)
 {
+    return (ts_sidebar_entry){TS_SECTION_SERVICES, TS_SIDEBAR_SERVICE, service, pin};
+}
+
+size_t ts_sidebar_build(const ts_status *status, const ts_services *services, const ts_pins *pins,
+                        ts_sidebar_entry *entries, size_t cap)
+{
+    static const ts_pins none = {NULL, 0, NULL, 0};
     size_t n = 0, first_peer, at;
 
-    if (status->have_self && n < cap) {
-        entries[n].section = TS_SECTION_SELF;
-        entries[n].peer = TS_SIDEBAR_SELF;
-        entries[n].service = 0;
-        n++;
-    }
+    if (pins == NULL)
+        pins = &none;
+    if (status->have_self && n < cap)
+        entries[n++] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SELF, 0, TS_PINS_NONE};
     first_peer = n;
     for (size_t i = 0; i < status->n_peers && n < cap; i++) {
-        ts_sidebar_entry row = {ts_sidebar_section(&status->peers[i]), i, 0};
+        ts_sidebar_entry row = {ts_sidebar_section(&status->peers[i]), i, 0,
+                                ts_pins_rank(pins->devices, pins->n_devices, status->peers[i].id)};
         size_t j = n;
         while (j > first_peer && compare_rows(status, &entries[j - 1], &row) > 0) {
             entries[j] = entries[j - 1];
@@ -79,12 +86,27 @@ size_t ts_sidebar_build(const ts_status *status, size_t n_services, ts_sidebar_e
     at = first_peer;
     while (at < n && entries[at].section <= TS_SECTION_EXIT_NODES)
         at++;
-    if (status->n_mullvad > 0)
-        n = insert_row(entries, n, cap, at++,
-                       (ts_sidebar_entry){TS_SECTION_EXIT_NODES, TS_SIDEBAR_MULLVAD, 0});
-    for (size_t i = 0; i < n_services && at < cap; i++)
-        n = insert_row(entries, n, cap, at++,
-                       (ts_sidebar_entry){TS_SECTION_SERVICES, TS_SIDEBAR_SERVICE, i});
+    if (status->n_mullvad > 0) {
+        ts_sidebar_entry mullvad = {TS_SECTION_EXIT_NODES, TS_SIDEBAR_MULLVAD, 0, TS_PINS_NONE};
+
+        n = insert_row(entries, n, cap, at++, mullvad);
+    }
+    if (services == NULL)
+        return n;
+    /* The pinned services the list has, each where it's first pinned, then the others. */
+    for (size_t p = 0; p < pins->n_services && at < cap; p++) {
+        const ts_service *service = ts_services_find(services, pins->services[p]);
+
+        if (service != NULL && ts_pins_rank(pins->services, p, service->name) == TS_PINS_NONE)
+            n = insert_row(entries, n, cap, at++,
+                           service_row((size_t)(service - services->services), p));
+    }
+    for (size_t i = 0; i < services->n_services && at < cap; i++) {
+        const char *name = services->services[i].name;
+
+        if (ts_pins_rank(pins->services, pins->n_services, name) == TS_PINS_NONE)
+            n = insert_row(entries, n, cap, at++, service_row(i, TS_PINS_NONE));
+    }
     return n;
 }
 

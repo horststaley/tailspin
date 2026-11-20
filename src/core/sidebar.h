@@ -4,6 +4,8 @@
 
 #include <stddef.h>
 
+#include "pins.h"
+#include "services.h"
 #include "status.h"
 
 typedef enum {
@@ -26,6 +28,7 @@ typedef struct {
     /* index into status->peers, or TS_SIDEBAR_SELF, TS_SIDEBAR_MULLVAD or TS_SIDEBAR_SERVICE */
     size_t peer;
     size_t service; /* a service's row: the service's index in its list */
+    size_t pin; /* a pinned peer's or service's place in its pinned list, else TS_PINS_NONE */
 } ts_sidebar_entry;
 
 /* Exit nodes (offered or in use) go under Exit Nodes, whether online or not. */
@@ -33,15 +36,16 @@ ts_section ts_sidebar_section(const ts_peer *peer);
 
 /*
  * Writes the rows in display order and returns how many it wrote: this
- * device when known, then the peers by section, each section sorted by name
- * ignoring ASCII case, the row of Mullvad's exit nodes last among the exit
- * nodes when the status lists any, and a row for each of n_services
- * services, in their list's order, after the exit nodes. entries must have
- * room for status->n_peers + n_services + 2 rows; with less, the rows are
- * cut short at cap.
+ * device when known, then the peers by section, the pinned first in each, in
+ * the order pinned, then the others by name ignoring ASCII case; the row of
+ * Mullvad's exit nodes last among the exit nodes when the status lists any;
+ * and a row for each service after the exit nodes, the pinned first, in the
+ * order pinned, then the others in their list's order. services and pins may
+ * be NULL, for none. entries must have room for status->n_peers + the
+ * services + 2 rows; with less, the rows are cut short at cap.
  */
-size_t ts_sidebar_build(const ts_status *status, size_t n_services, ts_sidebar_entry *entries,
-                        size_t cap);
+size_t ts_sidebar_build(const ts_status *status, const ts_services *services, const ts_pins *pins,
+                        ts_sidebar_entry *entries, size_t cap);
 
 /* Compares two strings ignoring ASCII case, as the sidebar orders names. */
 int ts_compare_ignoring_case(const char *a, const char *b);

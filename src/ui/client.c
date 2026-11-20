@@ -164,8 +164,8 @@ static void fetch_services(const ts_localapi_addr *addr, TsSnapshot *snapshot)
 {
     ts_localapi_response resp;
 
-    if (get(addr, TS_SERVICES_PATH, &resp))
-        ts_services_parse(resp.body, resp.body_len, &snapshot->services);
+    snapshot->have_services = get(addr, TS_SERVICES_PATH, &resp) &&
+                              ts_services_parse(resp.body, resp.body_len, &snapshot->services);
     ts_localapi_response_free(&resp);
 }
 
