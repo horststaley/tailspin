@@ -123,6 +123,10 @@ const TsPolicy *ts_window_get_policy(TsWindow *self);
  * what it locks or hides; returns it. */
 const TsPolicy *ts_window_read_policy(TsWindow *self);
 
+/* The window's action of the menus' lines that say why an item is locked, which is never
+ * enabled, so that they show greyed, and can't be picked. */
+#define TS_WINDOW_WHY_LOCKED "why-locked"
+
 /* How an item shows, by the administrator's policy and tailscaled's, as last read. */
 ts_item_state ts_window_get_item_state(TsWindow *self, ts_policy_item item);
 

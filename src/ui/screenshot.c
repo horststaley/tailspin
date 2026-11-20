@@ -221,7 +221,7 @@ static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot
         ok = item_is(accounts, (int)snapshot->n_profiles, TS_ADD_ACCOUNT_LABEL, "win.add-account",
                      NULL);
     if (ok && locked != NULL)
-        ok = item_is(accounts, n, locked, NULL, NULL);
+        ok = item_is(accounts, n, locked, "win." TS_WINDOW_WHY_LOCKED, NULL);
     return ok;
 }
 
@@ -257,7 +257,8 @@ static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const c
              (items[j] == TS_POLICY_N_ITEMS || enabled_as_policy(window, actions[j] + 4, items[j]));
         why = items[j] != TS_POLICY_N_ITEMS ? ts_window_get_item_reason(window, items[j]) : NULL;
         if (ok && why != NULL)
-            ok = item_is(section, at++, why, NULL, NULL);
+            ok = item_is(section, at++, why, "win." TS_WINDOW_WHY_LOCKED, NULL) &&
+                 !g_action_group_get_action_enabled(G_ACTION_GROUP(window), TS_WINDOW_WHY_LOCKED);
     }
     ok = ok && g_menu_model_get_n_items(section) == at;
     g_clear_object(&section);
@@ -1322,20 +1323,23 @@ static const char *policy_page(Screenshots *s, const char *suffix)
 
 /*
  * The pages that show what the policies lock or hide, named after the run:
- * this device's; the exit node's; Mullvad's exit nodes, unless hidden; the
- * main menu; the preferences, unless Taildrop is shown as without a policy;
- * and the tray's menu, while Tailspin's policy locks or hides what it shows
- * at its top, as the accounts' items show only in their submenu, and
- * tailscaled's lock looks as Tailspin's. Else they'd show nothing new.
+ * this device's; the exit node's; Mullvad's exit nodes, while the exit node is
+ * locked; the main menu; the preferences, unless Taildrop is shown as without
+ * a policy; and the tray's menu, while Tailspin's policy locks or hides what it
+ * shows at its top, as the accounts' items show only in their submenu. Else
+ * they'd show nothing new.
  */
 static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
 {
+    ts_item_state exit_state = ts_window_get_item_state(s->window, TS_POLICY_EXIT_NODES);
+
     add_page(s, (Page){.name = policy_page(s, ""), .peer_id = g_strdup(""), .policy_rows = TRUE});
     if (exit_node != NULL)
         add_page(s, (Page){.name = policy_page(s, "-peer"),
                            .peer_id = g_strdup(exit_node->id),
                            .policy_rows = TRUE});
-    if (snapshot->status.n_mullvad > 0 && shown(s->window, TS_POLICY_EXIT_NODES))
+    if (snapshot->status.n_mullvad > 0 &&
+        (exit_state == TS_ITEM_LOCKED || exit_state == TS_ITEM_ENFORCED))
         add_page(s, (Page){.name = policy_page(s, "-mullvad"), .mullvad = TRUE});
     add_page(s, (Page){.name = policy_page(s, "-menu"), .saved = SAVE_MAIN_MENU});
     if (ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN)

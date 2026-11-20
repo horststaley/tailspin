@@ -142,8 +142,8 @@ STATES = [
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
     # The administrator's policy, and tailscaled's: what they lock or hide asks tailscaled nothing.
-    (CONNECTED, ["--screenshot-policy=policy-locked"], policy_pages("policy-locked", tray_menu=False),
-     set(), POLICY_LOCKED),
+    (CONNECTED, ["--screenshot-policy=policy-locked"],
+     policy_pages("policy-locked", mullvad=False, tray_menu=False), set(), POLICY_LOCKED),
     (CONNECTED, ["--screenshot-policy=policy-hidden"],
      policy_pages("policy-hidden", mullvad=False), set(), POLICY_HIDDEN),
     (CONNECTED, ["--screenshot-policy=policy-malformed"], policy_pages("policy-malformed"), set(),

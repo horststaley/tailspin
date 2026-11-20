@@ -69,7 +69,7 @@ struct _TsWindow {
     GMenu *accounts;      /* its accounts section, in it while tailscaled shows the accounts */
     char *accounts_shown; /* what that section lists, or NULL while it's out of the menu */
     GMenu *tray_menu;     /* the tray icon's menu */
-    GMenu *tray_state;    /* its section that connects, uses the exit node, and, last, shows this device */
+    GMenu *tray_state;    /* its section: Connected, Use Exit Node, and This Device last */
     GMenu *tray_accounts; /* its section with the accounts as a submenu, while the main menu has them */
     char *device_label;   /* the This Device item's label */
     TsPolicy *policy;     /* the administrator's, as last read */
@@ -1383,7 +1383,8 @@ static void update_actions(TsWindow *self)
 
     /* What the policies lock, or hide, can't be done. */
     set_action_enabled(self, "logout",
-                       snapshot != NULL && !changing && states[TS_POLICY_LOG_OUT] == TS_ITEM_SHOWN &&
+                       snapshot != NULL && !changing &&
+                           states[TS_POLICY_LOG_OUT] == TS_ITEM_SHOWN &&
                            ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs));
     set_action_enabled(self, "account", snapshot != NULL && snapshot->have_profiles && !changing &&
                                             states[TS_POLICY_ACCOUNTS] == TS_ITEM_SHOWN);
@@ -1392,7 +1393,8 @@ static void update_actions(TsWindow *self)
                        snapshot != NULL && states[TS_POLICY_ADMIN_CONSOLE] == TS_ITEM_SHOWN &&
                            ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
     set_action_enabled(self, "use-exit-node",
-                       snapshot != NULL && !changing && states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN &&
+                       snapshot != NULL && !changing &&
+                           states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN &&
                            ts_prefs_can_toggle_exit_node(&snapshot->prefs));
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "use-exit-node")),
@@ -1478,7 +1480,7 @@ static void update_accounts(TsWindow *self)
     if (add)
         g_menu_append(self->accounts, TS_ADD_ACCOUNT_LABEL, "win.add-account");
     if (locked != NULL) /* a line that says why, which can't be picked */
-        g_menu_append(self->accounts, locked, NULL);
+        g_menu_append(self->accounts, locked, "win." TS_WINDOW_WHY_LOCKED);
     if (self->accounts_shown == NULL) {
         g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts",
                               G_MENU_MODEL(self->accounts));
@@ -1488,8 +1490,8 @@ static void update_accounts(TsWindow *self)
     self->accounts_shown = g_string_free(shown, FALSE);
 }
 
-/* Adds an item, unless the policies hide it, and, while they lock it, a line after it that says why,
- * which can't be picked. */
+/* Adds an item, unless the policies hide it, and, while they lock it, a line after it that says
+ * why, whose action is never enabled, so that the menus show it greyed, and it can't be picked. */
 static void append_item(TsWindow *self, GMenu *menu, const char *label, const char *action,
                         ts_policy_item item)
 {
@@ -1497,7 +1499,7 @@ static void append_item(TsWindow *self, GMenu *menu, const char *label, const ch
         return;
     g_menu_append(menu, label, action);
     if (self->item_reasons[item] != NULL)
-        g_menu_append(menu, self->item_reasons[item], NULL);
+        g_menu_append(menu, self->item_reasons[item], "win." TS_WINDOW_WHY_LOCKED);
 }
 
 /*
@@ -1534,7 +1536,8 @@ static void update_menus(TsWindow *self)
     append_item(self, self->menu_tailnet, "_Log Out…", "win.logout", TS_POLICY_LOG_OUT);
     g_menu_remove_all(self->tray_state);
     g_menu_append(self->tray_state, "_Connected", "win.connected");
-    append_item(self, self->tray_state, "Use _Exit Node", "win.use-exit-node", TS_POLICY_EXIT_NODES);
+    append_item(self, self->tray_state, "Use _Exit Node", "win.use-exit-node",
+                TS_POLICY_EXIT_NODES);
     if (self->device_label != NULL)
         g_menu_append(self->tray_state, self->device_label, "win.show-this-device");
 }
@@ -2412,7 +2415,8 @@ static GtkWidget *connect_switch(TsWindow *self)
     return sw;
 }
 
-/* A banner that says why everything is locked, while the policy can't be used: see update_policy. */
+/* A banner that says why everything is locked, while the policy can't be used: see
+ * update_policy. */
 static GtkWidget *policy_banner(void)
 {
     GtkWidget *banner = adw_banner_new("");
@@ -2708,6 +2712,8 @@ static void ts_window_init(TsWindow *self)
         {"connected", NULL, NULL, "false", on_connected_changed, {0}},
         {"use-exit-node", NULL, NULL, "false", on_use_exit_node_changed, {0}},
         {"show-this-device", on_show_this_device_action, NULL, NULL, NULL, {0}},
+        /* The menus' lines that say why an item is locked: never enabled. */
+        {TS_WINDOW_WHY_LOCKED, NULL, NULL, NULL, NULL, {0}},
     };
     AdwBreakpoint *breakpoint;
     GValue collapsed = G_VALUE_INIT;
@@ -2722,6 +2728,7 @@ static void ts_window_init(TsWindow *self)
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);
     g_action_map_add_action_entries(G_ACTION_MAP(self), actions, G_N_ELEMENTS(actions), self);
+    set_action_enabled(self, TS_WINDOW_WHY_LOCKED, FALSE);
     build_menu(self);
     build_tray_menu(self);
     g_signal_connect(self, "close-request", G_CALLBACK(on_close_request), NULL);
