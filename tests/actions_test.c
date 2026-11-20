@@ -1,8 +1,9 @@
 /*
- * Tailspin's actions against the fake LocalAPI: run directly; on D-Bus, on a
- * bus of the test's own, as GApplication offers them and as the command line
- * hands them over, with the test standing in for the Tailspin running; from
- * Tailspin's command line, alone or handed over; and from the desktop file.
+ * Tailspin's actions against the fake LocalAPI: run directly; holding an
+ * application while they run; on D-Bus, on a bus of the test's own, as
+ * GApplication offers them and as the command line hands them over, with the
+ * test standing in for the Tailspin running; from Tailspin's command line,
+ * alone or handed over; and from the desktop file.
  * Run as `actions PYTHON FAKE_SCRIPT DBUS_CONFIG TAILSPIN DESKTOP_FILE`.
  */
 #include <arpa/inet.h>
@@ -622,6 +623,77 @@ static void test_actions(const fake_daemon *fake)
     test_order(fake, actions, &w);
     unwatch(&w, actions);
     g_object_unref(actions);
+}
+
+/* ---- The application, held while an action runs ---- */
+
+/* An application that stands in for Tailspin, and its actions. */
+typedef struct {
+    const fake_daemon *fake;
+    GApplication *app;
+    TsActions *actions;
+    guint started, done;
+    char *changes; /* the changes tailscaled had once the last action ended */
+} Held;
+
+/* Its window opens, which holds it, as a GtkApplication's windows do, and it's asked for two
+ * actions. */
+static void on_held_activate(GApplication *app, gpointer data)
+{
+    Held *h = data;
+
+    g_application_hold(app);
+    ts_actions_run(h->actions, TS_ACTION_CONNECT, NULL, NULL, NULL);
+    ts_actions_run(h->actions, TS_ACTION_EXIT_NODE, "backup-exit", NULL, NULL);
+}
+
+/* The last window closes as the first action starts, before it asks tailscaled anything. */
+static void on_held_started(TsActions *actions, int action, gpointer data)
+{
+    Held *h = data;
+
+    (void)actions;
+    (void)action;
+    if (h->started++ == 0)
+        g_application_release(h->app);
+}
+
+static void on_held_done(TsActions *actions, int action, gboolean sent, const GError *error,
+                         GVariant *platform_data, gpointer data)
+{
+    Held *h = data;
+
+    (void)actions;
+    (void)action;
+    (void)platform_data;
+    CHECK(sent && error == NULL);
+    if (++h->done == 2)
+        h->changes = changes_made(h->fake);
+}
+
+/* Each action holds the application from its start to its end, so it runs on, though its last
+ * window has closed, till tailscaled has answered the action under way and the one asked for
+ * after it, and then ends. */
+static void test_held(const fake_daemon *fake)
+{
+    Held h = {fake, g_application_new(NULL, G_APPLICATION_NON_UNIQUE), ts_actions_new(&fake->addr),
+              0, 0, NULL};
+
+    CHECK(g_application_get_default() == h.app);
+    scenario(fake, "{\"state\": \"stopped\"}");
+    g_signal_connect(h.app, "activate", G_CALLBACK(on_held_activate), &h);
+    g_signal_connect(h.actions, "started", G_CALLBACK(on_held_started), &h);
+    g_signal_connect(h.actions, "done", G_CALLBACK(on_held_done), &h);
+    CHECK(g_application_run(h.app, 0, NULL) == 0);
+    CHECK(h.started == 2 && h.done == 2);
+    CHECK_STR(h.changes, "PATCH /localapi/v0/prefs;PATCH /localapi/v0/prefs;");
+    CHECK(wants_running(fake));
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
+    g_free(h.changes);
+    g_signal_handlers_disconnect_by_data(h.actions, &h); /* for actions a failure left running */
+    g_object_unref(h.actions);
+    g_object_unref(h.app);
+    CHECK(g_application_get_default() == NULL);
 }
 
 /* ---- Tailspin's own command line ---- */
@@ -1668,6 +1740,8 @@ int main(int argc, char **argv)
     test_actions(&fake);
     test_command_line(&fake, argv[4]);
     if (bus != NULL) {
+        /* An application connects to the session bus as it starts: the test's. */
+        test_held(&fake);
         test_bus(&fake, address, argv[4], argv[5]);
     } else if (missing && getenv("TAILSPIN_REQUIRE_DBUS") == NULL) {
         printf("actions: skipped the tests on a bus: dbus-daemon isn't installed\n");

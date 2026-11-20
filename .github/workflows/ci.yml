@@ -86,11 +86,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the build dependencies, Xvfb and fonts
+      - name: Install the build dependencies, Xvfb, fonts, and dbus-daemon for the window's test
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends $BUILD_DEPENDENCIES \
-            xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji
+            xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji \
+            dbus-daemon
 
       - name: Build
         run: make
@@ -102,6 +103,9 @@ jobs:
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" \
             make screenshots SCREENSHOTS="$RUNNER_TEMP/screenshots"
+
+      - name: Close the window while an action is under way
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" make check-window
 
       - name: Upload the pages
         if: ${{ !cancelled() }}

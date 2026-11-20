@@ -1,8 +1,11 @@
 /*
  * Tailspin's actions, the one set its window, menus and tray icon, D-Bus and
  * the command line all run: connecting, disconnecting, using an exit node or
- * stopping, and switching accounts. One runs at a time, in the order asked.
- * GLib alone, so the tests can drive them against the fake tailscaled.
+ * stopping, and switching accounts. One runs at a time, in the order asked,
+ * holding the default GApplication, as a window does, from its start to its
+ * end: Tailspin runs on till tailscaled has answered, though its last window
+ * closes meanwhile. GLib alone, so the tests can drive them against the fake
+ * tailscaled.
  */
 #ifndef TAILSPIN_ACTIONS_H
 #define TAILSPIN_ACTIONS_H

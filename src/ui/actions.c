@@ -78,6 +78,7 @@ struct _TsActions {
     ts_localapi_addr addr;
     GQueue runs;      /* the actions asked for, as GTasks: the first runs while running is set */
     gboolean running;
+    GApplication *app; /* held while the action runs, or NULL */
 };
 
 G_DEFINE_FINAL_TYPE(TsActions, ts_actions, G_TYPE_OBJECT)
@@ -114,6 +115,7 @@ static void start_next(TsActions *self);
 static void finish(TsActions *self, GTask *task, GError *error)
 {
     Run *run = g_task_get_task_data(task);
+    GApplication *app = g_steal_pointer(&self->app);
 
     g_queue_pop_head(&self->runs);
     self->running = FALSE;
@@ -124,6 +126,10 @@ static void finish(TsActions *self, GTask *task, GError *error)
         g_task_return_boolean(task, TRUE);
     g_object_unref(task);
     start_next(self);
+    if (app != NULL) { /* once the next action, if any, holds it in turn */
+        g_application_release(app);
+        g_object_unref(app);
+    }
 }
 
 static void fail(TsActions *self, GTask *task, TsActionsError code, const char *reason)
@@ -549,6 +555,10 @@ static void start_next(TsActions *self)
     if (self->running || g_queue_is_empty(&self->runs))
         return;
     self->running = TRUE;
+    /* Tailspin runs on till the action ends, though its last window closes meanwhile. */
+    self->app = g_application_get_default();
+    if (self->app != NULL)
+        g_application_hold(g_object_ref(self->app));
     task = g_queue_peek_head(&self->runs);
     run = g_task_get_task_data(task);
     g_signal_emit(self, signals[STARTED], 0, run->action);
