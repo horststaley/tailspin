@@ -1732,6 +1732,20 @@ static void test_bus(const char *config)
     CHECK(wait_until(shown, &e));
     CHECK(w.registrations == 2);
 
+    /* The icon freed and made again on the same connection, as Preferences turns it off and on: it
+     * registers again, under a name of its own. */
+    {
+        char *before = g_strdup(w.service);
+
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                             G_ACTION_GROUP(a.win), &callbacks, &e);
+        a.tray = e.tray;
+        CHECK(wait_until(shown, &e));
+        CHECK(w.registrations == 3 && w.service != NULL && g_strcmp0(w.service, before) != 0);
+        g_free(before);
+    }
+
     /* A second icon on the same connection can't have the same object path. */
     second.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
                               G_ACTION_GROUP(a.win), &callbacks, &second);

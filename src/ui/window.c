@@ -137,7 +137,12 @@ void ts_window_toast(TsWindow *self, const char *text)
     toast = adw_toast_new("");
     adw_toast_set_use_markup(toast, FALSE);
     adw_toast_set_title(toast, text);
-    adw_toast_overlay_add_toast(self->toasts, toast);
+    /* On the preferences window while it's shown, as it dims the window's own, and blocks it. */
+    if (self->preferences != NULL &&
+        adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(self)) == self->preferences)
+        adw_preferences_dialog_add_toast(ADW_PREFERENCES_DIALOG(self->preferences), toast);
+    else
+        adw_toast_overlay_add_toast(self->toasts, toast);
 }
 
 static gboolean tray_shown(TsWindow *self)
@@ -1750,10 +1755,14 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
         setting_not_kept(self, error);
         return;
     }
-    if (shown)
+    if (shown) {
         make_tray(self);
-    else
+        /* What the window last read may have failed, leaving no snapshot to show: the icon
+         * follows the next read. */
+        ts_window_refresh(self);
+    } else {
         g_clear_pointer(&self->tray, ts_tray_free);
+    }
 }
 
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)

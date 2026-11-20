@@ -1096,8 +1096,9 @@ static void test_general_settings(void)
     char *dir = g_dir_make_tmp("tailspin-general-XXXXXX", NULL);
     char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
     char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    char *text = NULL, *edited;
     GError *error = NULL;
-    TsSettings *s;
+    TsSettings *s, *other;
 
     CHECK(dir != NULL);
     if (dir == NULL)
@@ -1137,28 +1138,72 @@ static void test_general_settings(void)
     CHECK(ts_settings_get_refresh_seconds(s) == 60);
     ts_settings_free(s);
 
-    /* Not written: as it was, the key and its group too, as the next setting written shows. A file
-     * where the settings' folder would go stops them being written. */
+    /* Not written, as the folder can't be written to (root could write it anyway): the setting as it
+     * was, and the file without it, as the next setting written shows; a key the file holds keeps
+     * its value, and its group's other keys stay. */
     CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/srv/files\n", -1, NULL));
     s = ts_settings_new(path);
-    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_file_set_contents(sub, "in the way", -1, NULL));
-    CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) && error != NULL);
-    g_clear_error(&error);
-    CHECK(!ts_settings_set_refresh_seconds(s, 20, &error) && error != NULL);
-    g_clear_error(&error);
-    CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
-    CHECK(g_unlink(sub) == 0);
-    CHECK(ts_settings_set_receive_folder(s, "/srv/other", NULL));
-    CHECK(file_has(path, "ReceiveFolder=/srv/other") && !file_has(path, "[General]"));
+    if (geteuid() != 0) {
+        CHECK(g_chmod(sub, 0500) == 0);
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) && error != NULL);
+        g_clear_error(&error);
+        CHECK(!ts_settings_set_refresh_seconds(s, 20, &error) && error != NULL);
+        g_clear_error(&error);
+        CHECK(ts_settings_get_tray_icon(s) &&
+              ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+        CHECK(g_chmod(sub, 0700) == 0);
+        CHECK(ts_settings_set_receive_folder(s, "/srv/other", NULL));
+        CHECK(file_has(path, "ReceiveFolder=/srv/other") && !file_has(path, "[General]"));
+        CHECK(ts_settings_set_show_offline(s, FALSE, NULL));
+        CHECK(file_has(path, "ShowOfflineDevices=false") && !file_has(path, "TrayIcon") &&
+              !file_has(path, "RefreshSeconds"));
+        CHECK(g_chmod(sub, 0500) == 0);
+        CHECK(!ts_settings_set_show_offline(s, TRUE, NULL) && !ts_settings_get_show_offline(s));
+        CHECK(!ts_settings_set_refresh_seconds(s, 20, NULL));
+        CHECK(g_chmod(sub, 0700) == 0);
+        CHECK(ts_settings_set_receive_folder(s, "/srv/third", NULL));
+        CHECK(file_has(path, "ShowOfflineDevices=false") && !file_has(path, "RefreshSeconds") &&
+              file_has(path, "ReceiveFolder=/srv/third"));
+    }
+    ts_settings_free(s);
+
+    /* Two Tailspins on one file, or the user editing it meanwhile: each write changes its own
+     * setting alone, keeping the others'. */
+    CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/srv/old\n", -1, NULL));
+    s = ts_settings_new(path);
+    other = ts_settings_new(path);
     CHECK(ts_settings_set_show_offline(s, FALSE, NULL));
-    CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "ReceiveFolder=/srv/other"));
-    CHECK(!file_has(path, "TrayIcon") && !file_has(path, "RefreshSeconds"));
-    /* A key that was there gets its value back. */
-    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_file_set_contents(sub, "in the way", -1, NULL));
-    CHECK(!ts_settings_set_show_offline(s, TRUE, NULL) && !ts_settings_get_show_offline(s));
-    CHECK(g_unlink(sub) == 0);
-    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL));
-    CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "TrayIcon=false"));
+    CHECK(ts_settings_set_receive_folder(s, "/srv/new", NULL));
+    CHECK(ts_settings_set_tray_icon(other, FALSE, NULL));
+    CHECK(file_has(path, "ShowOfflineDevices=false") && file_has(path, "ReceiveFolder=/srv/new") &&
+          file_has(path, "TrayIcon=false"));
+    CHECK(g_file_get_contents(path, &text, NULL, NULL));
+    edited = g_strconcat(text, "\n[Mine]\nKept=yes\n", NULL);
+    CHECK(g_file_set_contents(path, edited, -1, NULL));
+    CHECK(ts_settings_set_refresh_seconds(s, 12, NULL));
+    CHECK(file_has(path, "Kept=yes") && file_has(path, "TrayIcon=false") &&
+          file_has(path, "RefreshSeconds=12"));
+    g_free(text);
+    g_free(edited);
+    /* A file that can't be read by the time of a write is left as it is. */
+    CHECK(g_file_set_contents(path, "not a key file\n", -1, NULL));
+    CHECK(!ts_settings_set_tray_icon(other, TRUE, &error) && error != NULL &&
+          strstr(error->message, "couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(!ts_settings_get_tray_icon(other) && file_has(path, "not a key file"));
+    ts_settings_free(other);
+    ts_settings_free(s);
+
+    /* A group left empty goes. */
+    CHECK(g_file_set_contents(path, "[Taildrop]\nReceiveFolder=/srv/files\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_set_receive_folder(s, NULL, NULL) && !file_has(path, "[Taildrop]"));
+    ts_settings_free(s);
+
+    /* Spaces around the number, as around a boolean, are let be. */
+    CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=30 \nTrayIcon=false \n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_refresh_seconds(s) == 30 && !ts_settings_get_tray_icon(s));
     ts_settings_free(s);
 
     /* In memory alone, as --screenshot keeps them. */

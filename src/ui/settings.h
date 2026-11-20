@@ -20,9 +20,11 @@ void ts_settings_free(TsSettings *settings);
 const char *ts_settings_get_receive_folder(TsSettings *settings);
 
 /* Sets that folder, an absolute path, or NULL for none, and writes the settings: FALSE, with
- * error set, if it couldn't, the setting then as it was. A folder whose name isn't UTF-8 is
- * kept as a file: URI, as a key file holds UTF-8 alone. A file there that couldn't be read,
- * or isn't a key file, is never written over: setting the folder fails, saying so. */
+ * error set, if it couldn't, the setting then as it was. Writing reads the file again, so that
+ * what another Tailspin, or the user, changed in it stays, and changes just this setting. A
+ * folder whose name isn't UTF-8 is kept as a file: URI, as a key file holds UTF-8 alone. A file
+ * there that couldn't be read, or isn't a key file, is never written over: setting the folder
+ * fails, saying so. */
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error);
 
 /*

@@ -45,12 +45,14 @@ static guint clamp_refresh(gint64 seconds)
 /* The General group's settings, as the file holds them, else their defaults. */
 static void read_general(TsSettings *settings)
 {
-    GError *error = NULL;
-    gint64 seconds = g_key_file_get_int64(settings->keys, GENERAL, REFRESH_SECONDS, &error);
+    char *value = g_key_file_get_value(settings->keys, GENERAL, REFRESH_SECONDS, NULL);
+    gint64 seconds;
 
-    if (error == NULL)
+    /* Spaces around the number, as around a boolean, are let be. */
+    if (value != NULL &&
+        g_ascii_string_to_signed(g_strstrip(value), 10, G_MININT64, G_MAXINT64, &seconds, NULL))
         settings->refresh_seconds = clamp_refresh(seconds);
-    g_clear_error(&error);
+    g_free(value);
     settings->tray_icon = read_boolean(settings->keys, GENERAL, TRAY_ICON, TRUE);
     settings->show_offline = read_boolean(settings->keys, GENERAL, SHOW_OFFLINE, TRUE);
 }
@@ -110,53 +112,87 @@ const char *ts_settings_get_receive_folder(TsSettings *settings)
     return settings->receive_folder;
 }
 
-static gboolean save(TsSettings *settings, GError **error)
+/* "PATH couldn't be read, so it's left as it is: WHY", in error. */
+static void left_as_it_is(GError **error, const char *path, const GError *why)
 {
-    char *dir;
-    gboolean ok;
+    char *shown = g_filename_display_name(path);
 
-    if (settings->path == NULL)
+    g_set_error(error, why->domain, why->code, "%s couldn't be read, so it's left as it is: %s", shown,
+                why->message);
+    g_free(shown);
+}
+
+/* Sets a key's value, or takes the key out, its group too once empty. */
+static void set_or_remove(GKeyFile *keys, const char *group, const char *key, const char *value)
+{
+    gsize left = 0;
+    char **names;
+
+    if (value != NULL) {
+        g_key_file_set_string(keys, group, key, value);
+        return;
+    }
+    g_key_file_remove_key(keys, group, key, NULL);
+    names = g_key_file_get_keys(keys, group, &left, NULL);
+    g_strfreev(names);
+    if (left == 0)
+        g_key_file_remove_group(keys, group, NULL);
+}
+
+/*
+ * Sets a key's value, or takes the key out when value is NULL, and writes the
+ * settings: the file as it is now, read again, so that what another Tailspin,
+ * or the user, changed in it since stays, with this one key changed. That's
+ * the settings' own once it's written; if it isn't, nothing changes. A file
+ * there that can't be read is never written over.
+ */
+static gboolean write_key(TsSettings *settings, const char *group, const char *key, const char *value,
+                          GError **error)
+{
+    GKeyFile *keys;
+    GError *unreadable = NULL;
+    char *dir;
+
+    if (settings->path == NULL) { /* in memory alone */
+        set_or_remove(settings->keys, group, key, value);
         return TRUE;
+    }
     if (settings->unreadable != NULL) {
-        char *shown = g_filename_display_name(settings->path);
-        g_set_error(error, settings->unreadable->domain, settings->unreadable->code,
-                    "%s couldn't be read, so it's left as it is: %s", shown,
-                    settings->unreadable->message);
-        g_free(shown);
+        left_as_it_is(error, settings->path, settings->unreadable);
         return FALSE;
     }
+    keys = g_key_file_new();
+    if (!g_key_file_load_from_file(keys, settings->path, G_KEY_FILE_KEEP_COMMENTS, &unreadable) &&
+        !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+        left_as_it_is(error, settings->path, unreadable);
+        g_error_free(unreadable);
+        g_key_file_unref(keys);
+        return FALSE;
+    }
+    g_clear_error(&unreadable);
+    set_or_remove(keys, group, key, value);
     dir = g_path_get_dirname(settings->path);
     if (g_mkdir_with_parents(dir, 0700) != 0) {
         int err = errno;
-        g_set_error(error, G_FILE_ERROR, g_file_error_from_errno(err), "%s: %s", dir,
-                    g_strerror(err));
+        g_set_error(error, G_FILE_ERROR, g_file_error_from_errno(err), "%s: %s", dir, g_strerror(err));
         g_free(dir);
+        g_key_file_unref(keys);
         return FALSE;
     }
     g_free(dir);
-    ok = g_key_file_save_to_file(settings->keys, settings->path, error);
-    return ok;
-}
-
-/* Sets the folder, absolute or NULL, in memory and in the keys. */
-static void set_receive_folder(TsSettings *settings, char *folder)
-{
-    g_free(settings->receive_folder);
-    settings->receive_folder = folder;
-    if (folder != NULL) {
-        /* A key file holds UTF-8 alone: another name goes as a file: URI. */
-        char *value = g_utf8_validate(folder, -1, NULL) ? g_strdup(folder)
-                                                         : g_filename_to_uri(folder, NULL, NULL);
-        g_key_file_set_string(settings->keys, TAILDROP, RECEIVE_FOLDER, value);
-        g_free(value);
-    } else {
-        g_key_file_remove_key(settings->keys, TAILDROP, RECEIVE_FOLDER, NULL);
+    if (!g_key_file_save_to_file(keys, settings->path, error)) {
+        g_key_file_unref(keys);
+        return FALSE;
     }
+    g_key_file_unref(settings->keys);
+    settings->keys = keys;
+    return TRUE;
 }
 
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error)
 {
-    char *before;
+    char *value = NULL;
+    gboolean ok;
 
     if (folder != NULL && !g_path_is_absolute(folder)) {
         char *shown = g_filename_display_name(folder);
@@ -164,35 +200,15 @@ gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder
         g_free(shown);
         return FALSE;
     }
-    before = g_strdup(settings->receive_folder);
-
-    set_receive_folder(settings, g_strdup(folder));
-    if (save(settings, error)) {
-        g_free(before);
-        return TRUE;
+    /* A key file holds UTF-8 alone: another name goes as a file: URI. */
+    if (folder != NULL)
+        value = g_utf8_validate(folder, -1, NULL) ? g_strdup(folder) : g_filename_to_uri(folder, NULL, NULL);
+    ok = write_key(settings, TAILDROP, RECEIVE_FOLDER, value, error);
+    g_free(value);
+    if (ok) {
+        g_free(settings->receive_folder);
+        settings->receive_folder = g_strdup(folder);
     }
-    set_receive_folder(settings, before); /* not kept: as it was */
-    return FALSE;
-}
-
-/* Sets a key's value and writes the settings; if that fails, the key and its group are as they
- * were. */
-static gboolean set_key(TsSettings *settings, const char *group, const char *key, const char *value,
-                        GError **error)
-{
-    gboolean had_group = g_key_file_has_group(settings->keys, group);
-    char *before = g_key_file_get_value(settings->keys, group, key, NULL);
-    gboolean ok;
-
-    g_key_file_set_value(settings->keys, group, key, value);
-    ok = save(settings, error);
-    if (!ok && before != NULL)
-        g_key_file_set_value(settings->keys, group, key, before);
-    else if (!ok && had_group)
-        g_key_file_remove_key(settings->keys, group, key, NULL);
-    else if (!ok)
-        g_key_file_remove_group(settings->keys, group, NULL);
-    g_free(before);
     return ok;
 }
 
@@ -203,7 +219,7 @@ gboolean ts_settings_get_tray_icon(TsSettings *settings)
 
 gboolean ts_settings_set_tray_icon(TsSettings *settings, gboolean shown, GError **error)
 {
-    if (!set_key(settings, GENERAL, TRAY_ICON, shown ? "true" : "false", error))
+    if (!write_key(settings, GENERAL, TRAY_ICON, shown ? "true" : "false", error))
         return FALSE;
     settings->tray_icon = shown;
     return TRUE;
@@ -220,7 +236,7 @@ gboolean ts_settings_set_refresh_seconds(TsSettings *settings, guint seconds, GE
 
     seconds = clamp_refresh(seconds);
     g_snprintf(value, sizeof value, "%u", seconds);
-    if (!set_key(settings, GENERAL, REFRESH_SECONDS, value, error))
+    if (!write_key(settings, GENERAL, REFRESH_SECONDS, value, error))
         return FALSE;
     settings->refresh_seconds = seconds;
     return TRUE;
@@ -233,7 +249,7 @@ gboolean ts_settings_get_show_offline(TsSettings *settings)
 
 gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GError **error)
 {
-    if (!set_key(settings, GENERAL, SHOW_OFFLINE, shown ? "true" : "false", error))
+    if (!write_key(settings, GENERAL, SHOW_OFFLINE, shown ? "true" : "false", error))
         return FALSE;
     settings->show_offline = shown;
     return TRUE;
