@@ -114,9 +114,9 @@ it for this device. `services.c` and `services.h` are the same on `main` as ther
 as bae1bf8. Of the run's other files, [#19](https://github.com/horststaley/tailspin/pull/19),
 merged as e31ae14, has since changed `sidebar.c` and `sidebar.h`, though not
 `ts_compare_ignoring_case`, the one function of theirs `services.c` calls; `status.h`, giving its
-`ts_peer`, which `services.c` reads, another field; and `prefs.h`, adding a function. The rest are
-as they were, and the Makefile's rules that build the core have changed only as #13 changed them,
-which the HTTP section says. The
+`ts_peer`, which `services.c` reads, another field; and `prefs.h`, adding a function. The run's
+other sources and headers are as they were, and the Makefile's rules that build the core have
+changed only as #13 changed them, which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/15#issuecomment-7045599392)
 says the code wasn't changed, that it was built with
 `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` for Linux x86-64, and that the results
@@ -125,10 +125,12 @@ undefined behaviour for each of the fifteen functions, the properties 2 to 7 ask
 for the ticket's selection rules and edge cases. Its text stops partway through the second
 property, of `ts_services_parse`, which it says holds whether or not allocations fail: the
 function reads `json` only within `[0, len)`, and on `false`, `*out` is zeroed. That's before the
-caller conditions it says the first property holds under. It links to the run's project on
-Aristotle's site, and lists the run's files as `services.c`, `services.h`, `sidebar.h` and
-`sidebar.c`, which #15 changed, with `status.h`, `format.h`, `prefs.h`, `taildrop.h`, `json.h`,
-`json.c`, `fields.h`, `fields.c`, `format.c`, `strbuf.h`, `strbuf.c` and the Makefile as context.
+caller conditions it says the first property holds under. It doesn't say what the run assumed of
+`inet_pton` and `strdup`, which `services.c` calls and which POSIX, not C11's standard library,
+defines. It links to the run's project on Aristotle's site, and lists the run's files as
+`services.c`, `services.h`, `sidebar.h` and `sidebar.c`, which #15 changed, with `status.h`,
+`format.h`, `prefs.h`, `taildrop.h`, `json.h`, `json.c`, `fields.h`, `fields.c`, `format.c`,
+`strbuf.h`, `strbuf.c` and the Makefile as context.
 
 ## The tray's menu
 
@@ -275,8 +277,8 @@ the one #16 merged as a480eef. The eight functions read the same on `main`, and 
 `actions.h`. Of the run's context, [#15](https://github.com/horststaley/tailspin/pull/15) and #19
 have changed other parts of `search.c`, `search.h` and `client.h`, and #23 of `client.h` too, and
 #19 gave `status.h`'s `ts_peer`, which these functions read, another field and added a function to
-`prefs.h`. The Makefile's rules that build `actions.c` have changed only as #13 changed them, which
-the HTTP section says. The
+`prefs.h`. The run's other headers are as they were, and the Makefile's rules that build
+`actions.c` have changed only as #13 changed them, which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/16#issuecomment-7048554690)
 says each of the eight is proved from its own code: properties 1 to 7 for `find_exit_node`, and a
 memory-safety and behaviour result for each helper, about calls that return; termination, its
