@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/mullvad.h"
 #include "core/sidebar.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
@@ -631,6 +632,46 @@ static void on_network_checked(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
+/* Counts the rows of Mullvad's countries the window shows open, and gives the first one's title, or
+ * NULL. The page of Mullvad's exit nodes is the window's one preferences page. */
+static guint count_open_countries(GtkWidget *widget, const char **first)
+{
+    guint open = 0;
+
+    if (ADW_IS_EXPANDER_ROW(widget) && gtk_widget_get_ancestor(widget, ADW_TYPE_PREFERENCES_PAGE) != NULL) {
+        if (!adw_expander_row_get_expanded(ADW_EXPANDER_ROW(widget)))
+            return 0;
+        if (*first == NULL)
+            *first = adw_preferences_row_get_title(ADW_PREFERENCES_ROW(widget));
+        return 1;
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        open += count_open_countries(child, first);
+    return open;
+}
+
+/* Whether the page of Mullvad's exit nodes, as it first makes its rows, opened the country of the exit
+ * node in use, and no other: none if none is in use. */
+static gboolean opened_country_in_use(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    const char *in_use = NULL, *open = NULL;
+    guint n_open = count_open_countries(GTK_WIDGET(window), &open);
+    ts_mullvad_list list;
+    gboolean opened;
+
+    if (!ts_mullvad_build(&snapshot->status, snapshot->prefs.exit_node_id, &list))
+        return FALSE;
+    for (size_t i = 0; i < list.n_countries; i++) {
+        if (list.countries[i].in_use_city != TS_MULLVAD_NONE)
+            in_use = list.countries[i].name;
+    }
+    opened = in_use != NULL ? n_open == 1 && g_strcmp0(open, in_use) == 0 : n_open == 0;
+    ts_mullvad_clear(&list);
+    return opened;
+}
+
 /* Opens every country of Mullvad's exit nodes the window shows, as clicking each would; returns how
  * many it opened. The page of Mullvad's exit nodes is the window's one preferences page. */
 static guint open_countries(GtkWidget *widget)
@@ -657,6 +698,10 @@ static void show_next(Screenshots *s)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->mullvad) {
         ts_window_show_mullvad(s->window);
+        if (!opened_country_in_use(s->window)) {
+            fail(s, "the page of Mullvad's exit nodes didn't open the country in use alone");
+            return;
+        }
         if (open_countries(GTK_WIDGET(s->window)) == 0) {
             fail(s, "the window didn't show Mullvad's exit nodes");
             return;

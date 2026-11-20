@@ -1496,6 +1496,95 @@ static void test_mullvad_list(void)
     ts_mullvad_clear(&list);
 }
 
+/* Builds a list of nodes and checks its countries' names and number of cities. */
+static void build_countries(ts_status *s, ts_peer *nodes, size_t n, ts_mullvad_list *list,
+                            const char *const *countries, const size_t *n_cities, size_t n_countries)
+{
+    s->mullvad = nodes;
+    s->n_mullvad = n;
+    CHECK(ts_mullvad_build(s, NULL, list));
+    CHECK(list->n_countries == n_countries);
+    for (size_t i = 0; i < list->n_countries && i < n_countries; i++) {
+        CHECK_STR(list->countries[i].name, countries[i]);
+        CHECK(list->countries[i].n_cities == n_cities[i]);
+    }
+}
+
+/* A country is told apart by its name and code together, and a city within its country likewise. */
+static void test_mullvad_names_and_codes(void)
+{
+    /* One name, two codes; the code's first two nodes, apart. */
+    ts_peer portland[] = {
+        mullvad_peer("p1", "USA", "US", "Portland", "PDX", 10, true),
+        mullvad_peer("p2", "USA", "US", "Portland", "PWM", 5, true),
+        mullvad_peer("p3", "USA", "US", "Portland", "PDX", 1, true),
+    };
+    /* One code, two names. */
+    ts_peer renamed[] = {
+        mullvad_peer("r1", "USA", "US", "Portland", "PDX", 0, true),
+        mullvad_peer("r2", "USA", "US", "Portland, OR", "PDX", 0, true),
+    };
+    /* Two countries of one name, whose cities' names interleave. */
+    ts_peer georgia[] = {
+        mullvad_peer("g1", "Georgia", "GE", "Batumi", "BUS", 0, true),
+        mullvad_peer("g2", "Georgia", "US", "Columbus", "CSG", 0, true),
+        mullvad_peer("g3", "Georgia", "GE", "Tbilisi", "TBS", 0, true),
+    };
+    /* Two names of one country code. */
+    ts_peer sweden[] = {
+        mullvad_peer("s1", "Sweden", "SE", "Stockholm", "STO", 0, true),
+        mullvad_peer("s2", "Sverige", "SE", "Malmo", "MMX", 0, true),
+    };
+    /* Names that differ only in case, the code's first two nodes apart. */
+    ts_peer paris[] = {
+        mullvad_peer("f1", "France", "FR", "Paris", "PAR", 5, true),
+        mullvad_peer("f2", "France", "FR", "paris", "PAR", 3, true),
+        mullvad_peer("f3", "France", "FR", "Paris", "PAR", 1, true),
+    };
+    static const char *const usa[] = {"USA"}, *const georgias[] = {"Georgia", "Georgia"},
+                             *const swedens[] = {"Sverige", "Sweden"}, *const france[] = {"France"};
+    static const size_t two[] = {2}, georgia_cities[] = {2, 1}, one_each[] = {1, 1};
+    ts_mullvad_list list;
+    ts_status s;
+
+    memset(&s, 0, sizeof s);
+    build_countries(&s, portland, 3, &list, usa, two, 1);
+    if (list.n_cities == 2) {
+        check_city(&s, &list.cities[0], "Portland", "p1", 2);
+        check_city(&s, &list.cities[1], "Portland", "p2", 1);
+    }
+    ts_mullvad_clear(&list);
+
+    build_countries(&s, renamed, 2, &list, usa, two, 1);
+    if (list.n_cities == 2) {
+        check_city(&s, &list.cities[0], "Portland", "r1", 1);
+        check_city(&s, &list.cities[1], "Portland, OR", "r2", 1);
+    }
+    ts_mullvad_clear(&list);
+
+    build_countries(&s, georgia, 3, &list, georgias, georgia_cities, 2);
+    if (list.n_cities == 3) {
+        check_city(&s, &list.cities[0], "Batumi", "g1", 1);
+        check_city(&s, &list.cities[1], "Tbilisi", "g3", 1);
+        check_city(&s, &list.cities[2], "Columbus", "g2", 1);
+    }
+    ts_mullvad_clear(&list);
+
+    build_countries(&s, sweden, 2, &list, swedens, one_each, 2);
+    if (list.n_cities == 2) {
+        check_city(&s, &list.cities[0], "Malmo", "s2", 1);
+        check_city(&s, &list.cities[1], "Stockholm", "s1", 1);
+    }
+    ts_mullvad_clear(&list);
+
+    build_countries(&s, paris, 3, &list, france, two, 1);
+    if (list.n_cities == 2) {
+        check_city(&s, &list.cities[0], "Paris", "f1", 2);
+        check_city(&s, &list.cities[1], "paris", "f2", 1);
+    }
+    ts_mullvad_clear(&list);
+}
+
 static void test_sidebar(void)
 {
     /* NULL for this device's row and for Mullvad's, last among the exit nodes. */
@@ -2625,6 +2714,7 @@ int main(int argc, char **argv)
     test_is_mullvad();
     test_mullvad_fixture();
     test_mullvad_list();
+    test_mullvad_names_and_codes();
     test_sidebar();
     test_http_head();
     test_taildrop_target();

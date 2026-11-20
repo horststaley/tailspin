@@ -92,10 +92,11 @@ make screenshots
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
-Mullvad's exit nodes, with none in use and with one in use, a peer, a search, the main menu, the Add an Account dialog, the question of which device to send a
-file named on the command line to, the tray icon's menu as GTK draws it, the switch to another
-account, logged out and needs login. It also checks the tray's menu, as it goes to the tray, in
-each state. It needs an X display, but no tray. It runs
+Mullvad's exit nodes, with none in use and with one in use, a peer, a search, the main menu, the
+Add an Account dialog, the question of which device to send a file named on the command line to,
+the tray icon's menu as GTK draws it, the switch to another account, logged out and needs login.
+It also checks the tray's menu, as it goes to the tray, in each state. It needs an X display, but
+no tray. It runs
 `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
 `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs `--socket`, so
 that it never saves your own tailnet's pages by mistake. With
