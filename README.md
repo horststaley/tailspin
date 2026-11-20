@@ -355,9 +355,13 @@ can the desktop's launcher, through Tailspin's desktop file:
 | Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
 Whoever asks for an action, Tailspin runs on till `tailscaled` has answered it, though its last
-window closes meanwhile. If the action fails then, with no window left to say why in, Tailspin
-says it in a desktop notification, as `--notify` does, without opening the window again; the
-command line says why for its own actions itself.
+window closes meanwhile. If the action fails then, with no window left to say why in, a desktop
+notification says it in the window's stead, as `--notify` does, and no window opens for it. That's
+for the failures the window would have shown: those of D-Bus, the window's switches and menus, and
+the tray's menu. The command line says why for its own actions itself, window or not: a plain
+`tailspin --connect` on stderr alone, and one with `--notify`, as the desktop file's actions run
+it, in a notification of its own too, so a launcher action that fails gets one notification, not
+two.
 
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing

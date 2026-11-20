@@ -40,8 +40,8 @@ BASE_ID = "io.github.horststaley.Tailspin"
 # the test sees after a change is one the change's answer made.
 SETTINGS = "[General]\nTrayIcon=false\nRefreshSeconds=60\n"
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
-# state in five or six before it sends its change, which leaves the test seconds to close the
-# window.
+# state in five reads or more before it sends its change, which leaves the test seconds to close
+# the window.
 READ_DELAY = 1
 TIMEOUT_SECONDS = 60
 # The change a connect sends, and an exit node too.
