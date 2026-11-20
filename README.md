@@ -310,7 +310,8 @@ can the desktop's launcher, through Tailspin's desktop file:
 | Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
 Whoever asks for an action, Tailspin runs on till `tailscaled` has answered it, though its last
-window closes meanwhile.
+window closes meanwhile. If the action fails then, there's no window left to say why in; the
+command line still says why for its own actions.
 
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing
