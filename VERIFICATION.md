@@ -14,9 +14,9 @@ run.
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers
 they call, at 80a6a9c2 in [#7](https://github.com/horststaley/tailspin/pull/7), a run for CDT-40:
-15 of 15 properties proved, none refuted or unresolved. There, `http.c`, `http.h`, `strbuf.c`,
-`strbuf.h` and the Makefile are the same as on `main` since #7 merged as 95af029, which rewrote
-the parser. The
+15 of 15 properties proved, none refuted or unresolved. There, `http.c`, `http.h`, `strbuf.c` and
+`strbuf.h` are the same as on `main` since #7 merged as 95af029, which rewrote the parser, and so
+are the Makefile's rules that build the core. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/7#issuecomment-7021075378)
 says the code was built with the Makefile's `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on
 x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway through the first
@@ -78,17 +78,28 @@ them. It wasn't part of the run itself.
 
 ## The tray's menu
 
-Aristotle is to be asked again, once the owner approves the run, to prove three properties of all
-of `src/ui/dbusmenu.c` as CDT-40 has since fixed it on `main`.
+All of `src/ui/dbusmenu.c` at dba68a5 in [#10](https://github.com/horststaley/tailspin/pull/10),
+where `dbusmenu.c`, `dbusmenu.h` and the Makefile are the same as on `main` at 005d523: 42 of 42
+properties proved. That's the menu as CDT-40 fixed it on `main`:
 [#7](https://github.com/horststaley/tailspin/pull/7), merged as 95af029, has new IDs start again
 from 1 after 2^31 − 1, past those items still have, and has `ts_dbus_menu_free` stop following
-everything before it lets go of anything. [#11](https://github.com/horststaley/tailspin/pull/11),
+everything before it lets go of anything; [#11](https://github.com/horststaley/tailspin/pull/11),
 merged as 005d523, has a rebuild count the menu as current from before it reads it, follow each
 model as it meets it, and let go of the old tree and of the models it no longer shows last, and
-has the menu rebuild until it's current. There's no result yet. The run gets `dbusmenu.c`,
-`dbusmenu.h` and the Makefile from [#10](https://github.com/horststaley/tailspin/pull/10), where
-they're the same as on `main` at 005d523. If Aristotle has only another GLib's headers, such as
-2.84.4's, it's asked to compile against those and still take GLib's behaviour as 2.80's.
+has the menu rebuild until it's current. `dbusmenu.c` and `dbusmenu.h` haven't changed on `main`
+since, nor have the Makefile's rules that build `dbusmenu.c`. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/10#issuecomment-7039429276)
+says the three properties asked for, below, are proved for the code as it is, under the
+assumptions below as they're stated, for any sequence of events in a menu's life, and that they
+cover calls that return: termination isn't claimed. It says the run took the app's build, where
+`TS_DBUS_MENU_MAX_ID` is `G_MAXINT32`, with
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on Linux x86-64 and GCC's
+implementation-defined behaviour, and compiled the file against GLib 2.84.4's headers, taking
+GLib's behaviour to be 2.80's. Its text stops
+partway through the first of the three, in a list of the GLib and GDBus argument requirements
+checked at each call that begins with every string made into a GVariant string being valid UTF-8,
+and doesn't say what the 42 cover; it links to the run's project on Aristotle's site, and lists
+the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context.
 
 The run before, at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8), had
 `dbusmenu.c` as it was before #7: 40 of 40 properties proved. It assumed two things this run
@@ -109,7 +120,7 @@ and compiled the file against them.
 
 `dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
 `com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
-of the ways other programs on the session bus reach Tailspin. Others aren't part of this run,
+of the ways other programs on the session bus reach Tailspin. Others weren't part of this run,
 among them the tray icon itself, in `src/ui/tray.c`, and the interfaces GLib and GTK export for
 the application and its window, through which other programs can also activate the application's
 actions and the window's, the menu's among them; property 2 below is about the menu alone.
