@@ -59,6 +59,9 @@ Tailspin is not made by or affiliated with Tailscale.
   ping gets no reply in time. Pinging can be stopped, and stops when you leave the page.
 - Lets scripts and the desktop's launcher connect, disconnect, use an exit node or stop using
   one, and switch accounts: through D-Bus, its command line and its desktop file.
+- Follows a policy the computer's administrator sets, which locks or hides choosing exit nodes,
+  switching accounts, logging out, the admin console, Taildrop and this device's settings, and
+  shows what `tailscaled`'s own system policy sets of these.
 
 ## Requirements
 
@@ -98,11 +101,15 @@ with AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test start
 of its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
 skips that part if `dbus-daemon` isn't installed. The actions' test runs each action against the
 fake, failures too; then, on a bus of its own started the same way, where it stands in for the
-Tailspin running, it runs them as `gapplication` and the command line do, runs `./tailspin` with
-each action, without a display, handed over or done alone, and runs the desktop file's actions.
-On that bus, it also checks that an application runs on till the fake has answered the actions
-it was asked for, though its last window closes meanwhile.
-It too skips the bus without `dbus-daemon`. The core's test makes a folder's archive, as
+Tailspin running, it runs them as `gapplication` and the command line do, runs
+`build/test/tailspin` with each action, without a display, handed over or done alone, and runs
+the desktop file's actions; with an administrator's policy, it checks each action it locks or
+hides is refused, asking `tailscaled` nothing, each way. On that bus, it also checks that an
+application runs on till the fake has answered the actions it was asked for, though its last
+window closes meanwhile. It too skips the bus without `dbus-daemon`. `build/test/tailspin` is
+Tailspin built to read the administrator's policy from `build/test/policy.ini`, not `/etc`,
+which the tests never touch; the policy's own test reads missing, unreadable and malformed
+policies among valid ones in a folder of its own. The core's test makes a folder's archive, as
 Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
@@ -125,13 +132,17 @@ a device's replies to a ping, Mullvad's exit nodes, with none in use and with on
 service, a peer, an exit node and a device pinned, a search that finds them, listing them as
 Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the question
 of which device to send a file named on the command line to, the tray icon's menu as GTK draws
-it, the switch to another account, logged out and needs login. It also checks the tray's menu, as
-it goes to the tray, in each state. It needs an X display, but no tray. It runs
-`./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
-`FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings in
-memory, where it pins the exit node and the device online listed last, with their pages' pin
-buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
-mistake. With
+it, the switch to another account, logged out and needs login; then, with an administrator's
+policy that locks what they show, but the exit node, one that hides it all, one that's
+malformed, which locks it all, and with `tailscaled`'s own policy, the pages that show what each
+locks or hides. It also checks the tray's menu, as it goes to the tray, in each state, and the
+main menu and the pages against the policies, and tries, through the window, what Tailspin's
+policy locks or hides, which mustn't ask `tailscaled` anything. It needs an X display, but no
+tray. It runs `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages
+the window can show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps
+Tailspin's own settings in memory, where it pins the exit node and the device online listed
+last, with their pages' pin buttons. `--screenshot` needs `--socket`, so that it never saves your
+own tailnet's pages by mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
 UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
@@ -139,6 +150,8 @@ on the page of the last device listed online, and saves that page with the repli
 the tests run it again with
 `--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
 menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
+With `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or
+hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides.
 
 ```sh
 make check-window
@@ -353,7 +366,9 @@ once the action is done. When the action can't be done, it says why and exits wi
 - no device goes by that name or address, the one that does offers no exit node, or more than one
   exit node goes by that name: give its MagicDNS name or address;
 - no account goes by that name, or more than one does: add the tailnet, or, for accounts alike in
-  that too, give the ID it lists.
+  that too, give the ID it lists;
+- the computer's administrator doesn't allow it: see [An administrator's
+  policy](#an-administrators-policy).
 
 Case doesn't count in names, and a MagicDNS name may end with its dot. `--use-exit-node` turns
 back on the exit node turned off last, which `tailscaled` remembers; if it remembers none, it
@@ -401,6 +416,76 @@ do. Each runs the command line with `--notify`, so it goes to the Tailspin runni
 and a failure shows in a notification, or, on a desktop that shows none, in that Tailspin's
 window. Until Tailspin comes packaged, put `tailspin` in a folder on your `PATH`, such as
 `~/.local/bin`, and copy the desktop file into `~/.local/share/applications`.
+
+## An administrator's policy
+
+The administrator of a computer can lock or hide parts of Tailspin for all its users, in
+`/etc/tailspin/policy.ini`, a file root owns, which every user can read but not change. Like
+`~/.config/tailspin/settings.ini`, it's a key file; it has one group, `Policy`, whose keys name
+what Tailspin can lock or hide, each set to `show`, as without a policy, `lock`, which leaves it
+in sight but locked, saying why, or `hide`, which takes it out of sight. A locked switch says
+why in its place, and a locked menu item in a line under it. Tailspin refuses what's locked or
+hidden in its window, its menus and the tray's, and over D-Bus and the command line, which says
+why and exits with status 1. To keep its users on the exit node and the account the
+administrator chose, out of the admin console, and from sending or saving files:
+
+```ini
+# /etc/tailspin/policy.ini
+[Policy]
+ExitNodesPicker=lock
+Accounts=lock
+LogOut=lock
+AdminConsole=hide
+Taildrop=hide
+```
+
+Put it there readable by all, as `sudo install -D -m 644 policy.ini /etc/tailspin/policy.ini`
+does: a policy only root can read locks all it could for everyone else, as it can't be read.
+
+| Key | What it locks or hides |
+| --- | --- |
+| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Use Exit Node in the menus, and `exit-node`, `use-exit-node` and `stop-using-exit-node` |
+| `Accounts` | Switching accounts, and the Add an Account dialog: the accounts in the menus, and `switch-account` |
+| `LogOut` | Log Out, in the main menu |
+| `AdminConsole` | Open the Admin Console, in the main menu |
+| `Taildrop` | Sending files, from a device's page, by dropping them on it, or by naming them on the command line, and saving or deleting the files received, by hand or as they come |
+| `RunExitNode` | Run as Exit Node, on this device's page |
+| `LocalNetworkAccess` | Allow Local Network Access, on this device's page |
+| `SubnetRoutes` | Use Subnet Routes, on this device's page |
+| `TailscaleDNS` | Use Tailscale DNS, on this device's page |
+
+`ExitNodesPicker`, `AdminConsole` and `RunExitNode` are the names of Tailscale's own system
+policies for the same parts of its apps, and `show` and `hide` mean what they mean there; `lock`
+is Tailspin's. Tailscale has none for accounts, logging out or Taildrop. For local network
+access, subnet routes and DNS, its policies (`ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
+`UseTailscaleDNSSettings`) set the setting itself, which `tailscaled` enforces, as below, rather
+than show or hide a switch; so the keys for those switches are Tailspin's. A locked switch shows
+its setting as it is, and what's locked stays as it was: a locked exit node stays in use, or off.
+
+Tailspin reads the policy each time it reads `tailscaled`'s state, as each action starts, and as
+you use, in its window, anything it could lock. Without it, nothing changes. One that's there, a
+link to it too, but can't be read, or isn't a valid policy, locks all it could lock, and a banner
+over the window's pages says which file, and what's wrong with it, so that a mistake never
+quietly lifts a lock: a typo in a key, a group or a value, a key Tailspin doesn't know, one set
+twice, one in another language, as `LogOut[de]`, or no `Policy` group at all, as in a file left
+empty. So does something in its way: a link to a
+file that isn't there, a file where its folder should be, or a link to a folder that isn't there,
+as before a disk is mounted. Keys and values are written as above, case and all, though a value
+may have spaces around it.
+
+A lock holds Tailspin alone: the `tailscale` command, and other clients of `tailscaled`, can still
+change what it locks, as root or Tailscale's operator. `tailscaled` itself enforces the settings
+of a system policy of its own, which a `tailscaled` new enough to have the `--syspolicy-file`
+option reads from `/etc/tailscale/syspolicy.json`, unless the option names another file. Of
+those, Tailspin shows what sets what its own policy could lock, rather than locking it again, as
+locked, saying which setting does, and leaves refusing changes to `tailscaled`: the exit node,
+`ExitNodeID`, a device's or `auto:any` for `tailscaled` to choose it, or `ExitNodeIP`, unless
+`ExitNode.AllowOverride` lets users choose another; `AlwaysOn.Enabled`, which keeps the device
+connected, so that it can't log out; and `AdvertiseExitNode`, `ExitNodeAllowLANAccess`,
+`UseTailscaleSubnets` and `UseTailscaleDNSSettings`, set to `always` or `never`. It reads them
+through the local API (`/localapi/v0/policy/`). `tailscaled` doesn't enforce its settings for
+Tailscale's apps, such as `ExitNodesPicker` or `AdminConsole`, so Tailspin doesn't read those
+there: set them in its own file.
 
 ## Layout
 

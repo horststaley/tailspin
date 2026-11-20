@@ -8,6 +8,7 @@
  */
 #include <arpa/inet.h>
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@
 #include "ui/actions.h"
 #include "ui/client.h"
 #include "ui/command-line.h"
+#include "ui/policy-file.h"
 
 #define APP_ID "io.github.horststaley.Tailspin"
 /* Longer than an action can take, each of its requests waiting out its timeout, so that what
@@ -171,6 +173,39 @@ static char *changes_made(const fake_daemon *fake)
     free(body);
     return g_string_free(text, FALSE);
 }
+
+/* ---- The administrator's policy, at the tests' path ---- */
+
+/* Writes the policy every Tailspin of the test reads, the test's own actions too. */
+static void set_policy(const char *contents)
+{
+    char *dir = g_path_get_dirname(ts_policy_file_path());
+    GError *error = NULL;
+
+    g_mkdir_with_parents(dir, 0755);
+    if (!g_file_set_contents(ts_policy_file_path(), contents, -1, &error)) {
+        fprintf(stderr, "actions: can't write the policy: %s\n", error->message);
+        g_error_free(error);
+        CHECK(FALSE);
+    }
+    g_free(dir);
+}
+
+/* Takes the policy away: as there's none. */
+static void clear_policy(void)
+{
+    if (g_remove(ts_policy_file_path()) != 0)
+        g_rmdir(ts_policy_file_path());
+}
+
+/* What an action refused by a policy that can't be read says after what failed. */
+static char *refused_by_invalid(const char *why)
+{
+    return g_strdup_printf("Tailspin locks what its policy can, as %s isn't a valid policy: %s.",
+                           ts_policy_file_path(), why);
+}
+
+#define REFUSED "this computer's administrator doesn't allow it."
 
 /* ---- The actions, run directly ---- */
 
@@ -609,6 +644,90 @@ static void test_order(const fake_daemon *fake, TsActions *actions, Watch *w)
     CHECK(wants_running(fake)); /* the work account, which was stopped */
 }
 
+/*
+ * The administrator's policy: an action it locks or hides, read as the action
+ * starts, is refused then, asking nothing of tailscaled, and so is each when
+ * it can't be read; one it covers not, or shows, runs.
+ */
+static void test_policy(const fake_daemon *fake, TsActions *actions, Watch *w)
+{
+    char *why, *message;
+
+    scenario(fake, "{}");
+    set_policy("# The exit node and the accounts are the administrator's.\n"
+               "[Policy]\nExitNodesPicker=lock\nAccounts=hide\nTaildrop=hide\n");
+    g_string_truncate(w->said, 0);
+    run_fails(actions, TS_ACTION_EXIT_NODE, "backup-exit", TS_ACTIONS_ERROR_LOCKED,
+              "Couldn't change the exit node: " REFUSED);
+    CHECK_SAID(w, "started exit-node;done exit-node failed;");
+    run_fails(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL, TS_ACTIONS_ERROR_LOCKED,
+              "Couldn't stop using the exit node: " REFUSED);
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_LOCKED,
+              "Couldn't turn on the exit node: " REFUSED);
+    run_fails(actions, TS_ACTION_SWITCH_ACCOUNT, "alex_w@work.example", TS_ACTIONS_ERROR_LOCKED,
+              "Couldn't switch accounts: " REFUSED);
+    /* Even when there'd be nothing to do, or nothing goes by the name. */
+    run_fails(actions, TS_ACTION_SWITCH_ACCOUNT, "alex@example.com", TS_ACTIONS_ERROR_LOCKED,
+              "Couldn't switch accounts: " REFUSED);
+    run_fails(actions, TS_ACTION_EXIT_NODE, "nosuch", TS_ACTIONS_ERROR_LOCKED, NULL);
+    CHECK_SAID(w, "started stop-using-exit-node;done stop-using-exit-node failed;"
+                  "started use-exit-node;done use-exit-node failed;"
+                  "started switch-account;done switch-account failed;"
+                  "started switch-account;done switch-account failed;"
+                  "started exit-node;done exit-node failed;");
+    CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    CHECK_ACCOUNT(fake, "a1b2");
+    /* Connecting and disconnecting are no policy's. */
+    run_ok(actions, TS_ACTION_DISCONNECT, NULL);
+    CHECK(!wants_running(fake));
+    run_ok(actions, TS_ACTION_CONNECT, NULL);
+    CHECK(wants_running(fake));
+
+    /* Shown, as without a policy; another item locked doesn't matter. */
+    set_policy("[Policy]\nExitNodesPicker = show\nAccounts=show\nLogOut=lock\n");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit");
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
+    run_ok(actions, TS_ACTION_SWITCH_ACCOUNT, "alex_w@work.example");
+    CHECK_ACCOUNT(fake, "c3d4");
+
+    /* Malformed, as by a typo: every action it covers is refused, naming the file and why. */
+    scenario(fake, "{}");
+    set_policy("[Policy]\nExitNodesPicker=lokc\n");
+    why = refused_by_invalid("“ExitNodesPicker” is “lokc”, not show, lock or hide");
+    message = g_strconcat("Couldn't switch accounts: ", why, NULL);
+    run_fails(actions, TS_ACTION_SWITCH_ACCOUNT, "alex_w@work.example", TS_ACTIONS_ERROR_LOCKED,
+              message);
+    g_free(message);
+    message = g_strconcat("Couldn't stop using the exit node: ", why, NULL);
+    run_fails(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL, TS_ACTIONS_ERROR_LOCKED, message);
+    g_free(message);
+    g_free(why);
+    set_policy("[Policy]\nTaildrop=hide\nTaildrop=show\n");
+    why = refused_by_invalid("“Taildrop” is set twice");
+    message = g_strconcat("Couldn't change the exit node: ", why, NULL);
+    run_fails(actions, TS_ACTION_EXIT_NODE, "backup-exit", TS_ACTIONS_ERROR_LOCKED, message);
+    g_free(message);
+    g_free(why);
+    /* Unreadable: something there that isn't a file. */
+    clear_policy();
+    CHECK(g_mkdir(ts_policy_file_path(), 0700) == 0);
+    message = g_strdup_printf("Couldn't turn on the exit node: Tailspin locks what its policy can, "
+                              "as %s couldn't be read: it isn't a regular file.",
+                              ts_policy_file_path());
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_LOCKED, message);
+    g_free(message);
+    CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    CHECK_ACCOUNT(fake, "a1b2");
+
+    /* Missing: nothing is refused. */
+    clear_policy();
+    run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
+    CHECK_EXIT_NODE(fake, "", "nExit3CNTRL");
+    g_string_truncate(w->said, 0);
+}
+
 static void test_actions(const fake_daemon *fake)
 {
     TsActions *actions = ts_actions_new(&fake->addr);
@@ -621,6 +740,7 @@ static void test_actions(const fake_daemon *fake)
     test_exit_node(fake, actions, &w);
     test_switch_account(fake, actions, &w);
     test_order(fake, actions, &w);
+    test_policy(fake, actions, &w);
     unwatch(&w, actions);
     g_object_unref(actions);
 }
@@ -868,6 +988,35 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
                          "tailspin: Couldn't connect: an admin of your tailnet has to approve this "
                          "device first.\n",
                          "--connect");
+
+    /* What the administrator's policy locks or hides, the command line refuses, asking
+     * tailscaled nothing; and everything it covers while the policy is malformed. */
+    scenario(fake, "{}");
+    set_policy("[Policy]\nExitNodesPicker=hide\nAccounts=lock\n");
+    CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't change the exit node: " REFUSED "\n",
+                         "--exit-node=backup-exit");
+    CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't stop using the exit node: " REFUSED "\n",
+                         "--stop-using-exit-node");
+    CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't turn on the exit node: " REFUSED "\n",
+                         "--use-exit-node");
+    CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't switch accounts: " REFUSED "\n",
+                         "--switch-account=alex_w@work.example");
+    CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
+    CHECK(TAILSPIN(cmd, "--disconnect") == 0);
+    CHECK(!wants_running(fake));
+    set_policy("[Policy]\nLogOut=lock\nlogout=lock\n");
+    said = refused_by_invalid("“logout” isn't one of its keys");
+    {
+        char *line = g_strdup_printf("tailspin: Couldn't switch accounts: %s\n", said);
+
+        CHECK_TAILSPIN_FAILS(cmd, line, "--switch-account=alex_w@work.example");
+        g_free(line);
+    }
+    g_free(said);
+    CHECK_ACCOUNT(fake, "a1b2");
+    clear_policy();
+    CHECK(TAILSPIN(cmd, "--switch-account=alex_w@work.example") == 0);
+    CHECK_ACCOUNT(fake, "c3d4");
 }
 
 static void test_command_line(const fake_daemon *fake, const char *tailspin)
@@ -1411,6 +1560,39 @@ static void test_on_bus(const fake_daemon *fake, Primary *p, GDBusConnection *cl
     error = run_over_bus(p, client, g_variant_new_parsed("('exit-node', [<int32 3>], @a{sv} {})"));
     CHECK(g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
     g_clear_error(&error);
+
+    /* The administrator's policy, read by the Tailspin running, refuses what it locks: as
+     * `gapplication action` asks, and through Run, which says why. */
+    scenario(fake, "{}");
+    set_policy("[Policy]\nExitNodesPicker=lock\nAccounts=hide\n");
+    g_string_truncate(p->watch.said, 0);
+    activate(p, client, "exit-node", "backup-exit");
+    activate(p, client, "stop-using-exit-node", NULL);
+    activate(p, client, "use-exit-node", NULL);
+    activate(p, client, "switch-account", "alex_w@work.example");
+    CHECK_SAID(&p->watch, "started exit-node;done exit-node failed;"
+                          "started stop-using-exit-node;done stop-using-exit-node failed;"
+                          "started use-exit-node;done use-exit-node failed;"
+                          "started switch-account;done switch-account failed;");
+    CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
+    error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "switch-account",
+                                                  parameter("alex_w@work.example"), platform(TRUE)));
+    remote = error != NULL ? g_dbus_error_get_remote_error(error) : NULL;
+    CHECK_STR(remote, "io.github.horststaley.Tailspin.Error.Locked");
+    CHECK(g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_LOCKED));
+    if (error != NULL)
+        g_dbus_error_strip_remote_error(error);
+    CHECK_STR(error != NULL ? error->message : NULL, "Couldn't switch accounts: " REFUSED);
+    g_free(remote);
+    g_clear_error(&error);
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    CHECK_ACCOUNT(fake, "a1b2");
+    /* Connecting is no policy's. */
+    activate(p, client, "disconnect", NULL);
+    CHECK(!wants_running(fake));
+    clear_policy();
+    activate(p, client, "exit-node", "backup-exit");
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
     g_string_truncate(p->watch.said, 0);
 }
 
@@ -1478,6 +1660,20 @@ static void test_handed_over(const fake_daemon *fake, Primary *p, const Command 
     CHECK(p->watch.done == done + 3);
     g_string_truncate(p->watch.said, 0);
 
+    /* The Tailspin running refuses what the administrator's policy locks, and the command
+     * line says why. */
+    scenario(fake, "{}");
+    set_policy("[Policy]\nAccounts=lock\n");
+    CHECK_TAILSPIN_FAILS(cmd, "tailspin: Couldn't switch accounts: " REFUSED "\n",
+                         "--switch-account=alex_w@work.example");
+    CHECK(p->watch.done == done + 4);
+    CHECK_SAID(&p->watch, "started switch-account;done switch-account failed;");
+    CHECK_ACCOUNT(fake, "a1b2");
+    CHECK_HANDED_OVER(cmd, p, "started exit-node;sent exit-node;done exit-node sent;",
+                      "--exit-node=backup-exit");
+    clear_policy();
+    done = p->watch.done;
+
     /* Without an action, it shows the window, or sends files, as before. */
     dir = g_get_current_dir();
     CHECK(run_tailspin(cmd, (const char *const[]){NULL}, dir, NULL, NULL) == 0);
@@ -1486,7 +1682,7 @@ static void test_handed_over(const fake_daemon *fake, Primary *p, const Command 
     CHECK(wait_count(&p->opened->len, 1));
     path = g_build_filename(dir, "notes.txt", NULL);
     CHECK(p->opened->len == 1 && strcmp(g_ptr_array_index(p->opened, 0), path) == 0);
-    CHECK(p->activations == 1 && p->watch.done == done + 3);
+    CHECK(p->activations == 1 && p->watch.done == done);
     g_free(path);
     g_free(dir);
 }
@@ -1652,6 +1848,14 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     CHECK(n.shown == 5);
     CHECK_STR(n.summary, "Couldn't turn on the exit node");
     CHECK_STR(n.body, "tailscaled doesn't remember an exit node to turn back on.");
+    /* Refused by the administrator's policy. */
+    set_policy("[Policy]\nExitNodesPicker=lock\n");
+    CHECK_TAILSPIN_FAILS(&cmd, "tailspin: Couldn't turn on the exit node: " REFUSED "\n",
+                         "--use-exit-node", "--notify");
+    clear_policy();
+    CHECK(n.shown == 6);
+    CHECK_STR(n.summary, "Couldn't turn on the exit node");
+    CHECK_STR(n.body, "This computer's administrator doesn't allow it.");
 
     /* A Tailspin that quits while it runs the action: the command line says so, in a
      * notification too. */
@@ -1661,7 +1865,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
                          "tailspin: The Tailspin running for this tailscaled quit before saying "
                          "how the action went.\n",
                          "--connect", "--notify");
-    CHECK(q.invocation != NULL && n.shown == 6);
+    CHECK(q.invocation != NULL && n.shown == 7);
     CHECK_STR(n.summary, "Couldn't connect");
     CHECK_STR(n.body,
               "The Tailspin running for this tailscaled quit before saying how the action went.");
@@ -1684,12 +1888,12 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
             /* Handed over, the command line says why one failed on stderr alone, or, with
              * --notify, in a notification too: either way, the Tailspin running leaves it to the
              * command line. */
-            CHECK(n.shown == 6);
+            CHECK(n.shown == 7);
             scenario(fake, "{\"deny_writes\": true}");
             said = not_operator("Couldn't connect");
             CHECK_TAILSPIN_FAILS(&cmd, said, "--connect", "--notify");
             g_free(said);
-            CHECK(n.shown == 7 && p.watch.reports);
+            CHECK(n.shown == 8 && p.watch.reports);
             CHECK_STR(n.summary, "Couldn't connect");
             said = not_operator_body();
             CHECK_STR(n.body, said);
@@ -1700,7 +1904,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
             said = not_operator("Couldn't connect");
             CHECK_TAILSPIN_FAILS(&cmd, said, "--connect", "--notify");
             g_free(said);
-            CHECK(p.watch.has_platform_data && !p.watch.reports && n.shown == 7);
+            CHECK(p.watch.has_platform_data && !p.watch.reports && n.shown == 8);
             test_desktop_file(fake, desktop, &p, &cmd);
             g_object_unref(client);
         }
@@ -1731,6 +1935,8 @@ int main(int argc, char **argv)
     bus = start_bus(argv[3], &address, &missing);
     if (bus != NULL)
         g_setenv("DBUS_SESSION_BUS_ADDRESS", address, TRUE);
+    /* None left by a run cut short: each test sets the one it needs. */
+    clear_policy();
     if (fake_start(&fake, argv[1], argv[2], "tcp:127.0.0.1:0") != 1) {
         fprintf(stderr, "actions: couldn't start the fake tailscaled\n");
         if (bus != NULL)
@@ -1750,6 +1956,7 @@ int main(int argc, char **argv)
         CHECK(bus != NULL);
     }
     fake_stop(&fake);
+    clear_policy();
     test_desktop_file_valid(argv[5]);
     if (bus != NULL) {
         g_subprocess_force_exit(bus);

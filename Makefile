@@ -7,7 +7,8 @@
 #                     a throwaway one, as CI starts, never this machine's own
 #   make screenshots  saves the window's pages as PNG files in build/screenshots, or in
 #                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
-#                     such as Xvfb's
+#                     such as Xvfb's. Like the actions' test, it runs build/test/tailspin, which
+#                     reads the administrator's policy from build/test/policy.ini, not /etc
 #   make check-window closes the window while an action is under way, against the fake
 #                     tailscaled; it needs an X display, such as Xvfb's, and dbus-daemon
 #   make clean        removes what the build made
@@ -46,12 +47,25 @@ UI_SRC := $(wildcard src/ui/*.c)
 APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) $(UI_SRC:src/%.c=$(BUILD)/app/%.o)
 TEST_CORE_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/test/%.o)
 FAKE := tests/fake_tailscaled.py
+# The tests' Tailspin, and the tests, read the administrator's policy here, never under /etc.
+TEST_POLICY := $(abspath $(BUILD))/test/policy.ini
+TEST_POLICY_DEFINE := -DTS_POLICY_FILE='"$(TEST_POLICY)"'
 
 .PHONY: all check declarations check-daemon screenshots check-window clean
 
 all: tailspin
 
 tailspin: $(APP_OBJ)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
+
+# Tailspin again, for the tests: reading its policy from TEST_POLICY is all that differs.
+$(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/test/tailspin: $(filter-out $(BUILD)/app/ui/policy-file.o,$(APP_OBJ)) \
+		$(BUILD)/test-app/ui/policy-file.o
+	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
 
 $(BUILD)/app/core/%.o: src/core/%.c
@@ -76,7 +90,7 @@ $(BUILD)/test/ui/%.o: src/ui/%.c
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
 	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
-	$(BUILD)/test/tests/actions_test.o
+	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -101,6 +115,8 @@ $(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500 -DTS_DBU
 PING_TEST_DEFINES := -DTS_PING_INTERVAL_MS=250 -DTS_PING_TIMEOUT_MS=1000
 $(BUILD)/test/ui/ping-run.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 $(BUILD)/test/tests/ping_test.o: TEST_DEFINES := $(PING_TEST_DEFINES)
+# The tests read the administrator's policy from TEST_POLICY.
+$(BUILD)/test/ui/policy-file.o: TEST_DEFINES := $(TEST_POLICY_DEFINE)
 
 $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
@@ -136,7 +152,7 @@ $(BUILD)/test/client-rename: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tes
 
 $(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/files.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/policy-file.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS)
 
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o $(TEST_CORE_OBJ)
@@ -152,7 +168,12 @@ $(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/ui/dbusmenu.o 
 
 $(BUILD)/test/actions: $(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/actions.o $(BUILD)/test/ui/command-line.o $(BUILD)/test/ui/client.o \
-		$(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o \
+		$(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+$(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-file.o \
+		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
@@ -170,10 +191,10 @@ declarations:
 		$(CC) $(STD) $(WARNINGS) $(GTK_CFLAGS) -U_FORTIFY_SOURCE -fsyntax-only $$f || exit 1; \
 	done
 
-check: declarations tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
-		$(BUILD)/test/client-fallback $(BUILD)/test/client-rename $(BUILD)/test/files \
-		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/actions \
-		$(BUILD)/test/daemon $(BUILD)/test/ping
+check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/test/integration \
+		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
+		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
+		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/daemon $(BUILD)/test/ping
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -184,14 +205,15 @@ check: declarations tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUIL
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf
-	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf ./tailspin \
+	$(BUILD)/test/policy
+	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf $(BUILD)/test/tailspin \
 		data/io.github.horststaley.Tailspin.desktop
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)
 
-screenshots: tailspin
-	$(PYTHON) tests/screenshots.py ./tailspin "$(SCREENSHOTS)"
+screenshots: $(BUILD)/test/tailspin
+	$(PYTHON) tests/screenshots.py $(BUILD)/test/tailspin "$(SCREENSHOTS)" "$(TEST_POLICY)"
 
 check-window: tailspin
 	$(PYTHON) tests/window_test.py ./tailspin tests/dbus.conf
@@ -201,4 +223,4 @@ clean:
 
 -include $(APP_OBJ:.o=.d) $(TEST_CORE_OBJ:.o=.d) $(wildcard $(BUILD)/test/tests/*.d) \
 	$(wildcard $(BUILD)/test/ui/*.d) $(wildcard $(BUILD)/test/ui-fallback/*.d) \
-	$(wildcard $(BUILD)/test/ui-rename/*.d)
+	$(wildcard $(BUILD)/test/ui-rename/*.d) $(wildcard $(BUILD)/test-app/ui/*.d)

@@ -13,6 +13,7 @@
 #include "fake.h"
 #include "ui/client.h"
 #include "ui/files.h"
+#include "ui/policy-file.h"
 #include "ui/settings.h"
 #include "ui/window.h"
 
@@ -27,6 +28,7 @@ static int refused;         /* times the operator's command was shown for files 
 static gboolean changed;    /* a change was made: the window reads again */
 static int overlaps;        /* times more ran at once than files.c means to */
 static GHashTable *shown;   /* a waiting file's name: why its row says it wasn't saved as it came */
+static TsPolicy policy;     /* the administrator's, as the window read it: none but in test_policy */
 
 GType ts_window_get_type(void)
 {
@@ -43,6 +45,19 @@ TsFiles *ts_window_get_files(TsWindow *self)
 {
     (void)self;
     return the_files;
+}
+
+const TsPolicy *ts_window_get_policy(TsWindow *self)
+{
+    (void)self;
+    return &policy;
+}
+
+/* What the test set is what the file says now. */
+const TsPolicy *ts_window_read_policy(TsWindow *self)
+{
+    (void)self;
+    return &policy;
 }
 
 /* Draws the waiting files' rows, as peer-page.c does, from what the window
@@ -721,6 +736,124 @@ static void test_save_into(const char *dir)
     g_free(out);
 }
 
+/*
+ * The administrator's policy locks, or hides, Taildrop: nothing is sent,
+ * saved or deleted, each refusal saying why, and files wait to be saved as
+ * they come till it's lifted. A dialog would open only past the refusal.
+ */
+static void test_policy(TsSettings *settings, const char *dir)
+{
+    char *inbox = g_build_filename(dir, "locked-inbox", NULL), *text;
+    const char *names[] = {"held.txt", NULL};
+    GFile *a = new_file(dir, "locked.txt", "l");
+    GFile *folder;
+
+    CHECK(g_mkdir(inbox, 0755) == 0);
+    folder = g_file_new_for_path(inbox);
+    CHECK(ts_settings_set_receive_folder(settings, inbox, NULL));
+    policy.policy.state = TS_POLICY_READ;
+    policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_LOCK;
+    scenario("{\"waiting\":[{\"name\":\"held.txt\",\"data\":\"h\"}]}");
+    g_ptr_array_set_size(toasts, 0);
+    reread(); /* not saved as it came */
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
+    ts_files_send_opened(the_files, &a, 1);
+    ts_files_choose(the_files, "nLaptop2CNTRL", FALSE);
+    ts_files_save(the_files, "held.txt");
+    ts_files_save(the_files, NULL);
+    ts_files_save_into(the_files, names, folder, NULL);
+    ts_files_delete(the_files, "held.txt");
+    CHECK(!ts_files_set_receive_folder(the_files, inbox));
+    ts_files_set_auto_save(the_files, FALSE);
+    CHECK(ts_files_get_transfers(the_files)->len == 0);
+    run_transfers();
+    CHECK(toasts->len == 9);
+    CHECK(toasted("Couldn't send the files: this computer's administrator doesn't allow it."));
+    CHECK(toasted("Couldn't send files: this computer's administrator doesn't allow it."));
+    CHECK(toasted("Couldn't save the file: this computer's administrator doesn't allow it."));
+    CHECK(toasted("Couldn't save the files: this computer's administrator doesn't allow it."));
+    CHECK(toasted("Couldn't delete the file: this computer's administrator doesn't allow it."));
+    CHECK(toasted("Couldn't keep the setting: this computer's administrator doesn't allow it."));
+    CHECK(toasted("Couldn't change the setting: this computer's administrator doesn't allow it."));
+    CHECK(sent_at("locked.txt") < 0 && waiting("held.txt"));
+    CHECK(ts_settings_get_receive_folder(settings) != NULL); /* turning it off was refused too */
+    text = contents(inbox, "held.txt");
+    CHECK(text == NULL);
+    g_free(text);
+
+    /* Hidden, the same; and a policy that couldn't be read says why. */
+    policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_HIDE;
+    g_ptr_array_set_size(toasts, 0);
+    reread();
+    ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
+    CHECK(toasted("Couldn't send the files: this computer's administrator doesn't allow it."));
+    policy.policy.state = TS_POLICY_FAILED;
+    policy.error = g_strdup("/etc/tailspin/policy.ini isn't a valid policy: “Taildrop” is set twice");
+    g_ptr_array_set_size(toasts, 0);
+    reread();
+    ts_files_send_opened(the_files, &a, 1);
+    CHECK(toasted("Couldn't send the files: Tailspin locks what its policy can, as "
+                  "/etc/tailspin/policy.ini isn't a valid policy: “Taildrop” is set twice."));
+    CHECK(ts_files_get_transfers(the_files)->len == 0 && sent_at("locked.txt") < 0);
+    g_clear_pointer(&policy.error, g_free);
+
+    /* Lifted, the file waiting is saved as it came. */
+    memset(&policy, 0, sizeof policy);
+    reread();
+    run_transfers();
+    text = contents(inbox, "held.txt");
+    CHECK_STR(text, "h");
+    g_free(text);
+    CHECK(!waiting("held.txt"));
+    CHECK(ts_settings_set_receive_folder(settings, NULL, NULL));
+
+    /* Locked while files wait their turn: the one under way ends, as it was allowed to start,
+     * and the rest don't start. */
+    {
+        GFile *w[3] = {new_file(dir, "w1.txt", "1"), new_file(dir, "w2.txt", "2"),
+                       new_file(dir, "w3.txt", "3")};
+
+        scenario("{\"put_delay\":0.2}");
+        reread();
+        g_ptr_array_set_size(toasts, 0);
+        ts_files_send(the_files, "nLaptop2CNTRL", w, 3);
+        CHECK(transfer(0) != NULL && transfer(0)->started && transfer(2) != NULL &&
+              !transfer(2)->started);
+        policy.policy.state = TS_POLICY_READ;
+        policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_LOCK;
+        run_transfers();
+        CHECK(sent_at("w1.txt") >= 0 && sent_at("w2.txt") < 0 && sent_at("w3.txt") < 0);
+        CHECK(toasted("Didn't send or save the files still waiting: this computer's "
+                      "administrator doesn't allow it."));
+        CHECK(toasted("Sent “w1.txt” to laptop."));
+        CHECK(toasts->len == 2);
+        memset(&policy, 0, sizeof policy);
+        for (int i = 0; i < 3; i++)
+            g_object_unref(w[i]);
+    }
+
+    /* Files named on the command line, waiting for tailscaled to start up, then locked before
+     * it has: they're dropped, with the same toast, and never asked about. */
+    scenario("{\"state\":\"starting\"}");
+    reread();
+    g_ptr_array_set_size(toasts, 0);
+    ts_files_send_opened(the_files, &a, 1); /* allowed: it waits for the devices */
+    CHECK(toasts->len == 0);
+    policy.policy.state = TS_POLICY_READ;
+    policy.policy.values[TS_POLICY_TAILDROP] = TS_POLICY_HIDE;
+    reread();
+    CHECK(toasted("Didn't send or save the files still waiting: this computer's administrator "
+                  "doesn't allow it."));
+    CHECK(toasts->len == 1);
+    reread(); /* nothing left to drop */
+    CHECK(toasts->len == 1);
+    memset(&policy, 0, sizeof policy);
+    g_object_unref(folder);
+    g_object_unref(a);
+    g_free(inbox);
+}
+
 /* Files named on the command line, without the operator's rights, aren't asked about. */
 static void test_opened_refused(const char *dir)
 {
@@ -787,6 +920,7 @@ int main(int argc, char **argv)
         test_slots(settings, dir);
         test_save_into(dir);
         test_opened_refused(dir);
+        test_policy(settings, dir);
         remove_tree(dir);
         g_free(dir);
     }

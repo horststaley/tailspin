@@ -602,6 +602,12 @@ class Daemon:
         self.old = bool(options.get("old", False))
         # tailscaled before 1.98, without /localapi/v0/services, as before 1.64.
         self.pre_services = self.old or bool(options.get("pre_services", False))
+        # tailscaled's own system policy, as its policy file sets it: {KEY: VALUE}, or {KEY:
+        # {"Error": TEXT}} for one it couldn't read. It enforces it as tailscaled does (see
+        # enforce), and reports it at /localapi/v0/policy/, which one without that request,
+        # as before 1.64, answers with 404.
+        self.syspolicy = dict(options.get("syspolicy") or {})
+        self.pre_policy = self.old or bool(options.get("pre_policy", False))
         self.broken_services = bool(options.get("broken_services", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
@@ -682,14 +688,56 @@ class Daemon:
             self.profiles.append(profile)
             self.saved[profile["ID"]] = self.saved_work_profile()
         self.status["BackendState"] = BACKEND_STATES[state]
+        self.prefs = self.enforce(self.prefs)
         self.sync()
+
+    def policy(self, key):
+        """A setting of tailscaled's policy that it could read, or None."""
+        value = self.syspolicy.get(key)
+        return None if isinstance(value, dict) else value
+
+    def exit_node_managed(self):
+        """Whether tailscaled's policy keeps the exit node from being changed, as it does while
+        either of its settings is there, read or not, unless the user may override it."""
+        return ("ExitNodeID" in self.syspolicy or "ExitNodeIP" in self.syspolicy) and (
+            self.policy("ExitNode.AllowOverride") is not True
+        )
+
+    def enforce(self, prefs):
+        """prefs as tailscaled's policy has them, as tailscaled applies it to every edit: what it
+        sets "always" or "never", the exit node it picks, and running while it keeps the device
+        connected."""
+        for key, field in (
+            ("ExitNodeAllowLANAccess", "ExitNodeAllowLANAccess"),
+            ("UseTailscaleSubnets", "RouteAll"),
+            ("UseTailscaleDNSSettings", "CorpDNS"),
+        ):
+            if self.policy(key) in ("always", "never"):
+                prefs[field] = self.policy(key) == "always"
+        if self.policy("AdvertiseExitNode") in ("always", "never"):
+            routes = [r for r in prefs.get("AdvertiseRoutes") or [] if r not in ("0.0.0.0/0", "::/0")]
+            if self.policy("AdvertiseExitNode") == "always":
+                routes += ["0.0.0.0/0", "::/0"]
+            prefs["AdvertiseRoutes"] = routes
+        if self.policy("ExitNodeID") and self.exit_node_managed():
+            prefs["ExitNodeID"] = self.policy("ExitNodeID")
+        if self.policy("AlwaysOn.Enabled") is True and prefs.get("Config"):
+            prefs["WantRunning"] = True
+        return prefs
+
+    def refuse_disconnect(self):
+        """Refuses to disconnect, or log out, while tailscaled's policy keeps this device
+        connected, as tailscaled does."""
+        if self.policy("AlwaysOn.Enabled") is True and self.prefs.get("WantRunning"):
+            raise Refused("disconnect not allowed: always-on mode is enabled")
 
     def lasting(self, options):
         """options, and what a login or logout doesn't change, for a reset: whether the client is
         root, how answers are sent, and tailscaled's version. Failures a scenario sets up don't
         last."""
         return dict(options, root=self.root, chunked=self.chunked, old=self.old,
-                    pre_services=self.pre_services)
+                    pre_services=self.pre_services, syspolicy=self.syspolicy,
+                    pre_policy=self.pre_policy)
 
     def denied(self):
         """Whether tailscaled refuses the client a write."""
@@ -858,6 +906,11 @@ class Daemon:
         return {"status": 200, "body": body, "delay": delay}
 
     def edit_prefs(self, masked):
+        if (masked.get("ExitNodeIDSet") is True or masked.get("ExitNodeIPSet") is True) and \
+                self.exit_node_managed():
+            raise Refused("exit node cannot be changed: managed by policy")
+        if masked.get("WantRunningSet") is True and not masked.get("WantRunning"):
+            self.refuse_disconnect()
         prefs = copy.deepcopy(self.prefs)
         for key, value in masked.items():
             if not key.endswith("Set"):
@@ -874,7 +927,7 @@ class Daemon:
         # An edit that clears the exit node also forgets the one remembered.
         if masked.get("ExitNodeIDSet") is True and not masked.get("ExitNodeID"):
             prefs["InternalExitNodePrior"] = ""
-        self.apply_prefs(prefs)
+        self.apply_prefs(self.enforce(prefs))
 
     def apply_prefs(self, prefs):
         """Takes edited prefs, as tailscaled does once it allows the edit."""
@@ -890,6 +943,8 @@ class Daemon:
         chosen = self.prefs.get("ExitNodeID", "")
         if enabled == bool(chosen):
             return
+        if self.exit_node_managed():
+            raise Refused("exit node cannot be changed: managed by policy")
         prefs = copy.deepcopy(self.prefs)
         if enabled:
             prior = prefs.get("InternalExitNodePrior", "")
@@ -1148,6 +1203,11 @@ class Handler(BaseHTTPRequestHandler):
             if not d.prefs.get("Config"):  # no login: nothing to do
                 self.send_no_content()
                 return
+            try:
+                d.refuse_disconnect()
+            except Refused as e:
+                self.send_text(500, "%s\n" % e)
+                return
             if d.control_client_keyless:
                 d.log_out_halfway()
                 self.send_text(500, "no nodekey to log out\n")
@@ -1180,6 +1240,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, d.prefs)
         elif path == "/localapi/v0/ping":
             self.ping(method, query)
+        elif path == "/localapi/v0/policy/" and d.pre_policy:
+            self.send_text(404, "404 page not found\n")
+        elif path == "/localapi/v0/policy/":
+            # As tailscaled's servePolicy answers: the effective policy, each setting with where
+            # it came from, or with why it couldn't be read.
+            if method != "GET":
+                self.send_text(405, "unsupported method\n")
+                return
+            origin = {"Name": "JSONFile", "Scope": "Device"}
+            settings = {
+                key: dict(value, Origin=origin) if isinstance(value, dict) else {"Value": value, "Origin": origin}
+                for key, value in sorted(d.syspolicy.items())
+            }
+            snapshot = {"Summary": {"Scope": "Device"}}
+            if settings:
+                snapshot["Settings"] = settings
+            self.send_json(200, snapshot)
         elif path == "/localapi/v0/services" and d.pre_services:
             self.send_text(404, "404 page not found\n")
         elif path == "/localapi/v0/services":

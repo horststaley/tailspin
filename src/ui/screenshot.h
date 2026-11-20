@@ -14,9 +14,13 @@
  * point the probes at a test's servers, and saves that page; with NULL, it
  * checks nothing. With ping, it also pings the last device listed online
  * from its page, with the page's Ping button, and saves that page with the
- * replies.
+ * replies. With policy, it saves instead the pages that show what the
+ * administrator's policy and tailscaled's lock or hide, their names starting
+ * with policy, checks each shows that, and that what Tailspin's policy locks
+ * or hides is refused, asking tailscaled nothing.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         const ts_netcheck_options *netcheck, gboolean ping, int *status);
+                         const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
+                         int *status);
 
 #endif

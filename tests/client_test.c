@@ -151,6 +151,47 @@ static void test_fetch_services(const fake_daemon *fake)
     }
 }
 
+/* tailscaled's system policy comes with what the window reads, as tailscaled enforces it: the
+ * prefs show what it sets. Without one, or without the request, or before 1.64, nothing is set. */
+static void test_fetch_daemon_policy(const fake_daemon *fake)
+{
+    static const char *const unset[] = {
+        "{}",
+        "{\"pre_policy\":true,\"syspolicy\":{\"AlwaysOn.Enabled\":true}}",
+        "{\"old\":true}",
+    };
+    TsSnapshot *s;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"syspolicy\":{\"ExitNodeID\":\"nBackup4CNTRL\",\"AlwaysOn.Enabled\":true,"
+                       "\"UseTailscaleDNSSettings\":\"never\",\"UseTailscaleSubnets\":\"always\","
+                       "\"ExitNodeAllowLANAccess\":{\"Error\":\"not a string\"},"
+                       "\"AdminConsole\":\"hide\"}}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->ok);
+    if (s != NULL) {
+        CHECK(s->daemon_policy.exit_node_id && !s->daemon_policy.exit_node_ip &&
+              !s->daemon_policy.exit_node_override && s->daemon_policy.always_on);
+        CHECK(s->daemon_policy.tailscale_dns == TS_DAEMON_NEVER &&
+              s->daemon_policy.subnet_routes == TS_DAEMON_ALWAYS &&
+              s->daemon_policy.lan_access == TS_DAEMON_USER_DECIDES &&
+              s->daemon_policy.run_exit_node == TS_DAEMON_USER_DECIDES);
+        CHECK_STR(s->prefs.exit_node_id, "nBackup4CNTRL");
+        CHECK(!s->prefs.corp_dns && s->prefs.route_all && s->prefs.want_running);
+        ts_snapshot_free(s);
+    }
+    for (size_t i = 0; i < sizeof unset / sizeof unset[0]; i++) {
+        CHECK(fake_control(fake, "POST", "/fake/scenario", unset[i]) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(!s->daemon_policy.exit_node_id && !s->daemon_policy.always_on &&
+              s->daemon_policy.tailscale_dns == TS_DAEMON_USER_DECIDES);
+        ts_snapshot_free(s);
+    }
+}
+
 /* After a switch to an account whose settings don't name the user its operator,
  * tailscaled refuses the accounts, which the window says after a switch. */
 static void test_switch_to_other_operator(const fake_daemon *fake)
@@ -1713,6 +1754,7 @@ int main(int argc, char **argv)
     }
     test_fetch(&fake);
     test_fetch_services(&fake);
+    test_fetch_daemon_policy(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_stop_exit_node(&fake);

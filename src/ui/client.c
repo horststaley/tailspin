@@ -169,6 +169,17 @@ static void fetch_services(const ts_localapi_addr *addr, TsSnapshot *snapshot)
     ts_localapi_response_free(&resp);
 }
 
+/* Reads what tailscaled's system policy sets; one without the request, or an answer that can't be
+ * read, leaves the snapshot with nothing set. */
+static void fetch_daemon_policy(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+
+    if (get(addr, TS_DAEMON_POLICY_PATH, &resp))
+        ts_daemon_policy_parse(resp.body, resp.body_len, &snapshot->daemon_policy);
+    ts_localapi_response_free(&resp);
+}
+
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Request *request = task_data;
@@ -196,6 +207,7 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                     fetch_profiles(&request->addr, snapshot);
                     fetch_files(&request->addr, snapshot);
                     fetch_services(&request->addr, snapshot);
+                    fetch_daemon_policy(&request->addr, snapshot);
                 }
             }
         }

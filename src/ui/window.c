@@ -31,8 +31,6 @@
 /* The main menu's sections, in order: the view, the accounts while tailscaled
  * shows them, then this device's tailnet and the application. */
 #define ACCOUNTS_SECTION 1
-/* The tray menu's This Device item, in its second section. */
-#define TRAY_DEVICE_ITEM 2
 /* How long This Device waits for the window to have the focus, which a
  * Wayland desktop asks of an app that sets the clipboard, to copy the address. */
 #define COPY_WAIT_SECONDS 3
@@ -66,12 +64,22 @@ struct _TsWindow {
 
     AdwToastOverlay *toasts;
     GMenu *menu;          /* the main menu, which both menu buttons show */
+    GMenu *menu_view;     /* its first section: Use Exit Node, Show Offline Devices */
+    GMenu *menu_tailnet;  /* its tailnet's: the admin console, Log Out */
     GMenu *accounts;      /* its accounts section, in it while tailscaled shows the accounts */
     char *accounts_shown; /* what that section lists, or NULL while it's out of the menu */
     GMenu *tray_menu;     /* the tray icon's menu */
-    GMenu *tray_state;    /* its section that connects, uses the exit node, shows this device */
+    GMenu *tray_state;    /* its section: Connected, Use Exit Node, and This Device last */
     GMenu *tray_accounts; /* its section with the accounts as a submenu, while the main menu has them */
     char *device_label;   /* the This Device item's label */
+    TsPolicy *policy;     /* the administrator's, as last read */
+    ts_item_state item_states[TS_POLICY_N_ITEMS]; /* by it, and tailscaled's, as last read */
+    char *item_reasons[TS_POLICY_N_ITEMS];        /* why each locked one is, or NULL */
+    char *menus_shown;    /* what the menus' sections the policies change show, or NULL before */
+    char *banner;         /* why everything is locked, when the policy can't be used, or NULL */
+    GtkWidget *message_banner; /* says it over the messages */
+    GtkWidget *content_banner; /* over the page shown */
+    GtkWidget *sidebar_banner; /* and over the list, while the window is too narrow for both */
     TsSettings *settings; /* Tailspin's own, which outlive the window */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without one */
     char *tray_bus;       /* the session bus's address, or NULL without one or once the window has left */
@@ -141,6 +149,23 @@ gboolean ts_window_is_updating(TsWindow *self)
 const TsSnapshot *ts_window_get_snapshot(TsWindow *self)
 {
     return self->snapshot;
+}
+
+const TsPolicy *ts_window_get_policy(TsWindow *self)
+{
+    return self->policy;
+}
+
+ts_item_state ts_window_get_item_state(TsWindow *self, ts_policy_item item)
+{
+    g_return_val_if_fail((unsigned)item < TS_POLICY_N_ITEMS, TS_ITEM_LOCKED);
+    return self->item_states[item];
+}
+
+const char *ts_window_get_item_reason(TsWindow *self, ts_policy_item item)
+{
+    g_return_val_if_fail((unsigned)item < TS_POLICY_N_ITEMS, NULL);
+    return self->item_reasons[item];
 }
 
 void ts_window_toast(TsWindow *self, const char *text)
@@ -401,8 +426,61 @@ static void send_edit(TsWindow *self, char *body, const char *what)
     free(body);
 }
 
+static void update_content(TsWindow *self);
+
+/* Shows the page again after a refused change, the switch the user turned among it. */
+static gboolean on_refused(gpointer data)
+{
+    TsWindow *self = data;
+
+    if (self->snapshot != NULL && self->page != NULL)
+        update_content(self);
+    return G_SOURCE_REMOVE;
+}
+
+/*
+ * Whether the administrator's policy, read again now, lets the user change the
+ * item; else says why, after what, and shows the page again once the handler
+ * that asked has returned, as a switch set back within its own handler would
+ * ask again.
+ */
+static gboolean allowed(TsWindow *self, ts_policy_item item, const char *what)
+{
+    char *why, *text;
+
+    if (ts_policy_allows(&ts_window_read_policy(self)->policy, item))
+        return TRUE;
+    why = ts_policy_refusal(self->policy);
+    text = g_strdup_printf("%s: %s", what, why);
+    ts_window_toast(self, text);
+    g_free(text);
+    g_free(why);
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, on_refused, g_object_ref(self), g_object_unref);
+    return FALSE;
+}
+
+/* The policy's item for a setting of this device's page. */
+static ts_policy_item flag_item(ts_pref_flag flag)
+{
+    switch (flag) {
+    case TS_PREF_ROUTE_ALL:
+        return TS_POLICY_SUBNET_ROUTES;
+    case TS_PREF_CORP_DNS:
+        return TS_POLICY_TAILSCALE_DNS;
+    case TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS:
+        return TS_POLICY_LAN_ACCESS;
+    case TS_PREF_WANT_RUNNING:
+    default:
+        return TS_POLICY_N_ITEMS; /* none: the actions connect and disconnect */
+    }
+}
+
 void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value)
 {
+    ts_policy_item item = flag_item(flag);
+
+    if (item != TS_POLICY_N_ITEMS && !allowed(self, item, "Couldn't change the setting"))
+        return;
     send_edit(self, ts_prefs_edit_flag(flag, value), "Couldn't change the setting");
 }
 
@@ -416,7 +494,10 @@ void ts_window_use_exit_node(TsWindow *self, const char *id)
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
 {
-    if (self->snapshot == NULL)
+    if (self->snapshot == NULL ||
+        !allowed(self, TS_POLICY_RUN_EXIT_NODE,
+                 advertise ? "Couldn't offer this device as exit node"
+                           : "Couldn't stop offering this device as exit node"))
         return;
     send_edit(self, ts_prefs_edit_advertise_exit_node(&self->snapshot->prefs, advertise),
               advertise ? "Couldn't offer this device as exit node"
@@ -1031,9 +1112,13 @@ static void on_hidden(GtkWidget *widget, gpointer data)
     drop_ping(TS_WINDOW(widget));
 }
 
+static void update_sidebar_banner(TsWindow *self);
+
 static void on_split_changed(GObject *split, GParamSpec *pspec, gpointer data)
 {
     (void)pspec;
+    if (TS_WINDOW(data)->sidebar_banner != NULL) /* not while the window is being built */
+        update_sidebar_banner(data);
     if (adw_navigation_split_view_get_collapsed(ADW_NAVIGATION_SPLIT_VIEW(split)) &&
         !adw_navigation_split_view_get_show_content(ADW_NAVIGATION_SPLIT_VIEW(split)))
         drop_ping(data);
@@ -1086,7 +1171,10 @@ static void update_sidebar(TsWindow *self)
         gboolean added = FALSE;
         SidebarRow *data;
 
-        if (entries[i].peer == TS_SIDEBAR_MULLVAD) {
+        if (entries[i].peer == TS_SIDEBAR_MULLVAD &&
+            self->item_states[TS_POLICY_EXIT_NODES] == TS_ITEM_HIDDEN) {
+            continue; /* its page only chooses an exit node */
+        } else if (entries[i].peer == TS_SIDEBAR_MULLVAD) {
             if (self->mullvad_row == NULL) {
                 self->mullvad_row = mullvad_row_new();
                 added = TRUE;
@@ -1291,15 +1379,22 @@ static void update_actions(TsWindow *self)
 {
     const TsSnapshot *snapshot = self->snapshot;
     gboolean changing = self->logout_pending || self->switch_pending;
+    const ts_item_state *states = self->item_states;
 
+    /* What the policies lock, or hide, can't be done. */
     set_action_enabled(self, "logout",
                        snapshot != NULL && !changing &&
+                           states[TS_POLICY_LOG_OUT] == TS_ITEM_SHOWN &&
                            ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs));
-    set_action_enabled(self, "account", snapshot != NULL && snapshot->have_profiles && !changing);
+    set_action_enabled(self, "account", snapshot != NULL && snapshot->have_profiles && !changing &&
+                                            states[TS_POLICY_ACCOUNTS] == TS_ITEM_SHOWN);
+    set_action_enabled(self, "add-account", states[TS_POLICY_ACCOUNTS] == TS_ITEM_SHOWN);
     set_action_enabled(self, "admin-console",
-                       snapshot != NULL && ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
+                       snapshot != NULL && states[TS_POLICY_ADMIN_CONSOLE] == TS_ITEM_SHOWN &&
+                           ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
     set_action_enabled(self, "use-exit-node",
                        snapshot != NULL && !changing &&
+                           states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN &&
                            ts_prefs_can_toggle_exit_node(&snapshot->prefs));
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "use-exit-node")),
@@ -1314,12 +1409,10 @@ static void update_tray(TsWindow *self, const TsSnapshot *snapshot)
     char *label = ts_tray_device_label(snapshot);
 
     if (g_strcmp0(label, self->device_label) != 0) {
-        GMenuItem *item = g_menu_item_new(label, "win.show-this-device");
-
-        if (self->device_label != NULL)
-            g_menu_remove(self->tray_state, TRAY_DEVICE_ITEM);
-        g_menu_insert_item(self->tray_state, TRAY_DEVICE_ITEM, item);
-        g_object_unref(item);
+        if (self->device_label != NULL) /* This Device, the section's last */
+            g_menu_remove(self->tray_state,
+                          g_menu_model_get_n_items(G_MENU_MODEL(self->tray_state)) - 1);
+        g_menu_append(self->tray_state, label, "win.show-this-device");
         g_free(self->device_label);
         self->device_label = label;
     } else {
@@ -1346,9 +1439,11 @@ static void update_accounts(TsWindow *self)
     GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), "account");
     gboolean add = snapshot != NULL && snapshot->have_profiles &&
                    ts_accounts_offer_add(&snapshot->profile);
+    const char *locked = self->item_reasons[TS_POLICY_ACCOUNTS];
     GString *shown;
 
-    if (snapshot == NULL || !snapshot->have_profiles || (snapshot->n_profiles == 0 && !add)) {
+    if (snapshot == NULL || !snapshot->have_profiles || (snapshot->n_profiles == 0 && !add) ||
+        self->item_states[TS_POLICY_ACCOUNTS] == TS_ITEM_HIDDEN) {
         if (self->accounts_shown != NULL) {
             g_menu_remove(self->menu, ACCOUNTS_SECTION);
             g_menu_remove_all(self->tray_accounts);
@@ -1358,6 +1453,9 @@ static void update_accounts(TsWindow *self)
     }
     g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(snapshot->profile.id));
     shown = g_string_new(add ? "+" : "-");
+    /* Why they're locked, after its length, so no two lists read the same. */
+    g_string_append_printf(shown, "%zu:%s", locked != NULL ? strlen(locked) : 0,
+                           locked != NULL ? locked : "");
     for (size_t i = 0; i < snapshot->n_profiles; i++) {
         const ts_profile *p = &snapshot->profiles[i];
         /* Each string after its length, so no two lists read the same. */
@@ -1381,6 +1479,8 @@ static void update_accounts(TsWindow *self)
     }
     if (add)
         g_menu_append(self->accounts, TS_ADD_ACCOUNT_LABEL, "win.add-account");
+    if (locked != NULL) /* a line that says why, which can't be picked */
+        g_menu_append(self->accounts, locked, "win." TS_WINDOW_WHY_LOCKED);
     if (self->accounts_shown == NULL) {
         g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts",
                               G_MENU_MODEL(self->accounts));
@@ -1388,6 +1488,115 @@ static void update_accounts(TsWindow *self)
     }
     g_free(self->accounts_shown);
     self->accounts_shown = g_string_free(shown, FALSE);
+}
+
+/* Adds an item, unless the policies hide it, and, while they lock it, a line after it that says
+ * why, whose action is never enabled, so that the menus show it greyed, and it can't be picked. */
+static void append_item(TsWindow *self, GMenu *menu, const char *label, const char *action,
+                        ts_policy_item item)
+{
+    if (self->item_states[item] == TS_ITEM_HIDDEN)
+        return;
+    g_menu_append(menu, label, action);
+    if (self->item_reasons[item] != NULL)
+        g_menu_append(menu, self->item_reasons[item], "win." TS_WINDOW_WHY_LOCKED);
+}
+
+/*
+ * Fills the menus' sections whose items the policies may hide or lock: the
+ * main menu's view and tailnet, and the tray's state, whose This Device keeps
+ * its label. They're made again only when what they show changes, as an open
+ * menu redraws its items then.
+ */
+static void update_menus(TsWindow *self)
+{
+    static const ts_policy_item items[] = {TS_POLICY_EXIT_NODES, TS_POLICY_ADMIN_CONSOLE,
+                                           TS_POLICY_LOG_OUT};
+    GString *shown = g_string_new(NULL);
+
+    for (size_t i = 0; i < G_N_ELEMENTS(items); i++) {
+        const char *why = self->item_reasons[items[i]];
+
+        /* Each reason after its length, so no two read the same. */
+        g_string_append_printf(shown, "%d%zu:%s", (int)self->item_states[items[i]],
+                               why != NULL ? strlen(why) : 0, why != NULL ? why : "");
+    }
+    if (self->menus_shown != NULL && strcmp(shown->str, self->menus_shown) == 0) {
+        g_string_free(shown, TRUE);
+        return;
+    }
+    g_free(self->menus_shown);
+    self->menus_shown = g_string_free(shown, FALSE);
+    g_menu_remove_all(self->menu_view);
+    append_item(self, self->menu_view, "Use _Exit Node", "win.use-exit-node", TS_POLICY_EXIT_NODES);
+    g_menu_append(self->menu_view, "Show _Offline Devices", "win.show-offline");
+    g_menu_remove_all(self->menu_tailnet);
+    append_item(self, self->menu_tailnet, "Open the _Admin Console", "win.admin-console",
+                TS_POLICY_ADMIN_CONSOLE);
+    append_item(self, self->menu_tailnet, "_Log Out…", "win.logout", TS_POLICY_LOG_OUT);
+    g_menu_remove_all(self->tray_state);
+    g_menu_append(self->tray_state, "_Connected", "win.connected");
+    append_item(self, self->tray_state, "Use _Exit Node", "win.use-exit-node",
+                TS_POLICY_EXIT_NODES);
+    if (self->device_label != NULL)
+        g_menu_append(self->tray_state, self->device_label, "win.show-this-device");
+}
+
+static void set_banner(GtkWidget *banner, const char *text)
+{
+    adw_banner_set_title(ADW_BANNER(banner), text != NULL ? text : "");
+    adw_banner_set_revealed(ADW_BANNER(banner), text != NULL);
+}
+
+/* Shows the banner over the list too while the window is too narrow to show the page beside it. */
+static void update_sidebar_banner(TsWindow *self)
+{
+    set_banner(self->sidebar_banner,
+               adw_navigation_split_view_get_collapsed(self->split) ? self->banner : NULL);
+}
+
+/*
+ * Reads the administrator's policy again, and works out how each item shows,
+ * by it and by tailscaled's policy as the snapshot shown, if any, read it, and
+ * why; then shows it in the menus, the preferences and the banners, which say
+ * why everything is locked when the policy can't be used. The actions, the
+ * accounts and the pages follow.
+ */
+static void update_policy(TsWindow *self)
+{
+    static const ts_prefs no_prefs;
+    const ts_daemon_policy *daemon = self->snapshot != NULL ? &self->snapshot->daemon_policy : NULL;
+    const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : &no_prefs;
+
+    ts_policy_free(self->policy);
+    self->policy = ts_policy_read(ts_policy_file_path());
+    for (int i = 0; i < TS_POLICY_N_ITEMS; i++) {
+        ts_policy_item item = (ts_policy_item)i;
+        const char *key = daemon != NULL ? ts_daemon_policy_sets(daemon, item, prefs) : NULL;
+
+        self->item_states[i] = ts_policy_item_state(&self->policy->policy, daemon, item, prefs);
+        g_clear_pointer(&self->item_reasons[i], g_free);
+        if (self->item_states[i] == TS_ITEM_LOCKED)
+            self->item_reasons[i] = g_strdup(ts_policy_lock_reason(self->policy));
+        else if (self->item_states[i] == TS_ITEM_ENFORCED && key != NULL)
+            self->item_reasons[i] = ts_policy_enforced_reason(item, key);
+    }
+    update_menus(self);
+    if (self->preferences != NULL)
+        ts_preferences_update(self->preferences);
+    g_free(self->banner);
+    self->banner = ts_policy_banner(self->policy);
+    set_banner(self->message_banner, self->banner);
+    set_banner(self->content_banner, self->banner);
+    update_sidebar_banner(self);
+}
+
+const TsPolicy *ts_window_read_policy(TsWindow *self)
+{
+    update_policy(self);
+    update_actions(self);
+    update_accounts(self);
+    return self->policy;
 }
 
 /* Shows what a fetch found; takes the snapshot. */
@@ -1405,6 +1614,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
         set_switches(self, FALSE, FALSE);
+        update_policy(self);
         update_actions(self);
         update_accounts(self);
         update_tray(self, snapshot);
@@ -1415,6 +1625,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     }
     self->snapshot = snapshot;
     status = &snapshot->status;
+    update_policy(self);
     /* Another account, however it came: the last network check measured its tailnet's DERP servers,
      * which this one's may not be. Not a node without an ID, as before a netmap. */
     if (status->have_self && status->self.id[0] != '\0' &&
@@ -1615,7 +1826,7 @@ static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, 
 
     (void)action;
     (void)parameter;
-    if (url != NULL)
+    if (url != NULL && allowed(self, TS_POLICY_ADMIN_CONSOLE, "Couldn't open the admin console"))
         open_web_page(self, url, "Couldn't open the admin console");
 }
 
@@ -1625,7 +1836,8 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     const char *account = g_object_get_data(G_OBJECT(dialog), "account");
     const TsSnapshot *snapshot = self->snapshot;
 
-    if (strcmp(response, "logout") != 0 || self->logout_pending || self->switch_pending)
+    if (strcmp(response, "logout") != 0 || self->logout_pending || self->switch_pending ||
+        !allowed(self, TS_POLICY_LOG_OUT, "Didn't log out")) /* locked while the dialog was open */
         return;
     /* Another client may have begun a logout, or switched accounts, while the
      * dialog was open; it spoke of the account current when it opened, and a
@@ -1702,7 +1914,7 @@ static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointe
 
     (void)action;
     (void)parameter;
-    if (self->snapshot == NULL)
+    if (self->snapshot == NULL || !allowed(self, TS_POLICY_LOG_OUT, "Couldn't log out"))
         return;
     dialog = adw_alert_dialog_new("Log Out?", NULL);
     body = logout_body(self->snapshot);
@@ -1837,12 +2049,16 @@ static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gp
     const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : NULL;
     const char *server =
         prefs != NULL && ts_prefs_admin_console_url(prefs) == NULL ? prefs->control_url : NULL;
-    AdwDialog *dialog = adw_alert_dialog_new(TS_ADD_ACCOUNT_HEADING, NULL);
-    char *command = ts_add_account_command(g_get_user_name(), server);
+    AdwDialog *dialog;
+    char *command;
 
     (void)action;
     (void)parameter;
     reveal(self); /* picked in the tray's menu */
+    if (!allowed(self, TS_POLICY_ACCOUNTS, "Couldn't add an account"))
+        return;
+    dialog = adw_alert_dialog_new(TS_ADD_ACCOUNT_HEADING, NULL);
+    command = ts_add_account_command(g_get_user_name(), server);
     adw_alert_dialog_set_body(
         ADW_ALERT_DIALOG(dialog),
         server == NULL
@@ -2134,33 +2350,29 @@ GMenuModel *ts_window_get_tray_menu(TsWindow *self)
     return G_MENU_MODEL(self->tray_menu);
 }
 
-/* Builds the main menu, without its accounts section: see update_accounts. */
+/* Builds the main menu, without its accounts section (see update_accounts), and its view and
+ * tailnet sections empty (see update_menus). */
 static void build_menu(TsWindow *self)
 {
-    GMenu *view = g_menu_new();
-    GMenu *tailnet = g_menu_new();
     GMenu *app = g_menu_new();
 
     self->menu = g_menu_new();
+    self->menu_view = g_menu_new();
+    self->menu_tailnet = g_menu_new();
     self->accounts = g_menu_new();
-    g_menu_append(view, "Use _Exit Node", "win.use-exit-node");
-    g_menu_append(view, "Show _Offline Devices", "win.show-offline");
-    g_menu_append(tailnet, "Open the _Admin Console", "win.admin-console");
-    g_menu_append(tailnet, "_Log Out…", "win.logout");
     g_menu_append(app, "_Preferences", "win.preferences");
     g_menu_append(app, "_Refresh", "win.refresh");
     g_menu_append(app, "_Quit", "app.quit");
-    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(view));
-    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(tailnet));
+    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_view));
+    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_tailnet));
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(app));
     g_object_unref(app);
-    g_object_unref(tailnet);
-    g_object_unref(view);
 }
 
 /*
  * Builds the tray icon's menu: Open Tailspin; Connected, Use Exit Node and
- * This Device (see update_tray); the accounts, as in the main menu; Quit.
+ * This Device (see update_menus and update_tray); the accounts, as in the main
+ * menu; Quit.
  */
 static void build_tray_menu(TsWindow *self)
 {
@@ -2171,8 +2383,6 @@ static void build_tray_menu(TsWindow *self)
     self->tray_state = g_menu_new();
     self->tray_accounts = g_menu_new();
     g_menu_append(open, "_Open Tailspin", "win.present");
-    g_menu_append(self->tray_state, "_Connected", "win.connected");
-    g_menu_append(self->tray_state, "Use _Exit Node", "win.use-exit-node");
     g_menu_append(app, "_Quit", "app.quit");
     g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(open));
     g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(self->tray_state));
@@ -2205,6 +2415,16 @@ static GtkWidget *connect_switch(TsWindow *self)
     return sw;
 }
 
+/* A banner that says why everything is locked, while the policy can't be used: see
+ * update_policy. */
+static GtkWidget *policy_banner(void)
+{
+    GtkWidget *banner = adw_banner_new("");
+
+    adw_banner_set_use_markup(ADW_BANNER(banner), FALSE); /* it quotes the policy file */
+    return banner;
+}
+
 static GtkWidget *build_message_view(TsWindow *self)
 {
     GtkWidget *view = adw_toolbar_view_new();
@@ -2216,6 +2436,8 @@ static GtkWidget *build_message_view(TsWindow *self)
     self->message_menu_button = menu_button(self);
     adw_header_bar_pack_end(ADW_HEADER_BAR(header), self->message_menu_button);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), header);
+    self->message_banner = policy_banner();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), self->message_banner);
 
     self->spinner = gtk_spinner_new();
     gtk_spinner_set_spinning(GTK_SPINNER(self->spinner), TRUE);
@@ -2360,6 +2582,8 @@ static GtkWidget *build_peers_view(TsWindow *self)
     adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), self->peers_menu_button);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), sidebar_header);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), build_search(self));
+    self->sidebar_banner = policy_banner();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(sidebar_view), self->sidebar_banner);
     adw_header_bar_pack_end(ADW_HEADER_BAR(sidebar_header), search_button(self));
 
     self->sidebar = GTK_LIST_BOX(gtk_list_box_new());
@@ -2396,6 +2620,8 @@ static GtkWidget *build_peers_view(TsWindow *self)
     gtk_stack_add_child(self->content_stack, ts_service_page_get_widget(self->service_page));
     adw_header_bar_pack_end(ADW_HEADER_BAR(content_header), pin_button(self));
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(content_view), content_header);
+    self->content_banner = policy_banner();
+    adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(content_view), self->content_banner);
     adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(content_view), GTK_WIDGET(self->content_stack));
     self->content = adw_navigation_page_new(content_view, "Tailspin");
     adw_navigation_split_view_set_content(self->split, self->content);
@@ -2435,7 +2661,14 @@ static void ts_window_finalize(GObject *object)
     g_free(self->login_url);
     g_free(self->query);
     g_free(self->accounts_shown);
+    ts_policy_free(self->policy);
+    for (int i = 0; i < TS_POLICY_N_ITEMS; i++)
+        g_free(self->item_reasons[i]);
+    g_free(self->menus_shown);
+    g_free(self->banner);
     g_clear_object(&self->accounts);
+    g_clear_object(&self->menu_view);
+    g_clear_object(&self->menu_tailnet);
     g_clear_object(&self->menu);
     g_free(self->device_label);
     g_clear_object(&self->tray_accounts);
@@ -2479,6 +2712,8 @@ static void ts_window_init(TsWindow *self)
         {"connected", NULL, NULL, "false", on_connected_changed, {0}},
         {"use-exit-node", NULL, NULL, "false", on_use_exit_node_changed, {0}},
         {"show-this-device", on_show_this_device_action, NULL, NULL, NULL, {0}},
+        /* The menus' lines that say why an item is locked: never enabled. */
+        {TS_WINDOW_WHY_LOCKED, NULL, NULL, NULL, NULL, {0}},
     };
     AdwBreakpoint *breakpoint;
     GValue collapsed = G_VALUE_INIT;
@@ -2493,6 +2728,7 @@ static void ts_window_init(TsWindow *self)
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);
     g_action_map_add_action_entries(G_ACTION_MAP(self), actions, G_N_ELEMENTS(actions), self);
+    set_action_enabled(self, TS_WINDOW_WHY_LOCKED, FALSE);
     build_menu(self);
     build_tray_menu(self);
     g_signal_connect(self, "close-request", G_CALLBACK(on_close_request), NULL);
@@ -2517,6 +2753,7 @@ static void ts_window_init(TsWindow *self)
     show_message(self, "network-vpn-acquiring-symbolic", "Starting",
                  "Connecting to tailscaled…", TRUE, FALSE);
     set_switches(self, FALSE, FALSE);
+    update_policy(self);
     update_actions(self);
     update_tray(self, NULL);
 }

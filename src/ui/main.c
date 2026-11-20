@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "core/localapi.h"
 #include "ui/actions.h"
@@ -19,6 +20,7 @@ static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
 static gboolean screenshot_ping;   /* --screenshot-ping */
 static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
+static char *screenshot_policy;    /* --screenshot-policy, or NULL */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
@@ -33,7 +35,8 @@ static TsCommandLineService *command_line_service; /* while it answers the comma
 static int run_action(GVariantDict *options)
 {
     static const char *const alone[] = {"hidden", "screenshot", "screenshot-switch",
-                                        "screenshot-ping", "screenshot-netcheck"};
+                                        "screenshot-ping", "screenshot-netcheck",
+                                        "screenshot-policy"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -122,6 +125,13 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         g_printerr("tailspin: --screenshot-ping goes with --screenshot\n");
         return EXIT_FAILURE;
     }
+    if (g_variant_dict_lookup(options, "screenshot-policy", "s", &screenshot_policy) &&
+        (!g_variant_dict_contains(options, "screenshot") || screenshot_policy[0] == '\0' ||
+         strchr(screenshot_policy, '/') != NULL)) {
+        g_printerr("tailspin: --screenshot-policy goes with --screenshot, and takes a name for "
+                   "the pages\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-netcheck", "s", &screenshot_netcheck)) {
         unsigned pxp, upnp, http;
         char end;
@@ -200,7 +210,7 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
-                            &screenshot_status);
+                            screenshot_policy, &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -324,6 +334,13 @@ int main(int argc, char **argv)
                                   "asking 127.0.0.1 on these ports, a test's, in place of the "
                                   "router's NAT-PMP and PCP, UPnP and the DERP servers' HTTP",
                                   "PXP,UPNP,HTTP");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-policy", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_STRING,
+                                  "With --screenshot, save instead the pages that show what the "
+                                  "administrator's policy and tailscaled's lock or hide, as NAME "
+                                  "and NAME-..., and check that the window refuses what Tailspin's "
+                                  "policy locks or hides",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
                                   "Start with the window hidden, as the desktop's tray shows "
@@ -352,5 +369,6 @@ int main(int argc, char **argv)
     ts_settings_free(settings);
     g_free(screenshot_folder);
     g_free(screenshot_netcheck);
+    g_free(screenshot_policy);
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }

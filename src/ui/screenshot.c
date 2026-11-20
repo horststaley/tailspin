@@ -41,6 +41,7 @@ typedef struct {
     char *service;              /* the service whose page to show, or NULL */
     char *pin[2]; /* devices to pin first, in order, with their pages' Pin button, or NULL */
     char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
+    gboolean policy_rows;       /* checks its rows show what the policies lock or hide */
 } Page;
 
 typedef struct {
@@ -49,6 +50,8 @@ typedef struct {
     gboolean switch_account; /* also switch accounts: see ts_screenshot_start */
     gboolean check_network;  /* also check the network: see ts_screenshot_start */
     gboolean ping;           /* also ping a device: see ts_screenshot_start */
+    char *policy;            /* the pages show the policies, named after this: see ts_screenshot_start */
+    GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     int *status;
     Page pages[MAX_PAGES];
@@ -114,6 +117,8 @@ static void finish(Screenshots *s, gboolean saved_all)
         }
     }
     g_free(s->pinged_peer);
+    g_free(s->policy);
+    g_ptr_array_unref(s->names);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
     g_idle_add_once(close_window, s->window);
@@ -198,10 +203,13 @@ static gboolean item_is(GMenuModel *menu, int i, const char *want_label, const c
 }
 
 /* Whether the accounts' items, a menu section or the tray's submenu, list
- * each saved profile with its ID as target, then the offer to add one. */
-static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot, gboolean add)
+ * each saved profile with its ID as target, then the offer to add one, then,
+ * while the policies lock them, why, in a line that can't be picked. */
+static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot, gboolean add,
+                                const char *locked)
 {
-    gboolean ok = g_menu_model_get_n_items(accounts) == (int)snapshot->n_profiles + (add ? 1 : 0);
+    int n = (int)snapshot->n_profiles + (add ? 1 : 0);
+    gboolean ok = g_menu_model_get_n_items(accounts) == n + (locked != NULL ? 1 : 0);
 
     for (size_t i = 0; ok && i < snapshot->n_profiles; i++) {
         char *label = ts_account_label(&snapshot->profiles[i]);
@@ -212,6 +220,48 @@ static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot
     if (ok && add)
         ok = item_is(accounts, (int)snapshot->n_profiles, TS_ADD_ACCOUNT_LABEL, "win.add-account",
                      NULL);
+    if (ok && locked != NULL)
+        ok = item_is(accounts, n, locked, "win." TS_WINDOW_WHY_LOCKED, NULL);
+    return ok;
+}
+
+/* Whether the policies show the item, locked or not. */
+static gboolean shown(TsWindow *window, ts_policy_item item)
+{
+    return ts_window_get_item_state(window, item) != TS_ITEM_HIDDEN;
+}
+
+/* Whether the window's action can be done just while the policies let the item be changed. */
+static gboolean enabled_as_policy(TsWindow *window, const char *action, ts_policy_item item)
+{
+    return !g_action_group_get_action_enabled(G_ACTION_GROUP(window), action) ||
+           ts_window_get_item_state(window, item) == TS_ITEM_SHOWN;
+}
+
+/* Whether the menu's section at i holds, of the items given, those the policies show, in order:
+ * each a label, an action and the item that holds it, or TS_POLICY_N_ITEMS for none; each the
+ * policies lock followed by why, in a line that can't be picked. */
+static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const char *const *labels,
+                              const char *const *actions, const ts_policy_item *items, int n)
+{
+    GMenuModel *section = g_menu_model_get_item_link(menu, i, G_MENU_LINK_SECTION);
+    int at = 0;
+    gboolean ok = section != NULL;
+
+    for (int j = 0; ok && j < n; j++) {
+        const char *why;
+
+        if (items[j] != TS_POLICY_N_ITEMS && !shown(window, items[j]))
+            continue;
+        ok = item_is(section, at++, labels[j], actions[j], NULL) &&
+             (items[j] == TS_POLICY_N_ITEMS || enabled_as_policy(window, actions[j] + 4, items[j]));
+        why = items[j] != TS_POLICY_N_ITEMS ? ts_window_get_item_reason(window, items[j]) : NULL;
+        if (ok && why != NULL)
+            ok = item_is(section, at++, why, "win." TS_WINDOW_WHY_LOCKED, NULL) &&
+                 !g_action_group_get_action_enabled(G_ACTION_GROUP(window), TS_WINDOW_WHY_LOCKED);
+    }
+    ok = ok && g_menu_model_get_n_items(section) == at;
+    g_clear_object(&section);
     return ok;
 }
 
@@ -220,30 +270,39 @@ static gboolean accounts_listed(GMenuModel *accounts, const TsSnapshot *snapshot
  * Show Offline Devices; then an "Accounts" section with an item for each saved
  * profile, the current one checked by the account action's state, then the
  * offer to add one while a saved one is current; or no such section while
- * there's nothing to list.
+ * there's nothing to list; then the admin console and Log Out. What the
+ * policies hide isn't there, and what they lock can't be done.
  */
 static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
 {
+    static const char *const view_labels[] = {"Use _Exit Node", "Show _Offline Devices"};
+    static const char *const view_actions[] = {"win.use-exit-node", "win.show-offline"};
+    static const ts_policy_item view_items[] = {TS_POLICY_EXIT_NODES, TS_POLICY_N_ITEMS};
+    static const char *const tailnet_labels[] = {"Open the _Admin Console", "_Log Out…"};
+    static const char *const tailnet_actions[] = {"win.admin-console", "win.logout"};
+    static const ts_policy_item tailnet_items[] = {TS_POLICY_ADMIN_CONSOLE, TS_POLICY_LOG_OUT};
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GMenuModel *menu = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
     gboolean add, listed, ok;
     GMenuModel *section;
     GVariant *state;
 
-    if (menu == NULL || g_menu_model_get_n_items(menu) < 2 || snapshot == NULL)
+    if (menu == NULL || g_menu_model_get_n_items(menu) < 3 || snapshot == NULL)
         return FALSE;
-    section = g_menu_model_get_item_link(menu, 0, G_MENU_LINK_SECTION);
-    ok = section != NULL && g_menu_model_get_n_items(section) == 2 &&
-         item_is(section, 0, "Use _Exit Node", "win.use-exit-node", NULL) &&
-         item_is(section, 1, "Show _Offline Devices", "win.show-offline", NULL);
-    g_clear_object(&section);
-    if (!ok)
+    if (!section_shows(window, menu, 0, view_labels, view_actions, view_items, 2))
         return FALSE;
     listed = item_is(menu, 1, "Accounts", NULL, NULL);
+    if (!section_shows(window, menu, listed ? 2 : 1, tailnet_labels, tailnet_actions, tailnet_items,
+                       2))
+        return FALSE;
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
-    if (!snapshot->have_profiles || (snapshot->n_profiles == 0 && !add))
+    if (!snapshot->have_profiles || (snapshot->n_profiles == 0 && !add) ||
+        !shown(window, TS_POLICY_ACCOUNTS))
         return !listed;
-    if (!listed || !g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account"))
+    if (!listed ||
+        g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account") !=
+            (ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) == TS_ITEM_SHOWN) ||
+        !enabled_as_policy(window, "add-account", TS_POLICY_ACCOUNTS))
         return FALSE;
     state = g_action_group_get_action_state(G_ACTION_GROUP(window), "account");
     ok = state != NULL && g_variant_is_of_type(state, G_VARIANT_TYPE_STRING) &&
@@ -251,7 +310,9 @@ static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
     if (state != NULL)
         g_variant_unref(state);
     section = g_menu_model_get_item_link(menu, 1, G_MENU_LINK_SECTION);
-    ok = ok && section != NULL && accounts_listed(section, snapshot, add);
+    ok = ok && section != NULL &&
+         accounts_listed(section, snapshot, add,
+                         ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS));
     g_clear_object(&section);
     return ok;
 }
@@ -310,10 +371,12 @@ static gboolean layout_item_is(GVariant *item, const char *label, gboolean enabl
     return is;
 }
 
-/* Whether the tray's Accounts submenu lists the accounts, the current one picked. */
-static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapshot, gboolean add)
+/* Whether the tray's Accounts submenu lists the accounts, the current one picked, which can be
+ * picked while enabled, then, while the policies lock them, why, in a line that can't be. */
+static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapshot, gboolean add,
+                                     gboolean enabled, const char *locked)
 {
-    gsize n = snapshot->n_profiles + (add ? 1 : 0);
+    gsize n = snapshot->n_profiles + (add ? 1 : 0) + (locked != NULL ? 1 : 0);
     gboolean ok = layout_item_is(submenu, "_Accounts", TRUE, "", FALSE) &&
                   layout_n_children(submenu) == n;
 
@@ -323,11 +386,13 @@ static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapsh
         if (i < snapshot->n_profiles) {
             char *label = ts_account_label(&snapshot->profiles[i]);
 
-            ok = layout_item_is(item, label, TRUE, "radio",
+            ok = layout_item_is(item, label, enabled, "radio",
                                 strcmp(snapshot->profiles[i].id, snapshot->profile.id) == 0);
             g_free(label);
+        } else if (add && i == snapshot->n_profiles) {
+            ok = layout_item_is(item, TS_ADD_ACCOUNT_LABEL, enabled, "", FALSE);
         } else {
-            ok = layout_item_is(item, TS_ADD_ACCOUNT_LABEL, TRUE, "", FALSE);
+            ok = layout_item_is(item, locked, FALSE, "", FALSE);
         }
         if (item != NULL)
             g_variant_unref(item);
@@ -340,17 +405,20 @@ static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapsh
  * window read: Open Tailspin; Connected, on while tailscaled wants to run; Use
  * Exit Node, on while an exit node is in use, and offered while there's one to
  * turn on or off; This Device, with its name and address; the accounts in a
- * submenu, as the main menu lists them; Quit. Prints it, for CI's log.
+ * submenu, as the main menu lists them; Quit. What the policies hide isn't
+ * there, and what they lock can't be picked. Prints it, for CI's log.
  */
 static gboolean tray_menu_matches(TsWindow *window)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(window));
-    GVariant *layout, *items[9] = {NULL};
+    ts_item_state exit_node = ts_window_get_item_state(window, TS_POLICY_EXIT_NODES);
+    const char *exit_why = ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES);
+    GVariant *layout, *items[10] = {NULL};
     gboolean accounts, add, ok;
     TsDbusMenu *menu;
     char *device, *printed;
-    gsize n;
+    gsize n, i = 0;
 
     if (snapshot == NULL || app == NULL)
         return FALSE;
@@ -362,26 +430,38 @@ static gboolean tray_menu_matches(TsWindow *window)
     g_print("tray menu: %s\n", printed);
     g_free(printed);
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
-    accounts = snapshot->have_profiles && (snapshot->n_profiles > 0 || add);
-    n = accounts ? 9 : 7;
-    for (gsize i = 0; i < n; i++)
-        items[i] = layout_child(layout, i);
+    accounts = snapshot->have_profiles && (snapshot->n_profiles > 0 || add) &&
+               shown(window, TS_POLICY_ACCOUNTS);
+    n = (accounts ? 9 : 7) - (exit_node == TS_ITEM_HIDDEN ? 1 : 0) + (exit_why != NULL ? 1 : 0);
+    for (gsize j = 0; j < n; j++)
+        items[j] = layout_child(layout, j);
     device = ts_tray_device_label(snapshot);
     ok = layout_n_children(layout) == n &&
-         layout_item_is(items[0], "_Open Tailspin", TRUE, "", FALSE) &&
-         layout_item_is(items[1], NULL, TRUE, "", FALSE) &&
-         layout_item_is(items[2], "_Connected", TRUE, "checkmark", snapshot->prefs.want_running) &&
-         layout_item_is(items[3], "Use _Exit Node", ts_prefs_can_toggle_exit_node(&snapshot->prefs),
-                        "checkmark", ts_prefs_uses_exit_node(&snapshot->prefs)) &&
-         layout_item_is(items[4], device, ts_tray_device_address(snapshot) != NULL, "", FALSE) &&
-         layout_item_is(items[5], NULL, TRUE, "", FALSE) &&
-         layout_item_is(items[n - 1], "_Quit", TRUE, "", FALSE) &&
-         (!accounts || (tray_accounts_listed(items[6], snapshot, add) &&
-                        layout_item_is(items[7], NULL, TRUE, "", FALSE)));
+         layout_item_is(items[i++], "_Open Tailspin", TRUE, "", FALSE) &&
+         layout_item_is(items[i++], NULL, TRUE, "", FALSE) &&
+         layout_item_is(items[i++], "_Connected", TRUE, "checkmark", snapshot->prefs.want_running);
+    if (ok && exit_node != TS_ITEM_HIDDEN)
+        ok = layout_item_is(items[i++], "Use _Exit Node",
+                            exit_node == TS_ITEM_SHOWN &&
+                                ts_prefs_can_toggle_exit_node(&snapshot->prefs),
+                            "checkmark", ts_prefs_uses_exit_node(&snapshot->prefs));
+    if (ok && exit_why != NULL) /* why it's locked, which can't be picked */
+        ok = layout_item_is(items[i++], exit_why, FALSE, "", FALSE);
+    ok = ok && layout_item_is(items[i++], device, ts_tray_device_address(snapshot) != NULL, "", FALSE) &&
+         layout_item_is(items[i++], NULL, TRUE, "", FALSE);
+    if (ok && accounts) {
+        ok = tray_accounts_listed(items[i], snapshot, add,
+                                  ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) ==
+                                      TS_ITEM_SHOWN,
+                                  ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS)) &&
+             layout_item_is(items[i + 1], NULL, TRUE, "", FALSE);
+        i += 2;
+    }
+    ok = ok && i == n - 1 && layout_item_is(items[i], "_Quit", TRUE, "", FALSE);
     g_free(device);
-    for (gsize i = 0; i < n; i++) {
-        if (items[i] != NULL)
-            g_variant_unref(items[i]);
+    for (gsize j = 0; j < n; j++) {
+        if (items[j] != NULL)
+            g_variant_unref(items[j]);
     }
     g_variant_unref(layout);
     return ok;
@@ -507,7 +587,179 @@ static gboolean page_drawn(Screenshots *s)
            (focus == GTK_WIDGET(dialog) || gtk_widget_is_ancestor(focus, GTK_WIDGET(dialog)));
 }
 
+/* The row with this title the window draws, a dialog's in it too, or NULL. */
+static GtkWidget *find_row(GtkWidget *widget, const char *title)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return NULL;
+    if (ADW_IS_PREFERENCES_ROW(widget) &&
+        g_strcmp0(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(widget)), title) == 0)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_row(child, title);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* Whether the row with this title is drawn as the policies show its item, and can be changed
+ * while they let it be, and usable says it could be without them. */
+static gboolean row_follows(TsWindow *window, const char *title, ts_policy_item item,
+                            gboolean usable)
+{
+    GtkWidget *row = find_row(GTK_WIDGET(window), title);
+    ts_item_state state = ts_window_get_item_state(window, item);
+
+    if (state == TS_ITEM_HIDDEN)
+        return row == NULL;
+    return row != NULL && gtk_widget_is_sensitive(row) == (state == TS_ITEM_SHOWN && usable);
+}
+
+/* Whether the page's rows show what the policies lock or hide: this device's settings, another
+ * device's exit node and Taildrop, or the preferences' Taildrop. */
+static gboolean policy_rows_match(Screenshots *s)
+{
+    static const struct {
+        const char *title;
+        ts_policy_item item;
+    } settings[] = {
+        {"Run as Exit Node", TS_POLICY_RUN_EXIT_NODE},
+        {"Allow Local Network Access", TS_POLICY_LAN_ACCESS},
+        {"Use Subnet Routes", TS_POLICY_SUBNET_ROUTES},
+        {"Use Tailscale DNS", TS_POLICY_TAILSCALE_DNS},
+    };
+    const Page *page = &s->pages[s->next];
+    const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
+    const ts_peer *peer;
+
+    if (page->peer_id != NULL && page->peer_id[0] == '\0') {
+        for (size_t i = 0; i < G_N_ELEMENTS(settings); i++) {
+            if (!row_follows(s->window, settings[i].title, settings[i].item, TRUE))
+                return FALSE;
+        }
+        return TRUE;
+    }
+    if (page->peer_id != NULL) {
+        peer = ts_status_find_peer(&snapshot->status, page->peer_id);
+        return peer != NULL && row_follows(s->window, "Use This Exit Node", TS_POLICY_EXIT_NODES, TRUE) &&
+               row_follows(s->window, "Send Files…", TS_POLICY_TAILDROP,
+                           !snapshot->files_refused && ts_taildrop_can_send(peer->taildrop_target));
+    }
+    return row_follows(s->window, "Save Received Files as They Come", TS_POLICY_TAILDROP, TRUE);
+}
+
+/* Looks through the banners the window draws: whether one shows text, and whether one shows
+ * anything else. */
+static void find_banners(GtkWidget *widget, const char *text, gboolean *shown, gboolean *other)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return;
+    if (ADW_IS_BANNER(widget) && adw_banner_get_revealed(ADW_BANNER(widget))) {
+        if (text != NULL && g_strcmp0(adw_banner_get_title(ADW_BANNER(widget)), text) == 0)
+            *shown = TRUE;
+        else
+            *other = TRUE;
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        find_banners(child, text, shown, other);
+}
+
+/* Whether the window shows a banner just while the administrator's policy can't be used, saying
+ * which file, and what's wrong with it. */
+static gboolean banner_matches(TsWindow *window)
+{
+    char *text = ts_policy_banner(ts_window_get_policy(window));
+    gboolean shown = FALSE, other = FALSE, ok;
+
+    find_banners(GTK_WIDGET(window), text, &shown, &other);
+    ok = !other && shown == (text != NULL);
+    g_free(text);
+    return ok;
+}
+
+static gboolean dialog_shown(TsWindow *window, const char *heading);
+
+/*
+ * Tries, through the window, what Tailspin's policy locks or hides, as its
+ * menus, switches and a file named on the command line would: the fake
+ * tailscaled then shows that nothing was asked of it. What tailscaled's
+ * policy sets, Tailspin leaves to tailscaled to refuse. Returns what wasn't
+ * refused, or NULL.
+ */
+static const char *refusals_fail(TsWindow *window)
+{
+    /* A copy, as each refusal reads the policy again, and frees the one read before. */
+    const ts_policy read = ts_window_get_policy(window)->policy;
+    const ts_policy *policy = &read;
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    const ts_prefs *prefs = &snapshot->prefs;
+    GActionGroup *win = G_ACTION_GROUP(window);
+    AdwDialog *open = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
+
+    if (open != NULL)
+        adw_dialog_force_close(open);
+    if (!ts_policy_allows(policy, TS_POLICY_LOG_OUT)) {
+        g_action_group_activate_action(win, "logout", NULL);
+        if (dialog_shown(window, "Log Out?"))
+            return "the window offered to log out, which the policy locks";
+    }
+    if (!ts_policy_allows(policy, TS_POLICY_ACCOUNTS)) {
+        g_action_group_activate_action(win, "add-account", NULL);
+        if (dialog_shown(window, TS_ADD_ACCOUNT_HEADING))
+            return "the window offered to add an account, which the policy locks";
+        for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
+            if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0) {
+                g_action_group_change_action_state(win, "account",
+                                                   g_variant_new_string(snapshot->profiles[i].id));
+                break;
+            }
+        }
+    }
+    if (!ts_policy_allows(policy, TS_POLICY_ADMIN_CONSOLE))
+        g_action_group_activate_action(win, "admin-console", NULL);
+    if (!ts_policy_allows(policy, TS_POLICY_EXIT_NODES)) {
+        g_action_group_change_action_state(win, "use-exit-node",
+                                           g_variant_new_boolean(!ts_prefs_uses_exit_node(prefs)));
+        ts_window_use_exit_node(window, NULL); /* as a device's switch, turned off */
+        for (size_t i = 0; i < snapshot->status.n_peers; i++) {
+            if (snapshot->status.peers[i].exit_node_option) { /* and another's, turned on */
+                ts_window_use_exit_node(window, snapshot->status.peers[i].id);
+                break;
+            }
+        }
+    }
+    if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE))
+        ts_window_advertise_exit_node(window, !ts_prefs_advertises_exit_node(prefs));
+    if (!ts_policy_allows(policy, TS_POLICY_LAN_ACCESS))
+        ts_window_set_flag(window, TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS, !prefs->exit_node_allow_lan_access);
+    if (!ts_policy_allows(policy, TS_POLICY_SUBNET_ROUTES))
+        ts_window_set_flag(window, TS_PREF_ROUTE_ALL, !prefs->route_all);
+    if (!ts_policy_allows(policy, TS_POLICY_TAILSCALE_DNS))
+        ts_window_set_flag(window, TS_PREF_CORP_DNS, !prefs->corp_dns);
+    if (!ts_policy_allows(policy, TS_POLICY_TAILDROP)) {
+        GFile *file = g_file_new_for_path("report.pdf");
+
+        ts_window_send_opened(window, &file, 1);
+        g_object_unref(file);
+        if (dialog_shown(window, "Send “report.pdf”"))
+            return "the window asked where to send a file, though the policy locks Taildrop";
+    }
+    return NULL;
+}
+
 static void show_next(Screenshots *s);
+
+/* The window has read tailscaled's state again since it tried what the policy locks: done. */
+static void on_refusals_read(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+
+    g_clear_signal_handler(&s->updated_handler, window);
+    finish(s, TRUE);
+}
 
 static void on_after_paint(GdkFrameClock *clock, gpointer data)
 {
@@ -529,6 +781,14 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
         return;
     }
     g_clear_signal_handler(&s->paint_handler, clock);
+    if (s->pages[s->next].policy_rows && !policy_rows_match(s)) {
+        fail(s, "the page doesn't show what the policies lock or hide");
+        return;
+    }
+    if (s->pages[s->next].policy_rows && !banner_matches(s->window)) {
+        fail(s, "the window's banner doesn't say why the policy can't be used, or shows without it");
+        return;
+    }
     file = g_strconcat(s->pages[s->next].name, ".png", NULL);
     path = g_build_filename(s->folder, file, NULL);
     saved = save_png(s->target, path, &error);
@@ -544,10 +804,23 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
     g_free(file);
     if (!saved)
         return;
-    if (++s->next < s->n_pages)
+    if (++s->next < s->n_pages) {
         show_next(s);
-    else
+    } else if (s->policy != NULL) {
+        const char *problem = refusals_fail(s->window);
+
+        if (problem != NULL) {
+            fail(s, problem);
+            return;
+        }
+        /* An attempt that wasn't refused may still be on its way to tailscaled, an action after
+         * its reads: the window shows what it reads only once every change it, or an action,
+         * made is answered, which the fake then has. */
+        s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_refusals_read), s);
+        ts_window_changed(s->window);
+    } else {
         finish(s, TRUE);
+    }
 }
 
 /* Draws the page shown, to be saved once a frame has drawn it. */
@@ -1075,6 +1348,46 @@ static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_
  * account, the preferences window, the tray icon's menu, and then, if asked
  * to switch accounts and another is saved, the window switched to it.
  */
+/* A page's name made from the policy run's: NAME and suffix. */
+static const char *policy_page(Screenshots *s, const char *suffix)
+{
+    char *name = g_strconcat(s->policy, suffix, NULL);
+
+    g_ptr_array_add(s->names, name);
+    return name;
+}
+
+/*
+ * The pages that show what the policies lock or hide, named after the run:
+ * this device's; the exit node's; Mullvad's exit nodes, while the exit node is
+ * locked; the main menu; the preferences, unless Taildrop is shown as without
+ * a policy; and the tray's menu, while Tailspin's policy locks or hides what it
+ * shows at its top, as the accounts' items show only in their submenu. Else
+ * they'd show nothing new.
+ */
+static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
+{
+    ts_item_state exit_state = ts_window_get_item_state(s->window, TS_POLICY_EXIT_NODES);
+
+    add_page(s, (Page){.name = policy_page(s, ""), .peer_id = g_strdup(""), .policy_rows = TRUE});
+    if (exit_node != NULL)
+        add_page(s, (Page){.name = policy_page(s, "-peer"),
+                           .peer_id = g_strdup(exit_node->id),
+                           .policy_rows = TRUE});
+    if (snapshot->status.n_mullvad > 0 &&
+        (exit_state == TS_ITEM_LOCKED || exit_state == TS_ITEM_ENFORCED))
+        add_page(s, (Page){.name = policy_page(s, "-mullvad"), .mullvad = TRUE});
+    add_page(s, (Page){.name = policy_page(s, "-menu"), .saved = SAVE_MAIN_MENU});
+    if (ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN)
+        add_page(s, (Page){.name = policy_page(s, "-preferences"),
+                           .dialog_action = "preferences",
+                           .dialog_heading = TS_PREFERENCES_TITLE,
+                           .policy_rows = TRUE});
+    if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_EXIT_NODES) ||
+        !shown(s->window, TS_POLICY_ACCOUNTS))
+        add_page(s, (Page){.name = policy_page(s, "-tray-menu"), .saved = SAVE_TRAY_MENU});
+}
+
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
@@ -1099,6 +1412,11 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     peer = first_in_section(status, rows, n, TS_SECTION_ONLINE);
     if (peer == NULL)
         peer = first_in_section(status, rows, n, TS_SECTION_OFFLINE);
+    if (s->policy != NULL) {
+        plan_policy_pages(s, snapshot, exit_node);
+        g_free(rows);
+        return;
+    }
     add_page(s, (Page){.name = "connected", .peer_id = g_strdup("")});
     if (s->check_network)
         add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
@@ -1205,7 +1523,8 @@ static void on_updated(TsWindow *window, gpointer data)
 }
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         const ts_netcheck_options *netcheck, gboolean ping, int *status)
+                         const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
+                         int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -1218,6 +1537,8 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     if (netcheck != NULL)
         ts_window_set_netcheck_options(window, netcheck);
     s->ping = ping;
+    s->policy = g_strdup(policy);
+    s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);

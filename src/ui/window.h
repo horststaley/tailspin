@@ -6,9 +6,11 @@
 #include <adwaita.h>
 
 #include "core/localapi.h"
+#include "core/policy.h"
 #include "core/prefs.h"
 #include "ui/client.h"
 #include "ui/ping-run.h"
+#include "ui/policy-file.h"
 
 #define TS_TYPE_WINDOW (ts_window_get_type())
 G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
@@ -113,12 +115,35 @@ const TsSnapshot *ts_window_get_snapshot(TsWindow *self);
 /* Whether widgets are being set from tailscaled's state, not by the user. */
 gboolean ts_window_is_updating(TsWindow *self);
 
+/* The administrator's policy, as the window last read it, as it reads tailscaled's state and as
+ * the user asks for what it may lock (see ts_window_read_policy); never NULL. */
+const TsPolicy *ts_window_get_policy(TsWindow *self);
+
+/* Reads the administrator's policy again, as the user asks for something it may lock, and shows
+ * what it locks or hides; returns it. */
+const TsPolicy *ts_window_read_policy(TsWindow *self);
+
+/* The window's action of the menus' lines that say why an item is locked, which is never
+ * enabled, so that they show greyed, and can't be picked. */
+#define TS_WINDOW_WHY_LOCKED "why-locked"
+
+/* How an item shows, by the administrator's policy and tailscaled's, as last read. */
+ts_item_state ts_window_get_item_state(TsWindow *self, ts_policy_item item);
+
+/* Why a locked item is locked, or one tailscaled's policy sets is set, for people; NULL for one
+ * shown or hidden. */
+const char *ts_window_get_item_reason(TsWindow *self, ts_policy_item item);
+
+/* Changes one of this device's settings, unless the administrator's policy locks it: then it
+ * says why, and shows the setting as it is. */
 void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value);
 
 /* Uses the peer with this stable ID as exit node; NULL stops using one, which
  * tailscaled then remembers for Use Exit Node. */
 void ts_window_use_exit_node(TsWindow *self, const char *id);
 
+/* Offers this device as exit node, or stops, unless the administrator's policy locks that, as
+ * ts_window_set_flag. */
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
 
 /* Puts Tailspin's icon in the tray or takes it out, as the preferences window does, and keeps
