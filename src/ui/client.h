@@ -162,10 +162,11 @@ typedef struct {
 void ts_pinged_free(TsPinged *pinged);
 
 /*
- * Pings ip, a device's Tailscale address, once, as `tailscale ping` does,
- * waiting up to timeout_ms for the answer, as tailscaled waits for the
- * device's as long as the request lasts. A reply through DERP has its region
- * named from tailscaled's DERP map. Finish with ts_client_ping_finish.
+ * Pings ip, a device's Tailscale address, once, with the request `tailscale
+ * ping` sends, waiting up to timeout_ms for the answer, as tailscaled waits
+ * for the device's as long as the request lasts. A reply through DERP has
+ * its region named from tailscaled's DERP map. Finish with
+ * ts_client_ping_finish.
  */
 void ts_client_ping_async(const ts_localapi_addr *addr, const char *ip, int timeout_ms,
                           gpointer source, GCancellable *cancellable,

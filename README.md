@@ -41,11 +41,11 @@ Tailspin is not made by or affiliated with Tailscale.
   whether that address varies with the server, which port mapping protocols the router offers
   (UPnP, NAT-PMP, PCP), a captive portal, and the latency to each DERP region, the nearest
   first.
-- Pings another device from its page, as `tailscale ping` does, a few times: how long each
-  reply took, and which way it came, straight from the device, with the address it answered
-  from, through a peer relay, or relayed by a DERP server, with the server's region. It says
-  when the device is offline or doesn't answer, and when a ping gets no reply in time. Pinging
-  can be stopped, and stops when you leave the page.
+- Pings another device from its page a few times, through the part of `tailscaled`'s local API
+  that `tailscale ping` uses: how long each reply took, and which way it came, straight from the
+  device, with the address it answered from, through a peer relay, or relayed by a DERP server,
+  with the server's region. It says when the device is offline or doesn't answer, and when a
+  ping gets no reply in time. Pinging can be stopped, and stops when you leave the page.
 
 ## Requirements
 
@@ -111,7 +111,8 @@ that it never saves your own tailnet's pages by mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
 UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
-on the page of the last device listed online, and saves that page with the replies. Connected, the tests run it again with
+on the page of the last device listed online, and saves that page with the replies. Connected,
+the tests run it again with
 `--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
 menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
@@ -214,15 +215,15 @@ table, and otherwise the probes go where the routes take them. Tailspin checks o
 ask, and drops the result when you switch to another account, whose tailnet may have other DERP
 servers.
 
-Ping, on another device's page, pings it through `tailscaled`, as `tailscale ping` does: four
-times, at the device's first Tailscale address, a second after each reply, or at once after a
-ping that got no reply within five seconds. Each reply shows how long it took and which way it
-came: straight from the device, with the address and port it answered from; through a peer
-relay, another device that relays traffic for the tailnet; or relayed by one of the tailnet's
-DERP servers, with its region, as `tailscaled`'s DERP map names it. Stop stops pinging, as does
-leaving the page: showing another one, hiding or closing the window, or, in a narrow window,
-going back to the list of devices. Mullvad's exit nodes don't answer Tailscale's pings, so their
-pages offer none.
+Ping, on another device's page, pings it four times through `tailscaled`, with the request
+`tailscale ping` sends, at the device's first Tailscale address: each a second after the reply
+to the one before, or at once after one that got no reply within five seconds. Each reply shows
+how long it took and which way it came: straight from the device, with the address and port it
+answered from; through a peer relay, another device that relays traffic for the tailnet; or
+relayed by one of the tailnet's DERP servers, with its region, as `tailscaled`'s DERP map names
+it. Stop stops pinging, as does leaving the page: showing another one, hiding or closing the
+window, or, in a narrow window, going back to the list of devices. Mullvad's exit nodes don't
+answer Tailscale's pings, so their pages offer none.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices but for the one in use, as `tailscale status` leaves

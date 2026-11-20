@@ -394,7 +394,7 @@ static void test_stop(const fake_daemon *fake)
     ts_ping_run_free(run);
     g_main_loop_unref(w.loop);
 
-    /* Pressed in the second between a reply and the next ping. */
+    /* Pressed in the wait between a reply and the next ping. */
     scenario(fake, "{}");
     between.stop_first = TRUE;
     run = ping_to(&fake->addr, "100.100.2.2", &between);

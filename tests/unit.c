@@ -2778,7 +2778,7 @@ static void test_ping_seconds(void)
     CHECK(seconds_us("7.5e-7", max) == 1);
     CHECK(seconds_us("0.9999995", max) == 1000000);
     CHECK(seconds_us("0.1234567890123456789012345", max) == 123457);
-    /* Digits past the eighteenth are dropped, which can't change the microseconds. */
+    /* Digits past the nineteenth are dropped, which can't change the microseconds. */
     CHECK(seconds_us("0.00000050000000000000000000001", max) == 1);
     CHECK(seconds_us("0.00000049999999999999999999999", max) == 0);
     CHECK(seconds_us("1.000000000000000000000000000001", max) == 1000000);
