@@ -6,9 +6,9 @@ with a concrete counterexample, or leaves it unresolved, which means no result, 
 proof holds for the code at the commit its run names, under the assumptions it states, and in
 Aristotle's model of C on Linux/x86-64, and it doesn't show that the code terminates. Where the
 code calls a library other than C's standard library, such as GLib, a run takes the library's
-behaviour as an assumption, and the section says what it assumes, or that the run's report doesn't
-say. Aristotle doesn't return its proofs of C code, so this note records what its reports say. A
-change to the code needs a new run.
+behaviour as an assumption, and the section says what it assumes, or that the comment that reports
+the run doesn't say. Aristotle doesn't return its proofs of C code, so this note records what its
+reports say. A change to the code needs a new run.
 
 ## HTTP responses
 
