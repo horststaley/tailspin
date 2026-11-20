@@ -4,7 +4,8 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: the tray icon; connected, exit nodes, a peer, a search, the main menu,
+shows: the tray icon; connected, a network check against the fake's DERP,
+router and HTTP servers, exit nodes, a peer, a search, the main menu,
 the Add an Account dialog and the tray icon's menu; connected again with
 --screenshot-switch, which also switches to another account; logged out; needs
 login. It fails if Tailspin fails, logs a GLib warning or critical, leaves out
@@ -22,6 +23,8 @@ import subprocess
 import sys
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_tailscaled.py")
+# Stands for --screenshot-netcheck and the fake's ports, known once it runs.
+NETCHECK = object()
 
 # Logged out, as tailscaled leaves a device: not wanting to run.
 LOGGED_OUT = [
@@ -44,13 +47,15 @@ CONNECTED = [
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
 # tailscaled for meanwhile.
 STATES = [
-    # --screenshot alone changes nothing, though another account is saved.
+    # --screenshot alone changes nothing, though another account is saved; the
+    # network check only reads the DERP map.
     (
         CONNECTED,
-        [],
+        [NETCHECK],
         [
             "tray-icons",
             "connected",
+            "network",
             "exit-nodes",
             "peer",
             "search",
@@ -61,9 +66,16 @@ STATES = [
         ],
         set(),
     ),
-    # It saves those pages again, then switches to the other account, whose
-    # picture shows the window saying the client isn't its operator.
-    (CONNECTED, ["--screenshot-switch"], ["switched"], {("POST", "/localapi/v0/profiles/c3d4")}),
+    # It saves those pages again, the network check's too, then switches to the
+    # other account, whose picture shows the window saying the client isn't its
+    # operator; Tailspin fails if the window still has the network check of the
+    # account it left.
+    (
+        CONNECTED,
+        [NETCHECK, "--screenshot-switch"],
+        ["switched"],
+        {("POST", "/localapi/v0/profiles/c3d4")},
+    ),
     (LOGGED_OUT, [], ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
@@ -101,12 +113,17 @@ def request(address, method, path, body=None):
         conn.close()
 
 
+def fake_json(address, path):
+    """What one of the fake's controls answers, read as JSON."""
+    status, body = request(address, "GET", path)
+    if status != 200:
+        sys.exit("the fake tailscaled answered GET %s with status %d" % (path, status))
+    return json.loads(body)
+
+
 def requests_made(address):
     """The LocalAPI requests the fake has had since its state was last set."""
-    status, body = request(address, "GET", "/fake/requests")
-    if status != 200:
-        sys.exit("the fake tailscaled answered GET /fake/requests with status %d" % status)
-    return json.loads(body)
+    return fake_json(address, "/fake/requests")
 
 
 def png_size(path):
@@ -178,7 +195,10 @@ def main():
         if not line.startswith("LISTENING tcp:"):
             sys.exit("the fake tailscaled didn't start: %r" % line)
         address = line[len("LISTENING ") :]
+        ports = fake_json(address, "/fake/netcheck")
+        netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
         for setup, arguments, pages, allowed in STATES:
+            arguments = [netcheck if a is NETCHECK else a for a in arguments]
             for method, path, body in setup:
                 status, _ = request(address, method, path, body)
                 if status not in (200, 204):

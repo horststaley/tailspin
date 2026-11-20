@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include "check.h"
+#include "core/derpmap.h"
 #include "core/localapi.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
@@ -153,6 +154,7 @@ static void test_not_found(void)
 typedef struct {
     GMainLoop *loop;
     TsSnapshot *snapshot;
+    TsNetcheck *check;
 } Waiter;
 
 static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
@@ -167,7 +169,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
 /* What the window reads, as it reads it. */
 static void test_client_fetch(void)
 {
-    Waiter w = {g_main_loop_new(NULL, FALSE), NULL};
+    Waiter w = {g_main_loop_new(NULL, FALSE), NULL, NULL};
 
     ts_client_fetch_async(tailscaled, NULL, NULL, on_fetched, &w);
     g_main_loop_run(w.loop);
@@ -186,6 +188,42 @@ static void test_client_fetch(void)
         CHECK_STR(w.snapshot->profile.id, "");
     }
     ts_snapshot_free(w.snapshot);
+}
+
+static void on_network_checked(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Waiter *w = data;
+
+    (void)source;
+    w->check = ts_client_netcheck_finish(result);
+    g_main_loop_quit(w->loop);
+}
+
+/* Before a netmap, tailscaled has no DERP map, and the network check nothing to check: no
+ * probe goes anywhere. */
+static void test_derp_map(void)
+{
+    ts_localapi_response r;
+    ts_derp_map map;
+    Waiter w = {g_main_loop_new(NULL, FALSE), NULL, NULL};
+
+    memset(&map, 0, sizeof map);
+    CHECK(get(TS_DERP_MAP_PATH, &r) == TS_LOCALAPI_OK && ts_localapi_succeeded(&r));
+    CHECK(ts_derp_map_parse(r.body, r.body_len, &map) && map.n_regions == 0);
+    ts_localapi_response_free(&r);
+    if (map.n_regions > 0) { /* else the check would probe the regions: never from a test */
+        ts_derp_map_clear(&map);
+        g_main_loop_unref(w.loop);
+        return;
+    }
+    ts_derp_map_clear(&map);
+    ts_client_netcheck_async(tailscaled, NULL, NULL, NULL, on_network_checked, &w);
+    g_main_loop_run(w.loop);
+    g_main_loop_unref(w.loop);
+    CHECK(w.check != NULL && w.check->error != NULL && w.check->report.n_latencies == 0);
+    if (w.check != NULL && w.check->error != NULL)
+        CHECK_STR(w.check->error, "Tailscale has no DERP servers to check yet.");
+    ts_netcheck_free(w.check);
 }
 
 int main(int argc, char **argv)
@@ -218,5 +256,6 @@ int main(int argc, char **argv)
     test_profiles();
     test_not_found();
     test_client_fetch();
+    test_derp_map();
     return check_report("daemon");
 }

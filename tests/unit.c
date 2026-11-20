@@ -1,8 +1,10 @@
 /* Unit tests of the core: run as `unit FIXTURES_DIR`. */
 #define _XOPEN_SOURCE 700 /* nftw */
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <netinet/in.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -11,13 +13,16 @@
 #include "check.h"
 #include "core/format.h"
 #include "core/http.h"
+#include "core/derpmap.h"
 #include "core/json.h"
 #include "core/localapi.h"
+#include "core/netcheck.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/strbuf.h"
+#include "core/stun.h"
 #include "core/taildrop.h"
 #include "core/tar.h"
 
@@ -1883,6 +1888,431 @@ static void test_tar(void)
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
 
+/* ---- STUN ---- */
+
+/* A Binding Success Response with transaction ID 0..11, its attributes attrs[0, n). */
+static size_t stun_response(uint8_t *out, uint16_t type, const uint8_t *attrs, size_t n)
+{
+    out[0] = (uint8_t)(type >> 8);
+    out[1] = (uint8_t)type;
+    out[2] = (uint8_t)(n >> 8);
+    out[3] = (uint8_t)n;
+    out[4] = 0x21;
+    out[5] = 0x12;
+    out[6] = 0xA4;
+    out[7] = 0x42;
+    for (int i = 0; i < 12; i++)
+        out[8 + i] = (uint8_t)i;
+    memcpy(out + 20, attrs, n);
+    return 20 + n;
+}
+
+static ts_stun_error stun_parse(const uint8_t *attrs, size_t n, char *addr, size_t size)
+{
+    uint8_t buf[256], txid[TS_STUN_TXID_LEN];
+    ts_stun_addr mapped;
+    size_t len = stun_response(buf, 0x0101, attrs, n);
+    ts_stun_error err = ts_stun_parse_response(buf, len, txid, &mapped);
+
+    addr[0] = '\0';
+    if (err == TS_STUN_OK) {
+        CHECK(memcmp(txid, buf + 8, sizeof txid) == 0);
+        ts_stun_addr_format(&mapped, addr, size);
+    }
+    return err;
+}
+
+static void test_stun(void)
+{
+    uint8_t txid[TS_STUN_TXID_LEN], request[TS_STUN_REQUEST_LEN], buf[256], got[TS_STUN_TXID_LEN];
+    static const uint8_t want_request[TS_STUN_REQUEST_LEN] = {
+        0x00, 0x01, 0x00, 0x14, 0x21, 0x12, 0xa4, 0x42, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+        0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x80, 0x22, 0x00, 0x08, 't',  'a',  'i',  'l',
+        'n',  'o',  'd',  'e',  0x80, 0x28, 0x00, 0x04, 0x8a, 0xab, 0xad, 0x90};
+    /* XOR-MAPPED-ADDRESS 192.0.2.1:41641: the port XOR 0x2112, the address XOR the cookie. */
+    static const uint8_t xor_v4[] = {0x00, 0x20, 0x00, 0x08, 0x00, 0x01, 0x83, 0xbb,
+                                     0xe1, 0x12, 0xa6, 0x43};
+    static const uint8_t old_xor_v4[] = {0x80, 0x20, 0x00, 0x08, 0x00, 0x01, 0x83, 0xbb,
+                                         0xe1, 0x12, 0xa6, 0x43};
+    static const uint8_t mapped_v4[] = {0x00, 0x01, 0x00, 0x08, 0x00, 0x01, 0xa2, 0xa9,
+                                        198,  51,   100,  7};
+    /* 2001:db8::1, XOR the cookie and the transaction ID 0..11 */
+    static const uint8_t xor_v6[] = {0x00, 0x20, 0x00, 0x14, 0x00, 0x02, 0x83, 0xbb,
+                                     0x01, 0x13, 0xa9, 0xfa, 0x00, 0x01, 0x02, 0x03,
+                                     0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0a};
+    /* ::ffff:203.0.113.9, which is IPv4, not XOR'ed */
+    static const uint8_t mapped_v4_in_v6[] = {0x00, 0x01, 0x00, 0x14, 0x00, 0x02, 0x00, 0x50,
+                                              0,    0,    0,    0,    0,    0,    0,    0,
+                                              0,    0,    0xff, 0xff, 203,  0,    113,  9};
+    char addr[64];
+    uint8_t attrs[64];
+    ts_stun_addr mapped;
+
+    for (int i = 0; i < TS_STUN_TXID_LEN; i++)
+        txid[i] = (uint8_t)i;
+    ts_stun_request(txid, request);
+    CHECK(memcmp(request, want_request, sizeof request) == 0);
+
+    CHECK(stun_parse(xor_v4, sizeof xor_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "192.0.2.1:41641");
+    CHECK(stun_parse(old_xor_v4, sizeof old_xor_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "192.0.2.1:41641");
+    CHECK(stun_parse(mapped_v4, sizeof mapped_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "198.51.100.7:41641");
+    CHECK(stun_parse(xor_v6, sizeof xor_v6, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "[2001:db8::1]:41641");
+    CHECK(stun_parse(mapped_v4_in_v6, sizeof mapped_v4_in_v6, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "203.0.113.9:80");
+
+    /* XOR-MAPPED-ADDRESS wins over MAPPED-ADDRESS, either first; other attributes, padded, are skipped. */
+    memcpy(attrs, mapped_v4, sizeof mapped_v4);
+    memcpy(attrs + sizeof mapped_v4, xor_v4, sizeof xor_v4);
+    CHECK(stun_parse(attrs, sizeof mapped_v4 + sizeof xor_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "192.0.2.1:41641");
+    memcpy(attrs, (const uint8_t[]){0x80, 0x22, 0x00, 0x05, 'h', 'e', 'l', 'l', 'o', 0, 0, 0}, 12);
+    memcpy(attrs + 12, mapped_v4, sizeof mapped_v4);
+    CHECK(stun_parse(attrs, 12 + sizeof mapped_v4, addr, sizeof addr) == TS_STUN_OK);
+    CHECK_STR(addr, "198.51.100.7:41641");
+
+    /* Bytes after the message are ignored. */
+    {
+        size_t len = stun_response(buf, 0x0101, xor_v4, sizeof xor_v4);
+        memset(buf + len, 0xEE, 16);
+        CHECK(ts_stun_parse_response(buf, len + 16, got, &mapped) == TS_STUN_OK);
+    }
+
+    /* Not STUN; not a success; malformed. */
+    {
+        size_t len = stun_response(buf, 0x0101, xor_v4, sizeof xor_v4);
+        CHECK(ts_stun_parse_response(buf, 19, got, &mapped) == TS_STUN_NOT_STUN);
+        CHECK(ts_stun_parse_response(buf, 0, got, &mapped) == TS_STUN_NOT_STUN);
+        buf[4] ^= 1;
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_NOT_STUN);
+        buf[4] ^= 1;
+        buf[0] |= 0x40;
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_NOT_STUN);
+        buf[0] &= 0x3F;
+        buf[1] = 0x11; /* an error response */
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_NOT_SUCCESS);
+        buf[1] = 0x01;
+        /* Every message cut short claims more than it has. */
+        for (size_t cut = 20; cut < len; cut++)
+            CHECK(ts_stun_parse_response(buf, cut, got, &mapped) == TS_STUN_MALFORMED);
+        CHECK(ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_OK);
+    }
+    CHECK(stun_parse(attrs, 0, addr, sizeof addr) == TS_STUN_MALFORMED);
+    CHECK(stun_parse((const uint8_t[]){0x00, 0x20, 0x00, 0x08, 0x00, 0x03, 0x83, 0xbb, 1, 2, 3, 4}, 12,
+                     addr, sizeof addr) == TS_STUN_MALFORMED); /* family 3 */
+    CHECK(stun_parse((const uint8_t[]){0x00, 0x20, 0x00, 0x06, 0x00, 0x01, 0x83, 0xbb, 1, 2, 0, 0}, 12,
+                     addr, sizeof addr) == TS_STUN_MALFORMED); /* an address cut short */
+    CHECK(stun_parse((const uint8_t[]){0x00, 0x20, 0x00, 0x09, 0x00, 0x01, 0x83, 0xbb, 1, 2, 3, 4}, 12,
+                     addr, sizeof addr) == TS_STUN_MALFORMED); /* its padding past the message */
+    CHECK(stun_parse((const uint8_t[]){0x80, 0x22, 0x00}, 3, addr, sizeof addr) == TS_STUN_MALFORMED);
+
+    /* Any bytes: never read past their end (ASan), and an answer only when whole. */
+    {
+        uint32_t seed = 12345;
+        for (int round = 0; round < 20000; round++) {
+            size_t len = 20 + (size_t)(round % 40);
+            for (size_t i = 0; i < len; i++) {
+                seed = seed * 1103515245u + 12345u;
+                buf[i] = (uint8_t)(seed >> 16);
+            }
+            buf[0] = 0x01;
+            buf[1] = 0x01;
+            buf[2] = 0;
+            buf[3] = (uint8_t)((round / 40) % 44);
+            memcpy(buf + 4, "\x21\x12\xa4\x42", 4);
+            if (ts_stun_parse_response(buf, len, got, &mapped) == TS_STUN_OK)
+                CHECK(20 + (size_t)buf[3] <= len);
+        }
+    }
+}
+
+/* ---- The DERP map ---- */
+
+static void test_derp_map(void)
+{
+    static const char map_json[] =
+        "{\"HomeParams\":{\"RegionScore\":{\"2\":0.25e1,\"1\":1.5,\"7\":-2,\"x\":3}},"
+        "\"Regions\":{"
+        "\"2\":{\"RegionID\":2,\"RegionCode\":\"fra\",\"RegionName\":\"Frankfurt\",\"Avoid\":true,"
+        "\"Nodes\":[{\"Name\":\"2a\",\"RegionID\":2,\"HostName\":\"derp2a.example\",\"IPv4\":\"192.0.2.2\","
+        "\"IPv6\":\"none\",\"STUNPort\":-1,\"DERPPort\":8443,\"CanPort80\":true},7,"
+        "{\"Name\":\"2b\",\"HostName\":\"derp2b.example\",\"STUNOnly\":true,\"STUNTestIP\":\"127.0.0.1\"}]},"
+        "\"1\":{\"RegionID\":1,\"RegionCode\":\"nyc\",\"RegionName\":\"New York City\","
+        "\"NoMeasureNoHome\":true,\"Nodes\":[]},"
+        "\"0\":{\"RegionCode\":\"zero\"},\"x\":{\"RegionCode\":\"x\"},\"-3\":{},"
+        "\"9007199254740992\":{\"RegionCode\":\"too big\"},"
+        "\"9007199254740991\":{\"RegionCode\":\"big\"},"
+        "\"3\":5,\"1\":{\"RegionCode\":\"again\"}},\"omitDefaultRegions\":true}";
+    ts_derp_map map;
+    const ts_derp_region *r;
+
+    CHECK(ts_derp_map_parse("null", 4, &map) && map.n_regions == 0 && map.regions == NULL);
+    CHECK(ts_derp_map_parse("{}", 2, &map) && map.n_regions == 0);
+    CHECK(!ts_derp_map_parse("[]", 2, &map) && map.n_regions == 0);
+    CHECK(!ts_derp_map_parse("{\"Regions\":", 11, &map) && map.n_regions == 0);
+
+    CHECK(ts_derp_map_parse(map_json, sizeof map_json - 1, &map));
+    CHECK(map.n_regions == 3);
+    if (map.n_regions == 3) {
+        CHECK(map.regions[0].id == 1 && map.regions[1].id == 2 &&
+              map.regions[2].id == 9007199254740991);
+        r = &map.regions[0];
+        CHECK_STR(r->code, "nyc");
+        CHECK_STR(r->name, "New York City");
+        CHECK(r->no_measure_no_home && !r->avoid && r->n_nodes == 0 && r->score == 1.5);
+        r = ts_derp_map_find(&map, 2);
+        CHECK(r == &map.regions[1]);
+        CHECK(r->avoid && !r->no_measure_no_home && r->score == 2.5 && r->n_nodes == 2);
+        if (r->n_nodes == 2) {
+            CHECK_STR(r->nodes[0].host_name, "derp2a.example");
+            CHECK_STR(r->nodes[0].ipv4, "192.0.2.2");
+            CHECK_STR(r->nodes[0].ipv6, "none");
+            CHECK_STR(r->nodes[0].stun_test_ip, "");
+            CHECK(r->nodes[0].stun_port == -1 && r->nodes[0].derp_port == 8443 &&
+                  r->nodes[0].can_port80 && !r->nodes[0].stun_only);
+            CHECK_STR(r->nodes[1].ipv4, "");
+            CHECK_STR(r->nodes[1].stun_test_ip, "127.0.0.1");
+            CHECK(r->nodes[1].stun_only && r->nodes[1].stun_port == 0 && !r->nodes[1].can_port80);
+        }
+        CHECK_STR(map.regions[2].code, "big");
+        CHECK(map.regions[2].score == 0 && map.regions[2].nodes == NULL);
+        CHECK(ts_derp_map_find(&map, 7) == NULL && ts_derp_map_find(&map, 0) == NULL);
+    }
+    ts_derp_map_clear(&map);
+    CHECK(map.n_regions == 0 && map.regions == NULL);
+}
+
+/* ---- The network check's helpers ---- */
+
+static int version_of(const char *ifname, bool up, bool loopback, const char *ip)
+{
+    struct sockaddr_storage sa;
+
+    memset(&sa, 0, sizeof sa);
+    if (strchr(ip, ':') != NULL) {
+        ((struct sockaddr_in6 *)&sa)->sin6_family = AF_INET6;
+        CHECK(inet_pton(AF_INET6, ip, &((struct sockaddr_in6 *)&sa)->sin6_addr) == 1);
+    } else {
+        ((struct sockaddr_in *)&sa)->sin_family = AF_INET;
+        CHECK(inet_pton(AF_INET, ip, &((struct sockaddr_in *)&sa)->sin_addr) == 1);
+    }
+    return ts_netcheck_address_version(ifname, up, loopback, (struct sockaddr *)&sa);
+}
+
+/* Adds a line of /proc/net/route to table: addresses in the kernel's byte order, printed as numbers. */
+static void route_line_on(char *table, size_t size, const char *iface, const char *dest, const char *gateway,
+                          unsigned flags, unsigned long metric, const char *mask)
+{
+    uint32_t d, g, m;
+    struct in_addr a;
+
+    inet_pton(AF_INET, dest, &a);
+    memcpy(&d, &a, 4);
+    inet_pton(AF_INET, gateway, &a);
+    memcpy(&g, &a, 4);
+    inet_pton(AF_INET, mask, &a);
+    memcpy(&m, &a, 4);
+    snprintf(table + strlen(table), size - strlen(table), "%s\t%08X\t%08X\t%04X\t0\t0\t%lu\t%08X\t0\t0\t0\n", iface, (unsigned)d,
+             (unsigned)g, flags, metric, (unsigned)m);
+}
+
+static void route_line(char *table, size_t size, const char *dest, const char *gateway, unsigned flags,
+                       unsigned long metric, const char *mask)
+{
+    route_line_on(table, size, "eth0", dest, gateway, flags, metric, mask);
+}
+
+/* The default route's gateway, if a home router's, private; else "". */
+static const char *route_gateway(const char *table, char *out, size_t size)
+{
+    uint8_t gw[4];
+    char ifname[TS_NETCHECK_IFNAME];
+
+    if (!ts_netcheck_default_route(table, ifname, gw) || !ts_netcheck_private_ipv4(gw))
+        return "";
+    snprintf(out, size, "%u.%u.%u.%u", gw[0], gw[1], gw[2], gw[3]);
+    return out;
+}
+
+/* The default route's interface and gateway, as "IFACE GATEWAY", or "". */
+static const char *default_route(const char *table, char *out, size_t size)
+{
+    uint8_t gw[4];
+    char ifname[TS_NETCHECK_IFNAME];
+
+    if (!ts_netcheck_default_route(table, ifname, gw))
+        return "";
+    snprintf(out, size, "%s %u.%u.%u.%u", ifname, gw[0], gw[1], gw[2], gw[3]);
+    return out;
+}
+
+static void test_netcheck_helpers(void)
+{
+    static const char header[] =
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+    char table[1024], got[32];
+    struct sockaddr_storage none;
+
+    CHECK(version_of("eth0", true, false, "192.168.1.5") == 4);
+    CHECK(version_of("eth0", false, false, "192.168.1.5") == 0);
+    CHECK(version_of("lo", true, true, "127.0.0.1") == 0);
+    CHECK(version_of("eth0", true, false, "169.254.3.4") == 0);
+    CHECK(version_of("tailscale0", true, false, "100.101.102.103") == 0);
+    CHECK(version_of("tailscale1", true, false, "2001:db8::1") == 0);
+    CHECK(version_of("wlan0", true, false, "100.64.0.9") == 4); /* an ISP's shared space, elsewhere */
+    CHECK(version_of("wlan0", true, false, "2001:db8::5") == 6);
+    CHECK(version_of("wlan0", true, false, "fe80::1") == 0);
+    CHECK(version_of("wlan0", true, false, "fd7a:115c:a1e0::1") == 0); /* Tailscale's own */
+    CHECK(version_of("wlan0", true, false, "fd12:3456::7") == 6);      /* unique local, translated */
+    CHECK(version_of("wlan0", true, false, "fc00::1") == 6);
+    CHECK(version_of("wlan0", true, false, "fe00::1") == 0);
+    CHECK(ts_netcheck_address_version("eth0", true, false, NULL) == 0);
+    memset(&none, 0, sizeof none);
+    CHECK(ts_netcheck_address_version("eth0", true, false, (struct sockaddr *)&none) == 0);
+
+    /* The default route's gateway: the lowest metric's, if private. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line(table, sizeof table, "0.0.0.0", "192.168.1.1", 0x3, 100, "0.0.0.0");
+    route_line(table, sizeof table, "192.168.1.0", "0.0.0.0", 0x1, 100, "255.255.255.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "192.168.1.1");
+
+    snprintf(table, sizeof table, "%s", header);
+    route_line(table, sizeof table, "0.0.0.0", "10.0.0.1", 0x3, 600, "0.0.0.0");
+    route_line(table, sizeof table, "0.0.0.0", "172.20.0.1", 0x3, 100, "0.0.0.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "172.20.0.1");
+
+    snprintf(table, sizeof table, "%s", header);
+    route_line(table, sizeof table, "0.0.0.0", "172.31.255.1", 0x3, 5, "0.0.0.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "172.31.255.1");
+
+    /* Not private: a public gateway, the lowest metric's though a private one follows. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line(table, sizeof table, "0.0.0.0", "203.0.113.1", 0x3, 100, "0.0.0.0");
+    route_line(table, sizeof table, "0.0.0.0", "192.168.0.1", 0x3, 200, "0.0.0.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    snprintf(table, sizeof table, "%s", header);
+    route_line(table, sizeof table, "0.0.0.0", "172.32.0.1", 0x3, 100, "0.0.0.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    snprintf(table, sizeof table, "%s", header);
+    route_line(table, sizeof table, "0.0.0.0", "172.15.0.1", 0x3, 100, "0.0.0.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+
+    /* A default route without a gateway, as a point-to-point link's: its interface, no router. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line_on(table, sizeof table, "ppp0", "0.0.0.0", "192.168.1.1", 0x1, 100, "0.0.0.0");
+    route_line(table, sizeof table, "192.168.1.0", "192.168.1.1", 0x3, 100, "255.255.255.0");
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    CHECK_STR(default_route(table, got, sizeof got), "ppp0 0.0.0.0");
+
+    /* The interface to bind probes to: not tailscale's nor WireGuard's, nor one that's down. */
+    snprintf(table, sizeof table, "%s", header);
+    route_line_on(table, sizeof table, "tailscale0", "0.0.0.0", "100.100.100.100", 0x3, 0, "0.0.0.0");
+    route_line_on(table, sizeof table, "wg0", "0.0.0.0", "10.9.0.1", 0x3, 1, "0.0.0.0");
+    route_line_on(table, sizeof table, "eth1", "0.0.0.0", "10.0.0.1", 0x2, 2, "0.0.0.0");
+    route_line_on(table, sizeof table, "wlp3s0", "0.0.0.0", "192.168.178.1", 0x3, 600, "0.0.0.0");
+    CHECK_STR(default_route(table, got, sizeof got), "wlp3s0 192.168.178.1");
+    route_line_on(table, sizeof table, "enp0s31f6", "0.0.0.0", "203.0.113.1", 0x3, 100, "0.0.0.0");
+    CHECK_STR(default_route(table, got, sizeof got), "enp0s31f6 203.0.113.1");
+    CHECK_STR(route_gateway(table, got, sizeof got), "");
+    CHECK_STR(default_route("averyveryverylongname\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\n", got,
+                            sizeof got),
+              "");
+    /* IPv6's default route, for a network with IPv6 alone: /proc/net/ipv6_route's lines. */
+    {
+        static const char zero[] = "00000000000000000000000000000000";
+        char v6[2048], ifname[TS_NETCHECK_IFNAME];
+
+        snprintf(v6, sizeof v6,
+                 "%s 00 %s 00 %s ffffffff 00000001 00000000 00200200       lo\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000001       lo\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000201     eth9\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000001 tailscale0\n"
+                 "%s 00 %s 00 fe800000000000000000000000000002 00000064 00000002 00000000 00450003     eth0\n"
+                 "%s 00 %s 00 fe800000000000000000000000000001 00000258 00000001 00000000 00450003    wlan0\n"
+                 "%s 00 %s 00 %s 00000001 00000000 00000000 00000001      wg0\n"
+                 "fe800000000000000000000000000000 40 %s 00 %s 00000100 00000001 00000000 00000001     eth1\n",
+                 zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero,
+                 zero, zero, zero, zero, zero);
+        CHECK(ts_netcheck_default_route6(v6, ifname));
+        CHECK_STR(ifname, "eth0");
+        snprintf(v6, sizeof v6,
+                 "%s 00 %s 00 %s ffffffff 00000001 00000000 00200200       lo\n"
+                 "%s 00 %s 00 %s 00000000 00000001 00000000 00000001 tailscale0\n"
+                 "fe800000000000000000000000000000 40 %s 00 %s 00000100 00000001 00000000 00000001     eth1\n",
+                 zero, zero, zero, zero, zero, zero, zero, zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
+        CHECK(!ts_netcheck_default_route6("", ifname));
+        CHECK(!ts_netcheck_default_route6("not a route\n", ifname));
+    }
+    CHECK(ts_netcheck_private_ipv4((const uint8_t[]){10, 1, 2, 3}) &&
+          ts_netcheck_private_ipv4((const uint8_t[]){192, 168, 0, 1}) &&
+          !ts_netcheck_private_ipv4((const uint8_t[]){192, 169, 0, 1}) &&
+          !ts_netcheck_private_ipv4((const uint8_t[]){100, 64, 0, 1}));
+    CHECK_STR(route_gateway(header, got, sizeof got), "");
+    CHECK_STR(route_gateway("", got, sizeof got), "");
+    CHECK_STR(route_gateway("eth0 00000000 0101A8C0\nnot a route at all\n\n\t\n", got, sizeof got), "");
+    CHECK_STR(route_gateway("eth0\t00000000\tZZZZZZZZ\t0003\t0\t0\t1\t00000000\n", got, sizeof got), "");
+}
+
+/*
+ * The default route from route table files read whole, however long: IPv6's
+ * lists each table's ::/0 after the table's other routes, which a system with
+ * many addresses has more than 16 kB of.
+ */
+static void test_route_files(void)
+{
+    static const char zero[] = "00000000000000000000000000000000";
+    static const char header[] =
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+    const char *tmp = getenv("TMPDIR");
+    char root[256], route[512], route6[512], missing[512], table[512];
+    char ifname[TS_NETCHECK_IFNAME] = "";
+    uint8_t gw[4] = {9, 9, 9, 9};
+    size_t len = 0, size = 600 * 160;
+    char *v6 = malloc(size);
+
+    CHECK(v6 != NULL);
+    if (v6 == NULL)
+        return;
+    snprintf(root, sizeof root, "%s/tailspin-routes-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    CHECK(mkdtemp(root) != NULL);
+    snprintf(route, sizeof route, "%s/route", root);
+    snprintf(route6, sizeof route6, "%s/ipv6_route", root);
+    snprintf(missing, sizeof missing, "%s/missing", root);
+    /* 500 routes to an address each, as the local table's, then the main table's ::/0 */
+    for (int i = 0; i < 500; i++)
+        len += (size_t)snprintf(v6 + len, size - len,
+                                "fd000000000000000000000000%06x 80 %s 00 %s 00000000 00000001 00000000 80200001"
+                                "       lo\n",
+                                i, zero, zero);
+    len += (size_t)snprintf(v6 + len, size - len,
+                            "%s 00 %s 00 fe800000000000000000000000000001 00000400 00000001 00000000 00450003"
+                            "     eth0\n",
+                            zero, zero);
+    CHECK(len > 4 * 16384);
+    write_file(route6, v6, len);
+    write_file(route, header, strlen(header)); /* IPv4 with no default route */
+    CHECK(ts_netcheck_default_route_files(route, route6, ifname, gw));
+    CHECK_STR(ifname, "eth0");
+    CHECK(gw[0] == 0 && gw[1] == 0 && gw[2] == 0 && gw[3] == 0);
+
+    /* IPv4's, where it has one */
+    snprintf(table, sizeof table, "%s", header);
+    route_line_on(table, sizeof table, "wlan0", "0.0.0.0", "192.168.1.1", 0x3, 600, "0.0.0.0");
+    write_file(route, table, strlen(table));
+    CHECK(ts_netcheck_default_route_files(route, route6, ifname, gw));
+    CHECK_STR(ifname, "wlan0");
+    CHECK(gw[0] == 192 && gw[1] == 168 && gw[2] == 1 && gw[3] == 1);
+
+    /* Neither file: none. */
+    CHECK(!ts_netcheck_default_route_files(missing, missing, ifname, gw));
+    CHECK(unlink(route) == 0 && unlink(route6) == 0 && rmdir(root) == 0);
+    free(v6);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -1922,5 +2352,9 @@ int main(int argc, char **argv)
     test_taildrop_waiting();
     test_status_taildrop();
     test_tar();
+    test_stun();
+    test_derp_map();
+    test_netcheck_helpers();
+    test_route_files();
     return check_report("unit");
 }

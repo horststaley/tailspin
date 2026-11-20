@@ -41,6 +41,22 @@ void ts_window_files_changed(TsWindow *self);
 void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n);
 
 /*
+ * Checks the network as tailscale's netcheck does, unless a check is under
+ * way; this device's page shows how it goes. The window emits
+ * "network-checked" once it shows the result.
+ */
+void ts_window_check_network(TsWindow *self);
+
+/* For --screenshot: where the network check's router probes go, copied. */
+void ts_window_set_netcheck_options(TsWindow *self, const ts_netcheck_options *options);
+
+/* For --screenshot: scrolls this device's page to the network check's result, its latencies listed. */
+void ts_window_show_network(TsWindow *self);
+
+/* Whether the window has a network check's result to show, for --screenshot's checks. */
+gboolean ts_window_has_network_check(TsWindow *self);
+
+/*
  * Puts Tailspin's icon in the desktop's tray, on connection, the session bus,
  * with id as its ID. While a tray shows it, closing the window hides it, and
  * Tailspin goes on running; the icon and its menu show the window again.

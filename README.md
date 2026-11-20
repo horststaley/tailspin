@@ -34,6 +34,11 @@ Tailspin is not made by or affiliated with Tailscale.
 - Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
   naming them on Tailspin's command line. Files sent to this device wait on its page to be
   saved or deleted, or are saved as they come into a folder you choose.
+- Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
+  through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
+  whether that address varies with the server, which port mapping protocols the router offers
+  (UPnP, NAT-PMP, PCP), a captive portal, and the latency to each DERP region, the nearest
+  first.
 
 ## Requirements
 
@@ -61,11 +66,14 @@ accounts' menu labels and the commands the dialogs give, and tests that drive th
 GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either) and the window's Taildrop, with a stand-in for the window, against
-`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The tests never talk to a real
-`tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer. The tray
-icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and stands
-in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
-core's test makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
+`tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The network check's tests run
+against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and
+::1), and look names up with a resolver of their own: they never probe your network's router or
+Tailscale's servers, nor ask DNS. The tests never talk to a real `tailscaled`. They are built
+with AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon
+of its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
+skips that part if `dbus-daemon` isn't installed. The core's test makes a folder's archive, as
+Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -81,14 +89,17 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: the tray icon, connected, with two files received, exit nodes, a peer, a search,
-the main menu, the Add an Account dialog, the question of which device to send a file named on
-the command line to, the tray icon's menu as GTK draws it, the switch to another account,
-logged out and needs login. It also checks the tray's menu, as it goes to the tray, in each
-state. It needs an X display, but no tray. It runs
+`tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes, a
+peer, a search, the main menu, the Add an Account dialog, the question of which device to send a
+file named on the command line to, the tray icon's menu as GTK draws it, the switch to another
+account, logged out and needs login. It also checks the tray's menu, as it goes to the tray, in
+each state. It needs an X display, but no tray. It runs
 `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
 `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs `--socket`, so
-that it never saves your own tailnet's pages by mistake. Connected, the tests run it again with
+that it never saves your own tailnet's pages by mistake. With
+`--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
+127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
+UPnP and the DERP servers' plain HTTP. Connected, the tests run it again with
 `--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
 menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
@@ -168,6 +179,28 @@ way again while it waits on the page, which says why, till you choose the folder
 one whose save you cancelled, which Tailspin forgets when it starts again or switches accounts,
 nor one it saved but whose copy `tailscaled` kept; turning it off drops the saves that haven't
 started.
+
+Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
+does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP
+servers the tailnet's map names without an address: Tailspin sends STUN requests to the DERP
+servers of the tailnet's map, up to three to each region over IPv4 and IPv6, a tenth of a second
+apart, and waits up to three seconds for every region to answer; meanwhile it asks your router,
+the default route's gateway if it and this device's address are private, whether it offers
+NAT-PMP, PCP or UPnP, which UPnP's discovery also asks of the local network's multicast group.
+Unless three regions, or all of them, have answered after a fifth of a second, it also asks up
+to five DERP servers that answer plain HTTP for a page: an answer other than theirs means a
+captive portal, as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers
+answers plain HTTP, the page says nothing of captive portals. If no region answers over UDP,
+each region's latency is the round trip of such a request to one of its servers, counted only if
+the server's own answer comes back, where `tailscale netcheck` times an HTTPS request; else the
+time a TCP connection to its DERP server takes, over IPv4 or IPv6, which a box on the way may
+answer instead, so the page says it's the time to connect, and names no nearest region by it.
+All of it goes out by the default route's interface, IPv4's, else IPv6's, as
+`tailscale netcheck` does, so that with an exit node in use it measures this device's network,
+not the exit node's; that needs Linux 5.7 or newer, and a default route in the main routing
+table, and otherwise the probes go where the routes take them. Tailspin checks only when you
+ask, and drops the result when you switch to another account, whose tailnet may have other DERP
+servers.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

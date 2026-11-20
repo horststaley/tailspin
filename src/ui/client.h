@@ -4,7 +4,9 @@
 
 #include <gio/gio.h>
 
+#include "core/derpmap.h"
 #include "core/localapi.h"
+#include "core/netcheck.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/status.h"
@@ -125,6 +127,28 @@ void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
  * after, and a send cancelled once all of it went, while the device's answer
  * was awaited, as `unanswered`. Free with ts_transfer_free. */
 TsTransfer *ts_client_transfer_finish(GAsyncResult *result);
+
+/* A network check's report and the regions it measured, or why there's none. */
+typedef struct {
+    char *error; /* for people, else NULL */
+    ts_derp_map map;
+    ts_netcheck_report report;
+    gint64 when; /* real time, in microseconds, when it ended */
+} TsNetcheck;
+
+void ts_netcheck_free(TsNetcheck *check);
+
+/*
+ * Reads tailscaled's DERP map and checks the network against it, as
+ * tailscale's netcheck does: a few seconds. options, copied, say where the
+ * router's probes go for tests, else NULL.
+ */
+void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_options *options,
+                              gpointer source, GCancellable *cancellable,
+                              GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if the check was cancelled. Free with ts_netcheck_free. */
+TsNetcheck *ts_client_netcheck_finish(GAsyncResult *result);
 
 /*
  * The application ID of a Tailspin that talks to tailscaled at addr: base_id

@@ -67,6 +67,11 @@ struct _TsWindow {
     char *device_label;   /* the This Device item's label */
     TsTray *tray;         /* the icon in the desktop's tray, or NULL without a session bus */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
+    TsNetcheck *netcheck; /* the last network check's result, or NULL */
+    gboolean netchecking; /* a network check is under way */
+    char *self_node;      /* this device's node ID, as the last fetch that had it said, or NULL */
+    guint node_changes;   /* bumped as it changes, as another account's node has another ID */
+    ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go; zeros else */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
     gboolean close_on_logout; /* closed while a logout waits, and not into the tray */
     guint start_timeout;  /* started hidden, the wait for a tray to show the icon */
@@ -99,6 +104,7 @@ struct _TsWindow {
 G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 
 static guint updated_signal;
+static guint network_checked_signal;
 
 static void ts_window_refresh(TsWindow *self);
 
@@ -749,7 +755,55 @@ static void update_content(TsWindow *self)
                         g_get_real_time() / G_USEC_PER_SEC);
     if (self->files != NULL)
         ts_peer_page_update_files(self->page, self->files, self->snapshot);
+    ts_peer_page_update_network(self->page, self->netcheck, self->netchecking);
     self->updating = FALSE;
+}
+
+static void on_network_checked(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TsWindow *self = TS_WINDOW(source);
+    TsNetcheck *check = ts_client_netcheck_finish(result);
+
+    if (check == NULL) /* cancelled: the window has gone */
+        return;
+    self->netchecking = FALSE;
+    /* Begun on another account, it measured that tailnet's DERP servers: not shown on this one's. */
+    if (GPOINTER_TO_UINT(data) != self->node_changes) {
+        ts_netcheck_free(check);
+    } else {
+        ts_netcheck_free(self->netcheck);
+        self->netcheck = check;
+    }
+    if (self->page != NULL)
+        ts_peer_page_update_network(self->page, self->netcheck, FALSE);
+    g_signal_emit(self, network_checked_signal, 0);
+}
+
+void ts_window_check_network(TsWindow *self)
+{
+    if (self->netchecking || self->page == NULL)
+        return;
+    self->netchecking = TRUE;
+    ts_peer_page_update_network(self->page, self->netcheck, TRUE);
+    ts_client_netcheck_async(&self->addr, &self->netcheck_options,
+                             self, self->cancellable, on_network_checked,
+                             GUINT_TO_POINTER(self->node_changes));
+}
+
+gboolean ts_window_has_network_check(TsWindow *self)
+{
+    return self->netcheck != NULL;
+}
+
+void ts_window_set_netcheck_options(TsWindow *self, const ts_netcheck_options *options)
+{
+    self->netcheck_options = *options;
+}
+
+void ts_window_show_network(TsWindow *self)
+{
+    if (self->page != NULL)
+        ts_peer_page_show_network(self->page);
 }
 
 void ts_window_files_changed(TsWindow *self)
@@ -1004,6 +1058,15 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     }
     self->snapshot = snapshot;
     status = &snapshot->status;
+    /* Another account, however it came: the last network check measured its tailnet's DERP servers,
+     * which this one's may not be. Not a node without an ID, as before a netmap. */
+    if (status->have_self && status->self.id[0] != '\0' &&
+        g_strcmp0(self->self_node, status->self.id) != 0) {
+        g_free(self->self_node);
+        self->self_node = g_strdup(status->self.id);
+        self->node_changes++;
+        g_clear_pointer(&self->netcheck, ts_netcheck_free);
+    }
     /* Whether this is the first fetch read since a switch; one that failed
      * left that to this one, for the dialog below. */
     switched = self->switched;
@@ -1834,6 +1897,8 @@ static void ts_window_finalize(GObject *object)
 
     g_clear_object(&self->cancellable);
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
+    g_clear_pointer(&self->netcheck, ts_netcheck_free);
+    g_free(self->self_node);
     g_free(self->selected_id);
     g_free(self->login_url);
     g_free(self->query);
@@ -1856,6 +1921,8 @@ static void ts_window_class_init(TsWindowClass *klass)
     object_class->finalize = ts_window_finalize;
     updated_signal = g_signal_new("updated", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
                                   NULL, NULL, G_TYPE_NONE, 0);
+    network_checked_signal = g_signal_new("network-checked", G_TYPE_FROM_CLASS(klass),
+                                          G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void ts_window_init(TsWindow *self)

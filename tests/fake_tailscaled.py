@@ -152,6 +152,342 @@ def partial_fits(name, sender_id):
     return len((name + suffix).encode("utf-8")) <= 255
 
 
+# ---- The network check's servers ----
+#
+# STUN servers for the DERP regions, a router answering NAT-PMP, PCP and UPnP's
+# discovery, a plain HTTP server for the captive portal check, and a TCP
+# listener in a DERP server's stead, all on loopback; GET /fake/netcheck says
+# where. Each region's STUN server answers, after its delay, only requests as
+# Tailscale's DERP servers take them: with SOFTWARE "tailnode" and a FINGERPRINT.
+
+STUN_COOKIE = 0x2112A442
+DEFAULT_MAPPED = "203.0.113.10:41641"
+DEFAULT_REGIONS = [
+    {"id": 1, "code": "fra", "name": "Frankfurt", "delay": 0.012},
+    {"id": 2, "code": "lhr", "name": "London", "delay": 0.021},
+    {"id": 3, "code": "nyc", "name": "New York City", "delay": 0.083},
+    {"id": 4, "code": "sin", "name": "Singapore", "delay": 0.161},
+]
+MAX_REGIONS = 6
+
+
+def stun_request_ok(data):
+    """Whether data is a Binding Request as Tailscale's DERP servers take one."""
+    if len(data) < 20 or data[0:2] != b"\x00\x01" or int.from_bytes(data[4:8], "big") != STUN_COOKIE:
+        return False
+    if 20 + int.from_bytes(data[2:4], "big") != len(data):
+        return False
+    pos, software, last = 20, False, None
+    while pos < len(data):
+        if len(data) - pos < 4:
+            return False
+        kind = int.from_bytes(data[pos : pos + 2], "big")
+        n = int.from_bytes(data[pos + 2 : pos + 4], "big")
+        value = data[pos + 4 : pos + 4 + n]
+        if len(value) != n:
+            return False
+        if kind == 0x8022 and value == b"tailnode":
+            software = True
+        if kind == 0x8028:
+            want = (zlib.crc32(data[:pos]) ^ 0x5354554E) & 0xFFFFFFFF
+            if n != 4 or int.from_bytes(value, "big") != want:
+                return False
+        last = kind
+        pos += 4 + ((n + 3) & ~3)
+    return software and last == 0x8028
+
+
+def stun_response(txid, mapped, kind):
+    """A Binding Success Response saying mapped ("ip:port"), as XOR-MAPPED-ADDRESS or MAPPED-ADDRESS;
+    or an error response, or garbage."""
+    if kind == "error":
+        return (0x0111).to_bytes(2, "big") + b"\x00\x00" + STUN_COOKIE.to_bytes(4, "big") + txid
+    if kind == "garbage":
+        return b"\x01\x01\x00\x08" + STUN_COOKIE.to_bytes(4, "big") + txid + b"\x00\x20"
+    host, _, port = mapped.rpartition(":")
+    host = host.strip("[]")
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    ip = socket.inet_pton(family, host)
+    port = int(port)
+    fam = b"\x02" if family == socket.AF_INET6 else b"\x01"
+    if kind == "mapped":
+        attr = 0x0001
+        value = b"\x00" + fam + port.to_bytes(2, "big") + ip
+    else:
+        attr = 0x0020
+        key = STUN_COOKIE.to_bytes(4, "big") + txid
+        value = b"\x00" + fam + (port ^ 0x2112).to_bytes(2, "big") + bytes(a ^ key[i] for i, a in enumerate(ip))
+    attrs = attr.to_bytes(2, "big") + len(value).to_bytes(2, "big") + value
+    return (0x0101).to_bytes(2, "big") + len(attrs).to_bytes(2, "big") + STUN_COOKIE.to_bytes(4, "big") + txid + attrs
+
+
+class Netcheck:
+    """The network check's servers, and what a scenario makes of them."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.stun4 = []
+        self.stun6 = []
+        for _ in range(MAX_REGIONS):
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("127.0.0.1", 0))
+            self.stun4.append(s)
+        # Servers at 127.0.0.2, which tailscale doesn't take for tests' ("test_node": false).
+        self.stun4b = []
+        for s4 in self.stun4:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("127.0.0.2", s4.getsockname()[1]))
+            self.stun4b.append(s)
+        self.ipv6 = True
+        try:
+            for s4 in self.stun4:
+                s = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+                s.bind(("::1", s4.getsockname()[1]))
+                self.stun6.append(s)
+        except OSError:
+            self.ipv6 = False
+            for s in self.stun6:
+                s.close()
+            self.stun6 = []
+        self.pxp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.pxp.bind(("127.0.0.1", 0))
+        self.upnp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.upnp.bind(("127.0.0.1", 0))
+        # UPnP's multicast group, as a test names it: 127.0.0.2, on the same port.
+        self.upnp_group = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.upnp_group.bind(("127.0.0.2", self.upnp.getsockname()[1]))
+        self.http = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.http.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.http.bind(("127.0.0.1", 0))
+        self.http.listen(16)
+        self.derp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.derp.bind(("127.0.0.1", 0))
+        self.derp.listen(64)
+        # A DERP server reached over IPv6 alone, where loopback has it: its port is closed on 127.0.0.1.
+        self.derp6 = None
+        if self.ipv6:
+            self.derp6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            self.derp6.bind(("::1", 0))
+            self.derp6.listen(64)
+        closed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        closed.bind(("127.0.0.1", 0))
+        self.closed_port = closed.getsockname()[1]  # nothing listens there: refused
+        closed.close()
+        self.reset({})
+        for slot, s in enumerate(self.stun4 + self.stun4b + self.stun6):
+            threading.Thread(target=self.serve_stun, args=(s, slot % MAX_REGIONS), daemon=True).start()
+        threading.Thread(target=self.serve_pxp, daemon=True).start()
+        threading.Thread(target=self.serve_upnp, args=(self.upnp, False), daemon=True).start()
+        threading.Thread(target=self.serve_upnp, args=(self.upnp_group, True), daemon=True).start()
+        threading.Thread(target=self.serve_http, daemon=True).start()
+        threading.Thread(target=self.serve_derp, args=(self.derp,), daemon=True).start()
+        if self.derp6 is not None:
+            threading.Thread(target=self.serve_derp, args=(self.derp6,), daemon=True).start()
+
+    def reset(self, options):
+        with self.lock:
+            self.null_map = options.get("derp_map", True) is None
+            # tailscaled failing the DERP map's request, with this status.
+            self.derp_map_status = int(options.get("derp_map_status", 200))
+            self.regions = [dict(r) for r in options.get("regions", DEFAULT_REGIONS)][:MAX_REGIONS]
+            self.scores = {int(k): v for k, v in options.get("scores", {}).items()}
+            # The router: which of NAT-PMP, PCP and UPnP it answers.
+            self.pmp = bool(options.get("pmp", True))
+            self.pcp = bool(options.get("pcp", False))
+            self.upnp_on = bool(options.get("upnp", True))
+            # Whether UPnP's discovery is answered only at its multicast group, as some routers do.
+            self.upnp_group_only = bool(options.get("upnp_group_only", False))
+            # The plain HTTP server's answers to /generate_204, the captive portal check's and the
+            # latency's over TCP: "ok", "portal", "no_header", or "silent"; "lf", the right answer
+            # with lines ended by line feeds alone and the header's name in lower case;
+            # "lf_redirect", a portal's redirect so; "redirect_big", one whose head is 6 kB long; or
+            # "two_headers", two responses, the first not the challenge's;
+            # and how long it takes.
+            self.captive = options.get("captive", "ok")
+            self.http_delay = float(options.get("http_delay", 0))
+            # Whether the DERP servers take TCP, as for latency when UDP is blocked.
+            self.derp_tcp = bool(options.get("derp_tcp", True))
+            self.stun_requests = 0
+            self.bad_requests = 0
+            self.http_requests = []
+            self.pcp_client = ""
+
+    def derp_map(self):
+        with self.lock:
+            if self.null_map:
+                return None
+            regions = {}
+            for slot, r in enumerate(self.regions):
+                # "addresses": false names a server without its addresses, to be looked up.
+                addresses = r.get("addresses", True)
+                node = {
+                    "Name": "%da" % r["id"],
+                    "RegionID": r["id"],
+                    "HostName": r.get("hostname", "derp%d.fake.invalid" % r["id"]),
+                    "IPv4": ("127.0.0.1" if r.get("test_node", True) else "127.0.0.2") if addresses else "",
+                    "IPv6": ("::1" if self.ipv6 and r.get("ipv6", True) else "none") if addresses else "",
+                    "STUNPort": self.stun4[slot].getsockname()[1],
+                    # "derp_ipv6_only": its DERP server takes TCP over IPv6 alone, as on a network
+                    # without IPv4.
+                    "DERPPort": (
+                        self.derp6.getsockname()[1]
+                        if r.get("derp_ipv6_only") and self.derp6 is not None
+                        else self.derp.getsockname()[1] if self.derp_tcp else self.closed_port
+                    ),
+                    "CanPort80": r.get("can_port80", True),
+                }
+                regions[str(r["id"])] = {
+                    "RegionID": r["id"],
+                    "RegionCode": r["code"],
+                    "RegionName": r["name"],
+                    "Avoid": r.get("avoid", False),
+                    "NoMeasureNoHome": r.get("no_measure", False),
+                    "Nodes": [node],
+                }
+            m = {"Regions": regions}
+            if self.scores:
+                m["HomeParams"] = {"RegionScore": {str(k): v for k, v in self.scores.items()}}
+            return m
+
+    def where(self):
+        with self.lock:
+            return {
+                "pxp_port": self.pxp.getsockname()[1],
+                "upnp_port": self.upnp.getsockname()[1],
+                "http_port": self.http.getsockname()[1],
+                "ipv6": self.ipv6,
+                "stun_requests": self.stun_requests,
+                "bad_requests": self.bad_requests,
+                "http_requests": list(self.http_requests),
+                "pcp_client": self.pcp_client,
+            }
+
+    def serve_stun(self, s, slot):
+        v6 = s.family == socket.AF_INET6
+        while True:
+            try:
+                data, addr = s.recvfrom(2048)
+            except OSError:
+                return
+            with self.lock:
+                if not stun_request_ok(data):
+                    self.bad_requests += 1
+                    continue
+                self.stun_requests += 1
+                if slot >= len(self.regions):
+                    continue
+                r = self.regions[slot]
+                # The first requests a region drops, over each IP version, as lost packets: "drop" for
+                # both, or "drop4" and "drop6" for one.
+                dropped = "dropped6" if v6 else "dropped4"
+                if r.get(dropped, 0) < int(r.get("drop6" if v6 else "drop4", r.get("drop", 0))):
+                    r[dropped] = r.get(dropped, 0) + 1
+                    continue
+                kind = r.get("answer6" if v6 else "answer", "xor")
+                mapped = r.get("mapped6" if v6 else "mapped", "[2001:db8::10]:41641" if v6 else DEFAULT_MAPPED)
+                delay = float(r.get("delay", 0))
+            if kind == "none":
+                continue
+            reply = stun_response(data[8:20], mapped, kind)
+            threading.Timer(delay, s.sendto, args=(reply, addr)).start()
+
+    def serve_pxp(self):
+        while True:
+            try:
+                data, addr = self.pxp.recvfrom(2048)
+            except OSError:
+                return
+            with self.lock:
+                pmp, pcp = self.pmp, self.pcp
+                if len(data) == 24 and data[0] == 2:
+                    self.pcp_client = socket.inet_ntop(socket.AF_INET6, data[8:24])
+            if data == b"\x00\x00" and pmp:  # NAT-PMP: the external address
+                self.pxp.sendto(b"\x00\x80\x00\x00" + (1234).to_bytes(4, "big") + bytes([203, 0, 113, 10]), addr)
+            elif len(data) == 24 and data[0] == 2 and data[1] == 0 and pcp:  # PCP: ANNOUNCE
+                self.pxp.sendto(b"\x02\x80\x00\x00" + bytes(4) + (1234).to_bytes(4, "big") + bytes(12), addr)
+
+    def serve_upnp(self, sock, group):
+        while True:
+            try:
+                data, addr = sock.recvfrom(2048)
+            except OSError:
+                return
+            with self.lock:
+                on = self.upnp_on and (group or not self.upnp_group_only)
+            if on and data.startswith(b"M-SEARCH") and b":InternetGatewayDevice:" in data:
+                sock.sendto(
+                    b"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\n"
+                    b"ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+                    b"USN: uuid:fake-router::urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+                    b"LOCATION: http://127.0.0.1:1/rootDesc.xml\r\n\r\n",
+                    addr,
+                )
+
+    def serve_http(self):
+        while True:
+            try:
+                conn, _ = self.http.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.answer_http, args=(conn,), daemon=True).start()
+
+    def answer_http(self, conn):
+        with conn:
+            conn.settimeout(5)
+            head = b""
+            try:
+                while b"\r\n\r\n" not in head and len(head) < 8192:
+                    piece = conn.recv(4096)
+                    if not piece:
+                        return
+                    head += piece
+            except OSError:
+                return
+            lines = head.split(b"\r\n")
+            challenge = ""
+            for line in lines[1:]:
+                name, _, value = line.partition(b":")
+                if name.strip().lower() == b"x-tailscale-challenge":
+                    challenge = value.strip().decode("latin-1")
+            with self.lock:
+                mode = self.captive
+                delay = self.http_delay
+                self.http_requests.append({"challenge": challenge})
+            time.sleep(delay)
+            if mode == "silent":
+                time.sleep(4)
+                return
+            if mode == "portal":
+                page = b"<html><body>Log in to use this Wi-Fi.</body></html>"
+                reply = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n%s" % (len(page), page)
+            elif mode == "no_header":
+                reply = b"HTTP/1.1 204 No Content\r\n\r\n"
+            elif mode == "two_headers":
+                reply = (b"HTTP/1.1 204 No Content\r\nX-Tailscale-Response: response ts_elsewhere\r\n"
+                         b"X-Tailscale-Response: response %s\r\n\r\n" % challenge.encode("latin-1"))
+            elif mode == "lf":
+                reply = b"HTTP/1.1 204 No Content\nx-tailscale-response: response %s\n\n" % challenge.encode("latin-1")
+            elif mode == "lf_redirect":
+                reply = b"HTTP/1.1 302 Found\nLocation: http://portal.fake.invalid/\n\n"
+            elif mode == "redirect_big":
+                reply = (b"HTTP/1.1 302 Found\r\nLocation: http://portal.fake.invalid/\r\n"
+                         b"Set-Cookie: session=%s\r\nContent-Length: 0\r\n\r\n" % (b"x" * 6000))
+            else:
+                reply = b"HTTP/1.1 204 No Content\r\nX-Tailscale-Response: response %s\r\n\r\n" % challenge.encode("latin-1")
+            try:
+                conn.sendall(reply)
+            except OSError:
+                pass
+
+    def serve_derp(self, listener):
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            conn.close()
+
+
 class Daemon:
     """What the fake tailscaled knows; guarded by lock."""
 
@@ -161,6 +497,7 @@ class Daemon:
             self.base_status = json.load(f)
         with open(os.path.join(fixtures, "prefs.json"), encoding="utf-8") as f:
             self.base_prefs = json.load(f)
+        self.netcheck = Netcheck()
         self.reset({})
 
     def reset(self, options):
@@ -212,6 +549,7 @@ class Daemon:
         # How long fetching each 64 KiB of a waiting file takes, as on a slow disk.
         self.get_delay = float(options.get("get_delay", 0))
         self.requests = []
+        self.netcheck.reset(options.get("netcheck", {}))
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
         peers = self.status["Peer"]
@@ -511,6 +849,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_bytes(200, "application/json", b'{"BackendState": "Runn')
                 return
             self.send_json(200, d.status, chunked=d.chunked)
+        elif method == "GET" and path == "/localapi/v0/derpmap":
+            if d.netcheck.derp_map_status != 200:
+                self.send_json(d.netcheck.derp_map_status, {"error": "no DERP map here"})
+                return
+            self.send_json(200, d.netcheck.derp_map())
         elif method == "GET" and path == "/localapi/v0/prefs":
             if d.broken_prefs:
                 self.send_json(500, {"error": "prefs unavailable"})
@@ -753,6 +1096,8 @@ class Handler(BaseHTTPRequestHandler):
                     for f in d.sent
                 ]
             self.send_json(200, sent)
+        elif method == "GET" and url.path == "/fake/netcheck":
+            self.send_json(200, d.netcheck.where())
         elif method == "GET" and url.path == "/fake/waiting":
             with d.lock:
                 self.send_json(200, sorted(d.waiting))

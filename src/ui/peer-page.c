@@ -65,6 +65,25 @@ struct _TsPeerPage {
     GtkWidget *none_row;
     GHashTable *file_rows; /* waiting file's name -> FileRow */
 
+    /* The network check, on this device's page. */
+    AdwPreferencesGroup *network_group;
+    GtkWidget *check_network;
+    GtkWidget *network_error;   /* why the last check has no result */
+    GtkWidget *network_rows[7]; /* the result's rows, shown with one, but the captive portal's */
+    GtkWidget *captive_row;     /* shown only when the captive portal check ran */
+    GtkWidget *udp;
+    GtkWidget *ipv4;
+    GtkWidget *ipv6;
+    GtkWidget *varies;
+    GtkWidget *port_mapping;
+    GtkWidget *captive;
+    GtkWidget *nearest;
+    GtkWidget *latency_row;
+    GPtrArray *latency_rows; /* its rows, one for each region */
+    gint64 network_shown;    /* when the check shown ended */
+    guint network_tick;      /* scrolls to the network check once it's laid out, or 0 */
+    guint network_frames;
+
     char *peer_id; /* "" for this device; NULL before the first update */
 };
 
@@ -482,6 +501,203 @@ static void build_files(TsPeerPage *page, GtkWidget *box)
     g_free(command);
 }
 
+/* ---- The network check ---- */
+
+static void on_check_network_clicked(GtkButton *button, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    (void)button;
+    ts_window_check_network(page->window);
+}
+
+static void build_network(TsPeerPage *page, GtkWidget *box)
+{
+    page->network_group = add_group(box, "Network");
+    page->check_network = gtk_button_new_with_mnemonic("_Check");
+    gtk_widget_add_css_class(page->check_network, "flat");
+    g_signal_connect(page->check_network, "clicked", G_CALLBACK(on_check_network_clicked), page);
+    adw_preferences_group_set_header_suffix(page->network_group, page->check_network);
+    page->network_error = text_row("", FALSE);
+    adw_preferences_group_add(page->network_group, page->network_error);
+    page->network_rows[0] = value_row(page->network_group, "UDP", &page->udp);
+    page->network_rows[1] = value_row(page->network_group, "IPv4", &page->ipv4);
+    page->network_rows[2] = value_row(page->network_group, "IPv6", &page->ipv6);
+    page->network_rows[3] = value_row(page->network_group, "Address Varies by Destination", &page->varies);
+    page->network_rows[4] = value_row(page->network_group, "Port Mapping", &page->port_mapping);
+    page->captive_row = value_row(page->network_group, "Captive Portal", &page->captive);
+    page->network_rows[5] = value_row(page->network_group, "Nearest DERP Region", &page->nearest);
+    page->latency_row = adw_expander_row_new();
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->latency_row), "Latency to Each Region");
+    adw_preferences_group_add(page->network_group, page->latency_row);
+    page->network_rows[6] = page->latency_row;
+    page->latency_rows = g_ptr_array_new();
+}
+
+/* A region's name, else its code, else its ID. */
+static char *region_label(const ts_derp_map *map, int64_t id)
+{
+    const ts_derp_region *r = ts_derp_map_find(map, id);
+
+    if (r != NULL && r->name[0] != '\0')
+        return g_strdup(r->name);
+    if (r != NULL && r->code[0] != '\0')
+        return g_strdup(r->code);
+    return g_strdup_printf("Region %" G_GINT64_FORMAT, id);
+}
+
+/* A connection's time alone may be answered by something on the way: said so. */
+static char *latency_text(const ts_netcheck_latency *lat)
+{
+    if (lat->latency_us < 0)
+        return g_strdup("No answer");
+    return g_strdup_printf(lat->by_connect ? "%.1f ms to connect" : "%.1f ms", (double)lat->latency_us / 1000.0);
+}
+
+static const char *found_text(ts_found found)
+{
+    return found == TS_FOUND_YES ? "Yes" : found == TS_FOUND_NO ? "No" : "Unknown";
+}
+
+/* The latencies' list, rebuilt for a new result. */
+static void show_latencies(TsPeerPage *page, const TsNetcheck *check)
+{
+    const ts_netcheck_report *r = &check->report;
+
+    for (guint i = 0; i < page->latency_rows->len; i++)
+        adw_expander_row_remove(ADW_EXPANDER_ROW(page->latency_row), page->latency_rows->pdata[i]);
+    g_ptr_array_set_size(page->latency_rows, 0);
+    adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(page->latency_row),
+                                  r->over_tcp ? "Over TCP, as no answer came over UDP" : "");
+    for (size_t i = 0; i < r->n_latencies; i++) {
+        const ts_netcheck_latency *lat = &r->latencies[i];
+        const ts_derp_region *region = ts_derp_map_find(&check->map, lat->region_id);
+        char *name = region_label(&check->map, lat->region_id), *text = latency_text(lat);
+        GtkWidget *row = text_row(name, FALSE), *label = gtk_label_new(text);
+
+        if (region != NULL && region->code[0] != '\0') {
+            adw_action_row_set_subtitle(ADW_ACTION_ROW(row), region->code);
+            adw_action_row_set_subtitle_selectable(ADW_ACTION_ROW(row), FALSE);
+        }
+        gtk_widget_add_css_class(label, "dim-label");
+        adw_action_row_add_suffix(ADW_ACTION_ROW(row), label);
+        adw_expander_row_add_row(ADW_EXPANDER_ROW(page->latency_row), row);
+        g_ptr_array_add(page->latency_rows, row);
+        g_free(name);
+        g_free(text);
+    }
+}
+
+void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboolean checking)
+{
+    gboolean is_self = page->peer_id != NULL && page->peer_id[0] == '\0';
+    gboolean have = check != NULL && check->error == NULL;
+    const ts_netcheck_report *r;
+    const ts_netcheck_latency *nearest = NULL;
+    GString *found;
+    char *text;
+
+    gtk_widget_set_visible(GTK_WIDGET(page->network_group), is_self);
+    gtk_widget_set_sensitive(page->check_network, !checking);
+    gtk_button_set_label(GTK_BUTTON(page->check_network), checking ? "Checking…" : "_Check");
+    gtk_widget_set_visible(page->network_error, check != NULL && check->error != NULL);
+    if (check != NULL && check->error != NULL)
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->network_error), check->error);
+    for (size_t i = 0; i < G_N_ELEMENTS(page->network_rows); i++)
+        gtk_widget_set_visible(page->network_rows[i], have);
+    /* The captive portal check runs only when STUN answers are slow to come. */
+    gtk_widget_set_visible(page->captive_row, have && check->report.captive_portal != TS_FOUND_UNKNOWN);
+    if (check == NULL) {
+        adw_preferences_group_set_description(
+            page->network_group,
+            "How this device reaches the tailnet's DERP servers, which relay its traffic when "
+            "devices can't connect directly.");
+    } else {
+        GDateTime *when = g_date_time_new_from_unix_local(check->when / G_USEC_PER_SEC);
+        char *time = when != NULL ? g_date_time_format(when, "%X") : g_strdup("");
+        char *escaped = g_markup_escape_text(time != NULL ? time : "", -1);
+
+        text = g_strdup_printf("Checked at %s.", escaped);
+        adw_preferences_group_set_description(page->network_group, text);
+        g_free(text);
+        g_free(escaped);
+        g_free(time);
+        if (when != NULL)
+            g_date_time_unref(when);
+    }
+    if (!have || check->when == page->network_shown)
+        return;
+    page->network_shown = check->when;
+    r = &check->report;
+    gtk_label_set_text(GTK_LABEL(page->udp), r->udp ? "Works" : "Blocked");
+    gtk_label_set_text(GTK_LABEL(page->ipv4), r->global_v4[0] != '\0' ? r->global_v4 : "None found");
+    gtk_label_set_text(GTK_LABEL(page->ipv6), r->global_v6[0] != '\0' ? r->global_v6
+                                              : r->os_has_ipv6       ? "None found"
+                                                                     : "Not on this system");
+    gtk_label_set_text(GTK_LABEL(page->varies), found_text(r->mapping_varies_by_dest_ip));
+    found = g_string_new(NULL);
+    if (r->upnp == TS_FOUND_YES)
+        g_string_append(found, "UPnP");
+    if (r->nat_pmp == TS_FOUND_YES)
+        g_string_append(found, found->len > 0 ? ", NAT-PMP" : "NAT-PMP");
+    if (r->pcp == TS_FOUND_YES)
+        g_string_append(found, found->len > 0 ? ", PCP" : "PCP");
+    gtk_label_set_text(GTK_LABEL(page->port_mapping), found->len > 0 ? found->str : "None found");
+    g_string_free(found, TRUE);
+    gtk_label_set_text(GTK_LABEL(page->captive),
+                       r->captive_portal == TS_FOUND_YES ? "Found" : "None found");
+    for (size_t i = 0; i < r->n_latencies; i++) {
+        if (r->latencies[i].region_id == r->preferred_region)
+            nearest = &r->latencies[i];
+    }
+    if (nearest != NULL) {
+        char *name = region_label(&check->map, nearest->region_id), *latency = latency_text(nearest);
+
+        text = g_strdup_printf("%s, %s", name, latency);
+        gtk_label_set_text(GTK_LABEL(page->nearest), text);
+        g_free(text);
+        g_free(latency);
+        g_free(name);
+    } else {
+        gboolean any = FALSE;
+        for (size_t i = 0; i < r->n_latencies; i++)
+            any = any || r->latencies[i].latency_us >= 0;
+        /* connections' times alone don't tell the nearest */
+        gtk_label_set_text(GTK_LABEL(page->nearest), any ? "Not known" : "None answered");
+    }
+    show_latencies(page, check);
+}
+
+/* Two frames on, once the list is laid out, puts the network check at the top of the page. */
+static gboolean on_network_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
+{
+    TsPeerPage *page = data;
+    GtkWidget *viewport = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(page->scroller));
+    graphene_point_t at;
+
+    (void)widget;
+    (void)clock;
+    if (++page->network_frames < 2)
+        return G_SOURCE_CONTINUE;
+    page->network_tick = 0;
+    if (GTK_IS_VIEWPORT(viewport) &&
+        gtk_widget_compute_point(GTK_WIDGET(page->network_group),
+                                 gtk_viewport_get_child(GTK_VIEWPORT(viewport)), &GRAPHENE_POINT_INIT(0, 0),
+                                 &at))
+        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(page->scroller)),
+                                 at.y);
+    return G_SOURCE_REMOVE;
+}
+
+void ts_peer_page_show_network(TsPeerPage *page)
+{
+    adw_expander_row_set_expanded(ADW_EXPANDER_ROW(page->latency_row), TRUE);
+    if (page->network_tick == 0) {
+        page->network_frames = 0;
+        page->network_tick = gtk_widget_add_tick_callback(page->scroller, on_network_tick, page, NULL);
+    }
+}
+
 TsPeerPage *ts_peer_page_new(TsWindow *window)
 {
     TsPeerPage *page = g_new0(TsPeerPage, 1);
@@ -520,6 +736,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     row_list_init(&page->addresses, add_group(box, "Tailscale Addresses"));
     build_settings(page, box);
     build_details(page, box);
+    build_network(page, box);
     build_files(page, box);
     row_list_init(&page->routes, add_group(box, "Subnet Routes"));
     row_list_init(&page->health, add_group(box, "Warnings"));
@@ -541,12 +758,15 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
 
 void ts_peer_page_free(TsPeerPage *page)
 {
+    if (page->network_tick != 0)
+        gtk_widget_remove_tick_callback(page->scroller, page->network_tick);
     g_object_unref(page->scroller);
     row_list_finalize(&page->addresses);
     row_list_finalize(&page->routes);
     row_list_finalize(&page->health);
     g_hash_table_unref(page->send_rows);
     g_hash_table_unref(page->file_rows);
+    g_ptr_array_unref(page->latency_rows);
     g_free(page->exit_node_id);
     g_free(page->peer_id);
     g_free(page);

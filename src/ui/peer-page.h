@@ -26,4 +26,11 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
  * device's received files, and the transfers under way. */
 void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot);
 
+/* Shows the network check on this device's page: the last one's result, or
+ * NULL for none yet, and whether one is under way. */
+void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboolean checking);
+
+/* Lists the network check's latencies, and scrolls the page to it once they're laid out. */
+void ts_peer_page_show_network(TsPeerPage *page);
+
 #endif
