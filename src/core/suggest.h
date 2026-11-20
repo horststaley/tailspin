@@ -40,8 +40,9 @@ bool ts_suggestion_copy(const ts_suggestion *from, ts_suggestion *to);
 
 /*
  * The node recommended, if the status lists it as offering to be an exit
- * node: among the peers, else among Mullvad's nodes, which the status lists
- * apart but for the one in use. NULL without one.
+ * node, online: among the peers, else among Mullvad's nodes, which the status
+ * lists apart but for the one in use. NULL without one: one offline, as
+ * tailscaled before 1.86 may recommend, counts as none.
  */
 const ts_peer *ts_suggestion_find(const ts_suggestion *suggestion, const ts_status *status);
 
@@ -69,7 +70,7 @@ typedef struct {
     bool asked;             /* the window has asked */
     ts_backend_state state; /* tailscaled's state then */
     char *self_id;          /* this device's stable ID then, "" before tailscaled knew it */
-    bool online;            /* the node recommended then was online */
+    bool recommended;       /* one was recommended then (see ts_suggestion_find) */
     int64_t at;             /* when, in microseconds of a monotonic clock */
 } ts_suggestion_asked;
 
@@ -83,7 +84,8 @@ void ts_suggestion_asked_clear(ts_suggestion_asked *asked);
  * recommends, rather than keep suggestion, the answer it has, status being
  * what it read last: when it hasn't asked; when tailscaled's state, or this
  * device, has changed since it did; and, while connected, once the node
- * recommended online then isn't any more, and else every TS_SUGGEST_KEEP_US.
+ * recommended then isn't any more, as it went offline, and else every
+ * TS_SUGGEST_KEEP_US.
  * Disconnected or connecting, tailscaled has nothing new to recommend till its
  * state changes. The actions ask each time, as they act on the answer.
  */

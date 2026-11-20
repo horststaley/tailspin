@@ -61,7 +61,7 @@ const ts_peer *ts_suggestion_find(const ts_suggestion *suggestion, const ts_stat
     node = find_in(status->peers, status->n_peers, suggestion->id);
     if (node == NULL)
         node = find_in(status->mullvad, status->n_mullvad, suggestion->id);
-    return node != NULL && node->exit_node_option ? node : NULL;
+    return node != NULL && node->exit_node_option && node->online ? node : NULL;
 }
 
 bool ts_use_exit_node_available(const ts_prefs *prefs, const ts_status *status,
@@ -83,13 +83,11 @@ static const char *self_id(const ts_status *status)
 void ts_suggestion_asked_set(ts_suggestion_asked *asked, const ts_status *status,
                              const ts_suggestion *suggestion, int64_t now)
 {
-    const ts_peer *recommended = ts_suggestion_find(suggestion, status);
-
     free(asked->self_id);
     asked->self_id = strdup(self_id(status));
     asked->asked = asked->self_id != NULL; /* else it asks again */
     asked->state = status->backend_state;
-    asked->online = recommended != NULL && recommended->online;
+    asked->recommended = ts_suggestion_find(suggestion, status) != NULL;
     asked->at = now;
 }
 
@@ -102,8 +100,6 @@ void ts_suggestion_asked_clear(ts_suggestion_asked *asked)
 bool ts_suggestion_due(const ts_suggestion_asked *asked, const ts_status *status,
                        const ts_suggestion *suggestion, int64_t now)
 {
-    const ts_peer *recommended;
-
     if (!asked->asked || status->backend_state != asked->state ||
         strcmp(self_id(status), asked->self_id) != 0)
         return true;
@@ -111,10 +107,10 @@ bool ts_suggestion_due(const ts_suggestion_asked *asked, const ts_status *status
         return false;
     if (now - asked->at >= TS_SUGGEST_KEEP_US || now < asked->at)
         return true;
-    /* One gone offline: tailscaled recommends another from 1.86 on. One offline when it was
-     * recommended, as older ones may recommend, waits its minute. */
-    recommended = ts_suggestion_find(suggestion, status);
-    return asked->online && (recommended == NULL || !recommended->online);
+    /* One gone offline, or out of the tailnet: tailscaled recommends another from 1.86 on. One
+     * offline when it was recommended, as older ones may recommend, which counts as none, waits
+     * its minute. */
+    return asked->recommended && ts_suggestion_find(suggestion, status) == NULL;
 }
 
 /* Reads a decimal number of up to 9 digits at *p, and moves *p past it. */

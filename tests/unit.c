@@ -1363,6 +1363,11 @@ static void test_suggestion(void)
     CHECK(ts_suggestion_find(&g, &s) == ts_status_find_peer(&s, "nExit3CNTRL"));
     g.id = "nLaptop2CNTRL"; /* no exit node */
     CHECK(ts_suggestion_find(&g, &s) == NULL);
+    g.id = "nBackup4CNTRL"; /* an exit node, but offline, as tailscaled before 1.86 may recommend */
+    CHECK(ts_status_find_peer(&s, "nBackup4CNTRL") != NULL &&
+          ts_status_find_peer(&s, "nBackup4CNTRL")->exit_node_option &&
+          !ts_status_find_peer(&s, "nBackup4CNTRL")->online);
+    CHECK(ts_suggestion_find(&g, &s) == NULL);
     g.id = "nSelf1CNTRL";
     CHECK(ts_suggestion_find(&g, &s) == NULL);
     g.id = "nosuch";
@@ -1396,7 +1401,7 @@ static void test_suggestion_due(void)
     }
     CHECK(ts_suggestion_due(&asked, &s, &g, t)); /* never asked */
     ts_suggestion_asked_set(&asked, &s, &g, t);
-    CHECK(asked.asked && asked.online && asked.state == TS_BACKEND_RUNNING);
+    CHECK(asked.asked && asked.recommended && asked.state == TS_BACKEND_RUNNING);
     CHECK_STR(asked.self_id, "nSelf1CNTRL");
     CHECK(!ts_suggestion_due(&asked, &s, &g, t));
     CHECK(!ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US - 1));
@@ -1405,9 +1410,10 @@ static void test_suggestion_due(void)
     /* The node recommended goes offline: at once. */
     recommended->online = false;
     CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
-    /* One recommended offline, as tailscaled before 1.86 may, waits its minute. */
+    /* One recommended offline, as tailscaled before 1.86 may, counts as none, and waits its
+     * minute. */
     ts_suggestion_asked_set(&asked, &s, &g, t);
-    CHECK(!asked.online);
+    CHECK(!asked.recommended);
     CHECK(!ts_suggestion_due(&asked, &s, &g, t + 1));
     CHECK(ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US));
     recommended->online = true;
@@ -1418,7 +1424,7 @@ static void test_suggestion_due(void)
     g.id = "nExit3CNTRL";
     /* None recommended: a minute too. */
     ts_suggestion_asked_set(&asked, &s, &none, t);
-    CHECK(!asked.online);
+    CHECK(!asked.recommended);
     CHECK(!ts_suggestion_due(&asked, &s, &none, t + 1));
     CHECK(ts_suggestion_due(&asked, &s, &none, t + TS_SUGGEST_KEEP_US));
     /* Disconnected: at once, then not again till the state changes. */
@@ -1507,6 +1513,8 @@ static void test_auto_exit_node(void)
     CHECK(ts_use_exit_node_available(&p, &s, &g));
     g.id = "nLaptop2CNTRL";
     CHECK(!ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nBackup4CNTRL"; /* offline: as none */
+    CHECK(!ts_use_exit_node_available(&p, &s, &g));
     ts_prefs_clear(&p);
     text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"nBackup4CNTRL\"}";
     CHECK(ts_prefs_parse(text, strlen(text), &p));
@@ -1522,6 +1530,8 @@ static void test_auto_exit_node(void)
     g.id = "nMullvad13CNTRL";
     CHECK(ts_use_exit_node_available(&p, &s, &g));
     g.id = "nLaptop2CNTRL"; /* no exit node */
+    CHECK(!ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nBackup4CNTRL"; /* offline */
     CHECK(!ts_use_exit_node_available(&p, &s, &g));
     g.id = "nMullvad13CNTRL";
     ts_prefs_clear(&p);

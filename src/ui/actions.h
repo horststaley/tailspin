@@ -40,7 +40,7 @@ typedef enum {
     TS_ACTIONS_ERROR_REFUSED,      /* tailscaled refused it, or can't take it as things are */
     TS_ACTIONS_ERROR_NOT_OPERATOR, /* tailscaled lets only root and its operator do it */
     /* No exit node goes by that, or more than one does, or none is remembered to turn back on
-     * nor recommended, or tailscaled can't choose one itself, now or ever. */
+     * nor recommended online, or tailscaled can't choose one itself, now or ever. */
     TS_ACTIONS_ERROR_NO_EXIT_NODE,
     TS_ACTIONS_ERROR_NO_ACCOUNT, /* no account goes by that, or more than one does */
     TS_ACTIONS_ERROR_NOT_LOGGED_IN, /* this device isn't logged in to a tailnet */

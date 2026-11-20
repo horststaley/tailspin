@@ -480,9 +480,17 @@ static void test_use_exit_node(const fake_daemon *fake, TsActions *actions, Watc
     send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
     run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NO_EXIT_NODE,
               "Couldn't turn on the exit node: tailscaled doesn't remember an exit node to turn "
-              "back on, nor recommend one.");
+              "back on, nor recommend one that's online.");
     CHECK_SAID(w, "started use-exit-node;done use-exit-node failed;");
     CHECK(count_requests(fake, NULL, NULL) == 1);
+    /* Nor with one offline recommended, as tailscaled before 1.86 may: it counts as none. */
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\", \"suggestable\": [\"nBackup4CNTRL\"]}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't turn on the exit node: tailscaled doesn't remember an exit node to turn "
+              "back on, nor recommend one that's online.");
+    CHECK(count_requests(fake, "GET", TS_SUGGEST_PATH) == 1 && count_requests(fake, NULL, NULL) == 1);
+    CHECK_EXIT_NODE(fake, "", "");
     /* Nor while it can't recommend one yet, or answers garbage. */
     scenario(fake, "{\"suggest_error\": \"no preferred DERP, try again later\"}");
     send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
@@ -2067,11 +2075,12 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
     CHECK_TAILSPIN_FAILS(&cmd,
                          "tailspin: Couldn't turn on the exit node: tailscaled doesn't remember an "
-                         "exit node to turn back on, nor recommend one.\n",
+                         "exit node to turn back on, nor recommend one that's online.\n",
                          "--use-exit-node", "--notify");
     CHECK(n.shown == 5);
     CHECK_STR(n.summary, "Couldn't turn on the exit node");
-    CHECK_STR(n.body, "tailscaled doesn't remember an exit node to turn back on, nor recommend one.");
+    CHECK_STR(n.body, "tailscaled doesn't remember an exit node to turn back on, nor recommend one "
+                      "that's online.");
     /* Refused by the administrator's policy. */
     set_policy("[Policy]\nExitNodesPicker=lock\n");
     CHECK_TAILSPIN_FAILS(&cmd, "tailspin: Couldn't turn on the exit node: " REFUSED "\n",

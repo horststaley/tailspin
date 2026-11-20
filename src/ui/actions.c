@@ -471,7 +471,8 @@ static void use_exit_node(TsActions *self, GTask *task, const TsSnapshot *snapsh
         send_edit(self, task, ts_prefs_edit_exit_node(recommended->id));
     else
         fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-             "tailscaled doesn't remember an exit node to turn back on, nor recommend one.");
+             "tailscaled doesn't remember an exit node to turn back on, nor recommend one that's "
+             "online.");
 }
 
 static void use_named_exit_node(TsActions *self, GTask *task, const TsSnapshot *snapshot)
