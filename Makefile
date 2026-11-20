@@ -186,7 +186,7 @@ $(BUILD)/test/ping: $(BUILD)/test/tests/ping_test.o $(BUILD)/test/tests/fake.o \
 # The window's test stands in for the desktop's notification server with this.
 $(BUILD)/test/notifications: tests/notifications.c
 	@mkdir -p $(@D)
-	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $< \
+	$(CC) $(STD) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $< \
 		$(GIO_LIBS)
 
 # check builds the test against a real tailscaled too, but only check-daemon runs it.

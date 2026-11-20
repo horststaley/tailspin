@@ -40,12 +40,15 @@ BASE_ID = "io.github.horststaley.Tailspin"
 # the test sees after a change is one the change's answer made.
 SETTINGS = "[General]\nTrayIcon=false\nRefreshSeconds=60\n"
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
-# state in six before it sends its change, which leaves the test seconds to close the window.
+# state in five or six before it sends its change, which leaves the test seconds to close the
+# window.
 READ_DELAY = 1
 TIMEOUT_SECONDS = 60
 # The change a connect sends, and an exit node too.
 EDIT = ("PATCH", "/localapi/v0/prefs")
-# The last of the reads the window makes of tailscaled's state as it starts.
+# A read of tailscaled's state, as the window and the actions make one, starts with the status
+# and reads the services towards its end.
+STATUS = ("GET", "/localapi/v0/status")
 SERVICES = ("GET", "/localapi/v0/services")
 # What the command line and the notification say when tailscaled refuses a change.
 EXIT_NODE_REFUSED = ("tailspin: Couldn't change the exit node: only root and Tailscale's operator "
@@ -211,13 +214,13 @@ def check_failures(bus, address, tailspin, command_line):
     """The test, Tailspin run again: actions that fail once its last window has closed."""
     app_id = wait_for_window(bus, tailspin)
     # The window reads tailscaled's state as it starts, before the fake slows, and then not again
-    # till a change is answered: the first read after is the exit node's.
+    # till a change is answered: the first status read after is the exit node's.
     wait_until("the window's first reads", lambda: requested(address, SERVICES))
     set_state(address, {"state": "stopped", "read_delay": READ_DELAY, "deny_writes": True})
     # An exit node asked for on the command line, which hands it to Tailspin, and says why it
     # failed itself; then a connect, over D-Bus, which waits for it.
     exit_node = command_line("--exit-node=backup-exit")
-    wait_until("the exit node's reads", lambda: requests_made(address))
+    wait_until("the exit node's reads", lambda: requested(address, STATUS))
     activate(bus, app_id, "connect")
     close_window(bus, app_id)
     if changes(address):
