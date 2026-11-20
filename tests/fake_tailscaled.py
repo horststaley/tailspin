@@ -637,6 +637,8 @@ class Daemon:
         self.delete_delay = float(options.get("delete_delay", 0))
         # How long fetching each 64 KiB of a waiting file takes, as on a slow disk.
         self.get_delay = float(options.get("get_delay", 0))
+        # How long each read waits for its answer, as a busy tailscaled's does.
+        self.read_delay = float(options.get("read_delay", 0))
         self.requests = []
         # An address's scripted answers to pings: see ping_answer.
         self.pings = {ip: [dict(a) for a in answers] for ip, answers in options.get("pings", {}).items()}
@@ -1001,9 +1003,9 @@ class Handler(BaseHTTPRequestHandler):
                 }
             )
             deleting = method == "DELETE" and url.path.startswith("/localapi/v0/files/")
-            delay = d.delete_delay if deleting else 0
-        # Deleting a waiting file takes this long, as on a slow disk; the request
-        # is listed first, so that a test sees it begin.
+            delay = d.delete_delay if deleting else d.read_delay if method == "GET" else 0
+        # Deleting a waiting file, or a read, takes this long; the request is
+        # listed first, so that a test sees it begin.
         time.sleep(delay)
         self.paced = None
         self.ping_plan = None

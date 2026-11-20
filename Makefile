@@ -8,6 +8,8 @@
 #   make screenshots  saves the window's pages as PNG files in build/screenshots, or in
 #                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
 #                     such as Xvfb's
+#   make check-window closes the window while an action is under way, against the fake
+#                     tailscaled; it needs an X display, such as Xvfb's, and dbus-daemon
 #   make clean        removes what the build made
 
 CC ?= cc
@@ -45,7 +47,7 @@ APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) $(UI_SRC:src/%.c=$(BUILD)/app/%.
 TEST_CORE_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/test/%.o)
 FAKE := tests/fake_tailscaled.py
 
-.PHONY: all check declarations check-daemon screenshots clean
+.PHONY: all check declarations check-daemon screenshots check-window clean
 
 all: tailspin
 
@@ -190,6 +192,9 @@ check-daemon: $(BUILD)/test/daemon
 
 screenshots: tailspin
 	$(PYTHON) tests/screenshots.py ./tailspin "$(SCREENSHOTS)"
+
+check-window: tailspin
+	$(PYTHON) tests/window_test.py ./tailspin tests/dbus.conf
 
 clean:
 	rm -rf $(BUILD) tailspin

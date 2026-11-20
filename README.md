@@ -96,6 +96,8 @@ skips that part if `dbus-daemon` isn't installed. The actions' test runs each ac
 fake, failures too; then, on a bus of its own started the same way, where it stands in for the
 Tailspin running, it runs them as `gapplication` and the command line do, runs `./tailspin` with
 each action, without a display, handed over or done alone, and runs the desktop file's actions.
+On that bus, it also checks that an application runs on till the fake has answered the actions
+it was asked for, though its last window closes meanwhile.
 It too skips the bus without `dbus-daemon`. The core's test makes a folder's archive, as
 Taildrop sends one, and unpacks it with `tar`.
 
@@ -131,7 +133,17 @@ the tests run it again with
 `--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
 menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
-GitHub Actions runs all three on pull requests and pushes to `main`, with a throwaway
+```sh
+make check-window
+```
+
+This runs `./tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of its
+own, with the tray icon off in settings of its own. It asks Tailspin to connect, as `gapplication`
+does, and closes the last window, as Quit does, while the action still reads `tailscaled`'s
+state, which the fake answers slowly: Tailspin must run on till the fake has had the change, and
+then exit. It needs an X display and `dbus-daemon`.
+
+GitHub Actions runs all four on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
 
 `VERIFICATION.md` records what Aristotle, a formal verification agent, is asked to prove about
@@ -297,6 +309,9 @@ can the desktop's launcher, through Tailspin's desktop file:
 | Stop using the exit node | `stop-using-exit-node` | `--stop-using-exit-node` |
 | Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
+Whoever asks for an action, Tailspin runs on till `tailscaled` has answered it, though its last
+window closes meanwhile.
+
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing
 once the action is done. When the action can't be done, it says why and exits with status 1:
@@ -363,5 +378,5 @@ window. Until Tailspin comes packaged, put `tailspin` in a folder on your `PATH`
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, and the D-Bus
-  daemon's config for the tray icon's and the actions' tests.
+  daemon's config for the tray icon's, the actions' and the window's tests.
 - `data/`: the desktop file.
