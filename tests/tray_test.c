@@ -1675,6 +1675,20 @@ static void check_trays(Actions *a, GMenu *accounts, GDBusConnection *desktop,
     tray_clear(&kde);
 }
 
+/* An object's references (GObject's own count, which GLib has no getter for), and the most it
+ * may have. */
+typedef struct {
+    GObject *object;
+    gint most;
+} Refs;
+
+static gboolean refs_at_most(gpointer data)
+{
+    const Refs *r = data;
+
+    return g_atomic_int_get(&r->object->ref_count) <= r->most;
+}
+
 static void test_bus(const char *config)
 {
     static const GDBusInterfaceVTable watcher_vtable = {on_watcher_call, on_watcher_property,
@@ -1817,6 +1831,71 @@ static void test_bus(const char *config)
                               G_ACTION_GROUP(a.win), &callbacks, &second);
     CHECK(ts_tray_get_state(second.tray) == TS_TRAY_HIDDEN);
     ts_tray_free(second.tray);
+
+    /* A menu exports once: a second export fails, saying why, on the same connection or
+     * another, and it stays where it was, as it was. */
+    {
+        static const char *const all[] = {NULL};
+        TsDbusMenu *twice = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                                             G_ACTION_GROUP(a.win));
+        TsDbusMenu *blocked = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                                               G_ACTION_GROUP(a.win));
+        const char *name = g_dbus_connection_get_unique_name(other);
+        GError *error = NULL;
+        GVariant *reply;
+        Refs refs = {G_OBJECT(other), 0}, app_refs = {G_OBJECT(app), 0};
+
+        /* Once both menus are freed, neither connection has more references than now: no
+         * export, refused or not, kept one, which LeakSanitizer can't see on a connection still
+         * in use. GLib's own thread may hold one a moment, so the count is waited for, and may
+         * be less. */
+        flush();
+        refs.most = g_atomic_int_get(&G_OBJECT(other)->ref_count);
+        app_refs.most = g_atomic_int_get(&G_OBJECT(app)->ref_count);
+        CHECK(ts_dbus_menu_export(twice, other, "/Twice", &error) && error == NULL);
+        /* GLib would refuse this one itself; the menu's own registration stays, as below. */
+        CHECK(!ts_dbus_menu_export(twice, other, "/Twice", NULL));
+        CHECK(!ts_dbus_menu_export(twice, other, "/Elsewhere", &error));
+        CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
+        CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
+              strstr(error->message, "/Elsewhere") == NULL); /* where it is */
+        g_clear_error(&error);
+        /* Last, on another connection: the menu keeps its own, which it leaves /Twice on below. */
+        CHECK(!ts_dbus_menu_export(twice, app, "/Elsewhere", &error));
+        CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
+        CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
+              strstr(error->message, "/Elsewhere") == NULL);
+        g_clear_error(&error);
+        /* It answers at /Twice, and nothing does at /Elsewhere. */
+        reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", NULL);
+        CHECK(reply != NULL);
+        if (reply != NULL)
+            g_variant_unref(reply);
+        reply = call(w.connection, name, "/Elsewhere", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
+        CHECK(reply == NULL && error != NULL);
+        g_clear_error(&error);
+        /* A menu GLib doesn't export, as another holds the path, isn't exported: it exports
+         * elsewhere after, and leaves there as it's freed. */
+        CHECK(!ts_dbus_menu_export(blocked, other, "/Twice", &error));
+        CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
+        g_clear_error(&error);
+        CHECK(ts_dbus_menu_export(blocked, other, "/Third", &error) && error == NULL);
+        ts_dbus_menu_free(blocked);
+        reply = call(w.connection, name, "/Third", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
+        CHECK(reply == NULL && error != NULL);
+        g_clear_error(&error);
+        ts_dbus_menu_free(twice);
+        CHECK(wait_until(refs_at_most, &refs) && wait_until(refs_at_most, &app_refs));
+        /* Freed, it left /Twice, which it could only do with its registration and connection
+         * kept. */
+        reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
+        CHECK(reply == NULL && error != NULL);
+        g_clear_error(&error);
+    }
 
     /* Without a watcher, no tray shows it. */
     CHECK(bus_name(w.connection, "ReleaseName", "org.kde.StatusNotifierWatcher"));
