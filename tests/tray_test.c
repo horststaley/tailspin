@@ -2058,10 +2058,11 @@ static void reentrant_init(Reentrant *r)
 }
 
 /*
- * Code a model runs as a rebuild reads it, reading the layout and clicking an
- * item, gets the layout from before and clicks nothing: the menu doesn't
- * rebuild inside its own rebuild, whose tree would then overwrite the inner
- * one's. The rebuild after is current.
+ * Code a model runs as a rebuild reads it, appending to the menu, then reading
+ * the layout and clicking an item, gets the layout from before and clicks
+ * nothing: though the menu is stale then, it doesn't rebuild inside its own
+ * rebuild, whose tree would then overwrite the inner one's. The rebuild after
+ * is current.
  */
 static void test_reentrant_rebuild(void)
 {
@@ -2081,10 +2082,12 @@ static void test_reentrant_rebuild(void)
     CHECK(inner->click > 0 && find_label(layout, "Inner") > 0);
     g_variant_unref(layout);
     inner->menu = m;
+    inner->append_to = menu;
     inner->armed = TRUE;
     g_menu_append(menu, "Added", "app.added"); /* stale: the next read rebuilds, and the walk reads */
     layout = ts_dbus_menu_get_layout(m, NULL);
-    CHECK(!inner->armed && find_label(layout, "Inner") > 0 && find_label(layout, "Added") > 0);
+    CHECK(!inner->armed && find_label(layout, "Inner") > 0 && find_label(layout, "Added") > 0 &&
+          find_label(layout, "Late") > 0);
     g_variant_unref(layout);
     /* the layout from before */
     CHECK(inner->layout != NULL && find_label(inner->layout, "Added") == -1);
@@ -2139,6 +2142,9 @@ static void test_release_in_reentrant_rebuild(void)
         inner->armed = TRUE;
         CHECK(!ts_dbus_menu_click(m, item_id_before));
         CHECK(activations == 0 && !inner->armed);
+        /* the layout from before */
+        CHECK(inner->layout != NULL && find_label(inner->layout, "Late") == -1 &&
+              find_label(inner->layout, "Item") == item_id_before);
         check_after_release(m, FALSE, item_id_before);
         flush();
         check_after_release(m, FALSE, item_id_before);
