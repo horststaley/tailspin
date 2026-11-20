@@ -115,7 +115,8 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
         p->name = strndup(p->dns_name, strcspn(p->dns_name, "."));
     else
         p->name = strdup(p->host_name[0] != '\0' ? p->host_name : p->id);
-    p->owner = owner_login(doc, users, ts_field_int64(doc, obj, "UserID"));
+    p->user_id = ts_field_int64(doc, obj, "UserID");
+    p->owner = owner_login(doc, users, p->user_id);
     if (p->name == NULL || p->owner == NULL)
         goto fail;
 

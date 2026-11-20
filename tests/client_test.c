@@ -102,7 +102,7 @@ static void test_fetch(const fake_daemon *fake)
     CHECK_STR(s->profile.id, "a1b2");
     if (s->n_profiles == 2)
         CHECK_STR(s->profiles[1].name, "alex_w@work.example");
-    CHECK(s->services.n_services == 4);
+    CHECK(s->have_services && s->services.n_services == 4);
     if (s->services.n_services == 4) {
         CHECK_STR(s->services.services[0].name, "svc:intranet");
         CHECK_STR(s->services.services[3].label, "Team <Wiki> & Docs");
@@ -123,25 +123,30 @@ static void test_fetch(const fake_daemon *fake)
 }
 
 /* tailscaled lists services from 1.98 on, once it has a network map; otherwise, or when its answer
- * can't be read, the snapshot has none, and is still made. */
+ * can't be read, the snapshot has none, and is still made. Only a list it read says that there are
+ * none, which drops the pinned services. */
 static void test_fetch_services(const fake_daemon *fake)
 {
-    static const char *const scenarios[] = {
-        "{\"pre_services\":true}",
-        "{\"broken_services\":true}",
-        "{\"services\":{}}",
-        "{\"state\":\"needs-login\"}",
+    static const struct {
+        const char *scenario;
+        gboolean listed;
+    } cases[] = {
+        {"{\"pre_services\":true}", FALSE},
+        {"{\"broken_services\":true}", FALSE},
+        {"{\"services\":{}}", TRUE},
+        {"{\"state\":\"needs-login\"}", FALSE},
     };
 
-    for (size_t i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         TsSnapshot *s;
 
-        CHECK(fake_control(fake, "POST", "/fake/scenario", scenarios[i]) == 200);
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
         s = fetch(&fake->addr, NULL, FALSE);
         CHECK(s != NULL && s->ok);
         if (s == NULL)
             continue;
         CHECK(s->services.n_services == 0 && s->services.services == NULL);
+        CHECK(s->have_services == cases[i].listed);
         ts_snapshot_free(s);
     }
 }
@@ -1394,8 +1399,8 @@ static void test_pins_settings(void)
     CHECK(ts_settings_set_pinned(s, "n1", TS_PINNED_DEVICES, "nZ", FALSE, NULL));
     CHECK(pins_are(DEVICES(s, "n1"), PINS("nB", "nA")));
 
-    /* Each account's apart: another's aren't these, as with the same node ID on another control
-     * server, and pinning on it leaves these. */
+    /* Each account's apart: another's aren't these, as with the same user ID and tailnet on another
+     * control server, and pinning on it leaves these. */
     CHECK(pins_are(DEVICES(s, "n2"), none) && pins_are(DEVICES(s, "n1 https://hs.example.com"), none));
     CHECK(ts_settings_set_pinned(s, "n2", TS_PINNED_DEVICES, "nA", TRUE, NULL));
     CHECK(ts_settings_set_pinned(s, "n1 https://hs.example.com", TS_PINNED_DEVICES, "nC", TRUE, NULL));

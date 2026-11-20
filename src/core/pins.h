@@ -26,11 +26,13 @@ typedef struct {
 size_t ts_pins_rank(const char *const *pinned, size_t n, const char *name);
 
 /*
- * The account whose pins the window shows: this device's stable node ID, as
- * the status gives it, and, unless the control server is Tailscale's own,
- * whose IDs are its nodes' alone, a space and the server's URL, as other
- * servers, such as Headscale, number their nodes from 1. malloc'd; NULL
- * without a node ID, as before a network map, or when memory runs out.
+ * The account whose pins the window shows, as the status gives it: the ID of
+ * this device's user, then a space and the tailnet's name, unless it has
+ * none; and, unless the control server is Tailscale's own, a space and the
+ * server's URL, as other servers, such as Headscale, number their users from
+ * 1. Every user can read these, and they stay when this device's node is
+ * made again, as after tailscaled's state is wiped. malloc'd; NULL without a
+ * node ID, as before a network map, or a user ID, or when memory runs out.
  */
 char *ts_pins_account(const ts_status *status, const ts_prefs *prefs);
 

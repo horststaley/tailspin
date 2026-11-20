@@ -40,6 +40,7 @@ typedef struct {
     char *dns_name;  /* MagicDNS name without the trailing dot */
     char *os;
     char *owner;     /* login name of the node's user, or "" */
+    int64_t user_id; /* the node's user, as the control server numbers its users; 0 if unknown */
     char *cur_addr;  /* the direct endpoint in use, or "" */
     char *relay;     /* its home DERP region, or "" */
     char *peer_relay; /* the peer relay its traffic goes through, or "" */

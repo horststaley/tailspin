@@ -26,7 +26,7 @@ Tailspin is not made by or affiliated with Tailscale.
   search finds services by name, DNS name, address or port.
 - Pins devices, exit nodes and services to the top of their sections of the list, in the order
   they were pinned, with the pin button at the top of their pages. Each account keeps its own
-  pins. A search still finds every device and service, the pinned ones first.
+  pins. A search still finds every device and service, the pinned ones first in each section.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
@@ -219,22 +219,24 @@ Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it 
 change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false,
 and `RefreshSeconds`, from 1 to 60, 5 unless set; in its `Taildrop` group, `ReceiveFolder`; and
 in a `Pins ACCOUNT` group for each account, `Devices` and `Services`, lists of the pinned devices'
-stable IDs and services' names, in the order pinned. `ACCOUNT` is this device's stable node ID
-on the account, then, for a control server other than Tailscale's, a space and the server's URL,
-with `[`, `]`, `%` and characters past ASCII written as `%XX`. It reads the file as it starts,
-and a value it can't read is as if unset. Each change reads the file again and writes that
-setting alone, a pin its account's list with that one change, so two Tailspins, or your own edits
-to the file, don't undo each other's; a file that's a symbolic link, as dotfiles kept elsewhere
-are, stays one, and its target is written, keeping its mode. A change that can't be written, as
-to a file Tailspin can't read, which it leaves as it is, doesn't happen, and a message says why;
-Show Offline Devices still shows or hides them, till Tailspin ends.
+stable IDs and services' names, in the order pinned. `ACCOUNT` is the account's user ID and its
+tailnet's name, as `tailscaled`'s status gives them, then, for a control server other than
+Tailscale's, the server's URL, each after a space, with `[`, `]`, `%`, control characters and
+characters past ASCII written as `%XX`. It reads the file as it starts, and a value it can't read
+is as if unset. Each change reads the file again and writes that setting alone, a pin its
+account's list with that one change, so two Tailspins, or your own edits to the file, don't undo
+each other's; a file that's a symbolic link, as dotfiles kept elsewhere are, stays one, and its
+target is written, keeping its mode. A change that can't be written, as to a file Tailspin can't
+read, which it leaves as it is, doesn't happen, and a message says why; Show Offline Devices still
+shows or hides them, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
 name: the pinned ones come first, in the order they were pinned, then the others as before.
 Pressed again, it unpins it. A device keeps its pin by its stable ID, so renaming it keeps it, and
 a service by its name, such as `svc:web`. Each account keeps its own pins, so a device pinned in
-one tailnet isn't pinned in another. A pinned device that leaves the tailnet, or a service
+one tailnet isn't pinned in another, and they stay when this device joins the account again, as
+after `tailscaled`'s state is lost. A pinned device that leaves the tailnet, or a service
 `tailscaled` no longer lists, is unpinned without a word, in the file too where it can be
 written; one of Mullvad's exit nodes, which the list shows only while it's in use, keeps its pin
 while the tailnet has it. A search lists what it finds in the same order, so the pinned ones come

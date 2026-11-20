@@ -1886,35 +1886,47 @@ static void test_pins(void)
     static const char *const list[] = {"a", "b", "a"};
     ts_status s;
     ts_prefs p;
-    char *account, *self_id;
+    char *account, *self_id, *tailnet;
 
     CHECK(ts_pins_rank(list, 3, "a") == 0 && ts_pins_rank(list, 3, "b") == 1);
     CHECK(ts_pins_rank(list, 3, "c") == TS_PINS_NONE && ts_pins_rank(list, 1, "b") == TS_PINS_NONE);
     CHECK(ts_pins_rank(NULL, 0, "a") == TS_PINS_NONE && ts_pins_rank(list, 3, NULL) == TS_PINS_NONE);
 
-    /* The account: this device's node, and the control server unless it's Tailscale's. */
+    /* The account: this device's user and tailnet, and the control server unless it's
+     * Tailscale's; not this device's node, which may be made again for the same account. */
     load_status(&s);
+    CHECK(s.self.user_id == 1001 && s.peers[0].user_id != 0);
     memset(&p, 0, sizeof p);
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "nSelf1CNTRL");
+    CHECK_STR(account, "1001 example-tailnet.ts.net");
     free(account);
     p.control_url = "";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "nSelf1CNTRL");
+    CHECK_STR(account, "1001 example-tailnet.ts.net");
     free(account);
     p.control_url = "https://login.tailscale.com/";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "nSelf1CNTRL");
+    CHECK_STR(account, "1001 example-tailnet.ts.net");
     free(account);
     p.control_url = "https://hs.example.com";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "nSelf1CNTRL https://hs.example.com");
+    CHECK_STR(account, "1001 example-tailnet.ts.net https://hs.example.com");
     free(account);
-    /* None without a node ID: before a network map, or without this device. */
     self_id = s.self.id;
+    s.self.id = "nOther9CNTRL";
+    tailnet = s.tailnet;
+    s.tailnet = "";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 https://hs.example.com");
+    free(account);
+    s.tailnet = tailnet;
+    /* None without a node ID, as before a network map, a user, or this device. */
     s.self.id = "";
     CHECK(ts_pins_account(&s, &p) == NULL);
     s.self.id = self_id;
+    s.self.user_id = 0;
+    CHECK(ts_pins_account(&s, &p) == NULL);
+    s.self.user_id = 1001;
     s.have_self = false;
     CHECK(ts_pins_account(&s, &p) == NULL);
     s.have_self = true;
