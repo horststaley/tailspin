@@ -1,12 +1,19 @@
 #include "ui/command-line.h"
 
 #include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 #include "ui/accounts.h"
 
-/* The command line's requests, at the application's object path: Run takes an
- * action's name and its parameter, as org.gtk.Actions.Activate does, but
- * answers once the action is done, with an error saying why if it couldn't be. */
+/*
+ * The command line's requests, at the application's object path: Run takes an
+ * action's name, its parameter and platform data, as org.freedesktop.Application's
+ * ActivateAction does, but answers once the action is done, with an error saying
+ * why if it couldn't be. The platform data is as for ts_actions_run_for. An
+ * action it doesn't know, as a newer command line may ask an older Tailspin
+ * for, is NotSupported.
+ */
 #define INTERFACE "io.github.horststaley.Tailspin.Actions"
 
 static const char interface_xml[] = "<node>"
@@ -14,6 +21,7 @@ static const char interface_xml[] = "<node>"
                                     "    <method name='Run'>"
                                     "      <arg type='s' name='action' direction='in'/>"
                                     "      <arg type='av' name='parameter' direction='in'/>"
+                                    "      <arg type='a{sv}' name='platform_data' direction='in'/>"
                                     "    </method>"
                                     "  </interface>"
                                     "</node>";
@@ -22,6 +30,9 @@ static const char interface_xml[] = "<node>"
  * action waits for those asked before it, and each may wait for tailscaled
  * twice, up to its timeout each time. */
 #define RUN_TIMEOUT_MS (2 * 60 * 1000)
+
+/* How long it waits for the desktop to take a notification. */
+#define NOTIFY_TIMEOUT_MS 5000
 
 static const struct {
     ts_action action;
@@ -33,8 +44,8 @@ static const struct {
     {TS_ACTION_DISCONNECT, "Disconnect from the tailnet", NULL, NULL},
     {TS_ACTION_USE_EXIT_NODE, "Turn the exit node back on, as Use Exit Node does", NULL, NULL},
     {TS_ACTION_EXIT_NODE,
-     "Use DEVICE as exit node: its name, MagicDNS name or Tailscale address", "DEVICE",
-     "a device's name or address"},
+     "Use DEVICE as exit node: its name, MagicDNS name, host name or Tailscale address",
+     "DEVICE", "a device's name or address"},
     {TS_ACTION_STOP_USING_EXIT_NODE,
      "Stop using the exit node, which tailscaled remembers for --use-exit-node", NULL, NULL},
     {TS_ACTION_SWITCH_ACCOUNT,
@@ -111,16 +122,28 @@ static char *object_path(const char *app_id)
     return path;
 }
 
-/* Whether the error means that no Tailspin answers the command line there:
- * none runs, or one still starting does, or one from before the command line
- * handed it actions. */
+/* Whether the error means that no Tailspin there does the action: none runs,
+ * or one still starting does, or one from before the command line handed it
+ * actions, or before it had this one. */
 static gboolean nobody_answers(const GError *error)
 {
     return g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
            g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER) ||
            g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
            g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_INTERFACE) ||
-           g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_OBJECT);
+           g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_OBJECT) ||
+           g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED);
+}
+
+/* What the command line says of itself to the Tailspin running: whether it says why an action
+ * failed in a terminal. */
+static GVariant *platform_data(void)
+{
+    GVariantBuilder b;
+
+    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&b, "{sv}", "terminal", g_variant_new_boolean(isatty(STDERR_FILENO)));
+    return g_variant_builder_end(&b);
 }
 
 typedef struct {
@@ -149,6 +172,17 @@ static GError *run_here(const ts_localapi_addr *addr, ts_action action, const ch
     return w.error;
 }
 
+/* What the command line says after a refusal for want of the operator. */
+static char *operator_hint(void)
+{
+    char *command = ts_operator_command(g_get_user_name());
+    char *hint = g_strdup_printf("To make your user the operator of the account in use, run: %s",
+                                 command);
+
+    g_free(command);
+    return hint;
+}
+
 /* Says why the action couldn't be done, if it couldn't, and takes error: the exit status. */
 static int report(GError *error)
 {
@@ -157,16 +191,85 @@ static int report(GError *error)
     g_dbus_error_strip_remote_error(error);
     if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT))
         g_printerr("tailspin: The Tailspin running for this tailscaled didn't answer in time.\n");
+    else if (g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY))
+        g_printerr("tailspin: The Tailspin running for this tailscaled quit before saying how "
+                   "the action went.\n");
     else
         g_printerr("tailspin: %s\n", error->message);
     if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
-        char *command = ts_operator_command(g_get_user_name());
+        char *hint = operator_hint();
 
-        g_printerr("To make your user the operator of the account in use, run: %s\n", command);
-        g_free(command);
+        g_printerr("%s\n", hint);
+        g_free(hint);
     }
     g_error_free(error);
     return EXIT_FAILURE;
+}
+
+/* Text as a notification's body takes it, as markup: &, < and > escaped, which
+ * is all a body's text needs, and every server reads. */
+static char *body_markup(const char *text)
+{
+    GString *markup = g_string_new(NULL);
+
+    for (const char *p = text; *p != '\0'; p++) {
+        if (*p == '&')
+            g_string_append(markup, "&amp;");
+        else if (*p == '<')
+            g_string_append(markup, "&lt;");
+        else if (*p == '>')
+            g_string_append(markup, "&gt;");
+        else
+            g_string_append_c(markup, *p);
+    }
+    return g_string_free(markup, FALSE);
+}
+
+/*
+ * Tells the desktop why the action failed, in a notification, when no Tailspin
+ * running showed it and the command line has no terminal to say it in either,
+ * as when the desktop's launcher runs it. Best effort: without a session bus,
+ * or a notification server on it, it's said on stderr alone.
+ */
+static void notify_failure(ts_action action, const GError *error)
+{
+    const char *title = ts_action_get_failure(action);
+    const char *reason = error->message;
+    GVariantBuilder hints;
+    GDBusConnection *bus;
+    GVariant *reply;
+    GString *body;
+    char *markup;
+
+    if (isatty(STDERR_FILENO) || (bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL)) == NULL)
+        return;
+    /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
+    if (g_str_has_prefix(reason, title) && g_str_has_prefix(reason + strlen(title), ": "))
+        reason += strlen(title) + 2;
+    body = g_string_new(reason);
+    if (body->len > 0)
+        body->str[0] = g_ascii_toupper(body->str[0]);
+    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
+        char *hint = operator_hint();
+
+        g_string_append_printf(body, "\n%s", hint);
+        g_free(hint);
+    }
+    markup = body_markup(body->str);
+    g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&hints, "{sv}", "desktop-entry",
+                          g_variant_new_string("io.github.horststaley.Tailspin"));
+    reply = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "Notify",
+        g_variant_new("(susss@as@a{sv}i)", "Tailspin", 0, "", title, markup,
+                      g_variant_new_strv(NULL, 0), g_variant_builder_end(&hints), -1),
+        G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    g_free(markup);
+    g_string_free(body, TRUE);
+    g_object_unref(bus);
 }
 
 int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_action action,
@@ -188,7 +291,8 @@ int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_act
             g_variant_builder_add(&parameter, "v", g_variant_new_string(target));
         reply = g_dbus_connection_call_sync(
             bus, app_id, path, INTERFACE, "Run",
-            g_variant_new("(s@av)", ts_action_get_name(action), g_variant_builder_end(&parameter)),
+            g_variant_new("(s@av@a{sv})", ts_action_get_name(action),
+                          g_variant_builder_end(&parameter), platform_data()),
             G_VARIANT_TYPE_UNIT, G_DBUS_CALL_FLAGS_NO_AUTO_START, RUN_TIMEOUT_MS, NULL, &error);
         g_free(path);
         g_object_unref(bus);
@@ -200,7 +304,10 @@ int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_act
             return report(error);
         g_clear_error(&error);
     }
-    return report(run_here(addr, action, target));
+    error = run_here(addr, action, target);
+    if (error != NULL)
+        notify_failure(action, error);
+    return report(error);
 }
 
 struct _TsCommandLineService {
@@ -235,7 +342,7 @@ static void on_method_call(GDBusConnection *connection, const char *sender, cons
                            GDBusMethodInvocation *invocation, gpointer data)
 {
     TsCommandLineService *service = data;
-    GVariant *args, *target = NULL;
+    GVariant *args, *platform, *target = NULL;
     const char *name;
     ts_action action;
     gsize n;
@@ -245,12 +352,12 @@ static void on_method_call(GDBusConnection *connection, const char *sender, cons
     (void)path;
     (void)interface;
     (void)method; /* Run, the only one */
-    g_variant_get(parameters, "(&s@av)", &name, &args);
+    g_variant_get(parameters, "(&s@av@a{sv})", &name, &args, &platform);
     n = g_variant_n_children(args);
     if (n == 1)
         g_variant_get_child(args, 0, "v", &target);
     if (!ts_action_from_name(name, &action)) {
-        g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+        g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED,
                                               "Tailspin has no action called \"%s\"", name);
     } else if (ts_action_takes_target(action)
                    ? n != 1 || !g_variant_is_of_type(target, G_VARIANT_TYPE_STRING)
@@ -265,12 +372,13 @@ static void on_method_call(GDBusConnection *connection, const char *sender, cons
         request->app = g_object_ref(service->app);
         request->invocation = invocation;
         g_application_hold(service->app);
-        ts_actions_run(service->actions, action,
-                       target != NULL ? g_variant_get_string(target, NULL) : NULL,
-                       on_request_done, request);
+        ts_actions_run_for(service->actions, action,
+                           target != NULL ? g_variant_get_string(target, NULL) : NULL, platform,
+                           on_request_done, request);
     }
     if (target != NULL)
         g_variant_unref(target);
+    g_variant_unref(platform);
     g_variant_unref(args);
 }
 

@@ -1668,26 +1668,32 @@ static void on_action_sent(TsActions *actions, int action, gpointer data)
 }
 
 /*
- * An action ended, whoever asked for it: the window says why if it failed, as
- * for a change from its menus, and once a change it counted is answered,
- * fetches again; one started before the window was made isn't counted. The next
- * fetch shows where a switch left tailscaled: see apply_snapshot. A failure
- * may come after the switch, as tailscaled answers 500 when starting the other
- * account fails, or when the answer itself times out.
+ * An action ended, whoever asked for it. If it failed, the window says why, as
+ * for a change from its menus, but not for a command line that says why in a
+ * terminal itself. Once a change it counted is answered, it fetches again; one
+ * started before the window was made isn't counted. The next fetch shows where
+ * a switch left tailscaled: see apply_snapshot. A failure may come after the
+ * switch, as tailscaled answers 500 when starting the other account fails, or
+ * when the answer itself times out.
  */
 static void on_action_done(TsActions *actions, int action, gboolean sent, const GError *error,
-                           gpointer data)
+                           GVariant *platform_data, gpointer data)
 {
     TsWindow *self = data;
+    gboolean terminal = FALSE;
 
     (void)actions;
+    if (platform_data != NULL)
+        g_variant_lookup(platform_data, "terminal", "b", &terminal);
     if (sent && action == TS_ACTION_SWITCH_ACCOUNT)
         self->switched = TRUE;
-    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
-        show_permission_dialog(self);
-    } else if (error != NULL) {
-        reveal(self);
-        ts_window_toast(self, error->message);
+    if (error != NULL && !terminal) {
+        if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
+            show_permission_dialog(self);
+        } else {
+            reveal(self);
+            ts_window_toast(self, error->message);
+        }
     }
     if (self->action_running) {
         self->action_running = FALSE;

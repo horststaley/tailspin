@@ -50,6 +50,9 @@ gboolean ts_action_from_name(const char *name, ts_action *action);
 /* Whether the action takes a target: a device or an account, as a string. */
 gboolean ts_action_takes_target(ts_action action);
 
+/* What failed, as the action's errors begin, before ": " and why: "Couldn't connect". */
+const char *ts_action_get_failure(ts_action action);
+
 #define TS_TYPE_ACTIONS (ts_actions_get_type())
 G_DECLARE_FINAL_TYPE(TsActions, ts_actions, TS, ACTIONS, GObject)
 
@@ -59,9 +62,10 @@ G_DECLARE_FINAL_TYPE(TsActions, ts_actions, TS, ACTIONS, GObject)
  *     for unless another runs; "done" follows.
  *   "sent" (ts_action action): a change goes to tailscaled now for the action
  *     started, after it looked up its target or whether there's anything to do.
- *   "done" (ts_action action, gboolean sent, GError *error): the action
- *     ended, "sent" emitted for it or not; error says why it couldn't be
- *     done, else it's NULL.
+ *   "done" (ts_action action, gboolean sent, GError *error, GVariant
+ *     *platform_data): the action ended, "sent" emitted for it or not; error
+ *     says why it couldn't be done, else it's NULL; platform_data is what the
+ *     one who asked for it said of itself, as for ts_actions_run_for.
  */
 TsActions *ts_actions_new(const ts_localapi_addr *addr);
 
@@ -69,6 +73,16 @@ TsActions *ts_actions_new(const ts_localapi_addr *addr);
  * says, else NULL. callback, which may be NULL, gets how it went. */
 void ts_actions_run(TsActions *self, ts_action action, const char *target,
                     GAsyncReadyCallback callback, gpointer user_data);
+
+/*
+ * The same, for one who said something of itself, in platform_data (a{sv},
+ * its floating reference taken), which "done" passes on, for showing how the
+ * action went: "terminal" (b), TRUE if it says why the action failed in a
+ * terminal itself. NULL says nothing.
+ */
+void ts_actions_run_for(TsActions *self, ts_action action, const char *target,
+                        GVariant *platform_data, GAsyncReadyCallback callback,
+                        gpointer user_data);
 
 /* FALSE, with error set from TS_ACTIONS_ERROR, if the action couldn't be done. */
 gboolean ts_actions_run_finish(TsActions *self, GAsyncResult *result, GError **error);

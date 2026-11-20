@@ -55,6 +55,11 @@ static int run_action(GVariantDict *options)
             return EXIT_FAILURE;
         }
     }
+    if (g_variant_dict_contains(options, G_OPTION_REMAINING)) {
+        g_printerr("tailspin: --%s doesn't go with files to send\n", ts_action_get_name(action));
+        g_free(target);
+        return EXIT_FAILURE;
+    }
     id = ts_client_app_id(APP_ID, &daemon_addr);
     status = ts_command_line_run(id, &daemon_addr, action, target);
     g_free(id);
@@ -62,10 +67,37 @@ static int run_action(GVariantDict *options)
     return status;
 }
 
+/*
+ * Sends the files named on the command line, as GApplication would if the
+ * options hadn't taken them: opened here, or in the Tailspin already running.
+ * Returns the exit status.
+ */
+static int open_files(GApplication *app, char **paths)
+{
+    guint n = g_strv_length(paths);
+    GError *error = NULL;
+    GFile **files;
+
+    if (!g_application_register(app, NULL, &error)) {
+        g_printerr("tailspin: %s\n", error->message);
+        g_error_free(error);
+        return EXIT_FAILURE;
+    }
+    files = g_new(GFile *, n);
+    for (guint i = 0; i < n; i++)
+        files[i] = g_file_new_for_commandline_arg(paths[i]);
+    g_application_open(app, files, (int)n, "");
+    for (guint i = 0; i < n; i++)
+        g_object_unref(files[i]);
+    g_free(files);
+    return EXIT_SUCCESS;
+}
+
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
     const char *spec = NULL;
     gboolean socket_given;
+    char **files;
     int status;
 
     (void)data;
@@ -133,6 +165,11 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
 
         g_application_set_application_id(app, id);
         g_free(id);
+    }
+    if (g_variant_dict_lookup(options, G_OPTION_REMAINING, "^aay", &files)) {
+        status = open_files(app, files);
+        g_strfreev(files);
+        return status;
     }
     return -1;
 }
@@ -251,6 +288,11 @@ int main(int argc, char **argv)
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
     static const char *const search_accels[] = {"<Control>f", NULL};
     static const char *const preferences_accels[] = {"<Control>comma", NULL};
+    static const GOptionEntry files_entry[] = {
+        {G_OPTION_REMAINING, 0, G_OPTION_FLAG_NONE, G_OPTION_ARG_FILENAME_ARRAY, NULL, NULL,
+         "[FILE…]"},
+        G_OPTION_ENTRY_NULL,
+    };
     AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_HANDLES_OPEN);
     int status;
 
@@ -290,6 +332,8 @@ int main(int argc, char **argv)
                                   "Preferences, the window shows",
                                   NULL);
     ts_command_line_add_options(G_APPLICATION(app));
+    /* Files to send: the options take them, so that an action can refuse them. */
+    g_application_add_main_option_entries(G_APPLICATION(app), files_entry);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
     g_action_map_add_action_entries(G_ACTION_MAP(app), entries, G_N_ELEMENTS(entries), app);

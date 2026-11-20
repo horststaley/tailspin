@@ -293,19 +293,22 @@ can the desktop's launcher, through Tailspin's desktop file:
 | Connect to the tailnet | `connect` | `--connect` |
 | Disconnect from it | `disconnect` | `--disconnect` |
 | Turn the exit node back on, as Use Exit Node does | `use-exit-node` | `--use-exit-node` |
-| Use a device as exit node: its name, MagicDNS name or Tailscale address | `exit-node`, with the device as a string | `--exit-node=DEVICE` |
+| Use a device as exit node: its name, MagicDNS name, host name or Tailscale address | `exit-node`, with the device as a string | `--exit-node=DEVICE` |
 | Stop using the exit node | `stop-using-exit-node` | `--stop-using-exit-node` |
 | Switch to an account: its name, or its name and tailnet as the menu lists them | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
 On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
 does it, or, if none is running, the command does it itself, without a window. It prints nothing
-once the action is done. When the action can't be done, it says why and exits
-with status 1: `tailscaled` can't be reached, or refuses it; you're neither root nor Tailscale's
-operator, and it gives the command that makes you the operator; no device goes by that name or
-address, or the one that does offers no exit node; no account goes by that name, or more than
-one does, and it says to add the tailnet. Case doesn't count in names, and a MagicDNS name may
-end with its dot. `--use-exit-node` turns back on the exit node turned off last, which
-`tailscaled` remembers; if it remembers none, it says so.
+once the action is done. When the action can't be done, it says why and exits with status 1:
+`tailscaled` can't be reached, or refuses it; you're neither root nor Tailscale's operator, and
+it gives the command that makes you the operator; no device goes by that name or address, or the
+one that does offers no exit node, or more than one exit node goes by that name, and it says to
+give the MagicDNS name or address; no account goes by that name, or more than one does, and it
+says to add the tailnet. Case doesn't count in names, and a MagicDNS name may end with its dot.
+`--use-exit-node` turns back on the exit node turned off last, which `tailscaled` remembers; if
+it remembers none, it says so. An action goes alone, without files to send. With no Tailspin
+running to show why an action failed, and no terminal to say it in, as when the desktop's
+launcher runs it, the command also says it in a desktop notification.
 
 ```sh
 tailspin --connect
@@ -330,9 +333,10 @@ gapplication action io.github.horststaley.Tailspin exit-node "'exit-amsterdam'"
 gapplication action io.github.horststaley.Tailspin switch-account "'alex@example.com'"
 ```
 
-When an action can't be done, the Tailspin running says why in its window, brought forward as
-for its own menus, whoever asked for it. D-Bus gets no answer once the action is done, so a
-script that needs the error, or an exit status, uses the command line.
+When an action can't be done, the Tailspin running says why in its window, and asks the desktop
+to bring the window forward, as for its own menus; but not for a command line in a terminal,
+which says why there itself. D-Bus gets no answer once the action is done, so a script that
+needs the error, or an exit status, uses the command line.
 `io.github.horststaley.Tailspin` is the ID of the Tailspin that talks to the default socket; one
 started with another address has an ID of its own, ending in `.Socket_` and a checksum, which
 `busctl --user list | grep Tailspin` shows. The command line, given the same `--socket`, finds
@@ -340,9 +344,10 @@ it.
 
 `data/io.github.horststaley.Tailspin.desktop` puts Connect, Disconnect and Use Exit Node in the
 menu the desktop's launcher shows for Tailspin, as GNOME's dash and KDE's application launcher
-do; each runs the command line, which hands it to the Tailspin running. Until Tailspin comes
-packaged, put `tailspin` in a folder on your `PATH`, such as `~/.local/bin`, and copy the desktop
-file into `~/.local/share/applications`.
+do. Each runs the command line, so it goes to the Tailspin running, if one is, and a failure
+shows on the desktop either way: in that Tailspin's window, or in a notification. Until Tailspin
+comes packaged, put `tailspin` in a folder on your `PATH`, such as `~/.local/bin`, and copy the
+desktop file into `~/.local/share/applications`.
 
 ## Layout
 

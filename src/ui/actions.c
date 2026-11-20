@@ -64,6 +64,12 @@ gboolean ts_action_takes_target(ts_action action)
     return action_info[action].takes_target;
 }
 
+const char *ts_action_get_failure(ts_action action)
+{
+    g_return_val_if_fail(action < TS_N_ACTIONS, NULL);
+    return action_info[action].what;
+}
+
 struct _TsActions {
     GObject parent_instance;
 
@@ -81,7 +87,8 @@ static guint signals[N_SIGNALS];
 typedef struct {
     ts_action action;
     char *target;
-    gboolean sent; /* a change went to tailscaled for it */
+    GVariant *platform_data; /* what the one who asked said of itself, or NULL */
+    gboolean sent;           /* a change went to tailscaled for it */
 } Run;
 
 static void run_free(gpointer data)
@@ -89,6 +96,8 @@ static void run_free(gpointer data)
     Run *run = data;
 
     g_free(run->target);
+    if (run->platform_data != NULL)
+        g_variant_unref(run->platform_data);
     g_free(run);
 }
 
@@ -106,7 +115,7 @@ static void finish(TsActions *self, GTask *task, GError *error)
 
     g_queue_pop_head(&self->runs);
     self->running = FALSE;
-    g_signal_emit(self, signals[DONE], 0, run->action, run->sent, error);
+    g_signal_emit(self, signals[DONE], 0, run->action, run->sent, error, run->platform_data);
     if (error != NULL)
         g_task_return_error(task, error);
     else
@@ -257,81 +266,81 @@ static gboolean node_matches(const ts_peer *node, Way way, const Target *t)
     }
 }
 
-/* The node of nodes the target names the surest way any of them is named:
- * with *several set if more than one is named that way, else NULL. */
-static const ts_peer *find_node(GPtrArray *nodes, const Target *t, gboolean *several)
+/* Whether a node may be the exit node: a peer that offers to be one. */
+static gboolean offers_exit_node(const ts_status *status, const ts_peer *node)
 {
-    *several = FALSE;
-    for (int way = 0; way < N_WAYS; way++) {
-        const ts_peer *found = NULL;
+    return node != &status->self && node->exit_node_option;
+}
 
-        for (guint i = 0; i < nodes->len; i++) {
-            const ts_peer *node = g_ptr_array_index(nodes, i);
-
-            if (!node_matches(node, (Way)way, t))
-                continue;
-            if (found != NULL) {
-                *several = TRUE;
-                return found;
-            }
-            found = node;
-        }
-        if (found != NULL)
-            return found;
-    }
-    return NULL;
+/* Says why the target names no exit node, given how many devices that offer none it names
+ * (others), and the last of them (other). */
+static void no_exit_node(const ts_status *status, const Target *t, guint others,
+                         const ts_peer *other, GError **error)
+{
+    if (others == 1 && other == &status->self)
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                    "this device can't be its own exit node.");
+    else if (others == 1)
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                    "%s doesn't offer an exit node.", other->name);
+    else if (others > 1)
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                    "no device called \"%s\" offers an exit node.", t->text);
+    else if (t->address != NULL)
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                    "no device in the tailnet has the address %s.", t->text);
+    else
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                    "there's no device called \"%s\" in the tailnet.", t->text);
 }
 
 /*
- * The exit node the target names, among those that offer one, Mullvad's too;
- * else NULL, with error saying why: no device goes by it, the one that does
- * offers no exit node or is this device, or more than one exit node goes by it.
+ * The exit node the target names, Mullvad's too, the surest way any device is
+ * named: of those named that way, the one exit node; else NULL, with error
+ * saying why: no device goes by it, the one that does offers no exit node or
+ * is this device, or more than one exit node goes by it.
  */
 static const ts_peer *find_exit_node(const ts_status *status, const char *text, GError **error)
 {
-    GPtrArray *exits = g_ptr_array_new(), *others = g_ptr_array_new();
-    const ts_peer *node, *other;
-    gboolean several;
+    GPtrArray *nodes = g_ptr_array_new();
+    const ts_peer *found = NULL, *other = NULL;
+    guint exits = 0, others = 0;
     Target t;
 
+    if (status->have_self) /* else it's all zeros, its strings NULL */
+        g_ptr_array_add(nodes, (gpointer)&status->self);
     for (size_t i = 0; i < status->n_peers; i++)
-        g_ptr_array_add(status->peers[i].exit_node_option ? exits : others, &status->peers[i]);
+        g_ptr_array_add(nodes, &status->peers[i]);
     for (size_t i = 0; i < status->n_mullvad; i++) { /* the one in use is among the peers too */
         if (ts_status_find_peer(status, status->mullvad[i].id) == NULL)
-            g_ptr_array_add(exits, &status->mullvad[i]);
+            g_ptr_array_add(nodes, &status->mullvad[i]);
     }
-    if (status->have_self)
-        g_ptr_array_add(others, (gpointer)&status->self);
     target_init(&t, text);
-    node = find_node(exits, &t, &several);
-    if (node != NULL && several) {
+    for (int way = 0; way < N_WAYS && exits + others == 0; way++) {
+        for (guint i = 0; i < nodes->len; i++) {
+            const ts_peer *node = g_ptr_array_index(nodes, i);
+
+            if (!node_matches(node, (Way)way, &t))
+                continue;
+            if (offers_exit_node(status, node)) {
+                exits++;
+                found = node;
+            } else {
+                others++;
+                other = node;
+            }
+        }
+    }
+    if (exits > 1)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
                     "more than one exit node is called \"%s\"; give its MagicDNS name or Tailscale "
                     "address instead.",
                     text);
-        node = NULL;
-    } else if (node == NULL) {
-        other = find_node(others, &t, &several);
-        if (other == &status->self && !several)
-            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                        "this device can't be its own exit node.");
-        else if (other != NULL && !several)
-            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                        "%s doesn't offer an exit node.", other->name);
-        else if (other != NULL)
-            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                        "no device called \"%s\" offers an exit node.", text);
-        else if (t.address != NULL)
-            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                        "no device in the tailnet has the address %s.", text);
-        else
-            g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                        "there's no device called \"%s\" in the tailnet.", text);
-    }
+    else if (exits == 0)
+        no_exit_node(status, &t, others, other, error);
     target_clear(&t);
-    g_ptr_array_unref(exits);
-    g_ptr_array_unref(others);
-    return node;
+    g_ptr_array_unref(nodes);
+    return exits == 1 ? found : NULL;
 }
 
 /* The ways a target names an account, the surest first. */
@@ -522,20 +531,29 @@ static void start_next(TsActions *self)
     }
 }
 
-void ts_actions_run(TsActions *self, ts_action action, const char *target,
-                    GAsyncReadyCallback callback, gpointer user_data)
+void ts_actions_run_for(TsActions *self, ts_action action, const char *target,
+                        GVariant *platform_data, GAsyncReadyCallback callback, gpointer user_data)
 {
     GTask *task;
     Run *run;
 
     g_return_if_fail(TS_IS_ACTIONS(self) && action < TS_N_ACTIONS);
+    g_return_if_fail(platform_data == NULL ||
+                     g_variant_is_of_type(platform_data, G_VARIANT_TYPE_VARDICT));
     task = g_task_new(self, NULL, callback, user_data);
     run = g_new0(Run, 1);
     run->action = action;
     run->target = g_strdup(target);
+    run->platform_data = platform_data != NULL ? g_variant_ref_sink(platform_data) : NULL;
     g_task_set_task_data(task, run, run_free);
     g_queue_push_tail(&self->runs, task);
     start_next(self);
+}
+
+void ts_actions_run(TsActions *self, ts_action action, const char *target,
+                    GAsyncReadyCallback callback, gpointer user_data)
+{
+    ts_actions_run_for(self, action, target, NULL, callback, user_data);
 }
 
 gboolean ts_actions_run_finish(TsActions *self, GAsyncResult *result, GError **error)
@@ -592,8 +610,9 @@ static void ts_actions_class_init(TsActionsClass *klass)
     signals[SENT] = g_signal_new("sent", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                                  NULL, G_TYPE_NONE, 1, G_TYPE_INT);
     signals[DONE] = g_signal_new("done", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
-                                 NULL, G_TYPE_NONE, 3, G_TYPE_INT, G_TYPE_BOOLEAN,
-                                 G_TYPE_ERROR | G_SIGNAL_TYPE_STATIC_SCOPE);
+                                 NULL, G_TYPE_NONE, 4, G_TYPE_INT, G_TYPE_BOOLEAN,
+                                 G_TYPE_ERROR | G_SIGNAL_TYPE_STATIC_SCOPE,
+                                 G_TYPE_VARIANT | G_SIGNAL_TYPE_STATIC_SCOPE);
 }
 
 static void ts_actions_init(TsActions *self)

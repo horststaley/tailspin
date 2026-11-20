@@ -171,10 +171,11 @@ static char *changes_made(const fake_daemon *fake)
 
 /* ---- The actions, run directly ---- */
 
-/* What the actions' signals said, in order. */
+/* What the actions' signals said, in order, and what the last "done" passed on of the one asking. */
 typedef struct {
     GString *said;
     guint done;
+    gboolean has_platform_data, terminal;
 } Watch;
 
 static void on_started(TsActions *actions, int action, gpointer data)
@@ -190,7 +191,7 @@ static void on_sent(TsActions *actions, int action, gpointer data)
 }
 
 static void on_done(TsActions *actions, int action, gboolean sent, const GError *error,
-                    gpointer data)
+                    GVariant *platform_data, gpointer data)
 {
     Watch *w = data;
 
@@ -198,12 +199,16 @@ static void on_done(TsActions *actions, int action, gboolean sent, const GError 
     g_string_append_printf(w->said, "done %s%s%s;", ts_action_get_name(action), sent ? " sent" : "",
                            error != NULL ? " failed" : "");
     w->done++;
+    w->has_platform_data = platform_data != NULL;
+    w->terminal = FALSE;
+    if (platform_data != NULL)
+        CHECK(g_variant_lookup(platform_data, "terminal", "b", &w->terminal));
 }
 
 static void watch(Watch *w, TsActions *actions)
 {
+    memset(w, 0, sizeof *w);
     w->said = g_string_new(NULL);
-    w->done = 0;
     g_signal_connect(actions, "started", G_CALLBACK(on_started), w);
     g_signal_connect(actions, "sent", G_CALLBACK(on_sent), w);
     g_signal_connect(actions, "done", G_CALLBACK(on_done), w);
@@ -457,6 +462,26 @@ static void test_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w
     run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit"); /* the Laptop's host name too */
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
 
+    /* The surest way any device goes by it counts, not only exit nodes: an exit node whose host
+     * name is another device's name, or this one's, isn't the one named. */
+    scenario(fake, "{\"host_names\": {\"nBackup4CNTRL\": \"laptop\", \"nExit3CNTRL\": "
+                   "\"workstation\"}}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "laptop", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: laptop doesn't offer an exit node.");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "workstation", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: this device can't be its own exit node.");
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    /* Named alike the same way, an exit node and a device that isn't one: the exit node. */
+    scenario(fake, "{\"host_names\": {\"nBackup4CNTRL\": \"gateway\", \"nRouter5CNTRL\": "
+                   "\"gateway\"}}");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "gateway");
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
+    /* Two that aren't exit nodes. */
+    scenario(fake, "{\"host_names\": {\"nLaptop2CNTRL\": \"box\", \"nRouter5CNTRL\": "
+                   "\"box\"}}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "box", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: no device called \"box\" offers an exit node.");
+
     /* tailscaled refuses it while this device offers to be an exit node. */
     scenario(fake, "{}");
     run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
@@ -672,6 +697,18 @@ static char *not_operator(const char *what)
     return said;
 }
 
+/* The body of the notification after that: a user name with none of &<> needs no escapes. */
+static char *not_operator_body(void)
+{
+    char *command = ts_operator_command(g_get_user_name());
+    char *body = g_strdup_printf("Only root and Tailscale's operator can change its settings.\n"
+                                 "To make your user the operator of the account in use, run: %s",
+                                 command);
+
+    g_free(command);
+    return body;
+}
+
 /* The actions on the command line that does them itself, as no Tailspin runs
  * for that tailscaled: on a bus where none is, or with no bus at all. */
 static void check_command_line_alone(const fake_daemon *fake, const Command *cmd)
@@ -732,6 +769,8 @@ static void test_command_line(const fake_daemon *fake, const char *tailspin)
                          "--connect");
     CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --use-exit-node doesn't go with --screenshot\n",
                          "--use-exit-node", "--screenshot", "shots");
+    CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --connect doesn't go with files to send\n", "--connect",
+                         "notes.txt");
     CHECK(count_requests(fake, NULL, NULL) == 0);
 
     /* --help lists the actions. */
@@ -831,6 +870,90 @@ static GVariant *call(GDBusConnection *connection, const char *name, const char 
     return r.reply;
 }
 
+/* Stands in for the desktop's notification server: what it was asked to show last. */
+typedef struct {
+    GDBusConnection *connection;
+    guint registration;
+    guint shown;
+    char *app_name, *summary, *body, *desktop_entry;
+} Notifications;
+
+static void on_notify(GDBusConnection *connection, const char *sender, const char *path,
+                      const char *interface, const char *method, GVariant *parameters,
+                      GDBusMethodInvocation *invocation, gpointer data)
+{
+    Notifications *n = data;
+    const char *app_name, *icon, *summary, *body;
+    GVariant *buttons, *hints;
+    guint32 replaces;
+    gint32 timeout;
+
+    (void)connection;
+    (void)sender;
+    (void)path;
+    (void)interface;
+    (void)method; /* Notify, the only one */
+    g_variant_get(parameters, "(&su&s&s&s@as@a{sv}i)", &app_name, &replaces, &icon, &summary,
+                  &body, &buttons, &hints, &timeout);
+    n->shown++;
+    g_free(n->app_name);
+    g_free(n->summary);
+    g_free(n->body);
+    g_clear_pointer(&n->desktop_entry, g_free);
+    n->app_name = g_strdup(app_name);
+    n->summary = g_strdup(summary);
+    n->body = g_strdup(body);
+    g_variant_lookup(hints, "desktop-entry", "s", &n->desktop_entry);
+    g_variant_unref(buttons);
+    g_variant_unref(hints);
+    g_dbus_method_invocation_return_value(invocation, g_variant_new("(u)", n->shown));
+}
+
+static gboolean notifications_start(Notifications *n, const char *address)
+{
+    static const char xml[] =
+        "<node><interface name='org.freedesktop.Notifications'><method name='Notify'>"
+        "<arg type='s' direction='in'/><arg type='u' direction='in'/>"
+        "<arg type='s' direction='in'/><arg type='s' direction='in'/>"
+        "<arg type='s' direction='in'/><arg type='as' direction='in'/>"
+        "<arg type='a{sv}' direction='in'/><arg type='i' direction='in'/>"
+        "<arg type='u' direction='out'/></method></interface></node>";
+    static const GDBusInterfaceVTable vtable = {on_notify, NULL, NULL, {0}};
+    GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(xml, NULL);
+    GVariant *reply;
+    guint32 owned = 0;
+
+    memset(n, 0, sizeof *n);
+    n->connection = connect_bus(address);
+    if (n->connection != NULL)
+        n->registration = g_dbus_connection_register_object(
+            n->connection, "/org/freedesktop/Notifications", info->interfaces[0], &vtable, n, NULL,
+            NULL);
+    g_dbus_node_info_unref(info);
+    if (n->registration == 0)
+        return FALSE;
+    reply = call(n->connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                 "org.freedesktop.DBus", "RequestName",
+                 g_variant_new("(su)", "org.freedesktop.Notifications", 4 /* do not queue */),
+                 G_VARIANT_TYPE("(u)"), NULL);
+    if (reply != NULL) {
+        g_variant_get(reply, "(u)", &owned);
+        g_variant_unref(reply);
+    }
+    return owned == 1; /* the primary owner */
+}
+
+static void notifications_stop(Notifications *n)
+{
+    if (n->registration != 0)
+        g_dbus_connection_unregister_object(n->connection, n->registration);
+    g_clear_object(&n->connection);
+    g_free(n->app_name);
+    g_free(n->summary);
+    g_free(n->body);
+    g_free(n->desktop_entry);
+}
+
 /* Stands in for the Tailspin running: the application, as it starts, offers the
  * actions on D-Bus and answers the command line with them. */
 typedef struct {
@@ -876,6 +999,12 @@ static gboolean primary_start(Primary *p, const char *app_id, const fake_daemon 
         return FALSE;
     }
     CHECK(!g_application_get_is_remote(p->app));
+    return TRUE;
+}
+
+/* Answers the command line, as Tailspin does once it has started. */
+static gboolean primary_answer(Primary *p)
+{
     p->service = ts_command_line_service_new(p->app, p->actions);
     CHECK(p->service != NULL);
     return p->service != NULL;
@@ -890,18 +1019,29 @@ static void primary_stop(Primary *p)
     g_ptr_array_unref(p->opened);
 }
 
-/* Waits for the actions' next "done" after the before-th. */
-static gboolean wait_done(const Watch *w, guint before)
+/* Waits for *count to reach want, as what another process asks of the test comes on the main
+ * loop, maybe after that process has gone. */
+static gboolean wait_count(const guint *count, guint want)
 {
     guint timeout;
 
     timed_out = FALSE;
     timeout = g_timeout_add_seconds(WAIT_SECONDS, on_wait_timeout, NULL);
-    while (w->done == before && !timed_out)
+    while (*count < want && !timed_out)
         g_main_context_iteration(NULL, TRUE);
     if (!timed_out)
         g_source_remove(timeout);
-    return w->done > before;
+    return *count >= want;
+}
+
+/* Platform data as the command line gives it. */
+static GVariant *platform(gboolean terminal)
+{
+    GVariantBuilder b;
+
+    g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&b, "{sv}", "terminal", g_variant_new_boolean(terminal));
+    return g_variant_builder_end(&b);
 }
 
 static GVariant *parameter(const char *target)
@@ -930,7 +1070,7 @@ static void activate(Primary *p, GDBusConnection *client, const char *action, co
     CHECK(reply != NULL);
     if (reply != NULL)
         g_variant_unref(reply);
-    CHECK(wait_done(&p->watch, done));
+    CHECK(wait_count(&p->watch.done, done + 1));
 }
 
 /* Calls Run, as the command line hands over an action: NULL if it went through, else why not. */
@@ -996,10 +1136,13 @@ static void test_on_bus(const fake_daemon *fake, Primary *p, GDBusConnection *cl
 
     /* Run answers once the action is done, with why it couldn't be. */
     scenario(fake, "{\"state\": \"stopped\"}");
-    error = run_over_bus(p, client, g_variant_new("(s@av)", "connect", parameter(NULL)));
+    error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "connect", parameter(NULL),
+                                                  platform(TRUE)));
     CHECK(error == NULL && wants_running(fake));
+    CHECK(p->watch.has_platform_data && p->watch.terminal);
     g_clear_error(&error);
-    error = run_over_bus(p, client, g_variant_new("(s@av)", "exit-node", parameter("nosuch")));
+    error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "exit-node", parameter("nosuch"),
+                                                  platform(FALSE)));
     remote = error != NULL ? g_dbus_error_get_remote_error(error) : NULL;
     CHECK_STR(remote, "io.github.horststaley.Tailspin.Error.NoExitNode");
     CHECK(g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE));
@@ -1010,18 +1153,20 @@ static void test_on_bus(const fake_daemon *fake, Primary *p, GDBusConnection *cl
               "tailnet.");
     g_free(remote);
     g_clear_error(&error);
-    /* Not an action, or not its parameter. */
-    error = run_over_bus(p, client, g_variant_new("(s@av)", "quit", parameter(NULL)));
+    /* An action it doesn't know, as a newer command line may ask for, or not its parameter. */
+    error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "quit", parameter(NULL),
+                                                  platform(FALSE)));
+    CHECK(g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED));
+    g_clear_error(&error);
+    error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "exit-node", parameter(NULL),
+                                                  platform(FALSE)));
     CHECK(g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
     g_clear_error(&error);
-    error = run_over_bus(p, client, g_variant_new("(s@av)", "exit-node", parameter(NULL)));
+    error = run_over_bus(p, client, g_variant_new("(s@av@a{sv})", "connect", parameter("now"),
+                                                  platform(FALSE)));
     CHECK(g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
     g_clear_error(&error);
-    error = run_over_bus(p, client, g_variant_new("(s@av)", "connect", parameter("now")));
-    CHECK(g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
-    g_clear_error(&error);
-    error = run_over_bus(p, client,
-                         g_variant_new_parsed("('exit-node', [<int32 3>])"));
+    error = run_over_bus(p, client, g_variant_new_parsed("('exit-node', [<int32 3>], @a{sv} {})"));
     CHECK(g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS));
     g_clear_error(&error);
     g_string_truncate(p->watch.said, 0);
@@ -1050,6 +1195,8 @@ static void test_handed_over(const fake_daemon *fake, Primary *p, const Command 
     scenario(fake, "{\"state\": \"stopped\"}");
     CHECK_HANDED_OVER(cmd, p, "started connect;sent connect;done connect sent;", "--connect");
     CHECK(wants_running(fake));
+    /* What it says of itself: no terminal here, as from the desktop's launcher. */
+    CHECK(p->watch.has_platform_data && !p->watch.terminal);
     CHECK_HANDED_OVER(cmd, p, "started exit-node;sent exit-node;done exit-node sent;",
                       "--exit-node", "100.100.4.4");
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
@@ -1092,8 +1239,9 @@ static void test_handed_over(const fake_daemon *fake, Primary *p, const Command 
     /* Without an action, it shows the window, or sends files, as before. */
     dir = g_get_current_dir();
     CHECK(run_tailspin(cmd, (const char *const[]){NULL}, dir, NULL, NULL) == 0);
-    CHECK(p->activations == 1);
+    CHECK(wait_count(&p->activations, 1));
     CHECK(run_tailspin(cmd, (const char *const[]){"notes.txt", NULL}, dir, NULL, NULL) == 0);
+    CHECK(wait_count(&p->opened->len, 1));
     path = g_build_filename(dir, "notes.txt", NULL);
     CHECK(p->opened->len == 1 && strcmp(g_ptr_array_index(p->opened, 0), path) == 0);
     CHECK(p->activations == 1 && p->watch.done == done + 3);
@@ -1192,29 +1340,70 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
 {
     Command cmd = {tailspin, NULL, (char *)address};
     GDBusConnection *client = NULL;
-    char *id;
+    gboolean started;
+    Notifications n;
+    char *id, *said;
     Primary p;
 
     cmd.socket = g_strdup_printf("tcp:%s:%s", fake->addr.host, fake->addr.port);
+    CHECK(notifications_start(&n, address));
 
-    /* No Tailspin for that tailscaled on the bus yet: the command line does it itself. */
+    /* No Tailspin for that tailscaled on the bus yet: the command line does it itself, and, with
+     * no terminal to say why it failed in, as from the desktop's launcher, tells the desktop. */
     scenario(fake, "{\"state\": \"stopped\"}");
     CHECK(TAILSPIN(&cmd, "--connect") == 0);
-    CHECK(wants_running(fake));
+    CHECK(wants_running(fake) && n.shown == 0);
+    CHECK_TAILSPIN_FAILS(&cmd,
+                         "tailspin: Couldn't change the exit node: there's no device called "
+                         "\"nosuch\" in the tailnet.\n",
+                         "--exit-node=nosuch");
+    CHECK(n.shown == 1);
+    CHECK_STR(n.app_name, "Tailspin");
+    CHECK_STR(n.summary, "Couldn't change the exit node");
+    CHECK_STR(n.body, "There's no device called \"nosuch\" in the tailnet.");
+    CHECK_STR(n.desktop_entry, APP_ID);
+    /* A name's markup is the name's: the body escapes it. */
+    CHECK_TAILSPIN_FAILS(&cmd,
+                         "tailspin: Couldn't change the exit node: Caf\xc3\xa9\xe2\x80\x99s "
+                         "<b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80 doesn't offer an "
+                         "exit node.\n",
+                         "--exit-node=nCafe7CNTRL");
+    CHECK(n.shown == 2);
+    CHECK_STR(n.body, "Caf\xc3\xa9\xe2\x80\x99s &lt;b&gt;&amp;amp; \"quoted\" \xe4\xb8\xad "
+                      "\xf0\x9f\x98\x80 doesn't offer an exit node.");
+    scenario(fake, "{\"deny_writes\": true}");
+    said = not_operator("Couldn't disconnect");
+    CHECK_TAILSPIN_FAILS(&cmd, said, "--disconnect");
+    g_free(said);
+    CHECK(n.shown == 3);
+    CHECK_STR(n.summary, "Couldn't disconnect");
+    said = not_operator_body();
+    CHECK_STR(n.body, said);
+    g_free(said);
 
-    /* The test stands in for the Tailspin running. */
+    /* The test stands in for the Tailspin running: first one that doesn't answer the command
+     * line, as one from before it did, or one still starting; the command line does it itself. */
     id = ts_client_app_id(APP_ID, &fake->addr);
-    if (primary_start(&p, id, fake)) {
+    started = primary_start(&p, id, fake);
+    if (started) {
+        scenario(fake, "{}");
+        CHECK(TAILSPIN(&cmd, "--disconnect") == 0);
+        CHECK(!wants_running(fake) && p.watch.done == 0);
+    }
+    if (started && primary_answer(&p)) {
         client = connect_bus(address);
         CHECK(client != NULL);
         if (client != NULL) {
             test_on_bus(fake, &p, client);
             test_handed_over(fake, &p, &cmd);
             test_desktop_file(fake, desktop, &p, &cmd);
+            /* The Tailspin running shows why one failed: the command line notifies no more. */
+            CHECK(n.shown == 3);
             g_object_unref(client);
         }
     }
     primary_stop(&p);
+    notifications_stop(&n);
     g_free(id);
     g_free(cmd.socket);
 }
