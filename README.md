@@ -17,7 +17,14 @@ Tailspin is not made by or affiliated with Tailscale.
   were last seen, and the subnet routes they serve; for this device, the subnet routes it
   offers and whether they are approved.
 - Chooses an exit node or stops using one, and offers this device as an exit node. Use Exit
-  Node, in the main menu, turns off the exit node in use, and back on.
+  Node, in the main menu and the tray's, turns off the exit node in use, and turns on again the
+  one `tailscaled` remembers, or else the one it recommends.
+- Lists the exit node `tailscaled` recommends, as `tailscale exit-node suggest` gives it, above
+  the other exit nodes, right under the Automatic choice, marked Recommended, with a Use button
+  that uses it in one click.
+- Offers an Automatic choice, at the top of the exit nodes, which has `tailscaled` choose the exit
+  node itself: the one it recommends, which it changes as conditions change. That needs
+  `tailscaled` 1.86 or newer; with an older one, its page says so where its switch would be.
 - For a tailnet with Mullvad's add-on, lists Mullvad's exit nodes by country and city, on a page
   of their own; turning a city on uses one of its servers as the exit node.
 - Lists the Tailscale Services this device can reach, between the exit nodes and the devices,
@@ -25,7 +32,8 @@ Tailspin is not made by or affiliated with Tailscale.
   buttons to copy them, the ports it takes, and the device that hosts it for this device. The
   search finds services by name, DNS name, address or port.
 - Pins devices, exit nodes and services to the top of their sections of the list, in the order
-  they were pinned, with the pin button at the top of their pages. Each account keeps its own
+  they were pinned, but for Automatic and the recommended exit node, which stay first among the
+  exit nodes, with the pin button at the top of their pages. Each account keeps its own
   pins. A search still finds every device and service, and lists the pinned ones it finds first,
   as Pinned, above the sections.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
@@ -128,7 +136,8 @@ make screenshots
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
-a device's replies to a ping, Mullvad's exit nodes, with none in use and with one in use, a
+the one recommended under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use
+and with one in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a
 service, a peer, an exit node and a device pinned, a search that finds them, listing them as
 Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the question
 of which device to send a file named on the command line to, the tray icon's menu as GTK draws
@@ -266,16 +275,18 @@ still shows or hides them, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
-name: the pinned ones come first, in the order they were pinned, then the others as before.
+name: the pinned ones come first, in the order they were pinned, then the others as before; among
+the exit nodes, Automatic and the one `tailscaled` recommends stay above them, a pinned one that's
+recommended among them.
 Pressed again, it unpins it. A device keeps its pin by its stable ID, so renaming it keeps it, and
 a service by its name, such as `svc:web`. Each account keeps its own pins, so a device pinned in
 one tailnet isn't pinned in another, and they stay when this device joins the account again, as
 after `tailscaled`'s state is lost. A pinned device that leaves the tailnet, or a service
 `tailscaled` no longer lists, is unpinned without a word, in the file too where it can be
-written; one of Mullvad's exit nodes, which the list shows only while it's in use, keeps its pin
-while the tailnet has it. While a search has a word in it, the pinned devices and services it
-finds come first, under Pinned, above the sections, in the order they were pinned, and the
-others it finds follow in their sections.
+written; one of Mullvad's exit nodes, which the list shows only while it's in use or recommended,
+keeps its pin while the tailnet has it. While a search has a word in it, the pinned devices and
+services it finds come first, under Pinned, above the sections, in the order they were pinned,
+and the others it finds follow in their sections.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
 does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP
@@ -310,12 +321,12 @@ window, or, in a narrow window, going back to the list of devices. Mullvad's exi
 answer Tailscale's pings, so their pages offer none.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
-add-on, stay out of the sidebar's devices but for the one in use, as `tailscale status` leaves
-them out. Mullvad, among the exit nodes, leads to their page, which lists them by country and
-city, as `tailscale exit-node list` groups them. Turning a city on uses its online server with
-the highest priority the control server gives it, else its server with the highest priority;
-each city shows which server that is, or the one in use. Turning it off stops using an exit
-node.
+add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one
+in use and the one `tailscaled` recommends. Mullvad, among the exit nodes, leads to their page,
+which lists them by country and city, as `tailscale exit-node list` groups them. Turning a city
+on uses its online server with the highest priority the control server gives it, else its server
+with the highest priority; each city shows which server that is, or the one in use. Turning it
+off stops using an exit node.
 
 `tailscaled` 1.98 and newer list the Tailscale Services the tailnet's access controls let this
 device reach; with an older one, Tailspin lists none. `tailscaled` doesn't say which devices host
@@ -329,7 +340,37 @@ is the admin console's.
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as
 `tailscale set --exit-node=`. That needs `tailscaled` 1.64 or newer; with an older one, Tailspin
-still stops using an exit node, but `tailscaled` forgets it.
+still stops using an exit node, but `tailscaled` forgets it. When it remembers none, Use Exit
+Node turns on the one it recommends instead, and with neither, it's greyed out. Turned off while
+`tailscaled` chose the exit node itself, it has `tailscaled` choose again, but only while it
+recommends one: else it's greyed out too, as `tailscaled` would block internet traffic till it
+could choose one.
+
+`tailscaled` 1.66 and newer recommend an exit node, as `tailscale exit-node suggest` does: of the
+exit nodes the control server marks for it, online ones from 1.86 on, one whose home DERP region is
+the nearest, or else, as Mullvad's have none, one of the nearest, with the highest priority; an
+older `tailscaled` may recommend one that's offline, which Tailspin counts as none: it marks no
+exit node, and Use Exit Node passes it by. Each action asks for it as it reads `tailscaled`'s
+state. For its window and menus, Tailspin asks as `tailscaled`'s state changes; while connected, as
+the exit node in use changes, as when Automatic moves to another, as the node it recommended goes
+offline, or, with none recommended, as another exit node comes online, and else once a minute; and
+when you refresh, as each answer can cost a line in `tailscaled`'s log. It asks in every state but
+those that need a login or an admin's approval, as `tailscaled` keeps its network map while
+disconnected and while connecting again. It lists the node above the other exit nodes, right under
+Automatic, marked Recommended, with a Use button that turns it on, hidden while it's in use. With
+an older `tailscaled`, or one that has none to recommend, as before it has a network map, no exit
+node is marked. Automatic, at the top of the exit nodes, has `tailscaled` 1.86 or newer choose the
+exit node itself, as `tailscale set --exit-node=auto:any` does: it uses the one it recommends, and
+moves to another as that changes, such as when it goes offline. Until it has one to recommend,
+`tailscaled` keeps the exit node in use, or, without one, blocks internet traffic, so Tailspin
+turns Automatic on, from its switch, the command line or D-Bus, only while `tailscaled` recommends
+an exit node, and the switch says so while it waits for one. Nor does it while this device offers
+to be an exit node: `tailscaled` would take it, then refuse every change till this device stops one
+or the other. Choosing an exit node, or turning Automatic off, which stops using an exit node, ends
+it. With an older `tailscaled`, Automatic's page says so where its switch would be. An
+administrator's policy that locks choosing exit nodes locks Automatic's switch and the Use button
+too, saying why; one that hides it hides them, and Automatic's row with them, but keeps the exit
+nodes listed, the one recommended still marked.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
@@ -349,8 +390,8 @@ can the desktop's launcher, through Tailspin's desktop file:
 | --- | --- | --- |
 | Connect to the tailnet | `connect` | `--connect` |
 | Disconnect from it | `disconnect` | `--disconnect` |
-| Turn the exit node back on, as Use Exit Node does | `use-exit-node` | `--use-exit-node` |
-| Use a device as exit node: its name, MagicDNS name, host name or Tailscale address | `exit-node`, with the device as a string | `--exit-node=DEVICE` |
+| Turn the exit node back on, or else the one `tailscaled` recommends, as Use Exit Node does | `use-exit-node` | `--use-exit-node` |
+| Use a device as exit node: its name, MagicDNS name, host name or Tailscale address; or `auto:any`, to have `tailscaled` choose it, as Automatic does | `exit-node`, with the device as a string | `--exit-node=DEVICE` |
 | Stop using the exit node | `stop-using-exit-node` | `--stop-using-exit-node` |
 | Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
 
@@ -373,6 +414,9 @@ once the action is done. When the action can't be done, it says why and exits wi
   connecting and the exit node need;
 - no device goes by that name or address, the one that does offers no exit node, or more than one
   exit node goes by that name: give its MagicDNS name or address;
+- for `auto:any`, `tailscaled` is older than 1.86 or recommends no exit node now, or this device
+  offers to be an exit node; for `--use-exit-node`, `tailscaled` recommends no exit node that's
+  online, and remembers none, or remembers it chose the exit node itself;
 - no account goes by that name, or more than one does: add the tailnet, or, for accounts alike in
   that too, give the ID it lists;
 - the computer's administrator doesn't allow it: see [An administrator's
@@ -380,14 +424,16 @@ once the action is done. When the action can't be done, it says why and exits wi
 
 Case doesn't count in names, and a MagicDNS name may end with its dot. `--use-exit-node` turns
 back on the exit node turned off last, which `tailscaled` remembers; if it remembers none, it
-says so. An action goes alone, without files to send. With `--notify`, as the desktop file's
-actions give it, the command also says why an action failed in a desktop notification; on a
-desktop that shows none, the Tailspin running says it in its window instead.
+turns on the one `tailscaled` recommends. An action goes alone, without files to send. With
+`--notify`, as the desktop file's actions give it, the command also says why an action failed in
+a desktop notification; on a desktop that shows none, the Tailspin running says it in its window
+instead.
 
 ```sh
 tailspin --connect
 tailspin --exit-node=exit-amsterdam
 tailspin --exit-node=100.100.3.3
+tailspin --exit-node=auto:any
 tailspin --stop-using-exit-node
 tailspin --switch-account='alex@example.com (Work)'
 tailspin --connect --notify
@@ -452,7 +498,7 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 
 | Key | What it locks or hides |
 | --- | --- |
-| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Use Exit Node in the menus, and `exit-node`, `use-exit-node` and `stop-using-exit-node` |
+| `ExitNodesPicker` | Choosing an exit node, or none: Use This Exit Node on a device's page, Mullvad's exit nodes, Automatic, the recommended exit node's Use button, Use Exit Node in the menus, and `exit-node`, `auto:any` too, `use-exit-node` and `stop-using-exit-node` |
 | `Accounts` | Switching accounts, and the Add an Account dialog: the accounts in the menus, and `switch-account` |
 | `LogOut` | Log Out, in the main menu |
 | `AdminConsole` | Open the Admin Console, in the main menu |

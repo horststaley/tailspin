@@ -23,6 +23,7 @@ bool ts_prefs_parse(const char *json, size_t len, ts_prefs *out)
          ts_field_string(&doc, 0, "ExitNodeID", &out->exit_node_id) &&
          ts_field_string(&doc, 0, "ExitNodeIP", &out->exit_node_ip) &&
          ts_field_string(&doc, 0, "InternalExitNodePrior", &out->exit_node_prior) &&
+         ts_field_string(&doc, 0, "AutoExitNode", &out->auto_exit_node) &&
          ts_field_string(&doc, 0, "OperatorUser", &out->operator_user) &&
          ts_field_string(&doc, 0, "ControlURL", &out->control_url) &&
          /* "Config" is the login tailscaled keeps, its keys zeroed; null without one. */
@@ -47,6 +48,7 @@ void ts_prefs_clear(ts_prefs *prefs)
     free(prefs->exit_node_id);
     free(prefs->exit_node_ip);
     free(prefs->exit_node_prior);
+    free(prefs->auto_exit_node);
     free(prefs->operator_user);
     free(prefs->control_url);
     free(prefs->node_id);
@@ -114,6 +116,19 @@ bool ts_prefs_can_toggle_exit_node(const ts_prefs *prefs)
            (prefs->exit_node_prior != NULL && prefs->exit_node_prior[0] != '\0');
 }
 
+bool ts_prefs_uses_auto_exit_node(const ts_prefs *prefs)
+{
+    return (prefs->auto_exit_node != NULL && prefs->auto_exit_node[0] != '\0') ||
+           (prefs->exit_node_id != NULL && strncmp(prefs->exit_node_id, "auto:", 5) == 0 &&
+            prefs->exit_node_id[5] != '\0');
+}
+
+bool ts_prefs_remembers_auto_exit_node(const ts_prefs *prefs)
+{
+    return prefs->exit_node_prior != NULL && strncmp(prefs->exit_node_prior, "auto:", 5) == 0 &&
+           prefs->exit_node_prior[5] != '\0';
+}
+
 const char *ts_prefs_use_exit_node_path(bool use)
 {
     return use ? "/localapi/v0/set-use-exit-node-enabled?enabled=true"
@@ -159,6 +174,11 @@ char *ts_prefs_edit_exit_node(const char *id)
     ts_strbuf_append_json_string(&b, id != NULL ? id : "");
     ts_strbuf_append_str(&b, ",\"ExitNodeIDSet\":true,\"ExitNodeIP\":\"\",\"ExitNodeIPSet\":true}");
     return ts_strbuf_finish(&b, NULL);
+}
+
+char *ts_prefs_edit_auto_exit_node(void)
+{
+    return strdup("{\"AutoExitNode\":\"any\",\"AutoExitNodeSet\":true}");
 }
 
 char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise)

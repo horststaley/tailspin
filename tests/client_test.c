@@ -75,6 +75,17 @@ static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable
     return w.snapshot;
 }
 
+/* A fetch that keeps the recommendation known rather than ask for it. */
+static TsSnapshot *fetch_keeping(const ts_localapi_addr *addr, const ts_suggestion *known)
+{
+    Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
+
+    ts_client_fetch_keeping_async(addr, known, NULL, NULL, on_fetched, &w);
+    wait_for(&w);
+    g_main_loop_unref(w.loop);
+    return w.snapshot;
+}
+
 static ts_localapi_response *send_request(const ts_localapi_addr *addr, const char *method,
                                           const char *path, const char *body, int timeout_ms)
 {
@@ -107,6 +118,8 @@ static void test_fetch(const fake_daemon *fake)
         CHECK_STR(s->services.services[0].name, "svc:intranet");
         CHECK_STR(s->services.services[3].label, "Team <Wiki> & Docs");
     }
+    CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
+    CHECK_STR(s->suggestion.name, "de-fra-wg-002.mullvad.ts.net.");
     ts_snapshot_free(s);
 
     /* tailscaled shows the accounts to root and its operator alone; the rest
@@ -152,9 +165,23 @@ static void test_fetch_services(const fake_daemon *fake)
 }
 
 /* tailscaled's system policy comes with what the window reads, as tailscaled enforces it: the
- * prefs show what it sets. Without one, or without the request, or before 1.64, nothing is set. */
+ * prefs show what it sets, "auto:any" for the exit node too. Without one, or without the request,
+ * or before 1.64, nothing is set. */
 static void test_fetch_daemon_policy(const fake_daemon *fake)
 {
+    static const struct {
+        const char *scenario, *exit_node, *automatic;
+        bool uses_auto; /* what ts_prefs_uses_auto_exit_node makes of it */
+    } autos[] = {
+        {"{\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nMullvad13CNTRL", "any", true},
+        {"{\"suggestable\":[],\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nExit3CNTRL", "any",
+         true},
+        {"{\"version\":\"1.84.1\",\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "nMullvad13CNTRL", "",
+         false},
+        {"{\"version\":\"1.84.1\",\"suggestable\":[],\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}",
+         "auto:any", "", true},
+        {"{\"version\":\"1.68.2\",\"syspolicy\":{\"ExitNodeID\":\"auto:any\"}}", "auto:any", "", true},
+    };
     static const char *const unset[] = {
         "{}",
         "{\"pre_policy\":true,\"syspolicy\":{\"AlwaysOn.Enabled\":true}}",
@@ -180,6 +207,22 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
         CHECK(!s->prefs.corp_dns && s->prefs.route_all && s->prefs.want_running);
         ts_snapshot_free(s);
     }
+    /* "auto:any" has tailscaled 1.86 and newer choose the exit node itself, as Automatic does: the
+     * one it recommends, else the one it has. From 1.70, it has tailscaled use the one it
+     * recommended last, with no AutoExitNode, so that it reads as chosen by hand, and the ID
+     * itself while it recommends none; before then, it's an ID like another. */
+    for (size_t i = 0; i < sizeof autos / sizeof autos[0]; i++) {
+        CHECK(fake_control(fake, "POST", "/fake/scenario", autos[i].scenario) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->daemon_policy.exit_node_id);
+        CHECK(ts_prefs_uses_auto_exit_node(&s->prefs) == autos[i].uses_auto);
+        CHECK_STR(s->prefs.auto_exit_node, autos[i].automatic);
+        CHECK_STR(s->prefs.exit_node_id, autos[i].exit_node);
+        ts_snapshot_free(s);
+    }
     for (size_t i = 0; i < sizeof unset / sizeof unset[0]; i++) {
         CHECK(fake_control(fake, "POST", "/fake/scenario", unset[i]) == 200);
         s = fetch(&fake->addr, NULL, FALSE);
@@ -189,6 +232,109 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
         CHECK(!s->daemon_policy.exit_node_id && !s->daemon_policy.always_on &&
               s->daemon_policy.tailscale_dns == TS_DAEMON_USER_DECIDES);
         ts_snapshot_free(s);
+    }
+}
+
+/* tailscaled recommends an exit node from 1.66 on, while it has one to recommend; otherwise, or when
+ * its answer can't be read, the snapshot has none, and is still made. It's asked in every state but
+ * those that need a login or an admin's approval, where the actions don't change the exit node. */
+static void test_fetch_suggestion(const fake_daemon *fake)
+{
+    static const struct {
+        const char *scenario;
+        int asked; /* how many times it's asked for one */
+    } cases[] = {
+        {"{\"version\":\"1.64.2\"}", 1},
+        {"{\"old\":true}", 1},
+        {"{\"broken_suggest\":true}", 1},
+        {"{\"suggest_error\":\"no preferred DERP, try again later\"}", 1},
+        {"{\"suggestable\":[]}", 1},
+        {"{\"state\":\"stopped\",\"suggestable\":[]}", 1},
+        {"{\"state\":\"no-state\"}", 1}, /* as tailscaled starts, without a network map */
+        {"{\"state\":\"needs-login\"}", 0},
+        {"{\"state\":\"needs-machine-auth\"}", 0},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        TsSnapshot *s;
+        char *requests = NULL;
+        int asked = 0;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->suggestion.id == NULL || s->suggestion.id[0] == '\0');
+        CHECK(ts_suggestion_find(&s->suggestion, &s->status) == NULL);
+        ts_snapshot_free(s);
+        CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &requests) == 200);
+        for (const char *p = requests; p != NULL && (p = strstr(p, TS_SUGGEST_PATH)) != NULL; p++)
+            asked++;
+        if (asked != cases[i].asked)
+            fprintf(stderr, "client: %s: asked %d times\n", cases[i].scenario, asked);
+        CHECK(asked == cases[i].asked);
+        free(requests);
+    }
+    /* A fetch that keeps the one it was given asks nothing, and keeps it in the states it would
+     * have asked in; a plain one asks. */
+    {
+        static const ts_suggestion known = {"nExit3CNTRL", "exit-amsterdam.example-tailnet.ts.net."};
+        static const struct {
+            const char *scenario;
+            const char *id; /* the snapshot's: known's, or none */
+        } kept[] = {
+            {"{}", "nExit3CNTRL"},
+            {"{\"state\":\"stopped\"}", "nExit3CNTRL"},
+            {"{\"state\":\"needs-login\"}", NULL},
+        };
+
+        for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) {
+            TsSnapshot *s;
+            char *requests = NULL;
+
+            CHECK(fake_control(fake, "POST", "/fake/scenario", kept[i].scenario) == 200);
+            s = fetch_keeping(&fake->addr, &known);
+            CHECK(s != NULL && s->ok);
+            if (s != NULL) {
+                CHECK(!s->asked_suggestion);
+                if (kept[i].id != NULL) {
+                    CHECK_STR(s->suggestion.id, kept[i].id);
+                    CHECK_STR(s->suggestion.name, known.name);
+                } else {
+                    CHECK(s->suggestion.id == NULL || s->suggestion.id[0] == '\0');
+                }
+                ts_snapshot_free(s);
+            }
+            CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &requests) == 200);
+            CHECK(requests != NULL && strstr(requests, TS_SUGGEST_PATH) == NULL);
+            free(requests);
+        }
+        CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+        {
+            TsSnapshot *s = fetch(&fake->addr, NULL, FALSE);
+
+            CHECK(s != NULL && s->asked_suggestion);
+            CHECK_STR(s != NULL ? s->suggestion.id : NULL, "nMullvad13CNTRL");
+            if (s != NULL)
+                ts_snapshot_free(s);
+        }
+    }
+    /* Disconnected, or connecting again, the one it recommends is the snapshot's, as Use Exit Node
+     * and Automatic need it then too. */
+    for (int i = 0; i < 2; i++) {
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario",
+                           i == 0 ? "{\"state\":\"stopped\"}" : "{\"state\":\"starting\"}") == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s != NULL) {
+            CHECK(s->status.backend_state == (i == 0 ? TS_BACKEND_STOPPED : TS_BACKEND_STARTING));
+            CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
+            CHECK(ts_suggestion_find(&s->suggestion, &s->status) != NULL);
+            ts_snapshot_free(s);
+        }
     }
 }
 
@@ -1755,6 +1901,7 @@ int main(int argc, char **argv)
     test_fetch(&fake);
     test_fetch_services(&fake);
     test_fetch_daemon_policy(&fake);
+    test_fetch_suggestion(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_stop_exit_node(&fake);

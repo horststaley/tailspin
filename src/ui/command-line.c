@@ -41,9 +41,12 @@ static const struct {
 } options[] = {
     {TS_ACTION_CONNECT, "Connect to the tailnet", NULL, NULL},
     {TS_ACTION_DISCONNECT, "Disconnect from the tailnet", NULL, NULL},
-    {TS_ACTION_USE_EXIT_NODE, "Turn the exit node back on, as Use Exit Node does", NULL, NULL},
+    {TS_ACTION_USE_EXIT_NODE,
+     "Turn the exit node back on, or else the one tailscaled recommends, as Use Exit Node does",
+     NULL, NULL},
     {TS_ACTION_EXIT_NODE,
-     "Use DEVICE as exit node: its name, MagicDNS name, host name or Tailscale address",
+     "Use DEVICE as exit node: its name, MagicDNS name, host name or Tailscale address; or "
+     "auto:any, the one tailscaled recommends, which it changes as conditions change",
      "DEVICE", "a device's name or address"},
     {TS_ACTION_STOP_USING_EXIT_NODE,
      "Stop using the exit node, which tailscaled remembers for --use-exit-node", NULL, NULL},

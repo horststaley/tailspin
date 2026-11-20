@@ -6,6 +6,7 @@
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/status.h"
+#include "core/suggest.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/policy-file.h"
@@ -452,23 +453,53 @@ static const ts_profile *find_account(const TsSnapshot *snapshot, const char *te
 
 /* ---- Running the actions ---- */
 
-static void use_exit_node(TsActions *self, GTask *task, const ts_prefs *prefs)
+/* Turns back on the exit node tailscaled remembers, or else uses the one it recommends. */
+static void use_exit_node(TsActions *self, GTask *task, const TsSnapshot *snapshot)
 {
+    const ts_prefs *prefs = &snapshot->prefs;
+    const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, &snapshot->status);
+
     if (ts_prefs_uses_exit_node(prefs))
         finish(self, task, NULL); /* on already */
-    else if (prefs->exit_node_prior[0] == '\0')
+    else if (ts_prefs_remembers_auto_exit_node(prefs) && recommended == NULL)
+        /* tailscaled would choose none, and block internet traffic till it could */
         fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-             "tailscaled doesn't remember an exit node to turn back on.");
-    else
+             "Automatic was in use, and tailscaled recommends no exit node now.");
+    else if (prefs->exit_node_prior[0] != '\0')
         send_change(self, task, "POST", ts_prefs_use_exit_node_path(TRUE), NULL);
+    else if (recommended != NULL)
+        send_edit(self, task, ts_prefs_edit_exit_node(recommended->id));
+    else
+        fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+             "tailscaled doesn't remember an exit node to turn back on, nor recommend one that's "
+             "online.");
 }
 
-static void use_named_exit_node(TsActions *self, GTask *task, const ts_status *status)
+static void use_named_exit_node(TsActions *self, GTask *task, const TsSnapshot *snapshot)
 {
     Run *run = g_task_get_task_data(task);
     GError *error = NULL;
-    const ts_peer *node = find_exit_node(status, run->target, &error);
+    const ts_peer *node;
 
+    if (ts_is_auto_exit_node(run->target)) { /* tailscaled chooses it */
+        if (!ts_auto_exit_node_supported(snapshot->status.version))
+            fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                 "choosing the exit node automatically needs tailscaled 1.86 or newer.");
+        else if (ts_prefs_advertises_exit_node(&snapshot->prefs))
+            /* tailscaled would take it, then refuse every edit while it uses an exit node too */
+            fail(self, task, TS_ACTIONS_ERROR_REFUSED,
+                 "this device offers to be an exit node, so it can't use one.");
+        else if (ts_prefs_uses_auto_exit_node(&snapshot->prefs))
+            finish(self, task, NULL); /* on already */
+        else if (ts_suggestion_find(&snapshot->suggestion, &snapshot->status) == NULL)
+            /* tailscaled would choose none, and block internet traffic till it could */
+            fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+                 "tailscaled recommends no exit node now, so it can't choose one automatically.");
+        else
+            send_edit(self, task, ts_prefs_edit_auto_exit_node());
+        return;
+    }
+    node = find_exit_node(&snapshot->status, run->target, &error);
     if (node == NULL) {
         g_prefix_error(&error, "%s: ", what(run));
         finish(self, task, error);
@@ -548,9 +579,9 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         if (run->action == TS_ACTION_CONNECT)
             send_edit(self, task, ts_prefs_edit_flag(TS_PREF_WANT_RUNNING, TRUE));
         else if (run->action == TS_ACTION_USE_EXIT_NODE)
-            use_exit_node(self, task, &snapshot->prefs);
+            use_exit_node(self, task, snapshot);
         else
-            use_named_exit_node(self, task, &snapshot->status);
+            use_named_exit_node(self, task, snapshot);
     }
     ts_snapshot_free(snapshot);
 }

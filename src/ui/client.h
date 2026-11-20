@@ -13,6 +13,7 @@
 #include "core/profiles.h"
 #include "core/services.h"
 #include "core/status.h"
+#include "core/suggest.h"
 #include "core/taildrop.h"
 
 /* tailscaled's status and prefs, or why they couldn't be read, and its accounts. */
@@ -41,15 +42,29 @@ typedef struct {
     /* What tailscaled's own system policy sets of what Tailspin's policy can lock, which
      * tailscaled enforces: nothing when it has no policy, or doesn't say. */
     ts_daemon_policy daemon_policy;
+    /* The exit node tailscaled recommends, which it says from 1.66 on, but while it needs a login
+     * or an admin's approval: its ID is NULL or "" while it recommends none, or couldn't be asked,
+     * or answered otherwise. */
+    ts_suggestion suggestion;
+    /* This read asked tailscaled for it, rather than keep the one it was given (see
+     * ts_client_fetch_keeping_async). */
+    gboolean asked_suggestion;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
 
-/* Reads status and prefs, then the profiles, the files, the services and
- * tailscaled's system policy, whose absence isn't a failure. source is the
- * GTask's source object. */
+/* Reads status and prefs, then the profiles, the files, the services,
+ * tailscaled's system policy and the exit node recommended, whose absence
+ * isn't a failure. source is the GTask's source object. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
+
+/* Reads as ts_client_fetch_async does, but doesn't ask which exit node tailscaled recommends:
+ * the snapshot keeps known, a copy, in the states it would have asked in (see
+ * ts_suggestion_due). */
+void ts_client_fetch_keeping_async(const ts_localapi_addr *addr, const ts_suggestion *known,
+                                   gpointer source, GCancellable *cancellable,
+                                   GAsyncReadyCallback callback, gpointer user_data);
 
 /* NULL if the fetch was cancelled. */
 TsSnapshot *ts_client_fetch_finish(GAsyncResult *result);

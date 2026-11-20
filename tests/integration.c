@@ -24,6 +24,7 @@
 #include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
+#include "core/suggest.h"
 #include "core/taildrop.h"
 #include "fake.h"
 
@@ -382,6 +383,259 @@ static void test_use_exit_node(const fake_daemon *fake)
     CHECK(ts_status_find_peer(&s, "nExit3CNTRL") != NULL &&
           ts_status_find_peer(&s, "nExit3CNTRL")->exit_node);
     ts_status_clear(&s);
+}
+
+/* Asks for the exit node recommended, with this method; the response's HTTP status, or 0 when none
+ * came, with a 2xx answer parsed into *out (-1 if it can't be), else none, and its text in body. */
+static int fetch_suggestion(const fake_daemon *fake, const char *method, ts_suggestion *out,
+                            char *body, size_t size)
+{
+    ts_localapi_response r;
+    int status;
+
+    memset(out, 0, sizeof *out);
+    request(fake, method, TS_SUGGEST_PATH, NULL, &r);
+    status = r.error == TS_LOCALAPI_OK ? r.status : 0;
+    if (ts_localapi_succeeded(&r) && !ts_suggestion_parse(r.body, r.body_len, out))
+        status = -1;
+    if (status != 200 && status != -1)
+        ts_localapi_describe_failure(&fake->addr, &r, body, size);
+    else
+        snprintf(body, size, "%s", r.body != NULL ? r.body : "");
+    ts_localapi_response_free(&r);
+    return status;
+}
+
+/* The ID of the exit node recommended, or "" for none, or "-" when the fake didn't answer 200. */
+#define CHECK_SUGGESTED(fake, expected)                                                         \
+    do {                                                                                       \
+        ts_suggestion check_g_;                                                                \
+        char check_body_[512];                                                                 \
+        int check_status_ = fetch_suggestion(fake, "GET", &check_g_, check_body_,              \
+                                             sizeof check_body_);                              \
+        CHECK_STR(check_status_ == 200 ? check_g_.id : "-", expected);                         \
+        ts_suggestion_clear(&check_g_);                                                        \
+    } while (0)
+
+/* The exit node tailscaled recommends, as the fake picks it as tailscaled does: of those the control
+ * server marks so, online and offering to be one, those with a home DERP region nearest by latency,
+ * else, as Mullvad's have none, those nearest this device's home region, of the highest priority. */
+static void test_suggestion(const fake_daemon *fake)
+{
+    ts_suggestion g;
+    char body[512];
+
+    scenario(fake, "{}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 200);
+    CHECK_STR(g.id, "nMullvad13CNTRL"); /* Frankfurt's, as this device's home region is */
+    CHECK_STR(g.name, "de-fra-wg-002.mullvad.ts.net.");
+    /* As tailscaled's Go encoder writes it, its location too. */
+    CHECK_STR(body, "{\"ID\":\"nMullvad13CNTRL\",\"Name\":\"de-fra-wg-002.mullvad.ts.net.\","
+                    "\"Location\":{\"Country\":\"Germany\",\"CountryCode\":\"DE\","
+                    "\"City\":\"Frankfurt\",\"CityCode\":\"FRA\",\"Latitude\":50.1109,"
+                    "\"Longitude\":8.6821,\"Priority\":100}}\n");
+    ts_suggestion_clear(&g);
+    /* POST, as newer tailscaleds take it too; nothing else. */
+    CHECK(fetch_suggestion(fake, "POST", &g, body, sizeof body) == 200);
+    CHECK_STR(g.id, "nMullvad13CNTRL");
+    ts_suggestion_clear(&g);
+    CHECK(fetch_suggestion(fake, "PUT", &g, body, sizeof body) == 405);
+    CHECK_STR(body, "tailscaled answered with status 405: want POST");
+    ts_suggestion_clear(&g);
+
+    /* As conditions change: that one goes offline, and the other in Frankfurt, of lower priority,
+     * is next; back online, it's recommended again. */
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nMullvad13CNTRL\", \"online\": false}") ==
+          200);
+    CHECK_SUGGESTED(fake, "nMullvad12CNTRL");
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nMullvad13CNTRL\", \"online\": true}") ==
+          200);
+    CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nosuch\", \"online\": true}") == 400);
+
+    /* One with a home region goes before Mullvad's. */
+    scenario(fake, "{\"suggestable\": [\"nExit3CNTRL\", \"nMullvad13CNTRL\"]}");
+    CHECK_SUGGESTED(fake, "nExit3CNTRL");
+    /* An offline one isn't recommended: backup-exit alone is, once it's online. Before 1.86,
+     * offline, it is all the same. */
+    scenario(fake, "{\"suggestable\": [\"nBackup4CNTRL\"]}");
+    CHECK_SUGGESTED(fake, "");
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nBackup4CNTRL\", \"online\": true}") ==
+          200);
+    CHECK_SUGGESTED(fake, "nBackup4CNTRL");
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\", \"suggestable\": [\"nBackup4CNTRL\"]}");
+    CHECK_SUGGESTED(fake, "nBackup4CNTRL");
+    /* None marked: none to recommend, as tailscaled answers it. */
+    scenario(fake, "{\"suggestable\": [\"nLaptop2CNTRL\"]}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 200);
+    CHECK_STR(g.id, "");
+    CHECK_STR(body, "{\"ID\":\"\",\"Name\":\"\"}\n");
+    ts_suggestion_clear(&g);
+
+    /* Disconnected, or connecting again, it still recommends one, from the network map it keeps;
+     * without one, as before it has logged in, or as it starts, it can't recommend one yet. */
+    scenario(fake, "{\"state\": \"stopped\"}");
+    CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+    scenario(fake, "{\"state\": \"starting\"}");
+    CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+    scenario(fake, "{\"state\": \"no-state\"}");
+    CHECK_SUGGESTED(fake, "-");
+    scenario(fake, "{\"state\": \"needs-login\"}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 500);
+    CHECK_STR(body, "tailscaled answered with status 500: no preferred DERP, try again later");
+    scenario(fake, "{\"suggest_error\": \"unable to suggest an exit node, try again later\"}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 500);
+    CHECK_STR(body, "tailscaled answered with status 500: unable to suggest an exit node, try again "
+                    "later");
+    /* An answer cut short. */
+    scenario(fake, "{\"broken_suggest\": true}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == -1);
+    CHECK(g.id == NULL);
+    /* tailscaled before 1.66 has no such request. */
+    scenario(fake, "{\"version\": \"1.64.2-t1a2b3c4d5-g6e7f8a9b0\"}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 404);
+    scenario(fake, "{\"old\": true}");
+    CHECK(fetch_suggestion(fake, "GET", &g, body, sizeof body) == 404);
+    scenario(fake, "{\"version\": \"1.66.0\"}");
+    CHECK_SUGGESTED(fake, "nMullvad13CNTRL");
+}
+
+/* The version the status gives. */
+static void check_version(const fake_daemon *fake, const char *version)
+{
+    ts_status s;
+
+    CHECK(fetch_status(fake, &s));
+    CHECK_STR(s.version, version);
+    ts_status_clear(&s);
+}
+
+/* tailscaled 1.86 and newer choose the exit node themselves, the one they recommend, as conditions
+ * change, till another is chosen or using one stops; they remember it then, for Use Exit Node. */
+static void test_auto_exit_node(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_prefs after;
+    ts_status s;
+    char text[256];
+    const ts_peer *used;
+
+    scenario(fake, "{}");
+    check_version(fake, "1.90.6-tdeadbeef-gcafef00d");
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
+    CHECK_STR(after.auto_exit_node, "any");
+    CHECK_STR(after.exit_node_id, "nMullvad13CNTRL");
+    CHECK(ts_prefs_uses_auto_exit_node(&after));
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    used = ts_status_find_peer(&s, "nMullvad13CNTRL"); /* in use, so among the peers */
+    CHECK(used != NULL && used->exit_node);
+    ts_status_clear(&s);
+
+    /* It moves to the next one recommended as that one goes offline. */
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nMullvad13CNTRL\", \"online\": false}") ==
+          200);
+    CHECK(fetch_prefs(fake, &after));
+    CHECK_STR(after.exit_node_id, "nMullvad12CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\": \"nMullvad13CNTRL\", \"online\": true}") ==
+          200);
+
+    /* Stopped, tailscaled remembers it chose it itself, and has it choose again. */
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200);
+    CHECK_STR(after.exit_node_id, "");
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_prior, "auto:any");
+    CHECK(!ts_prefs_uses_auto_exit_node(&after) && ts_prefs_can_toggle_exit_node(&after));
+    ts_prefs_clear(&after);
+    CHECK(use_exit_node(fake, true, &after, text, sizeof text) == 200);
+    CHECK_STR(after.auto_exit_node, "any");
+    CHECK_STR(after.exit_node_id, "nMullvad13CNTRL");
+    ts_prefs_clear(&after);
+
+    /* Choosing a node ends it, and so does choosing none, which forgets what was remembered. */
+    CHECK(edit(fake, ts_prefs_edit_exit_node("nBackup4CNTRL"), &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "nBackup4CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), NULL));
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "");
+    CHECK_STR(after.exit_node_prior, "");
+    ts_prefs_clear(&after);
+
+    /* With none recommended, it uses "auto:any", no node, which sends internet traffic nowhere,
+     * till one is; turned off before then, the exit node goes too. */
+    scenario(fake, "{\"suggestable\": []}");
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), NULL));
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
+    CHECK_STR(after.exit_node_id, "auto:any");
+    CHECK(ts_prefs_uses_auto_exit_node(&after) && ts_prefs_uses_exit_node(&after));
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    for (size_t i = 0; i < s.n_peers; i++)
+        CHECK(!s.peers[i].exit_node);
+    ts_status_clear(&s);
+    request(fake, "PATCH", "/localapi/v0/prefs", "{\"AutoExitNode\":\"\",\"AutoExitNodeSet\":true}", &r);
+    CHECK(ts_localapi_succeeded(&r));
+    ts_localapi_response_free(&r);
+    CHECK(fetch_prefs(fake, &after));
+    CHECK_STR(after.exit_node_id, "");
+    CHECK(!ts_prefs_uses_auto_exit_node(&after));
+    ts_prefs_clear(&after);
+
+    /* While this device offers to be an exit node, tailscaled takes it all the same, as it checks
+     * the exit node an edit names, not the one it then chooses; then, using one and offering one
+     * at once, it refuses every edit after, which is why Tailspin's actions don't ask it to. */
+    scenario(fake, "{}");
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), NULL));
+    CHECK(fetch_prefs(fake, &after));
+    CHECK(edit(fake, ts_prefs_edit_advertise_exit_node(&after, true), NULL));
+    ts_prefs_clear(&after);
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
+    CHECK_STR(after.exit_node_id, "nMullvad13CNTRL");
+    CHECK(ts_prefs_advertises_exit_node(&after));
+    ts_prefs_clear(&after);
+    request(fake, "PATCH", "/localapi/v0/prefs", "{\"WantRunning\":false,\"WantRunningSet\":true}", &r);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 400: Cannot advertise an exit node and use an "
+                    "exit node at the same time.");
+    ts_localapi_response_free(&r);
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200); /* stopping still goes */
+    ts_prefs_clear(&after);
+
+    /* While tailscaled's own policy picks the exit node, it refuses Automatic, as it refuses
+     * choosing another node. */
+    scenario(fake, "{\"syspolicy\": {\"ExitNodeID\": \"nExit3CNTRL\"}}");
+    request(fake, "PATCH", "/localapi/v0/prefs", "{\"AutoExitNode\":\"any\",\"AutoExitNodeSet\":true}", &r);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    CHECK_STR(text, "tailscaled answered with status 400: exit node cannot be changed: managed by "
+                    "policy");
+    ts_localapi_response_free(&r);
+    CHECK(fetch_prefs(fake, &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "nExit3CNTRL");
+    ts_prefs_clear(&after);
+
+    /* tailscaled before 1.86 doesn't know the field, and its JSON decoder skips it: the edit
+     * changes nothing, but answers as if it went, its policy picking the exit node or not. */
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\", \"syspolicy\": {\"ExitNodeID\": "
+                   "\"nExit3CNTRL\"}}");
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "nExit3CNTRL");
+    ts_prefs_clear(&after);
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\"}");
+    check_version(fake, "1.84.2-t1a2b3c4d5-g6e7f8a9b0");
+    CHECK(edit(fake, ts_prefs_edit_auto_exit_node(), &after));
+    CHECK_STR(after.auto_exit_node, "");
+    CHECK_STR(after.exit_node_id, "nExit3CNTRL");
+    CHECK(!ts_prefs_uses_auto_exit_node(&after));
+    ts_prefs_clear(&after);
+    /* Its version lasts through a login, as tailscaled's does. */
+    CHECK(fake_control(fake, "POST", "/fake/complete-login", NULL) == 200);
+    check_version(fake, "1.84.2-t1a2b3c4d5-g6e7f8a9b0");
 }
 
 static void test_advertise_exit_node(const fake_daemon *fake)
@@ -904,7 +1158,7 @@ static void test_big_tailnet(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(s.n_peers == 2006);
     rows = calloc(s.n_peers + 2, sizeof *rows);
-    n = ts_sidebar_build(&s, NULL, NULL, rows, s.n_peers + 2);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, s.n_peers + 2);
     CHECK(n == s.n_peers + 2); /* this device, every peer, and Mullvad's exit nodes */
     CHECK(n > 0 && rows[0].peer == TS_SIDEBAR_SELF);
     for (size_t i = 2; i < n; i++) {
@@ -2201,6 +2455,8 @@ int main(int argc, char **argv)
     test_exit_node(&fake);
     test_mullvad_exit_node(&fake);
     test_use_exit_node(&fake);
+    test_suggestion(&fake);
+    test_auto_exit_node(&fake);
     test_advertise_exit_node(&fake);
     test_exit_node_conflict(&fake);
     test_permission_denied(&fake);

@@ -12,6 +12,7 @@ import argparse
 import copy
 import ipaddress
 import json
+import math
 import os
 import re
 import select
@@ -46,9 +47,30 @@ class ProfileNotFound(Exception):
     """A profile ID tailscaled doesn't know."""
 
 
+class NoSuggestion(Exception):
+    """Why tailscaled can't recommend an exit node yet."""
+
+
 # The booleans Go's strconv.ParseBool reads.
 GO_BOOLS = {s: True for s in ("1", "t", "T", "TRUE", "true", "True")}
 GO_BOOLS.update({s: False for s in ("0", "f", "F", "FALSE", "false", "False")})
+
+
+def version_tuple(version):
+    """A tailscaled version's major and minor numbers, as tailscaled's status gives them, for
+    comparing: (1, 86) for "1.86.2-t1a2b3c4d5-g6e7f8a9b0"."""
+    match = re.match(r"(\d+)\.(\d+)", version)
+    if match is None:
+        raise ValueError("unknown version %r" % version)
+    return int(match.group(1)), int(match.group(2))
+
+
+def distance(a, b):
+    """The distance between two places, (latitude, longitude), in meters, as tailscaled's
+    longLatDistance reckons it."""
+    lat1, lon1, lat2, lon2 = (math.radians(x) for x in (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371000 * math.asin(math.sqrt(h))
 
 
 def go_json(value):
@@ -176,11 +198,12 @@ def partial_fits(name, sender_id):
 
 STUN_COOKIE = 0x2112A442
 DEFAULT_MAPPED = "203.0.113.10:41641"
+# Where each region is, too, from which tailscaled recommends the nearest of Mullvad's exit nodes.
 DEFAULT_REGIONS = [
-    {"id": 1, "code": "fra", "name": "Frankfurt", "delay": 0.012},
-    {"id": 2, "code": "lhr", "name": "London", "delay": 0.021},
-    {"id": 3, "code": "nyc", "name": "New York City", "delay": 0.083},
-    {"id": 4, "code": "sin", "name": "Singapore", "delay": 0.161},
+    {"id": 1, "code": "fra", "name": "Frankfurt", "delay": 0.012, "latitude": 50.1109, "longitude": 8.6821},
+    {"id": 2, "code": "lhr", "name": "London", "delay": 0.021, "latitude": 51.5072, "longitude": -0.1276},
+    {"id": 3, "code": "nyc", "name": "New York City", "delay": 0.083, "latitude": 40.7128, "longitude": -74.006},
+    {"id": 4, "code": "sin", "name": "Singapore", "delay": 0.161, "latitude": 1.3521, "longitude": 103.8198},
 ]
 MAX_REGIONS = 6
 
@@ -372,6 +395,22 @@ class Netcheck:
         """The code of the DERP map's region with this ID, or ""."""
         with self.lock:
             return next((r["code"] for r in self.regions if r["id"] == region_id), "")
+
+    def latencies(self):
+        """Each region's latency, by its code, as a network check measures it."""
+        with self.lock:
+            return {r["code"]: r["delay"] for r in self.regions if not r.get("no_measure")}
+
+    def home(self):
+        """Where this device's home region, the nearest, is: (latitude, longitude), or None."""
+        with self.lock:
+            regions = [r for r in self.regions if not r.get("no_measure")]
+            if not regions:
+                return None
+            nearest = min(regions, key=lambda r: r["delay"])
+            if "latitude" not in nearest:
+                return None
+            return nearest["latitude"], nearest["longitude"]
 
     def where(self):
         with self.lock:
@@ -598,16 +637,37 @@ class Daemon:
         # The second account's settings name the client its operator too.
         self.work_operator = bool(options.get("work_operator", True))
         self.chunked = bool(options.get("chunked", False))
-        # tailscaled before 1.64, without set-use-exit-node-enabled.
+        # tailscaled's version, as the status gives it, says what it can do: before 1.64 ("old"),
+        # it has no set-use-exit-node-enabled; before 1.66, it recommends no exit node; before
+        # 1.70, its system policy's "auto:any" is an exit node ID like another; before 1.86, it
+        # can't choose one itself, and may recommend one that's offline. The fixture's lists
+        # services as if it were 1.98 or newer, unless a scenario says "pre_services" or gives
+        # the version.
         self.old = bool(options.get("old", False))
+        self.version = options.get("version") or ("1.62.1" if self.old else None)
+        release = version_tuple(self.version or self.base_status["Version"])
+        self.old = self.old or release < (1, 64)
+        self.pre_suggest = release < (1, 66)
+        self.pre_auto_policy = release < (1, 70)
+        self.pre_auto = release < (1, 86)
         # tailscaled before 1.98, without /localapi/v0/services, as before 1.64.
-        self.pre_services = self.old or bool(options.get("pre_services", False))
+        self.pre_services = (
+            self.old or bool(options.get("pre_services", False)) or (self.version is not None and release < (1, 98))
+        )
         # tailscaled's own system policy, as its policy file sets it: {KEY: VALUE}, or {KEY:
         # {"Error": TEXT}} for one it couldn't read. It enforces it as tailscaled does (see
         # enforce), and reports it at /localapi/v0/policy/, which one without that request,
         # as before 1.64, answers with 404.
         self.syspolicy = dict(options.get("syspolicy") or {})
         self.pre_policy = self.old or bool(options.get("pre_policy", False))
+        # The exit nodes tailscaled may recommend, which the control server gives the
+        # suggest-exit-node capability: the fixture's, unless a scenario lists their IDs.
+        self.suggestable = options.get("suggestable")
+        # tailscaled can't recommend one, saying this; or its answer is cut short.
+        self.suggest_error = options.get("suggest_error", "")
+        self.broken_suggest = bool(options.get("broken_suggest", False))
+        # The exit node tailscaled recommended last, which it keeps to while it's as good.
+        self.last_suggested = ""
         self.broken_services = bool(options.get("broken_services", False))
         self.broken_status = bool(options.get("broken_status", False))
         self.broken_prefs = bool(options.get("broken_prefs", False))
@@ -659,6 +719,12 @@ class Daemon:
         peers = self.status["Peer"]
         for i in range(int(options.get("extra_peers", 0))):
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
+        if self.suggestable is not None:
+            for peer in peers.values():
+                if peer["ID"] in self.suggestable:
+                    peer["CapMap"] = {"suggest-exit-node": None}
+                else:
+                    peer.pop("CapMap", None)
         # Host names for peers, by stable ID: two devices may go by the same one.
         host_names = options.get("host_names", {})
         for peer in peers.values():
@@ -719,8 +785,19 @@ class Daemon:
             if self.policy("AdvertiseExitNode") == "always":
                 routes += ["0.0.0.0/0", "::/0"]
             prefs["AdvertiseRoutes"] = routes
-        if self.policy("ExitNodeID") and self.exit_node_managed():
-            prefs["ExitNodeID"] = self.policy("ExitNodeID")
+        node = self.policy("ExitNodeID")
+        if node and self.exit_node_managed():
+            if isinstance(node, str) and node.startswith("auto:") and node != "auto:" and not self.pre_auto:
+                # From 1.86, "auto:" and how has tailscaled choose the exit node itself, as
+                # AutoExitNode does: it keeps the one it has, else blocks traffic with "auto:any"
+                # till it chooses one (see resolve_auto_exit_node).
+                prefs["AutoExitNode"] = node[len("auto:") :]
+                prefs["ExitNodeID"] = prefs.get("ExitNodeID") or "auto:any"
+            else:
+                # Before then, the ID as written, which from 1.70, if it's "auto:any", stands for
+                # the node tailscaled recommended last (see resolve_auto_exit_node).
+                prefs.pop("AutoExitNode", None)
+                prefs["ExitNodeID"] = node
         if self.policy("AlwaysOn.Enabled") is True and prefs.get("Config"):
             prefs["WantRunning"] = True
         return prefs
@@ -737,7 +814,7 @@ class Daemon:
         last."""
         return dict(options, root=self.root, chunked=self.chunked, old=self.old,
                     pre_services=self.pre_services, syspolicy=self.syspolicy,
-                    pre_policy=self.pre_policy)
+                    pre_policy=self.pre_policy, version=self.version)
 
     def denied(self):
         """Whether tailscaled refuses the client a write."""
@@ -818,6 +895,9 @@ class Daemon:
         if self.state in ("running", "stopped"):
             self.state = "running" if self.prefs["WantRunning"] else "stopped"
             self.status["BackendState"] = BACKEND_STATES[self.state]
+        if self.version is not None:
+            self.status["Version"] = self.version
+        self.resolve_auto_exit_node(self.prefs)
         chosen = self.prefs.get("ExitNodeID", "")
         for peer in (self.status.get("Peer") or {}).values():
             peer["ExitNode"] = bool(chosen) and peer["ID"] == chosen
@@ -825,6 +905,87 @@ class Daemon:
                 peer["TaildropTarget"] = self.taildrop_target(peer)
             else:
                 peer.pop("TaildropTarget", None)
+
+    def suggest(self):
+        """The exit node tailscaled recommends, as its suggestExitNode picks one, which
+        /localapi/v0/suggest-exit-node answers with; NoSuggestion while it can't, as without a
+        network map. Disconnected, or connecting again, it still can, as tailscaled keeps its
+        network map and its last netcheck then. Called with the lock held."""
+        if self.suggest_error:
+            raise NoSuggestion(self.suggest_error)
+        peers = self.status.get("Peer")
+        if self.state not in ("running", "stopped", "starting") or peers is None:
+            raise NoSuggestion("no preferred DERP, try again later")
+        candidates = sorted(
+            (
+                p
+                for p in peers.values()
+                # Online ones alone from 1.86 on; before, offline ones too.
+                if (p.get("Online") or self.pre_auto)
+                and p.get("ExitNodeOption")
+                and "suggest-exit-node" in (p.get("CapMap") or {})
+            ),
+            key=lambda p: p["ID"],
+        )
+        latencies = self.netcheck.latencies()
+        homed = [p for p in candidates if p.get("Relay")]
+        if len(candidates) <= 1:
+            pick = candidates
+        elif homed:
+            # Those whose home region is nearest by latency, before any without a home region, as
+            # Mullvad's are.
+            best = min(latencies.get(p["Relay"], math.inf) for p in homed)
+            pick = [p for p in homed if latencies.get(p["Relay"], math.inf) == best]
+        else:
+            # Those that say where they are and are nearest this device's home region, give or
+            # take 100 km, and of those, the ones with the highest priority; else any.
+            home = self.netcheck.home()
+            located = []
+            if home is not None:
+                located = [
+                    (distance(home, (p["Location"].get("Latitude", 0), p["Location"].get("Longitude", 0))), p)
+                    for p in candidates
+                    if p.get("Location")
+                ]
+            near = [p for d, p in located if d <= min(d for d, _ in located) + 100000] if located else []
+            top = max((p["Location"].get("Priority", 0) for p in near), default=0)
+            pick = [p for p in near if p["Location"].get("Priority", 0) == top] or candidates
+        chosen = next((p for p in pick if p["ID"] == self.last_suggested), pick[0] if pick else None)
+        self.last_suggested = chosen["ID"] if chosen is not None else ""
+        if chosen is None:
+            return {"ID": "", "Name": ""}
+        answer = {"ID": chosen["ID"], "Name": chosen.get("DNSName", "")}
+        if chosen.get("Location"):
+            answer["Location"] = chosen["Location"]
+        return answer
+
+    def resolve_auto_exit_node(self, prefs):
+        """While tailscaled chooses the exit node itself, points it at the one it recommends, as
+        its resolveAutoExitNodeLocked does as conditions change: else at the one it had, or at
+        "auto:any" before it had one, which keeps traffic from leaving without an exit node.
+        From 1.70 to 1.85, its system policy's "auto:any" has it choose much as AutoExitNode
+        does, as shouldAutoExitNode says: the node it recommended last, else "auto:any"."""
+        by_policy = (self.pre_auto and not self.pre_auto_policy and self.exit_node_managed() and
+                     self.policy("ExitNodeID") == "auto:any")
+        if not prefs.get("AutoExitNode") and not by_policy:
+            return
+        try:
+            self.suggest()
+        except NoSuggestion:
+            pass
+        if by_policy:
+            prefs["ExitNodeID"] = self.last_suggested or "auto:any"
+        else:
+            prefs["ExitNodeID"] = self.last_suggested or prefs.get("ExitNodeID") or "auto:any"
+        prefs["ExitNodeIP"] = ""
+
+    def change_peer(self, stable_id, online):
+        """A peer comes online or goes offline, as the control server tells tailscaled."""
+        peer = next((p for p in (self.status.get("Peer") or {}).values() if p["ID"] == stable_id), None)
+        if peer is None:
+            raise KeyError("no peer %s" % stable_id)
+        peer["Online"] = online
+        self.sync()
 
     def taildrop_target(self, peer):
         """Whether files can be sent to peer, as tailscaled's taildropTargetStatus says."""
@@ -906,31 +1067,53 @@ class Daemon:
         return {"status": 200, "body": body, "delay": delay}
 
     def edit_prefs(self, masked):
-        if (masked.get("ExitNodeIDSet") is True or masked.get("ExitNodeIPSet") is True) and \
+        # From 1.86, tailscaled refuses Automatic too, as it refuses choosing the exit node; before
+        # then, it doesn't know the field, which its JSON decoder skips (see below).
+        if (masked.get("ExitNodeIDSet") is True or masked.get("ExitNodeIPSet") is True or
+                (masked.get("AutoExitNodeSet") is True and not self.pre_auto)) and \
                 self.exit_node_managed():
             raise Refused("exit node cannot be changed: managed by policy")
         if masked.get("WantRunningSet") is True and not masked.get("WantRunning"):
             self.refuse_disconnect()
         prefs = copy.deepcopy(self.prefs)
+        if self.pre_auto:  # a field it doesn't know, which tailscaled's JSON decoder skips
+            masked = {k: v for k, v in masked.items() if k not in ("AutoExitNode", "AutoExitNodeSet")}
+        # AutoExitNode, from 1.86 on, is left out of the prefs while it's empty.
+        known = set(prefs) | (set() if self.pre_auto else {"AutoExitNode"})
         for key, value in masked.items():
             if not key.endswith("Set"):
                 if key + "Set" not in masked:
                     raise Refused("%s sent without %sSet" % (key, key))
                 continue
             field = key[: -len("Set")]
-            if field not in prefs:
+            if field not in known:
                 raise Refused("unknown field %s" % field)
             if value is True and field.startswith("Internal"):
                 raise Refused("can't set Internal fields")
             if value is True:
-                prefs[field] = masked.get(field, zero_like(prefs[field]))
-        # An edit that clears the exit node also forgets the one remembered.
+                prefs[field] = masked.get(field, zero_like(prefs.get(field, "")))
+        # As tailscaled's adjustEditPrefsLocked: an edit that clears the exit node also forgets the
+        # one remembered; one that stops choosing it automatically clears the "auto:any" it had
+        # before it chose one; and one that chooses an exit node, or none, stops choosing it so.
         if masked.get("ExitNodeIDSet") is True and not masked.get("ExitNodeID"):
             prefs["InternalExitNodePrior"] = ""
+        if (
+            masked.get("AutoExitNodeSet") is True
+            and not masked.get("AutoExitNode")
+            and self.prefs.get("ExitNodeID") == "auto:any"
+        ):
+            prefs["ExitNodeID"] = ""
+        if (masked.get("ExitNodeIDSet") is True or masked.get("ExitNodeIPSet") is True) and masked.get(
+            "AutoExitNodeSet"
+        ) is not True:
+            prefs.pop("AutoExitNode", None)
+        if not prefs.get("AutoExitNode"):
+            prefs.pop("AutoExitNode", None)
         self.apply_prefs(self.enforce(prefs))
 
     def apply_prefs(self, prefs):
-        """Takes edited prefs, as tailscaled does once it allows the edit."""
+        """Takes edited prefs, as tailscaled does once it allows the edit. Like tailscaled, it
+        checks the exit node the prefs name before choosing one for AutoExitNode."""
         routes = prefs.get("AdvertiseRoutes") or []
         if (prefs.get("ExitNodeID") or prefs.get("ExitNodeIP")) and "0.0.0.0/0" in routes and "::/0" in routes:
             raise Refused("Cannot advertise an exit node and use an exit node at the same time.")
@@ -939,7 +1122,8 @@ class Daemon:
 
     def use_exit_node(self, enabled):
         """Turns using an exit node on or off, as tailscaled's set-use-exit-node-enabled
-        does: off, it remembers the exit node, which on then uses again."""
+        does: off, it remembers the exit node, or "auto:any" while it chose it itself, which
+        on then uses again."""
         chosen = self.prefs.get("ExitNodeID", "")
         if enabled == bool(chosen):
             return
@@ -952,10 +1136,15 @@ class Daemon:
                 if not prefs.get("ExitNodeIP"):
                     raise Refused("no exit node IP to enable & prior exit node IP was never resolved an a node")
                 raise Refused("no prior exit node to enable")
-            prefs["ExitNodeID"] = prior
+            if prior.startswith("auto:") and len(prior) > len("auto:") and not self.pre_auto:
+                prefs["AutoExitNode"] = prior[len("auto:") :]
+                prefs["ExitNodeID"] = "auto:any"
+            else:
+                prefs["ExitNodeID"] = prior
         else:
+            auto = prefs.pop("AutoExitNode", "")
             prefs["ExitNodeID"] = ""
-            prefs["InternalExitNodePrior"] = chosen
+            prefs["InternalExitNodePrior"] = "auto:" + auto if auto else chosen
         self.apply_prefs(prefs)
 
     def complete_login(self):
@@ -1238,6 +1427,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(500, "%s\n" % e)
                 return
             self.send_json(200, d.prefs)
+        elif path == "/localapi/v0/suggest-exit-node" and d.pre_suggest:
+            self.send_text(404, "404 page not found\n")
+        elif path == "/localapi/v0/suggest-exit-node":
+            # As tailscaled's serveSuggestExitNode answers: GET, as `tailscale exit-node suggest`
+            # asks, or POST, which newer ones take too.
+            if method not in ("GET", "POST"):
+                self.send_text(405, "want POST\n")
+                return
+            if d.broken_suggest:
+                self.send_bytes(200, "application/json", b'{"ID":"nMullvad13CNTRL","Na')
+                return
+            try:
+                answer = d.suggest()
+            except NoSuggestion as e:
+                self.send_bytes(500, "application/json", go_json({"error": str(e)}))
+                return
+            self.send_bytes(200, "application/json", go_json(answer))
         elif path == "/localapi/v0/ping":
             self.ping(method, query)
         elif path == "/localapi/v0/policy/" and d.pre_policy:
@@ -1460,6 +1666,16 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST" and url.path == "/fake/restart":
             with d.lock:
                 d.restart()
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/peer":
+            # A peer comes online or goes offline: {"id": STABLE_ID, "online": BOOL}.
+            try:
+                change = json.loads(body or b"{}")
+                with d.lock:
+                    d.change_peer(change["id"], bool(change["online"]))
+            except (ValueError, TypeError, KeyError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
             self.send_json(200, {})
         elif url.path == "/fake/slow":
             time.sleep(int(query.get("ms", ["1000"])[0]) / 1000)
