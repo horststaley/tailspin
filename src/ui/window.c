@@ -9,6 +9,7 @@
 #include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/files.h"
+#include "ui/mullvad-page.h"
 #include "ui/peer-page.h"
 #include "ui/search.h"
 #include "ui/tray-status.h"
@@ -96,9 +97,13 @@ struct _TsWindow {
     GtkListBox *sidebar;
     GtkWidget *placeholder; /* says that no device matches the search */
     AdwNavigationPage *content;
+    GtkStack *content_stack; /* a device's page, or Mullvad's exit nodes */
     TsPeerPage *page;
+    TsMullvadPage *mullvad_page;
     char *selected_id; /* "" for this device */
     GHashTable *rows;  /* stable ID ("" for this device) to sidebar row */
+    GtkListBoxRow *mullvad_row; /* leads to Mullvad's exit nodes, while the status lists any */
+    gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
 };
 
 G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -627,6 +632,20 @@ static GtkListBoxRow *sidebar_row_new(const char *id)
     return GTK_LIST_BOX_ROW(row);
 }
 
+/* The row that leads to Mullvad's exit nodes. */
+static GtkListBoxRow *mullvad_row_new(void)
+{
+    GtkListBoxRow *row = sidebar_row_new(NULL);
+    SidebarRow *data = sidebar_row_data(row);
+
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "mark-location-symbolic");
+    gtk_label_set_text(GTK_LABEL(data->label), "Mullvad");
+    gtk_widget_set_visible(data->check, FALSE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row), "Mullvad's exit nodes, by country and city");
+    data->search_text = ts_search_fold("Mullvad");
+    return row;
+}
+
 /* Returns whether what a search finds the device by changed. */
 static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean is_self)
 {
@@ -704,15 +723,27 @@ static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer d
 }
 
 /*
- * Brings the rows in line with the filter: the row of the device shown is
- * selected only while the filter shows it, and rows the filter hides can't be
- * selected, activated or focused. GtkListBox would otherwise still reach a
- * hidden row: a selected one with Tab, and the one that last had the focus
- * with Enter or Space. The device shown stays the same.
+ * Brings the rows in line with the filter: the row of the device shown, or of
+ * Mullvad's exit nodes, is selected only while the filter shows it, and rows
+ * the filter hides can't be selected, activated or focused. GtkListBox would
+ * otherwise still reach a hidden row: a selected one with Tab, and the one
+ * that last had the focus with Enter or Space. The page shown stays the same.
  */
+static void sync_row(GtkListBoxRow *row)
+{
+    gboolean shown = gtk_widget_get_child_visible(GTK_WIDGET(row));
+
+    if (gtk_list_box_row_get_selectable(row) != shown) {
+        gtk_list_box_row_set_selectable(row, shown);
+        gtk_list_box_row_set_activatable(row, shown);
+        gtk_widget_set_focusable(GTK_WIDGET(row), shown);
+    }
+}
+
 static void sync_rows(TsWindow *self)
 {
-    GtkListBoxRow *row = g_hash_table_lookup(self->rows, self->selected_id);
+    GtkListBoxRow *row = self->mullvad_shown ? self->mullvad_row
+                                             : g_hash_table_lookup(self->rows, self->selected_id);
     GtkListBoxRow *selected = gtk_list_box_get_selected_row(self->sidebar);
     gboolean was_updating = self->updating;
     GHashTableIter iter;
@@ -724,16 +755,10 @@ static void sync_rows(TsWindow *self)
     if (row == NULL && selected != NULL)
         gtk_list_box_unselect_all(self->sidebar);
     g_hash_table_iter_init(&iter, self->rows);
-    while (g_hash_table_iter_next(&iter, NULL, &value)) {
-        GtkListBoxRow *r = value;
-        gboolean shown = gtk_widget_get_child_visible(GTK_WIDGET(r));
-
-        if (gtk_list_box_row_get_selectable(r) != shown) {
-            gtk_list_box_row_set_selectable(r, shown);
-            gtk_list_box_row_set_activatable(r, shown);
-            gtk_widget_set_focusable(GTK_WIDGET(r), shown);
-        }
-    }
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        sync_row(value);
+    if (self->mullvad_row != NULL)
+        sync_row(self->mullvad_row);
     if (row != NULL && selected != row)
         gtk_list_box_select_row(self->sidebar, row);
     self->updating = was_updating;
@@ -745,6 +770,16 @@ static void update_content(TsWindow *self)
     const ts_peer *peer = ts_status_find_peer(status, self->selected_id);
     gboolean is_self = peer == NULL;
 
+    if (self->mullvad_shown) {
+        adw_navigation_page_set_title(self->content, "Mullvad");
+        self->updating = TRUE;
+        ts_mullvad_page_update(self->mullvad_page, status, &self->snapshot->prefs);
+        self->updating = FALSE;
+        gtk_stack_set_visible_child(self->content_stack,
+                                    ts_mullvad_page_get_widget(self->mullvad_page));
+        return;
+    }
+    gtk_stack_set_visible_child(self->content_stack, ts_peer_page_get_widget(self->page));
     if (is_self && !status->have_self)
         return;
     if (is_self)
@@ -823,11 +858,11 @@ void ts_window_files_changed(TsWindow *self)
 static void update_sidebar(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
-    size_t cap = status->n_peers + 1;
+    size_t cap = status->n_peers + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t n = ts_sidebar_build(status, entries, cap);
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
-    gboolean reorder = FALSE, refilter = FALSE;
+    gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE;
     GHashTableIter iter;
     gpointer key, value;
     GtkListBoxRow *row;
@@ -835,16 +870,28 @@ static void update_sidebar(TsWindow *self)
     self->updating = TRUE;
     for (size_t i = 0; i < n; i++) {
         gboolean is_self = entries[i].peer == TS_SIDEBAR_SELF;
-        const ts_peer *peer = row_peer(status, &entries[i]);
-        const char *id = is_self ? "" : peer->id;
+        const ts_peer *peer = NULL;
         gboolean added = FALSE;
         SidebarRow *data;
 
-        row = g_hash_table_lookup(self->rows, id);
-        if (row == NULL) {
-            row = sidebar_row_new(id);
-            g_hash_table_insert(self->rows, g_strdup(id), row);
-            added = TRUE;
+        if (entries[i].peer == TS_SIDEBAR_MULLVAD) {
+            if (self->mullvad_row == NULL) {
+                self->mullvad_row = mullvad_row_new();
+                added = TRUE;
+            }
+            row = self->mullvad_row;
+            mullvad_listed = TRUE;
+        } else {
+            const char *id;
+
+            peer = row_peer(status, &entries[i]);
+            id = is_self ? "" : peer->id;
+            row = g_hash_table_lookup(self->rows, id);
+            if (row == NULL) {
+                row = sidebar_row_new(id);
+                g_hash_table_insert(self->rows, g_strdup(id), row);
+                added = TRUE;
+            }
         }
         data = sidebar_row_data(row);
         if (added || data->position != i || data->section != entries[i].section)
@@ -853,11 +900,12 @@ static void update_sidebar(TsWindow *self)
             refilter = TRUE;
         data->position = i;
         data->section = entries[i].section;
-        if (sidebar_row_fill(row, peer, is_self) && !added)
+        if (peer != NULL && sidebar_row_fill(row, peer, is_self) && !added)
             refilter = TRUE;
         if (added) /* the list box filters a row as it is added */
             gtk_list_box_append(self->sidebar, GTK_WIDGET(row));
-        g_hash_table_add(seen, data->id);
+        if (peer != NULL)
+            g_hash_table_add(seen, data->id);
     }
     g_hash_table_iter_init(&iter, self->rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
@@ -865,6 +913,16 @@ static void update_sidebar(TsWindow *self)
             gtk_list_box_remove(self->sidebar, GTK_WIDGET(value));
             g_hash_table_iter_remove(&iter);
             reorder = TRUE;
+        }
+    }
+    if (!mullvad_listed && self->mullvad_row != NULL) {
+        gtk_list_box_remove(self->sidebar, GTK_WIDGET(self->mullvad_row));
+        self->mullvad_row = NULL;
+        reorder = TRUE;
+        if (self->mullvad_shown) { /* the tailnet no longer has them: this device's page shows */
+            self->mullvad_shown = FALSE;
+            g_free(self->selected_id);
+            self->selected_id = g_strdup("");
         }
     }
     if (reorder) {
@@ -891,8 +949,11 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
     (void)box;
     if (self->updating || row == NULL || self->snapshot == NULL)
         return;
-    g_free(self->selected_id);
-    self->selected_id = g_strdup(sidebar_row_data(row)->id);
+    self->mullvad_shown = row == self->mullvad_row;
+    if (!self->mullvad_shown) {
+        g_free(self->selected_id);
+        self->selected_id = g_strdup(sidebar_row_data(row)->id);
+    }
     update_content(self);
 }
 
@@ -909,8 +970,19 @@ void ts_window_show_peer(TsWindow *self, const char *id)
 {
     if (self->snapshot == NULL || !g_hash_table_contains(self->rows, id))
         return;
+    self->mullvad_shown = FALSE;
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
+    update_content(self);
+    sync_rows(self);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
+}
+
+void ts_window_show_mullvad(TsWindow *self)
+{
+    if (self->snapshot == NULL || self->mullvad_row == NULL)
+        return;
+    self->mullvad_shown = TRUE;
     update_content(self);
     sync_rows(self);
     adw_navigation_split_view_set_show_content(self->split, TRUE);
@@ -1871,8 +1943,12 @@ static GtkWidget *build_peers_view(TsWindow *self)
     adw_navigation_split_view_set_sidebar(self->split, ADW_NAVIGATION_PAGE(sidebar_page));
 
     self->page = ts_peer_page_new(self);
+    self->mullvad_page = ts_mullvad_page_new(self);
+    self->content_stack = GTK_STACK(gtk_stack_new());
+    gtk_stack_add_child(self->content_stack, ts_peer_page_get_widget(self->page));
+    gtk_stack_add_child(self->content_stack, ts_mullvad_page_get_widget(self->mullvad_page));
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(content_view), adw_header_bar_new());
-    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(content_view), ts_peer_page_get_widget(self->page));
+    adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(content_view), GTK_WIDGET(self->content_stack));
     self->content = adw_navigation_page_new(content_view, "Tailspin");
     adw_navigation_split_view_set_content(self->split, self->content);
     return split;
@@ -1886,7 +1962,9 @@ static void ts_window_dispose(GObject *object)
     if (self->page != NULL) {
         adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), NULL);
         self->toasts = NULL;
+        self->mullvad_row = NULL;
         g_clear_pointer(&self->page, ts_peer_page_free);
+        g_clear_pointer(&self->mullvad_page, ts_mullvad_page_free);
     }
     G_OBJECT_CLASS(ts_window_parent_class)->dispose(object);
 }

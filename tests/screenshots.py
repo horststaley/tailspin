@@ -4,13 +4,14 @@
 Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
 Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: the tray icon; connected, a network check against the fake's DERP,
-router and HTTP servers, exit nodes, a peer, a search, the main menu,
-the Add an Account dialog and the tray icon's menu; connected again with
---screenshot-switch, which also switches to another account; logged out; needs
-login. It fails if Tailspin fails, logs a GLib warning or critical, leaves out
-a page, or asks tailscaled for anything but reads and the switch
---screenshot-switch makes.
+shows: connected with one of Mullvad's exit nodes in use, the page of
+Mullvad's exit nodes; the tray icon; connected, a network check against the
+fake's DERP, router and HTTP servers, exit nodes, Mullvad's exit nodes, a
+peer, a search, the main menu, the Add an Account dialog and the tray icon's
+menu; connected again with --screenshot-switch, which also switches to
+another account; logged out; needs login. It fails if Tailspin fails, logs a
+GLib warning or critical, leaves out a page, or asks tailscaled for anything
+but reads and the switch --screenshot-switch makes.
 """
 
 import hashlib
@@ -43,10 +44,19 @@ CONNECTED = [
     )
 ]
 
+# Connected as above, with one of Mullvad's exit nodes in use: Frankfurt's.
+MULLVAD_IN_USE = CONNECTED + [
+    ("PATCH", "/localapi/v0/prefs", '{"ExitNodeID": "nMullvad13CNTRL", "ExitNodeIDSet": true}'),
+]
+
 # The requests that put the fake in a state, Tailspin's arguments besides
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
 # tailscaled for meanwhile.
 STATES = [
+    # With one of Mullvad's exit nodes in use, its city's switch is on. This
+    # run saves the other pages too, which the next saves again, with the
+    # tailnet's own exit node in use.
+    (MULLVAD_IN_USE, [], ["mullvad-in-use"], set()),
     # --screenshot alone changes nothing, though another account is saved; the
     # network check only reads the DERP map.
     (
@@ -57,6 +67,7 @@ STATES = [
             "connected",
             "network",
             "exit-nodes",
+            "mullvad",
             "peer",
             "search",
             "menu",

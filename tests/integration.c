@@ -16,6 +16,7 @@
 #include "core/fields.h"
 #include "core/json.h"
 #include "core/localapi.h"
+#include "core/mullvad.h"
 #include "core/netcheck.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
@@ -241,6 +242,81 @@ static int use_exit_node(const fake_daemon *fake, bool use, ts_prefs *after, cha
         ts_localapi_describe_failure(&fake->addr, &r, text, text_size);
     ts_localapi_response_free(&r);
     return status;
+}
+
+/* The country of this name in a Mullvad list, or NULL. */
+static const ts_mullvad_country *country_named(const ts_mullvad_list *list, const char *name)
+{
+    for (size_t i = 0; i < list->n_countries; i++) {
+        if (strcmp(list->countries[i].name, name) == 0)
+            return &list->countries[i];
+    }
+    return NULL;
+}
+
+/* Mullvad's exit nodes, listed by country and city, and one used and stopped as the Mullvad page's
+ * switch for its city does: tailscaled then remembers it, for Use Exit Node to turn back on. */
+static void test_mullvad_exit_node(const fake_daemon *fake)
+{
+    const ts_mullvad_country *germany;
+    const ts_peer *used;
+    ts_mullvad_list list;
+    ts_prefs after;
+    ts_status s;
+    char text[256];
+
+    scenario(fake, "{}");
+    CHECK(fetch_status(fake, &s));
+    CHECK(s.n_mullvad == 10 && ts_status_find_peer(&s, "nMullvad13CNTRL") == NULL);
+    CHECK(ts_mullvad_build(&s, "nExit3CNTRL", &list));
+    CHECK(list.n_countries == 5 && list.n_cities == 8);
+    germany = country_named(&list, "Germany");
+    CHECK(germany != NULL && germany->n_cities == 2 && germany->in_use_city == TS_MULLVAD_NONE);
+    if (germany != NULL && germany->n_cities == 2) {
+        const ts_mullvad_city *frankfurt = &list.cities[germany->first_city + 1];
+        CHECK_STR(frankfurt->name, "Frankfurt");
+        CHECK(frankfurt->n_nodes == 2);
+        CHECK_STR(s.mullvad[frankfurt->node].id, "nMullvad13CNTRL");
+    }
+    ts_mullvad_clear(&list);
+    ts_status_clear(&s);
+
+    CHECK(edit(fake, ts_prefs_edit_exit_node("nMullvad13CNTRL"), &after));
+    CHECK_STR(after.exit_node_id, "nMullvad13CNTRL");
+    CHECK(fetch_status(fake, &s));
+    used = ts_status_find_peer(&s, "nMullvad13CNTRL");
+    CHECK(used != NULL && used->exit_node && ts_peer_is_mullvad(used));
+    if (used != NULL)
+        CHECK_STR(used->location.city, "Frankfurt");
+    CHECK(s.n_mullvad == 10);
+    CHECK(ts_mullvad_build(&s, after.exit_node_id, &list));
+    germany = country_named(&list, "Germany");
+    CHECK(germany != NULL && germany->n_cities == 2 && germany->in_use_city == germany->first_city + 1);
+    if (germany != NULL && germany->in_use_city < list.n_cities) {
+        const ts_mullvad_city *frankfurt = &list.cities[germany->in_use_city];
+        CHECK(frankfurt->in_use_node < s.n_mullvad && s.mullvad[frankfurt->in_use_node].exit_node);
+    }
+    ts_mullvad_clear(&list);
+    ts_prefs_clear(&after);
+    ts_status_clear(&s);
+
+    CHECK(use_exit_node(fake, false, &after, text, sizeof text) == 200);
+    CHECK(!ts_prefs_uses_exit_node(&after));
+    CHECK_STR(after.exit_node_prior, "nMullvad13CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    CHECK(ts_status_find_peer(&s, "nMullvad13CNTRL") == NULL && s.n_mullvad == 10);
+    for (size_t i = 0; i < s.n_mullvad; i++)
+        CHECK(!s.mullvad[i].exit_node);
+    ts_status_clear(&s);
+
+    CHECK(use_exit_node(fake, true, &after, text, sizeof text) == 200);
+    CHECK_STR(after.exit_node_id, "nMullvad13CNTRL");
+    ts_prefs_clear(&after);
+    CHECK(fetch_status(fake, &s));
+    used = ts_status_find_peer(&s, "nMullvad13CNTRL");
+    CHECK(used != NULL && used->exit_node);
+    ts_status_clear(&s);
 }
 
 /* "Use Exit Node": off, tailscaled remembers the exit node, and on uses it again. */
@@ -825,15 +901,17 @@ static void test_big_tailnet(const fake_daemon *fake)
     scenario(fake, "{\"extra_peers\":2000,\"chunked\":true}");
     CHECK(fetch_status(fake, &s));
     CHECK(s.n_peers == 2006);
-    rows = calloc(s.n_peers + 1, sizeof *rows);
-    n = ts_sidebar_build(&s, rows, s.n_peers + 1);
-    CHECK(n == s.n_peers + 1);
+    rows = calloc(s.n_peers + 2, sizeof *rows);
+    n = ts_sidebar_build(&s, rows, s.n_peers + 2);
+    CHECK(n == s.n_peers + 2); /* this device, every peer, and Mullvad's exit nodes */
     CHECK(n > 0 && rows[0].peer == TS_SIDEBAR_SELF);
     for (size_t i = 2; i < n; i++) {
-        const ts_peer *a = &s.peers[rows[i - 1].peer], *b = &s.peers[rows[i].peer];
         CHECK(rows[i - 1].section <= rows[i].section);
-        if (rows[i - 1].section == rows[i].section)
-            CHECK(compare_ignoring_case(a->name, b->name) <= 0);
+        if (rows[i].peer == TS_SIDEBAR_MULLVAD) /* last among the exit nodes */
+            CHECK(rows[i].section == TS_SECTION_EXIT_NODES && i + 1 < n &&
+                  rows[i + 1].section > TS_SECTION_EXIT_NODES);
+        else if (rows[i - 1].peer != TS_SIDEBAR_MULLVAD && rows[i - 1].section == rows[i].section)
+            CHECK(compare_ignoring_case(s.peers[rows[i - 1].peer].name, s.peers[rows[i].peer].name) <= 0);
     }
     free(rows);
     ts_status_clear(&s);
@@ -1839,6 +1917,7 @@ int main(int argc, char **argv)
     test_connect_and_disconnect(&fake);
     test_flags(&fake);
     test_exit_node(&fake);
+    test_mullvad_exit_node(&fake);
     test_use_exit_node(&fake);
     test_advertise_exit_node(&fake);
     test_exit_node_conflict(&fake);

@@ -20,6 +20,18 @@ typedef enum {
     TS_BACKEND_RUNNING,
 } ts_backend_state;
 
+/*
+ * Where a node is, as the control server says: Mullvad's exit nodes have a
+ * location. Strings are never NULL, and "" when missing.
+ */
+typedef struct {
+    char *country;      /* "Sweden" */
+    char *country_code; /* ISO 3166-1 alpha-2, in upper case: "SE" */
+    char *city;         /* "Stockholm" */
+    char *city_code;    /* "STO": tells cities of the same name apart */
+    int64_t priority;   /* of a location's nodes, the highest is used first; 0 for no preference */
+} ts_location;
+
 /* A node of the tailnet. Strings are never NULL. */
 typedef struct {
     char *id;        /* stable node ID */
@@ -47,6 +59,7 @@ typedef struct {
     bool exit_node;        /* this node is the exit node in use */
     bool exit_node_option; /* this node offers to be an exit node */
     ts_taildrop_target taildrop_target; /* whether it can be sent files */
+    ts_location location;
 } ts_peer;
 
 /* Strings are never NULL; self is all zeros unless have_self. */
@@ -62,13 +75,17 @@ typedef struct {
     ts_peer self;
     ts_peer *peers; /* without nodes tailscaled hides: see ts_status_parse */
     size_t n_peers;
+    ts_peer *mullvad; /* Mullvad's exit nodes, the one in use among them: see ts_status_parse */
+    size_t n_mullvad;
 } ts_status;
 
 /*
- * Parses a status response. Like `tailscale status`, it leaves out the nodes
- * of users a device is shared with, and Mullvad's exit nodes unless one is in
- * use; it also leaves out entries without a stable ID, which have left the
- * network map. On failure returns false and leaves *out empty.
+ * Parses a status response. Like `tailscale status`, it leaves out of peers
+ * the nodes of users a device is shared with, and Mullvad's exit nodes unless
+ * one is in use; it also leaves out entries without a stable ID, which have
+ * left the network map. mullvad lists Mullvad's exit nodes with a stable ID,
+ * the one in use too, which is then in peers as well. On failure returns
+ * false and leaves *out empty.
  */
 bool ts_status_parse(const char *json, size_t len, ts_status *out);
 void ts_status_clear(ts_status *status);
@@ -95,6 +112,13 @@ bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
  * network map.
  */
 bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs);
+
+/*
+ * Whether a node is one of Mullvad's exit nodes, as `tailscale status` tells
+ * them: it offers to be an exit node, and its MagicDNS name is in
+ * mullvad.ts.net.
+ */
+bool ts_peer_is_mullvad(const ts_peer *peer);
 
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);

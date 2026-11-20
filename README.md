@@ -18,6 +18,8 @@ Tailspin is not made by or affiliated with Tailscale.
   offers and whether they are approved.
 - Chooses an exit node or stops using one, and offers this device as an exit node. Use Exit
   Node, in the main menu, turns off the exit node in use, and back on.
+- For a tailnet with Mullvad's add-on, lists Mullvad's exit nodes by country and city, on a page
+  of their own; turning a city on uses one of its servers as the exit node.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
@@ -89,11 +91,12 @@ make screenshots
 ```
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes, a
-peer, a search, the main menu, the Add an Account dialog, the question of which device to send a
-file named on the command line to, the tray icon's menu as GTK draws it, the switch to another
-account, logged out and needs login. It also checks the tray's menu, as it goes to the tray, in
-each state. It needs an X display, but no tray. It runs
+`tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
+Mullvad's exit nodes, with none in use and with one in use, a peer, a search, the main menu, the
+Add an Account dialog, the question of which device to send a file named on the command line to,
+the tray icon's menu as GTK draws it, the switch to another account, logged out and needs login.
+It also checks the tray's menu, as it goes to the tray, in each state. It needs an X display, but
+no tray. It runs
 `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
 `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs `--socket`, so
 that it never saves your own tailnet's pages by mistake. With
@@ -201,6 +204,14 @@ not the exit node's; that needs Linux 5.7 or newer, and a default route in the m
 table, and otherwise the probes go where the routes take them. Tailspin checks only when you
 ask, and drops the result when you switch to another account, whose tailnet may have other DERP
 servers.
+
+Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
+add-on, stay out of the sidebar's devices but for the one in use, as `tailscale status` leaves
+them out. Mullvad, among the exit nodes, leads to their page, which lists them by country and
+city, as `tailscale exit-node list` groups them. Turning a city on uses its online server with
+the highest priority the control server gives it, else its server with the highest priority;
+each city shows which server that is, or the one in use. Turning it off stops using an exit
+node.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as
