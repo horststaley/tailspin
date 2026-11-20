@@ -1,9 +1,12 @@
 #include "ui/peer-page.h"
 
 #include <adwaita.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core/format.h"
+#include "core/ping.h"
+#include "core/services.h"
 #include "core/taildrop.h"
 #include "ui/accounts.h"
 #include "ui/files.h"
@@ -81,8 +84,19 @@ struct _TsPeerPage {
     GtkWidget *latency_row;
     GPtrArray *latency_rows; /* its rows, one for each region */
     gint64 network_shown;    /* when the check shown ended */
-    guint network_tick;      /* scrolls to the network check once it's laid out, or 0 */
-    guint network_frames;
+
+    /* Pinging the device shown, from another device's page. */
+    AdwPreferencesGroup *ping_group;
+    GtkWidget *ping_button;
+    GPtrArray *ping_rows; /* a row for each ping that ended, in order */
+    gboolean pinging;     /* the button stops the run under way */
+    gboolean peer_online; /* as the status last said */
+    char *ping_ip;        /* the address a ping goes to: the first, if it's one; else NULL */
+    const char *no_ping;  /* why the device can't be pinged, or NULL */
+
+    GtkWidget *scroll_to; /* the group the page scrolls to once it's laid out */
+    guint scroll_tick;    /* scrolls there, or 0 */
+    guint scroll_frames;
 
     char *peer_id; /* "" for this device; NULL before the first update */
 };
@@ -668,8 +682,8 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     show_latencies(page, check);
 }
 
-/* Two frames on, once the list is laid out, puts the network check at the top of the page. */
-static gboolean on_network_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
+/* Two frames on, once the page is laid out, puts the group it scrolls to at its top. */
+static gboolean on_scroll_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
 {
     TsPeerPage *page = data;
     GtkWidget *viewport = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(page->scroller));
@@ -677,11 +691,11 @@ static gboolean on_network_tick(GtkWidget *widget, GdkFrameClock *clock, gpointe
 
     (void)widget;
     (void)clock;
-    if (++page->network_frames < 2)
+    if (++page->scroll_frames < 2)
         return G_SOURCE_CONTINUE;
-    page->network_tick = 0;
+    page->scroll_tick = 0;
     if (GTK_IS_VIEWPORT(viewport) &&
-        gtk_widget_compute_point(GTK_WIDGET(page->network_group),
+        gtk_widget_compute_point(page->scroll_to,
                                  gtk_viewport_get_child(GTK_VIEWPORT(viewport)), &GRAPHENE_POINT_INIT(0, 0),
                                  &at))
         gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(page->scroller)),
@@ -689,13 +703,169 @@ static gboolean on_network_tick(GtkWidget *widget, GdkFrameClock *clock, gpointe
     return G_SOURCE_REMOVE;
 }
 
+static void scroll_to(TsPeerPage *page, AdwPreferencesGroup *group)
+{
+    page->scroll_to = GTK_WIDGET(group);
+    if (page->scroll_tick == 0) {
+        page->scroll_frames = 0;
+        page->scroll_tick = gtk_widget_add_tick_callback(page->scroller, on_scroll_tick, page, NULL);
+    }
+}
+
 void ts_peer_page_show_network(TsPeerPage *page)
 {
     adw_expander_row_set_expanded(ADW_EXPANDER_ROW(page->latency_row), TRUE);
-    if (page->network_tick == 0) {
-        page->network_frames = 0;
-        page->network_tick = gtk_widget_add_tick_callback(page->scroller, on_network_tick, page, NULL);
+    scroll_to(page, page->network_group);
+}
+
+/* ---- Pings ---- */
+
+static void on_ping_clicked(GtkButton *button, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    (void)button;
+    if (page->pinging)
+        ts_window_stop_ping(page->window);
+    else if (page->ping_ip != NULL)
+        ts_window_ping(page->window, page->ping_ip);
+}
+
+static void build_ping(TsPeerPage *page, GtkWidget *box)
+{
+    page->ping_group = add_group(box, "Ping");
+    page->ping_button = gtk_button_new_with_mnemonic("_Ping");
+    gtk_widget_add_css_class(page->ping_button, "flat");
+    g_signal_connect(page->ping_button, "clicked", G_CALLBACK(on_ping_clicked), page);
+    adw_preferences_group_set_header_suffix(page->ping_group, page->ping_button);
+    page->ping_rows = g_ptr_array_new();
+}
+
+/* The address a ping goes to, as tailscale ping takes a device's: its first, if it's one. */
+static char *ping_address(const ts_peer *peer)
+{
+    char *path = peer->n_ips > 0 ? ts_ping_path(peer->ips[0]) : NULL;
+    char *ip = path != NULL ? g_strdup(peer->ips[0]) : NULL;
+
+    free(path);
+    return ip;
+}
+
+/* A DERP reply's region: its name and code, else either, else its ID. */
+static char *derp_region(const TsPinged *p)
+{
+    const char *code = p->result.derp_code;
+
+    if (p->region_name != NULL && code[0] != '\0')
+        return g_strdup_printf("%s (%s)", p->region_name, code);
+    if (p->region_name != NULL)
+        return g_strdup(p->region_name);
+    if (code[0] != '\0')
+        return g_strdup(code);
+    return g_strdup_printf("Region %" G_GINT64_FORMAT, p->result.derp_region);
+}
+
+/* A ping's row: which way its reply came, from where, and how long it took; or that none came. */
+static GtkWidget *ping_row(const TsPinged *p)
+{
+    GtkWidget *row = adw_action_row_new();
+    const char *title = "Reply";
+    char *where = NULL;
+
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
+    if (p->timed_out) {
+        title = "No reply";
+        where = g_strdup_printf("Timed out after %d seconds", TS_PING_TIMEOUT_MS / 1000);
+    } else {
+        char *latency = g_strdup_printf("%.1f ms", (double)p->result.latency_us / 1000.0);
+        GtkWidget *label = gtk_label_new(latency);
+
+        if (p->result.via == TS_PING_VIA_DIRECT) {
+            title = "Direct";
+            where = g_strdup(p->result.endpoint);
+        } else if (p->result.via == TS_PING_VIA_PEER_RELAY) {
+            title = "Through a peer relay";
+            where = g_strdup(p->result.endpoint);
+        } else if (p->result.via == TS_PING_VIA_DERP) {
+            title = "Relayed through DERP";
+            where = derp_region(p);
+        }
+        gtk_widget_add_css_class(label, "dim-label");
+        adw_action_row_add_suffix(ADW_ACTION_ROW(row), label);
+        g_free(latency);
     }
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
+    if (where != NULL)
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), where);
+    g_free(where);
+    return row;
+}
+
+/* What the run came to, or will: the group's description. */
+static char *ping_summary(TsPeerPage *page, const TsPingRun *run)
+{
+    const GPtrArray *pings;
+    guint answered = 0;
+
+    if (run == NULL && page->no_ping != NULL)
+        return g_strdup(page->no_ping);
+    if (run == NULL && !page->peer_online)
+        return g_strdup("The device is offline, so it may not answer.");
+    if (run == NULL)
+        return g_strdup("How fast the device answers through Tailscale, and whether its answers "
+                        "come directly or through a relay.");
+    switch (ts_ping_run_get_state(run)) {
+    case TS_PING_RUNNING:
+        return g_strdup_printf("Pinging %s…", ts_ping_run_get_ip(run));
+    case TS_PING_STOPPED:
+        return g_strdup("Stopped.");
+    case TS_PING_FAILED:
+        return g_strdup(ts_ping_run_get_error(run));
+    case TS_PING_DONE:
+    default:
+        break;
+    }
+    pings = ts_ping_run_get_pings(run);
+    for (guint i = 0; i < pings->len; i++)
+        answered += !((const TsPinged *)pings->pdata[i])->timed_out;
+    if (answered == 0)
+        return g_strdup(page->peer_online ? "The device didn't answer."
+                                          : "The device didn't answer. It's offline.");
+    if (answered == pings->len)
+        return g_strdup("The device answered every ping.");
+    return g_strdup_printf("The device answered %u of %u pings.", answered, pings->len);
+}
+
+void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run)
+{
+    const GPtrArray *pings = run != NULL ? ts_ping_run_get_pings(run) : NULL;
+    guint n = pings != NULL ? pings->len : 0;
+    char *summary = ping_summary(page, run);
+    char *markup = g_markup_escape_text(summary, -1);
+
+    page->pinging = run != NULL && ts_ping_run_get_state(run) == TS_PING_RUNNING;
+    gtk_button_set_label(GTK_BUTTON(page->ping_button), page->pinging ? "_Stop" : "_Ping");
+    gtk_widget_set_sensitive(page->ping_button, page->pinging || page->ping_ip != NULL);
+    adw_preferences_group_set_description(page->ping_group, markup);
+    /* Rows are added as pings end; a new run, with fewer, starts the list again. */
+    if (page->ping_rows->len > n) {
+        for (guint i = 0; i < page->ping_rows->len; i++)
+            adw_preferences_group_remove(page->ping_group, page->ping_rows->pdata[i]);
+        g_ptr_array_set_size(page->ping_rows, 0);
+    }
+    for (guint i = page->ping_rows->len; i < n; i++) {
+        GtkWidget *row = ping_row(pings->pdata[i]);
+
+        adw_preferences_group_add(page->ping_group, row);
+        g_ptr_array_add(page->ping_rows, row);
+    }
+    g_free(markup);
+    g_free(summary);
+}
+
+void ts_peer_page_show_ping(TsPeerPage *page)
+{
+    scroll_to(page, page->ping_group);
 }
 
 TsPeerPage *ts_peer_page_new(TsWindow *window)
@@ -737,6 +907,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     build_settings(page, box);
     build_details(page, box);
     build_network(page, box);
+    build_ping(page, box);
     build_files(page, box);
     row_list_init(&page->routes, add_group(box, "Subnet Routes"));
     row_list_init(&page->health, add_group(box, "Warnings"));
@@ -758,8 +929,8 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
 
 void ts_peer_page_free(TsPeerPage *page)
 {
-    if (page->network_tick != 0)
-        gtk_widget_remove_tick_callback(page->scroller, page->network_tick);
+    if (page->scroll_tick != 0)
+        gtk_widget_remove_tick_callback(page->scroller, page->scroll_tick);
     g_object_unref(page->scroller);
     row_list_finalize(&page->addresses);
     row_list_finalize(&page->routes);
@@ -767,6 +938,8 @@ void ts_peer_page_free(TsPeerPage *page)
     g_hash_table_unref(page->send_rows);
     g_hash_table_unref(page->file_rows);
     g_ptr_array_unref(page->latency_rows);
+    g_ptr_array_unref(page->ping_rows);
+    g_free(page->ping_ip);
     g_free(page->exit_node_id);
     g_free(page->peer_id);
     g_free(page);
@@ -789,8 +962,8 @@ static void update_addresses(TsPeerPage *page, const ts_peer *peer)
 
 /*
  * Subnet routes, leaving out the default routes an exit node advertises: the
- * routes a peer serves, or the routes this device offers and whether the
- * control server approved them.
+ * routes a peer serves, but for the addresses of the services it hosts, or the
+ * routes this device offers and whether the control server approved them.
  */
 static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *routes, size_t n,
                           gboolean is_self)
@@ -800,7 +973,7 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
 
     g_ptr_array_add(key, g_strdup(is_self ? "offered" : "served"));
     for (size_t i = 0; i < n; i++) {
-        if (ts_route_is_exit(routes[i]))
+        if (ts_route_is_exit(routes[i]) || (!is_self && ts_route_is_tailscale_address(routes[i])))
             continue;
         g_ptr_array_add(shown, routes[i]);
         g_ptr_array_add(key, g_strdup_printf("%s %d", routes[i],
@@ -931,6 +1104,14 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     gtk_widget_set_visible(GTK_WIDGET(page->details), !is_self);
     gtk_widget_set_visible(GTK_WIDGET(page->exit_group),
                            !is_self && (peer->exit_node_option || peer->exit_node));
+    gtk_widget_set_visible(GTK_WIDGET(page->ping_group), !is_self);
+    page->peer_online = peer->online;
+    g_free(page->ping_ip);
+    /* Mullvad's servers have no disco key, so tailscaled sends them no ping, and waits forever. */
+    page->ping_ip = is_self || ts_peer_is_mullvad(peer) ? NULL : ping_address(peer);
+    page->no_ping = ts_peer_is_mullvad(peer)  ? "Mullvad's exit nodes don't answer Tailscale's pings."
+                    : page->ping_ip == NULL ? "The device has no Tailscale address to ping."
+                                            : NULL;
     if (is_self) {
         update_settings(page, status, prefs);
         update_health(page, status);

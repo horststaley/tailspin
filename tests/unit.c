@@ -18,8 +18,10 @@
 #include "core/localapi.h"
 #include "core/mullvad.h"
 #include "core/netcheck.h"
+#include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/strbuf.h"
@@ -805,10 +807,16 @@ static void test_status_fixture(void)
 
     p = peer(&s, "nRouter5CNTRL");
     CHECK_STR(p->owner, "tagged-devices");
-    CHECK(p->n_routes == 2);
-    if (p->n_routes == 2) {
+    /* Its subnets, then the addresses of the services it hosts, which the control server routes
+     * to it as it does subnets. */
+    CHECK(p->n_routes == 8);
+    if (p->n_routes == 8) {
         CHECK_STR(p->routes[0], "192.168.1.0/24");
         CHECK_STR(p->routes[1], "10.20.0.0/16");
+        CHECK(!ts_route_is_tailscale_address(p->routes[0]) &&
+              !ts_route_is_tailscale_address(p->routes[1]));
+        for (size_t i = 2; i < 8; i++)
+            CHECK(ts_route_is_tailscale_address(p->routes[i]));
     }
     CHECK(p->created == 1643853906);
 
@@ -1617,7 +1625,7 @@ static void test_sidebar(void)
 
     load_status(&s);
     CHECK(s.n_peers == 6 && s.n_mullvad == 10);
-    n = ts_sidebar_build(&s, rows, 9);
+    n = ts_sidebar_build(&s, 0, rows, 9);
     CHECK(n == 8);
     for (size_t i = 0; i < n && i < 8; i++) {
         CHECK(rows[i].section == sections[i]);
@@ -1634,7 +1642,7 @@ static void test_sidebar(void)
     for (size_t cap = 0; cap <= 8; cap++) {
         bool mullvad = false;
 
-        n = ts_sidebar_build(&s, rows, cap);
+        n = ts_sidebar_build(&s, 0, rows, cap);
         CHECK(n == cap);
         CHECK(n == 0 || rows[0].peer == TS_SIDEBAR_SELF);
         for (size_t i = 0; i < n; i++)
@@ -1649,7 +1657,7 @@ static void test_sidebar(void)
     }
 
     s.have_self = false;
-    n = ts_sidebar_build(&s, rows, 9);
+    n = ts_sidebar_build(&s, 0, rows, 9);
     CHECK(n == 7 && rows[0].section == TS_SECTION_EXIT_NODES && rows[2].peer == TS_SIDEBAR_MULLVAD);
     s.have_self = true;
     ts_status_clear(&s);
@@ -1665,12 +1673,12 @@ static void test_sidebar(void)
     twins[1].online = true;
     s.peers = twins;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
 
     /* With no exit node but Mullvad's, their row comes before the devices online. */
     s.n_mullvad = 1;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 3 && rows[0].peer == TS_SIDEBAR_MULLVAD && rows[0].section == TS_SECTION_EXIT_NODES);
     CHECK(rows[1].peer == 1 && rows[2].peer == 0);
 
@@ -1678,19 +1686,488 @@ static void test_sidebar(void)
      * alone; cut short before it, it's left out. */
     s.have_self = true;
     s.n_peers = 0;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 2 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_MULLVAD);
     twins[0].exit_node_option = twins[1].exit_node_option = true;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 4 && rows[1].peer == 1 && rows[2].peer == 0 && rows[3].peer == TS_SIDEBAR_MULLVAD);
     CHECK(rows[1].section == TS_SECTION_EXIT_NODES && rows[3].section == TS_SECTION_EXIT_NODES);
-    CHECK(ts_sidebar_build(&s, rows, 3) == 3 && rows[2].peer == 0);
+    CHECK(ts_sidebar_build(&s, 0, rows, 3) == 3 && rows[2].peer == 0);
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
+    CHECK_STR(ts_section_title(TS_SECTION_SERVICES), "Services");
     CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online Devices");
     CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline Devices");
+}
+
+/* The services' rows come after the exit nodes and Mullvad's row, in their list's order. */
+static void test_sidebar_services(void)
+{
+    /* NULL for this device's row, Mullvad's and the services'. */
+    static const char *const order[] = {
+        NULL, "backup-exit", "exit-amsterdam", NULL, NULL, NULL, NULL,
+        "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
+        "home-router", "laptop", "pixel",
+    };
+    static const ts_section sections[] = {
+        TS_SECTION_SELF,     TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES,
+        TS_SECTION_SERVICES, TS_SECTION_SERVICES,   TS_SECTION_SERVICES,   TS_SECTION_ONLINE,
+        TS_SECTION_ONLINE,   TS_SECTION_ONLINE,     TS_SECTION_OFFLINE,
+    };
+    ts_status s;
+    ts_sidebar_entry rows[12];
+    ts_peer peers[2];
+    size_t n;
+
+    load_status(&s);
+    n = ts_sidebar_build(&s, 3, rows, 12);
+    CHECK(n == 11);
+    for (size_t i = 0; i < n && i < 11; i++) {
+        CHECK(rows[i].section == sections[i]);
+        if (i == 0)
+            CHECK(rows[i].peer == TS_SIDEBAR_SELF);
+        else if (i == 3)
+            CHECK(rows[i].peer == TS_SIDEBAR_MULLVAD);
+        else if (i >= 4 && i <= 6)
+            CHECK(rows[i].peer == TS_SIDEBAR_SERVICE && rows[i].service == i - 4);
+        else
+            CHECK(rows[i].peer < s.n_peers && strcmp(s.peers[rows[i].peer].name, order[i]) == 0);
+    }
+    /* Cut short, the rows keep their order, the services' indexes counting up from 0 after
+     * Mullvad's row. The fixture's exit nodes are among the first three peers tailscaled lists, so
+     * from five rows on the services follow Mullvad's, each taking the last device's place. */
+    for (size_t cap = 0; cap <= 11; cap++) {
+        size_t services = 0;
+
+        n = ts_sidebar_build(&s, 3, rows, cap);
+        CHECK(n == cap);
+        for (size_t i = 0; i < n; i++) {
+            if (rows[i].peer != TS_SIDEBAR_SERVICE)
+                continue;
+            CHECK(rows[i].section == TS_SECTION_SERVICES && rows[i].service == services);
+            CHECK(i > 0 && (rows[i - 1].peer == TS_SIDEBAR_MULLVAD ||
+                            rows[i - 1].peer == TS_SIDEBAR_SERVICE));
+            services++;
+        }
+        for (size_t i = 1; i < n; i++)
+            CHECK(rows[i - 1].section <= rows[i].section);
+        CHECK(services == (cap < 5 ? 0 : cap - 4 < 3 ? cap - 4 : 3));
+    }
+    ts_status_clear(&s);
+
+    /* Without exit nodes, the services come after this device, else first. */
+    memset(&s, 0, sizeof s);
+    memset(peers, 0, sizeof peers);
+    peers[0].name = "online";
+    peers[0].id = "n1";
+    peers[0].online = true;
+    peers[1].name = "offline";
+    peers[1].id = "n2";
+    s.peers = peers;
+    s.n_peers = 2;
+    n = ts_sidebar_build(&s, 2, rows, 12);
+    CHECK(n == 4 && rows[0].peer == TS_SIDEBAR_SERVICE && rows[0].service == 0);
+    CHECK(rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 1);
+    CHECK(rows[2].peer == 0 && rows[2].section == TS_SECTION_ONLINE);
+    CHECK(rows[3].peer == 1 && rows[3].section == TS_SECTION_OFFLINE);
+    s.have_self = true;
+    n = ts_sidebar_build(&s, 2, rows, 12);
+    CHECK(n == 5 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_SERVICE &&
+          rows[2].peer == TS_SIDEBAR_SERVICE && rows[3].peer == 0 && rows[4].peer == 1);
+    /* Cut short before them, they're left out; within them, the last ones are. */
+    n = ts_sidebar_build(&s, 2, rows, 1);
+    CHECK(n == 1 && rows[0].peer == TS_SIDEBAR_SELF);
+    n = ts_sidebar_build(&s, 2, rows, 2);
+    CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 0);
+    CHECK(ts_sidebar_build(&s, 2, rows, 0) == 0);
+    /* Alone. */
+    s.n_peers = 0;
+    n = ts_sidebar_build(&s, 1, rows, 12);
+    CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].section == TS_SECTION_SERVICES);
+}
+
+static bool parse_services(const char *json, ts_services *out)
+{
+    return ts_services_parse(json, strlen(json), out);
+}
+
+/* A service's addresses or ports. */
+static bool strings_are(char *const *strings, size_t n, const char *const *want, size_t n_want)
+{
+    if (n != n_want)
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(strings[i], want[i]) != 0)
+            return false;
+    }
+    return true;
+}
+
+static void test_services_fixture(void)
+{
+    static const char *const intranet_addrs[] = {"100.100.20.1", "fd7a:115c:a1e0::14:1"};
+    static const char *const intranet_ports[] = {"tcp:443", "tcp:80"};
+    static const char *const metrics_ports[] = {"tcp:3000-3002", "udp:8125"};
+    size_t len;
+    char *json = read_fixture("services.json", &len);
+    ts_services list;
+    const ts_service *s;
+
+    CHECK(ts_services_parse(json, len, &list));
+    free(json);
+    CHECK(list.n_services == 4);
+    if (list.n_services != 4)
+        return;
+    /* By what people call them, ignoring case: a display name, else the name without "svc:". */
+    CHECK_STR(list.services[0].name, "svc:intranet");
+    CHECK_STR(list.services[0].label, "Intranet");
+    CHECK_STR(list.services[1].name, "svc:metrics");
+    CHECK_STR(list.services[1].label, "Metrics");
+    CHECK_STR(list.services[2].name, "svc:nas");
+    CHECK_STR(list.services[2].label, "nas");
+    CHECK_STR(list.services[3].name, "svc:wiki");
+    CHECK_STR(list.services[3].label, "Team <Wiki> & Docs");
+    s = &list.services[0];
+    CHECK(strings_are(s->addrs, s->n_addrs, intranet_addrs, 2));
+    CHECK(strings_are(s->ports, s->n_ports, intranet_ports, 2));
+    s = &list.services[1];
+    CHECK(strings_are(s->ports, s->n_ports, metrics_ports, 2));
+    CHECK(ts_services_find(&list, "svc:nas") == &list.services[2]);
+    CHECK(ts_services_find(&list, "nas") == NULL);
+    CHECK(ts_services_find(&list, NULL) == NULL);
+    ts_services_clear(&list);
+    CHECK(list.services == NULL && list.n_services == 0);
+
+    /* As tailscaled's encoder writes the answer: compact, sorted by name, with <, > and &
+     * escaped. */
+    CHECK(parse_services("{\"svc:wiki\":{\"Name\":\"svc:wiki\",\"DisplayName\":"
+                         "\"Team \\u003cWiki\\u003e \\u0026 Docs\",\"Addrs\":[\"100.100.20.4\"],"
+                         "\"Ports\":[\"tcp:443\"],\"Actions\":[{\"Type\":\"http\",\"Port\":443}]}}\n",
+                         &list));
+    CHECK(list.n_services == 1);
+    if (list.n_services == 1)
+        CHECK_STR(list.services[0].label, "Team <Wiki> & Docs");
+    ts_services_clear(&list);
+}
+
+static void test_services_variants(void)
+{
+    static const char *const malformed[] = {
+        "", "   ", "[]", "[{\"Name\":\"svc:web\"}]", "\"svc:web\"", "42", "true",
+        "{\"svc:web\":{\"Name\":\"svc:w", "{\"svc:web\":{}} {}", "{\"svc:web\":{\"Name\":\"svc:web\",}}",
+        "{\"svc:web\" {\"Name\":\"svc:web\"}}", "{\"svc:web\":{\"Name\":\"svc:\xff\"}}",
+    };
+    static const char *const kept_addrs[] = {"100.64.0.1", "fd7a:115c:a1e0::1"};
+    static const char *const kept_ports[] = {"tcp:443"};
+    ts_services list;
+
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+        memset(&list, 0x5a, sizeof list);
+        CHECK(!parse_services(malformed[i], &list));
+        CHECK(list.services == NULL && list.n_services == 0);
+    }
+
+    /* None: null, as tailscaled answers without this device's node, or an empty object. */
+    CHECK(parse_services("null", &list) && list.n_services == 0 && list.services == NULL);
+    CHECK(parse_services(" {} \n", &list) && list.n_services == 0 && list.services == NULL);
+
+    /* Entries that aren't objects, or have no name, are left out. */
+    CHECK(parse_services("{\"svc:a\":null,\"svc:b\":1,\"svc:c\":\"svc:c\",\"svc:d\":[],"
+                         "\"svc:e\":{\"Name\":\"svc:e\"},\"\":{\"Name\":\"\"},\"\":{}}",
+                         &list));
+    CHECK(list.n_services == 1);
+    if (list.n_services == 1) {
+        CHECK_STR(list.services[0].name, "svc:e");
+        CHECK_STR(list.services[0].label, "e");
+        CHECK(list.services[0].n_addrs == 0 && list.services[0].n_ports == 0);
+    }
+    ts_services_clear(&list);
+
+    /* Without a Name, or with one that isn't a string or is empty, the key names it. */
+    CHECK(parse_services("{\"svc:a\":{},\"svc:b\":{\"Name\":5},\"svc:c\":{\"Name\":\"\"},"
+                         "\"svc:d\":{\"Name\":\"a\\u0000b\"}}",
+                         &list));
+    CHECK(list.n_services == 4);
+    if (list.n_services == 4) {
+        CHECK_STR(list.services[0].name, "svc:a");
+        CHECK_STR(list.services[1].name, "svc:b");
+        CHECK_STR(list.services[2].name, "svc:c");
+        CHECK_STR(list.services[3].name, "svc:d");
+    }
+    ts_services_clear(&list);
+
+    /* A second entry of a name is left out, the first kept, whether keys or names repeat. */
+    CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:x\",\"DisplayName\":\"First\"},"
+                         "\"svc:b\":{\"Name\":\"svc:x\",\"DisplayName\":\"Second\"},"
+                         "\"svc:c\":{\"Name\":\"svc:c\"},\"svc:c\":{\"Name\":\"svc:c\",\"DisplayName\":\"C\"}}",
+                         &list));
+    CHECK(list.n_services == 2);
+    if (list.n_services == 2) {
+        CHECK_STR(list.services[0].label, "c");
+        CHECK_STR(list.services[1].label, "First");
+    }
+    ts_services_clear(&list);
+
+    /* Addresses and ports that aren't strings, hold U+0000, or are empty are left out; a list
+     * that isn't an array is none. */
+    CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:a\",\"Addrs\":[\"100.64.0.1\",7,\"\",null,"
+                         "\"a\\u0000\",\"fd7a:115c:a1e0::1\"],\"Ports\":[\"\",\"tcp:443\",{},[]]},"
+                         "\"svc:b\":{\"Name\":\"svc:b\",\"Addrs\":\"100.64.0.2\",\"Ports\":{\"tcp\":443}},"
+                         "\"svc:c\":{\"Name\":\"svc:c\",\"Addrs\":[\"\"],\"Ports\":[\"\"]}}",
+                         &list));
+    CHECK(list.n_services == 3);
+    if (list.n_services == 3) {
+        CHECK(strings_are(list.services[0].addrs, list.services[0].n_addrs, kept_addrs, 2));
+        CHECK(strings_are(list.services[0].ports, list.services[0].n_ports, kept_ports, 1));
+        CHECK(list.services[1].n_addrs == 0 && list.services[1].n_ports == 0);
+        CHECK(list.services[2].n_addrs == 0 && list.services[2].n_ports == 0);
+    }
+    ts_services_clear(&list);
+
+    /* What people call one: its display name, else its name without "svc:", else its name; a
+     * display name that isn't a string, or holds U+0000, is none. */
+    CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:web\",\"DisplayName\":\"\"},"
+                         "\"svc:b\":{\"Name\":\"plain\"},\"svc:c\":{\"Name\":\"svc:\"},"
+                         "\"svc:d\":{\"Name\":\"svc:db\",\"DisplayName\":7},"
+                         "\"svc:e\":{\"Name\":\"svc:mail\",\"DisplayName\":\"x\\u0000\"}}",
+                         &list));
+    CHECK(list.n_services == 5);
+    if (list.n_services == 5) {
+        CHECK_STR(list.services[0].label, "db");
+        CHECK_STR(list.services[1].label, "mail");
+        CHECK_STR(list.services[2].label, "plain");
+        CHECK_STR(list.services[3].label, "svc:");
+        CHECK_STR(list.services[4].label, "web");
+    }
+    ts_services_clear(&list);
+
+    /* Ordered by label ignoring ASCII case, then exactly, then by name. */
+    CHECK(parse_services("{\"svc:b\":{},\"svc:z\":{\"DisplayName\":\"A\"},"
+                         "\"svc:y\":{\"DisplayName\":\"a\"},\"svc:x\":{\"DisplayName\":\"a\"},"
+                         "\"svc:c\":{\"DisplayName\":\"\xc3\x89t\xc3\xa9\"}}",
+                         &list));
+    CHECK(list.n_services == 5);
+    if (list.n_services == 5) {
+        CHECK_STR(list.services[0].name, "svc:z");
+        CHECK_STR(list.services[1].name, "svc:x");
+        CHECK_STR(list.services[2].name, "svc:y");
+        CHECK_STR(list.services[3].name, "svc:b");
+        CHECK_STR(list.services[4].name, "svc:c");
+    }
+    ts_services_clear(&list);
+}
+
+/* Many services, as a big tailnet may have, in the order tailscaled's encoder writes them. */
+static void test_services_many(void)
+{
+    ts_strbuf b;
+    char *json;
+    size_t len;
+    ts_services list;
+    bool sorted = true;
+
+    ts_strbuf_init(&b);
+    ts_strbuf_append_str(&b, "{");
+    for (int i = 0; i < 500; i++) {
+        char entry[160];
+
+        snprintf(entry, sizeof entry,
+                 "%s\"svc:s%03d\":{\"Name\":\"svc:s%03d\",\"DisplayName\":\"%c%03d\","
+                 "\"Addrs\":[\"100.64.%d.%d\"],\"Ports\":[\"tcp:%d\"]}",
+                 i > 0 ? "," : "", i, i, i % 2 ? 'b' : 'A', 499 - i, i / 250, i % 250 + 1, i + 1);
+        ts_strbuf_append_str(&b, entry);
+    }
+    ts_strbuf_append_str(&b, "}");
+    json = ts_strbuf_finish(&b, &len);
+    CHECK(json != NULL && ts_services_parse(json, len, &list));
+    free(json);
+    CHECK(list.n_services == 500);
+    for (size_t i = 1; i < list.n_services; i++)
+        sorted = sorted && ts_compare_ignoring_case(list.services[i - 1].label,
+                                                    list.services[i].label) < 0;
+    CHECK(sorted);
+    if (list.n_services == 500) {
+        CHECK_STR(list.services[0].label, "A001");
+        CHECK_STR(list.services[0].name, "svc:s498");
+        CHECK_STR(list.services[499].label, "b498");
+        CHECK_STR(list.services[499].name, "svc:s001");
+        CHECK(list.services[499].n_addrs == 1 && list.services[499].n_ports == 1);
+    }
+    ts_services_clear(&list);
+}
+
+static void check_dns_name(const char *name, const char *suffix, const char *want)
+{
+    ts_service service;
+    char *dns;
+
+    memset(&service, 0, sizeof service);
+    service.name = (char *)name;
+    dns = ts_service_dns_name(&service, suffix);
+    if (want == NULL)
+        CHECK(dns == NULL);
+    else
+        CHECK_STR(dns, want);
+    free(dns);
+}
+
+static void test_service_dns_name(void)
+{
+    check_dns_name("svc:web", "example-tailnet.ts.net", "web.example-tailnet.ts.net");
+    /* The domain without the dots around it, as `tailscale service list` trims them. */
+    check_dns_name("svc:web", ".example-tailnet.ts.net.", "web.example-tailnet.ts.net");
+    check_dns_name("svc:web", "..x..", "web.x");
+    check_dns_name("svc:web", "", NULL);
+    check_dns_name("svc:web", "...", NULL);
+    /* A name without "svc:" and a label has none. */
+    check_dns_name("web", "example-tailnet.ts.net", NULL);
+    check_dns_name("svc:", "example-tailnet.ts.net", NULL);
+    check_dns_name("SVC:web", "example-tailnet.ts.net", NULL);
+    check_dns_name("", "example-tailnet.ts.net", NULL);
+}
+
+static void test_service_hosts(void)
+{
+    char *router_ips[] = {"100.100.5.5/32", "192.168.1.0/24", "100.100.20.1/32"};
+    char *nas_ips[] = {"x/32", "100.100.20.1", "100.100.20.1/32/1", "::ffff:100.100.20.1/128",
+                       "FD7A:115C:A1E0:0:0:0:14:1/128"};
+    char *wide_ips[] = {"100.100.20.0/24", "100.100.20.1/31", "fd7a:115c:a1e0::14:1/127",
+                        "100.100.20.1/032", "100.100.20.1/ 32"};
+    char *self_ips[] = {"100.100.1.1/32", "fd7a:115c:a1e0::14:1/128"};
+    char *addrs[] = {"100.100.20.1", "fd7a:115c:a1e0::14:1"};
+    char *v6_only[] = {"fd7a:115c:a1e0::14:1"};
+    char *bad_addrs[] = {"not an address", "100.100.20.1/32"};
+    ts_peer peers[4];
+    ts_status status;
+    ts_service service;
+    size_t hosts[5];
+
+    memset(&status, 0, sizeof status);
+    memset(peers, 0, sizeof peers);
+    memset(&service, 0, sizeof service);
+    service.name = "svc:intranet";
+    service.addrs = addrs;
+    service.n_addrs = 2;
+    peers[0].name = "Router";
+    peers[0].id = "n3";
+    peers[0].allowed_ips = router_ips;
+    peers[0].n_allowed_ips = 3;
+    peers[1].name = "nas";
+    peers[1].id = "n2";
+    peers[1].allowed_ips = nas_ips;
+    peers[1].n_allowed_ips = 5;
+    peers[2].name = "wide";
+    peers[2].id = "n4";
+    peers[2].allowed_ips = wide_ips;
+    peers[2].n_allowed_ips = 5;
+    peers[3].name = "router";
+    peers[3].id = "n1";
+    peers[3].allowed_ips = router_ips;
+    peers[3].n_allowed_ips = 3;
+    status.self.name = "workstation";
+    status.self.id = "n0";
+    status.self.allowed_ips = self_ips;
+    status.self.n_allowed_ips = 2;
+    status.peers = peers;
+    status.n_peers = 4;
+
+    /* An address alone among the prefixes routed to it, however IPv6 is written; not a prefix
+     * holding it, an IPv4 address mapped to IPv6, or text that isn't a prefix. */
+    CHECK(ts_peer_hosts_service(&peers[0], &service));
+    CHECK(ts_peer_hosts_service(&peers[1], &service));
+    CHECK(!ts_peer_hosts_service(&peers[2], &service));
+    CHECK(ts_peer_hosts_service(&status.self, &service));
+
+    /* Without this device, as it isn't known; then with it, first; peers by name ignoring case,
+     * then by stable ID. */
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 3);
+    CHECK(hosts[0] == 1 && hosts[1] == 3 && hosts[2] == 0);
+    status.have_self = true;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 4);
+    CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 3 && hosts[3] == 0);
+    /* Cut short, it writes the first ones and counts them all. */
+    hosts[2] = 99;
+    CHECK(ts_service_hosts(&status, &service, hosts, 2) == 4);
+    CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 99);
+    CHECK(ts_service_hosts(&status, &service, hosts, 1) == 4 && hosts[0] == TS_SERVICE_HOST_SELF);
+    CHECK(ts_service_hosts(&status, &service, NULL, 0) == 4);
+    status.have_self = false;
+    CHECK(ts_service_hosts(&status, &service, hosts, 2) == 3 && hosts[0] == 1 && hosts[1] == 3);
+
+    /* IPv6 alone: the nas, and this device. */
+    service.addrs = v6_only;
+    service.n_addrs = 1;
+    status.have_self = true;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 2);
+    CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1);
+    /* Addresses that aren't addresses match nothing; nor does a service without any. */
+    service.addrs = bad_addrs;
+    service.n_addrs = 2;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
+    service.n_addrs = 0;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
+}
+
+/* The fixture's services, and the device whose routes carry their addresses. */
+static void test_route_is_tailscale_address(void)
+{
+    static const char *const yes[] = {
+        "100.64.0.0/32", "100.127.255.255/32", "100.100.20.1/32", "100.115.91.255/32",
+        "100.115.94.0/32", "fd7a:115c:a1e0::14:1/128", "FD7A:115C:A1E0:ffff:ffff:ffff:ffff:ffff/128",
+        "fd7a:115c:a1e0::/128",
+    };
+    static const char *const no[] = {
+        /* outside the ranges, or ChromeOS's */
+        "100.63.255.255/32", "100.128.0.0/32", "10.0.0.1/32", "100.115.92.0/32",
+        "100.115.93.255/32", "fd7a:115c:a1e1::1/128", "fd7a:115c:a0e0::1/128", "::/128",
+        "::ffff:100.100.20.1/128",
+        /* not one address alone, or no prefix */
+        "100.100.20.0/24", "100.100.20.1/31", "fd7a:115c:a1e0::/48", "fd7a:115c:a1e0::1/127",
+        "100.100.20.1", "100.100.20.1/032", "100.100.20.1/32 ", "/32", "", "0.0.0.0/0", "::/0",
+        "192.168.1.0/24",
+    };
+
+    for (size_t i = 0; i < sizeof yes / sizeof yes[0]; i++) {
+        if (!ts_route_is_tailscale_address(yes[i]))
+            fprintf(stderr, "not a Tailscale address: %s\n", yes[i]);
+        CHECK(ts_route_is_tailscale_address(yes[i]));
+    }
+    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) {
+        if (ts_route_is_tailscale_address(no[i]))
+            fprintf(stderr, "a Tailscale address: %s\n", no[i]);
+        CHECK(!ts_route_is_tailscale_address(no[i]));
+    }
+}
+
+static void test_services_fixture_hosts(void)
+{
+    size_t len;
+    char *json = read_fixture("services.json", &len);
+    ts_services list;
+    ts_status status;
+    size_t hosts[8];
+    bool ok = ts_services_parse(json, len, &list);
+
+    free(json);
+    CHECK(ok && list.n_services == 4);
+    if (!ok || list.n_services != 4)
+        return;
+    load_status(&status);
+    for (size_t i = 0; i < list.n_services; i++) {
+        size_t n = ts_service_hosts(&status, &list.services[i], hosts, 8);
+
+        /* Metrics' host isn't the router, and this device reaches it through none. */
+        if (strcmp(list.services[i].name, "svc:metrics") == 0) {
+            CHECK(n == 0);
+        } else {
+            CHECK(n == 1 && hosts[0] < status.n_peers &&
+                  strcmp(status.peers[hosts[0]].name, "home-router") == 0);
+        }
+    }
+    ts_status_clear(&status);
+    ts_services_clear(&list);
 }
 
 static void test_http_head(void)
@@ -2708,6 +3185,301 @@ static void test_route_files(void)
     free(v6);
 }
 
+/* ---- Pings ---- */
+
+static void test_ping_path(void)
+{
+    static const char *const refused[] = {"",          "laptop",       "100.100.7",   "100.100.7.256",
+                                          "01.2.3.4",  "1.2.3.4 ",     " 1.2.3.4",    "1.2.3.4&x=y",
+                                          "[::1]",     "fe80::1%eth0", "::1::2",      "100.100.7.7/32"};
+    char *path;
+
+    path = ts_ping_path("100.100.7.7");
+    CHECK_STR(path, "/localapi/v0/ping?ip=100.100.7.7&size=0&type=disco");
+    free(path);
+    /* Escaped as Go's url.Values escapes it, so the request is tailscale ping's own. */
+    path = ts_ping_path("fd7a:115c:a1e0::7");
+    CHECK_STR(path, "/localapi/v0/ping?ip=fd7a%3A115c%3Aa1e0%3A%3A7&size=0&type=disco");
+    free(path);
+    path = ts_ping_path("::ffff:192.0.2.1");
+    CHECK_STR(path, "/localapi/v0/ping?ip=%3A%3Affff%3A192.0.2.1&size=0&type=disco");
+    free(path);
+    CHECK(ts_ping_path(NULL) == NULL);
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        path = ts_ping_path(refused[i]);
+        if (path != NULL)
+            fprintf(stderr, "ts_ping_path took \"%s\"\n", refused[i]);
+        CHECK(path == NULL);
+        free(path);
+    }
+}
+
+/* The microseconds a number of seconds comes to, or -1 if ts_ping_parse_seconds refuses it. */
+static int64_t seconds_us(const char *s, int64_t max_us)
+{
+    int64_t us = -2;
+
+    if (!ts_ping_parse_seconds(s, strlen(s), max_us, &us))
+        return -1;
+    return us;
+}
+
+static void test_ping_seconds(void)
+{
+    static const char *const refused[] = {"",     "-",     "+1",    "01",   "1.",    ".5",  "1e",
+                                          "1e+",  "1e-",   "1x",    " 1",   "1 ",    "0x10", "NaN",
+                                          "1e5.5", "1.5.2", "--1",  "-1",   "-0.000001", "1E+-2"};
+    const int64_t max = TS_PING_MAX_LATENCY_US;
+    char *s;
+    size_t n;
+
+    CHECK(seconds_us("0", max) == 0);
+    CHECK(seconds_us("0.0", max) == 0);
+    CHECK(seconds_us("-0", max) == 0);
+    CHECK(seconds_us("-0.0e5", max) == 0);
+    CHECK(seconds_us("0e-5", max) == 0);
+    CHECK(seconds_us("1", max) == 1000000);
+    CHECK(seconds_us("0.012345678", max) == 12346);
+    CHECK(seconds_us("0.0123454", max) == 12345);
+    CHECK(seconds_us("0.0412", max) == 41200);
+    CHECK(seconds_us("1.5e-3", max) == 1500);
+    CHECK(seconds_us("15E-4", max) == 1500);
+    CHECK(seconds_us("1e+0", max) == 1000000);
+    CHECK(seconds_us("2E1", max) == 20000000);
+    /* Rounded half up, to the microsecond. */
+    CHECK(seconds_us("0.0000005", max) == 1);
+    CHECK(seconds_us("0.00000049", max) == 0);
+    CHECK(seconds_us("0.0000015", max) == 2);
+    CHECK(seconds_us("2.5e-7", max) == 0);
+    CHECK(seconds_us("7.5e-7", max) == 1);
+    CHECK(seconds_us("0.9999995", max) == 1000000);
+    CHECK(seconds_us("0.1234567890123456789012345", max) == 123457);
+    /* Digits past the nineteenth are dropped, which can't change the microseconds. */
+    CHECK(seconds_us("0.00000050000000000000000000001", max) == 1);
+    CHECK(seconds_us("0.00000049999999999999999999999", max) == 0);
+    CHECK(seconds_us("1.000000000000000000000000000001", max) == 1000000);
+    /* An hour at most. */
+    CHECK(seconds_us("3600", max) == max);
+    CHECK(seconds_us("3600.0000004", max) == max);
+    CHECK(seconds_us("3600.0000005", max) == -1);
+    CHECK(seconds_us("3.6e3", max) == max);
+    CHECK(seconds_us("3601", max) == -1);
+    CHECK(seconds_us("1e400", max) == -1);
+    CHECK(seconds_us("1e99999999999999999999", max) == -1);
+    CHECK(seconds_us("123456789012345678901234567890", max) == -1);
+    CHECK(seconds_us("1e-400", max) == 0);
+    CHECK(seconds_us("1e-99999999999999999999", max) == 0);
+    CHECK(seconds_us("0.000000000000000000000000000001", max) == 0);
+    CHECK(seconds_us("0.0000004", 0) == 0);
+    CHECK(seconds_us("0.0000005", 0) == -1);
+    CHECK(seconds_us("1", -1) == -1);
+    CHECK(seconds_us("9.223372036854775807e12", INT64_MAX) == INT64_MAX);
+    CHECK(seconds_us("9.223372036854775808e12", INT64_MAX) == -1);
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        if (seconds_us(refused[i], max) != -1)
+            fprintf(stderr, "ts_ping_parse_seconds took \"%s\"\n", refused[i]);
+        CHECK(seconds_us(refused[i], max) == -1);
+    }
+    /* A NUL ends nothing: it's a byte the number can't hold. */
+    {
+        int64_t us = -2;
+        CHECK(!ts_ping_parse_seconds("1\0", 2, max, &us) && us == -2);
+        CHECK(ts_ping_parse_seconds("1\0", 1, max, &us) && us == 1000000);
+    }
+    /* Exact past the 19th digit too, at the largest microseconds an int64_t holds. */
+    CHECK(seconds_us("1234567890123456789.5e-6", INT64_MAX) == 1234567890123456790);
+    CHECK(seconds_us("1234567890123456789.4999999e-6", INT64_MAX) == 1234567890123456789);
+    CHECK(seconds_us("12345678901234567895e-7", INT64_MAX) == 1234567890123456790);
+    CHECK(seconds_us("12345678901234567890123e-10", INT64_MAX) == 1234567890123456789);
+    CHECK(seconds_us("1234567890123456789.5e-7", INT64_MAX) == 123456789012345679);
+    CHECK(seconds_us("9223372036854775807.4e-6", INT64_MAX) == INT64_MAX);
+    CHECK(seconds_us("9223372036854775807.5e-6", INT64_MAX) == -1);
+    CHECK(seconds_us("9223372036854775807.5e-6", INT64_MAX - 1) == -1);
+    CHECK(seconds_us("9223372036854775806.5e-6", INT64_MAX) == INT64_MAX);
+    CHECK(seconds_us("9999999999999999999e-7", INT64_MAX) == 1000000000000000000);
+    CHECK(seconds_us("99999999999999999999e-7", INT64_MAX) == -1); /* 10^19 */
+    /* 256 characters at most, however far the exponent moves the point. */
+    n = 256;
+    s = malloc(n + 1);
+    CHECK(s != NULL);
+    if (s != NULL) {
+        int64_t us = -2;
+
+        memcpy(s, "0.", 2);
+        memset(s + 2, '0', 240);
+        memcpy(s + 242, "7e247", 6);
+        CHECK(ts_ping_parse_seconds(s, strlen(s), INT64_MAX, &us) && us == 7000000000000);
+        memset(s, '0', n);
+        memcpy(s, "1", 1);
+        memcpy(s + 201, "e-195", 6);
+        CHECK(ts_ping_parse_seconds(s, strlen(s), INT64_MAX, &us) && us == 100000000000);
+        CHECK(!ts_ping_parse_seconds(s, strlen(s), max, &us));
+        memset(s, '0', n);
+        memcpy(s, "0.", 2);
+        s[n - 1] = '7';
+        s[n] = '\0';
+        CHECK(ts_ping_parse_seconds(s, n, max, &us) && us == 0);
+        memcpy(s + n - 5, "7e250", 5); /* 0.(249 zeros)7e250: 7 seconds */
+        CHECK(ts_ping_parse_seconds(s, n, max, &us) && us == 7000000);
+        /* 0.(200 zeros)12345678901234567895e213: 1234567890123456789.5 microseconds */
+        memset(s, '0', n);
+        memcpy(s, "0.", 2);
+        memcpy(s + 202, "12345678901234567895e213", 25);
+        CHECK(ts_ping_parse_seconds(s, strlen(s), INT64_MAX, &us) && us == 1234567890123456790);
+        free(s);
+        s = malloc(n + 2);
+        CHECK(s != NULL);
+        if (s != NULL) {
+            memset(s, '0', n + 1);
+            memcpy(s, "0.", 2);
+            s[n + 1] = '\0';
+            CHECK(!ts_ping_parse_seconds(s, n + 1, max, &us)); /* 257 characters */
+            free(s);
+        }
+    }
+}
+
+static bool parse_ping(const char *json, ts_ping_result *r)
+{
+    return ts_ping_parse(json, strlen(json), r);
+}
+
+static void test_ping_parse(void)
+{
+    static const char *const malformed[] = {
+        "",
+        "null",
+        "[]",
+        "\"pong\"",
+        "{",
+        "{\"IP\":\"100.100.2.2\",\"LatencySeconds\":0.01",
+        "{}",
+        "{\"Err\":\"\"}",
+        "{\"Err\":null,\"Endpoint\":\"198.51.100.7:41641\"}",
+        "{\"LatencySeconds\":\"0.01\"}",
+        "{\"LatencySeconds\":null}",
+        "{\"LatencySeconds\":-0.01}",
+        "{\"LatencySeconds\":3601}",
+        "{\"LatencySeconds\":1e999}",
+        "{\"LatencySeconds\":0.01,\"Endpoint\":5}",
+        "{\"LatencySeconds\":0.01,\"PeerRelay\":true}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":-1}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":1.5}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":1e1}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":\"1\"}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionID\":99999999999999999999}",
+        "{\"LatencySeconds\":0.01,\"DERPRegionCode\":[\"fra\"]}",
+        "{\"LatencySeconds\":0.01,\"Endpoint\":\"198.51.100.7\\u0000:41641\"}",
+        "{\"LatencySeconds\":0.01,\"Endpoint\":\"\xff\"}",
+        "{\"Err\":7}",
+        "{\"Err\":{\"text\":\"no matching peer\"}}",
+        "{\"Err\":\"no\\u0000 matching peer\"}",
+        "{\"Err\":\"x\",\"IsLocalIP\":\"yes\"}",
+        "{\"LatencySeconds\":0.01,\"IsLocalIP\":1}",
+        "{\"LatencySeconds\":0.01} {}",
+    };
+    ts_ping_result r;
+
+    /* As tailscaled encodes a reply straight from the device. */
+    CHECK(parse_ping("{\"IP\":\"100.100.2.2\",\"NodeIP\":\"100.100.2.2\",\"NodeName\":\"laptop\","
+                     "\"Err\":\"\",\"LatencySeconds\":0.012345678,\"Endpoint\":\"198.51.100.7:41641\","
+                     "\"PeerRelay\":\"\",\"DERPRegionID\":0,\"DERPRegionCode\":\"\"}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_DIRECT && r.latency_us == 12346 && !r.local_ip && r.derp_region == 0);
+    CHECK_STR(r.err, "");
+    CHECK_STR(r.endpoint, "198.51.100.7:41641");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+    CHECK(r.err == NULL && r.endpoint == NULL && r.derp_code == NULL && r.latency_us == 0);
+
+    /* Relayed by a DERP server. */
+    CHECK(parse_ping("{\"IP\":\"100.100.2.2\",\"NodeIP\":\"100.100.2.2\",\"NodeName\":\"laptop\","
+                     "\"Err\":\"\",\"LatencySeconds\":0.0412,\"Endpoint\":\"\",\"PeerRelay\":\"\","
+                     "\"DERPRegionID\":1,\"DERPRegionCode\":\"fra\"}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 1 && r.latency_us == 41200);
+    CHECK_STR(r.derp_code, "fra");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+
+    /* Through a peer relay, which tailscale ping tells before a DERP region or an endpoint. */
+    CHECK(parse_ping("{\"IP\":\"100.100.5.5\",\"Err\":\"\",\"LatencySeconds\":0.0251,"
+                     "\"Endpoint\":\"198.51.100.5:41641\",\"PeerRelay\":\"203.0.113.9:7777:vni:3\","
+                     "\"DERPRegionID\":1,\"DERPRegionCode\":\"fra\",\"PeerAPIPort\":41000}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_PEER_RELAY && r.latency_us == 25100 && r.derp_region == 0);
+    CHECK_STR(r.endpoint, "203.0.113.9:7777:vni:3");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+
+    /* A DERP region before an endpoint, which is then left out. */
+    CHECK(parse_ping("{\"LatencySeconds\":1,\"Endpoint\":\"198.51.100.7:41641\",\"DERPRegionID\":7}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 7 && r.latency_us == 1000000);
+    CHECK_STR(r.derp_code, "");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+
+    /* Neither, as for a TSMP ping; nulls are as if missing; others' fields are ignored. */
+    CHECK(parse_ping("{\"Err\":null,\"LatencySeconds\":-0,\"Endpoint\":null,\"DERPRegionID\":null,"
+                     "\"DERPRegionCode\":\"fra\",\"PeerAPIURL\":\"http://100.100.2.2:41000\","
+                     "\"IsLocalIP\":null,\"Extra\":[1,{}]}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_UNKNOWN && r.latency_us == 0 && r.derp_region == 0 && !r.local_ip);
+    CHECK_STR(r.err, "");
+    CHECK_STR(r.endpoint, "");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+
+    /* Why there's no reply, as tailscaled says it: the other fields aren't read. */
+    CHECK(parse_ping("{\"IP\":\"100.100.9.99\",\"NodeIP\":\"\",\"NodeName\":\"\","
+                     "\"Err\":\"no matching peer\",\"LatencySeconds\":0,\"Endpoint\":\"\","
+                     "\"PeerRelay\":\"\",\"DERPRegionID\":0,\"DERPRegionCode\":\"\"}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_UNKNOWN && !r.local_ip && r.latency_us == 0);
+    CHECK_STR(r.err, "no matching peer");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+    CHECK(parse_ping("{\"Err\":\"unknown peer\",\"LatencySeconds\":\"soon\",\"DERPRegionID\":-4,"
+                     "\"Endpoint\":5}",
+                     &r));
+    CHECK(r.via == TS_PING_VIA_UNKNOWN && r.derp_region == 0 && r.latency_us == 0);
+    CHECK_STR(r.err, "unknown peer");
+    CHECK_STR(r.endpoint, "");
+    CHECK_STR(r.derp_code, "");
+    ts_ping_result_clear(&r);
+    CHECK(parse_ping("{\"IP\":\"100.100.1.1\",\"Err\":\"100.100.1.1 is local Tailscale IP\","
+                     "\"LatencySeconds\":0,\"IsLocalIP\":true}",
+                     &r));
+    CHECK(r.local_ip);
+    CHECK_STR(r.err, "100.100.1.1 is local Tailscale IP");
+    ts_ping_result_clear(&r);
+    CHECK(parse_ping(" {\"Err\":\"caf\\u00e9 \xe4\xb8\xad\"} ", &r));
+    CHECK_STR(r.err, "caf\xc3\xa9 \xe4\xb8\xad");
+    ts_ping_result_clear(&r);
+
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+        bool parsed = parse_ping(malformed[i], &r);
+
+        if (parsed)
+            fprintf(stderr, "ts_ping_parse took %s\n", malformed[i]);
+        CHECK(!parsed && r.err == NULL && r.endpoint == NULL && r.derp_code == NULL &&
+              r.latency_us == 0 && r.via == TS_PING_VIA_UNKNOWN);
+        if (parsed)
+            ts_ping_result_clear(&r);
+    }
+    /* Cut short anywhere, a reply isn't one. */
+    {
+        static const char whole[] = "{\"LatencySeconds\":0.0412,\"DERPRegionID\":1,\"DERPRegionCode\":\"fra\"}";
+
+        for (size_t n = 0; n < sizeof whole - 1; n++) {
+            CHECK(!ts_ping_parse(whole, n, &r));
+        }
+        CHECK(ts_ping_parse(whole, sizeof whole - 1, &r) && r.latency_us == 41200);
+        ts_ping_result_clear(&r);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -2743,6 +3515,14 @@ int main(int argc, char **argv)
     test_mullvad_list();
     test_mullvad_names_and_codes();
     test_sidebar();
+    test_sidebar_services();
+    test_services_fixture();
+    test_services_variants();
+    test_services_many();
+    test_service_dns_name();
+    test_service_hosts();
+    test_route_is_tailscale_address();
+    test_services_fixture_hosts();
     test_http_head();
     test_taildrop_target();
     test_taildrop_paths();
@@ -2755,5 +3535,8 @@ int main(int argc, char **argv)
     test_derp_map();
     test_netcheck_helpers();
     test_route_files();
+    test_ping_path();
+    test_ping_seconds();
+    test_ping_parse();
     return check_report("unit");
 }

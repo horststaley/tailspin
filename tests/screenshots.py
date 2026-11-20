@@ -6,12 +6,14 @@ Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
 `TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
 shows: connected with one of Mullvad's exit nodes in use, the page of
 Mullvad's exit nodes; the tray icon; connected, a network check against the
-fake's DERP, router and HTTP servers, exit nodes, Mullvad's exit nodes, a
-peer, a search, the main menu, the Add an Account dialog, the preferences
-window and the tray icon's menu; connected again with --screenshot-switch,
-which also switches to another account; logged out; needs login. It fails if
-Tailspin fails, logs a GLib warning or critical, leaves out a page, or asks
-tailscaled for anything but reads and the switch --screenshot-switch makes.
+fake's DERP, router and HTTP servers, exit nodes, a device's replies to a
+ping, Mullvad's exit nodes, a service, a peer, a search, the main menu, the
+Add an Account dialog, the preferences window and the tray icon's menu;
+connected again with --screenshot-switch, which also switches to another
+account; logged out; needs login. It fails if Tailspin fails, logs a GLib
+warning or critical, leaves out a page, or asks tailscaled for anything but
+reads, the pings --screenshot-ping sends and the switch --screenshot-switch
+makes.
 """
 
 import hashlib
@@ -34,15 +36,23 @@ LOGGED_OUT = [
 ]
 
 # Connected, with a second account saved, whose settings don't name the client
-# its operator, and two files received for this device.
+# its operator, and two files received for this device; the laptop, the last
+# device listed online, answers its first ping through Frankfurt's DERP server,
+# its home region, the others straight from the endpoint its status gives.
 CONNECTED = [
     (
         "POST",
         "/fake/scenario",
         '{"work_operator": false, "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
-        ' {"name": "notes.txt", "data": "Bring the charger."}]}',
+        ' {"name": "notes.txt", "data": "Bring the charger."}],'
+        ' "pings": {"100.100.2.2": [{"derp": 1, "latency": 0.0418},'
+        ' {"endpoint": "198.51.100.7:41641", "latency": 0.0123},'
+        ' {"endpoint": "198.51.100.7:41641", "latency": 0.0117},'
+        ' {"endpoint": "198.51.100.7:41641", "latency": 0.0121}]}}',
     )
 ]
+# The laptop's ping, which --screenshot-ping sends with its page's button.
+PING = ("POST", "/localapi/v0/ping?ip=100.100.2.2&size=0&type=disco")
 
 # Connected as above, with one of Mullvad's exit nodes in use: Frankfurt's.
 MULLVAD_IN_USE = CONNECTED + [
@@ -58,16 +68,19 @@ STATES = [
     # tailnet's own exit node in use.
     (MULLVAD_IN_USE, [], ["mullvad-in-use"], set()),
     # --screenshot alone changes nothing, though another account is saved; the
-    # network check only reads the DERP map.
+    # network check only reads the DERP map, and the ping asks tailscaled to
+    # ping the laptop.
     (
         CONNECTED,
-        [NETCHECK],
+        [NETCHECK, "--screenshot-ping"],
         [
             "tray-icons",
             "connected",
             "network",
             "exit-nodes",
+            "ping",
             "mullvad",
+            "services",
             "peer",
             "search",
             "menu",
@@ -76,7 +89,7 @@ STATES = [
             "send-to",
             "tray-menu",
         ],
-        set(),
+        {PING},
     ),
     # It saves those pages again, the network check's too, then switches to the
     # other account, whose picture shows the window saying the client isn't its

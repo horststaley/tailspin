@@ -1,4 +1,5 @@
-/* The main window: a sidebar of devices and the selected device's page, or Mullvad's exit nodes. */
+/* The main window: a sidebar of devices and services, and the selected one's page, or Mullvad's
+ * exit nodes. */
 #ifndef TAILSPIN_WINDOW_H
 #define TAILSPIN_WINDOW_H
 
@@ -7,6 +8,7 @@
 #include "core/localapi.h"
 #include "core/prefs.h"
 #include "ui/client.h"
+#include "ui/ping-run.h"
 
 #define TS_TYPE_WINDOW (ts_window_get_type())
 G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
@@ -55,6 +57,22 @@ void ts_window_show_network(TsWindow *self);
 
 /* Whether the window has a network check's result to show, for --screenshot's checks. */
 gboolean ts_window_has_network_check(TsWindow *self);
+
+/*
+ * Pings the device whose page is shown at ip, its Tailscale address, unless
+ * a ping is under way; the page shows how it goes, and the ping stops when
+ * the page closes. The window emits "pinged" once the ping ends.
+ */
+void ts_window_ping(TsWindow *self, const char *ip);
+
+/* Stops the ping under way; the page keeps its replies. */
+void ts_window_stop_ping(TsWindow *self);
+
+/* For --screenshot: the ping of the device shown, or NULL once its page has closed. */
+const TsPingRun *ts_window_get_ping(TsWindow *self);
+
+/* For --screenshot: scrolls the page shown to its ping's replies. */
+void ts_window_show_ping(TsWindow *self);
 
 /*
  * Puts Tailspin's icon in the desktop's tray, with id as its ID, on a
@@ -112,6 +130,11 @@ void ts_window_show_peer(TsWindow *self, const char *id);
 /* Shows the page of Mullvad's exit nodes, while the status lists any, and
  * selects its row unless the search leaves it out of the sidebar. */
 void ts_window_show_mullvad(TsWindow *self);
+
+/* Shows the page of the service with this name, and selects its row unless
+ * the search leaves it out of the sidebar; FALSE if the window doesn't list
+ * the service. */
+gboolean ts_window_show_service(TsWindow *self, const char *name);
 
 /* Opens the search and searches for text at once, as if it was typed. */
 void ts_window_search(TsWindow *self, const char *text);

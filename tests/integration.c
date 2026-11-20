@@ -18,8 +18,10 @@
 #include "core/localapi.h"
 #include "core/mullvad.h"
 #include "core/netcheck.h"
+#include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/taildrop.h"
@@ -902,7 +904,7 @@ static void test_big_tailnet(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(s.n_peers == 2006);
     rows = calloc(s.n_peers + 2, sizeof *rows);
-    n = ts_sidebar_build(&s, rows, s.n_peers + 2);
+    n = ts_sidebar_build(&s, 0, rows, s.n_peers + 2);
     CHECK(n == s.n_peers + 2); /* this device, every peer, and Mullvad's exit nodes */
     CHECK(n > 0 && rows[0].peer == TS_SIDEBAR_SELF);
     for (size_t i = 2; i < n; i++) {
@@ -915,6 +917,125 @@ static void test_big_tailnet(const fake_daemon *fake)
     }
     free(rows);
     ts_status_clear(&s);
+}
+
+/* GETs the services; the response's HTTP status, or 0 when none came, with the services parsed
+ * from a 2xx answer into *out, else none, and the answer's text in body, if not NULL. */
+static int fetch_services(const fake_daemon *fake, ts_services *out, char *body, size_t size)
+{
+    ts_localapi_response r;
+    int status;
+
+    memset(out, 0, sizeof *out);
+    request(fake, "GET", TS_SERVICES_PATH, NULL, &r);
+    status = r.error == TS_LOCALAPI_OK ? r.status : 0;
+    if (ts_localapi_succeeded(&r) && !ts_services_parse(r.body, r.body_len, out))
+        status = -1;
+    if (body != NULL)
+        snprintf(body, size, "%s", r.body != NULL ? r.body : "");
+    ts_localapi_response_free(&r);
+    return status;
+}
+
+/* The services this device can reach, as the fake lists them as tailscaled does, and the device
+ * whose routes carry each one's addresses, from the status. */
+static void test_services(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_services list;
+    ts_status s;
+    size_t hosts[8];
+    char body[1024];
+
+    scenario(fake, "{}");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 200);
+    /* As tailscaled's encoder writes them: compact, by name, with <, > and & escaped. */
+    CHECK(strncmp(body, "{\"svc:intranet\":{\"Name\":\"svc:intranet\",\"DisplayName\":\"Intranet\","
+                        "\"Addrs\":[\"100.100.20.1\",\"fd7a:115c:a1e0::14:1\"],",
+                  strlen("{\"svc:intranet\":{\"Name\":\"svc:intranet\",\"DisplayName\":\"Intranet\","
+                         "\"Addrs\":[\"100.100.20.1\",\"fd7a:115c:a1e0::14:1\"],")) == 0);
+    CHECK(strstr(body, "\"DisplayName\":\"Team \\u003cWiki\\u003e \\u0026 Docs\"") != NULL);
+    CHECK(strlen(body) > 2 && strcmp(body + strlen(body) - 2, "}\n") == 0);
+    CHECK(list.n_services == 4);
+    CHECK(fetch_status(fake, &s));
+    for (size_t i = 0; i < list.n_services; i++) {
+        size_t n = ts_service_hosts(&s, &list.services[i], hosts, 8);
+
+        if (strcmp(list.services[i].name, "svc:metrics") == 0)
+            CHECK(n == 0);
+        else
+            CHECK(n == 1 && hosts[0] < s.n_peers && strcmp(s.peers[hosts[0]].id, "nRouter5CNTRL") == 0);
+    }
+    ts_status_clear(&s);
+    ts_services_clear(&list);
+
+    /* Only GET. */
+    request(fake, "POST", TS_SERVICES_PATH, "", &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 405);
+    CHECK(r.body != NULL && strcmp(r.body, "only GET allowed\n") == 0);
+    ts_localapi_response_free(&r);
+
+    /* An account switched to has its own network map, though it doesn't run, whose tailnet has
+     * none; back, they're there. */
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 200 && list.n_services == 0);
+    CHECK_STR(body, "{}\n");
+    CHECK(switch_profile(fake, "a1b2", NULL, 0) == 204);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+
+    /* After a logout, tailscaled is on a new profile, without a network map; a login brings one. */
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+    CHECK(fake_control(fake, "POST", "/fake/complete-login", NULL) == 200);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+
+    /* None before a login, or before the first network map comes; a logout that failed keeps
+     * the network map, which a restart then lacks. */
+    scenario(fake, "{\"state\":\"needs-login\"}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+    scenario(fake, "{\"state\":\"no-state\"}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+    scenario(fake, "{\"logout_fails\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+    CHECK(fake_control(fake, "POST", "/fake/restart", NULL) == 200);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+
+    /* tailscaled before 1.98 hasn't the request, nor before 1.64, whatever account it's on. */
+    scenario(fake, "{\"pre_services\":true}");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 404);
+    CHECK_STR(body, "404 page not found\n");
+    request(fake, "PUT", "/localapi/v0/profiles/", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 201);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+    CHECK(fake_control(fake, "POST", "/fake/complete-login", NULL) == 200);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+    scenario(fake, "{\"old\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+
+    /* Sent in chunks, as tailscaled sends an answer of more than 2 KiB. */
+    scenario(fake, "{\"chunked\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+
+    /* None; and an answer cut short, which can't be read. */
+    scenario(fake, "{\"services\":{}}");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 200 && list.n_services == 0);
+    CHECK_STR(body, "{}\n");
+    scenario(fake, "{\"broken_services\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == -1 && list.n_services == 0 && list.services == NULL);
 }
 
 /* CI sets TAILSPIN_REQUIRE_UNIX_SOCKETS, where they work, so these tests can't skip there. */
@@ -1896,6 +2017,167 @@ static void test_netcheck(const fake_daemon *fake)
     netcheck_fake_clear(&where);
 }
 
+/* ---- Pings ---- */
+
+/*
+ * Pings ip once, as Tailspin does: tailscaled's HTTP status, with its answer
+ * in *out when it's 200; 0 for a 200 answer that isn't a PingResult; or the
+ * request's error, negated, when no answer came.
+ */
+static int ping_ip(const fake_daemon *fake, const char *ip, int timeout_ms, ts_ping_result *out)
+{
+    char *path = ts_ping_path(ip);
+    ts_localapi_response r;
+    int status;
+
+    memset(out, 0, sizeof *out);
+    CHECK(path != NULL);
+    if (path == NULL)
+        return -100;
+    ts_localapi_request(&fake->addr, "POST", path, NULL, 0, timeout_ms, TS_LOCALAPI_MAX_RESPONSE, &r);
+    free(path);
+    status = r.error == TS_LOCALAPI_OK ? r.status : -(int)r.error;
+    if (status == 200 && !ts_ping_parse(r.body, r.body_len, out))
+        status = 0;
+    ts_localapi_response_free(&r);
+    return status;
+}
+
+/* A request servePing turns down: its status, and what it says, as Tailspin tells it. */
+static void check_ping_refused(const fake_daemon *fake, const char *method, const char *query,
+                               const char *why)
+{
+    char path[256], text[256], want[256];
+    ts_localapi_response r;
+
+    snprintf(path, sizeof path, "/localapi/v0/ping%s", query);
+    request(fake, method, path, NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 400);
+    ts_localapi_describe_failure(&fake->addr, &r, text, sizeof text);
+    snprintf(want, sizeof want, "tailscaled answered with status 400: %s", why);
+    CHECK_STR(text, want);
+    ts_localapi_response_free(&r);
+}
+
+static void test_ping(const fake_daemon *fake)
+{
+    ts_ping_result r;
+    char *text = NULL;
+    ts_json_doc doc;
+    int64_t start;
+
+    scenario(fake, "{}");
+    /* Straight from the laptop, at the endpoint its status gives, over IPv4 or IPv6. */
+    CHECK(ping_ip(fake, "100.100.2.2", TIMEOUT_MS, &r) == 200);
+    CHECK(r.via == TS_PING_VIA_DIRECT && r.latency_us == 12300 && !r.local_ip);
+    CHECK_STR(r.err, "");
+    CHECK_STR(r.endpoint, "198.51.100.7:41641");
+    ts_ping_result_clear(&r);
+    CHECK(ping_ip(fake, "fd7a:115c:a1e0::2", TIMEOUT_MS, &r) == 200 && r.via == TS_PING_VIA_DIRECT);
+    ts_ping_result_clear(&r);
+    /* Through the router's peer relay. */
+    CHECK(ping_ip(fake, "100.100.5.5", TIMEOUT_MS, &r) == 200);
+    CHECK(r.via == TS_PING_VIA_PEER_RELAY && r.latency_us == 25100);
+    CHECK_STR(r.endpoint, "203.0.113.9:7777:vni:3");
+    ts_ping_result_clear(&r);
+    /* Relayed by DERP in its home region, Amsterdam's, which the fake's DERP map hasn't: tailscaled
+     * has no server to send it through, so it never answers. */
+    CHECK(ping_ip(fake, "100.100.3.3", 300, &r) == -(int)TS_LOCALAPI_ERR_TIMEOUT);
+    /* This device, and an address no device has. */
+    CHECK(ping_ip(fake, "100.100.1.1", TIMEOUT_MS, &r) == 200 && r.local_ip);
+    CHECK_STR(r.err, "100.100.1.1 is local Tailscale IP");
+    ts_ping_result_clear(&r);
+    CHECK(ping_ip(fake, "100.100.99.99", TIMEOUT_MS, &r) == 200 && !r.local_ip);
+    CHECK_STR(r.err, "no matching peer");
+    ts_ping_result_clear(&r);
+    /* An offline device never answers, nor one the status gives no way to: tailscaled
+     * waits till the client gives up. */
+    start = now_ms();
+    CHECK(ping_ip(fake, "100.100.6.6", 300, &r) == -(int)TS_LOCALAPI_ERR_TIMEOUT);
+    CHECK(ping_ip(fake, "100.100.7.7", 300, &r) == -(int)TS_LOCALAPI_ERR_TIMEOUT);
+    CHECK(now_ms() - start < 3000);
+
+    /* The request, as tailscale ping sends it: a POST without a body. */
+    CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &text) == 200);
+    CHECK(text != NULL && ts_json_parse(&doc, text, strlen(text)) == TS_JSON_OK);
+    if (text != NULL && doc.tokens != NULL) {
+        size_t req = ts_json_first(&doc, 0);
+
+        CHECK(ts_json_count(&doc, 0) == 8);
+        CHECK(ts_json_string_equals(&doc, ts_json_object_get(&doc, req, "method"), "POST"));
+        CHECK(ts_json_string_equals(&doc, ts_json_object_get(&doc, req, "path"),
+                                    "/localapi/v0/ping?ip=100.100.2.2&size=0&type=disco"));
+        CHECK(ts_json_string_equals(&doc, ts_json_object_get(&doc, req, "host"),
+                                    "local-tailscaled.sock"));
+        CHECK(ts_json_string_equals(&doc, ts_json_object_get(&doc, req, "connection"), "close"));
+        CHECK(ts_json_type_at(&doc, ts_json_object_get(&doc, req, "content_type")) == TS_JSON_NULL);
+        CHECK(ts_json_string_equals(&doc, ts_json_object_get(&doc, req, "body"), ""));
+        req = ts_json_skip(&doc, req);
+        CHECK(ts_json_string_equals(&doc, ts_json_object_get(&doc, req, "path"),
+                                    "/localapi/v0/ping?ip=fd7a%3A115c%3Aa1e0%3A%3A2&size=0&type=disco"));
+        ts_json_free(&doc);
+    }
+    free(text);
+
+    /* Answers scripted in turn, the last kept: a region the map names, an endpoint, an answer
+     * that isn't a PingResult, an HTTP error, and tailscaled's reason there's no reply. */
+    scenario(fake, "{\"pings\":{\"100.100.3.3\":[{\"derp\":1,\"latency\":0.0412},"
+                   "{\"endpoint\":\"198.51.100.3:41641\",\"latency\":0.0127},"
+                   "{\"raw\":\"{\\\"LatencySeconds\\\":\\\"soon\\\"}\"},"
+                   "{\"status\":500,\"text\":\"engine stopped\\n\"},{\"err\":\"unknown peer\"}]}}");
+    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 200);
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 1 && r.latency_us == 41200);
+    CHECK_STR(r.derp_code, "fra");
+    ts_ping_result_clear(&r);
+    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 200 && r.via == TS_PING_VIA_DIRECT &&
+          r.latency_us == 12700);
+    CHECK_STR(r.endpoint, "198.51.100.3:41641");
+    ts_ping_result_clear(&r);
+    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 0 && r.err == NULL);
+    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 500);
+    for (int i = 0; i < 2; i++) {
+        CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 200);
+        CHECK_STR(r.err, "unknown peer");
+        ts_ping_result_clear(&r);
+    }
+
+    /* With Amsterdam's region in the map, the exit node's ping comes through it. */
+    scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\"},"
+                   "{\"id\":5,\"code\":\"ams\",\"name\":\"Amsterdam\"}]}}");
+    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 200);
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 5 && r.latency_us == 41200);
+    CHECK_STR(r.derp_code, "ams");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
+
+    /* Other types of ping don't say which way they came. */
+    {
+        ts_localapi_response resp;
+
+        request(fake, "POST", "/localapi/v0/ping?ip=100.100.2.2&size=0&type=TSMP", NULL, &resp);
+        CHECK(ts_localapi_succeeded(&resp) && ts_ping_parse(resp.body, resp.body_len, &r));
+        CHECK(r.via == TS_PING_VIA_UNKNOWN && r.latency_us == 12300);
+        ts_ping_result_clear(&r);
+        ts_localapi_response_free(&resp);
+    }
+    /* What servePing checks first. */
+    check_ping_refused(fake, "GET", "?ip=100.100.2.2&size=0&type=disco", "want POST");
+    check_ping_refused(fake, "POST", "?size=0&type=disco", "missing 'ip' parameter");
+    check_ping_refused(fake, "POST", "?ip=laptop&size=0&type=disco", "invalid IP");
+    check_ping_refused(fake, "POST", "?ip=100.100.2.2&size=0", "missing 'type' parameter");
+    check_ping_refused(fake, "POST", "?ip=100.100.2.2&size=many&type=disco",
+                       "invalid 'size' parameter");
+    check_ping_refused(fake, "POST", "?ip=100.100.2.2&size=8&type=TSMP",
+                       "'size' parameter is only supported with disco pings");
+
+    /* Disconnected, tailscaled's engine has no peer to ping. */
+    scenario(fake, "{\"state\":\"stopped\"}");
+    CHECK(ping_ip(fake, "100.100.2.2", TIMEOUT_MS, &r) == 200);
+    CHECK_STR(r.err, "no matching peer");
+    ts_ping_result_clear(&r);
+    scenario(fake, "{}");
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -1927,10 +2209,12 @@ int main(int argc, char **argv)
     test_profiles(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
+    test_services(&fake);
     test_taildrop_targets(&fake);
     test_taildrop_send(&fake);
     test_taildrop_receive(&fake);
     test_netcheck(&fake);
+    test_ping(&fake);
     fake_stop(&fake);
 
     test_refused();

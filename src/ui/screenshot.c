@@ -35,7 +35,10 @@ typedef struct {
     const char *dialog_heading; /* that dialog's heading, or an AdwPreferencesDialog's title */
     gboolean send_opened;       /* shows the device chooser for report.pdf, named on the command line */
     gboolean check_network;     /* checks the network, and shows its result */
+    gboolean ping;              /* pings the device with its page's button, and shows the replies */
+    gboolean no_ping;           /* the device's Ping button can't be pressed, as Mullvad's can't */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
+    char *service;              /* the service whose page to show, or NULL */
 } Page;
 
 typedef struct {
@@ -43,12 +46,15 @@ typedef struct {
     char *folder;
     gboolean switch_account; /* also switch accounts: see ts_screenshot_start */
     gboolean check_network;  /* also check the network: see ts_screenshot_start */
+    gboolean ping;           /* also ping a device: see ts_screenshot_start */
+    char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     int *status;
     Page pages[MAX_PAGES];
     guint n_pages;
     guint next; /* the page being drawn */
     gulong updated_handler;
     gulong network_handler;
+    gulong ping_handler;
     guint network_checks; /* the network page's checks done: two, so its list is rebuilt once */
     GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
     GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
@@ -89,6 +95,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     close_menus(s);
     g_clear_signal_handler(&s->updated_handler, s->window);
     g_clear_signal_handler(&s->network_handler, s->window);
+    g_clear_signal_handler(&s->ping_handler, s->window);
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
     g_clear_object(&s->clock);
@@ -98,7 +105,9 @@ static void finish(Screenshots *s, gboolean saved_all)
         g_free(s->pages[i].peer_id);
         g_free(s->pages[i].search);
         g_free(s->pages[i].switch_to);
+        g_free(s->pages[i].service);
     }
+    g_free(s->pinged_peer);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
     g_idle_add_once(close_window, s->window);
@@ -557,8 +566,9 @@ static void draw_page(Screenshots *s)
     case SAVE_WINDOW:
     default:
         s->target = GTK_WIDGET(s->window);
-        /* The network check's list lays out, then the page scrolls to it, two frames on. */
-        if (page->check_network)
+        /* The network check's list, or the ping's, lays out, then the page scrolls to it, two
+         * frames on. */
+        if (page->check_network || page->ping)
             s->frames_to_wait = 4;
         break;
     }
@@ -636,6 +646,81 @@ static void on_network_checked(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
+/* The button with this label the window draws, as one would look for it, or NULL. */
+static GtkWidget *find_button(GtkWidget *widget, const char *label)
+{
+    if (GTK_IS_BUTTON(widget) && gtk_widget_is_drawable(widget) &&
+        g_strcmp0(gtk_button_get_label(GTK_BUTTON(widget)), label) == 0)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_button(child, label);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* The rows the window draws in its group with this title. */
+static guint count_rows(GtkWidget *widget, const char *group, gboolean in_group)
+{
+    guint rows = 0;
+
+    if (!gtk_widget_is_drawable(widget))
+        return 0;
+    if (ADW_IS_PREFERENCES_GROUP(widget))
+        in_group = g_strcmp0(adw_preferences_group_get_title(ADW_PREFERENCES_GROUP(widget)), group) == 0;
+    if (in_group && ADW_IS_ACTION_ROW(widget))
+        return 1;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        rows += count_rows(child, group, in_group);
+    return rows;
+}
+
+/* The ping has ended: every ping answered, as the fake answers them, and the page lists them. */
+static void on_pinged(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+    const TsPingRun *run = ts_window_get_ping(window);
+    const GPtrArray *pings = run != NULL ? ts_ping_run_get_pings(run) : NULL;
+    gboolean answered = pings != NULL && pings->len == TS_PING_COUNT;
+
+    g_clear_signal_handler(&s->ping_handler, window);
+    for (guint i = 0; answered && i < pings->len; i++)
+        answered = !((const TsPinged *)pings->pdata[i])->timed_out;
+    if (run == NULL || ts_ping_run_get_state(run) != TS_PING_DONE || !answered) {
+        fail(s, "the device didn't answer every ping");
+        return;
+    }
+    if (count_rows(GTK_WIDGET(window), "Ping", FALSE) != TS_PING_COUNT ||
+        find_button(GTK_WIDGET(window), "_Ping") == NULL) {
+        fail(s, "the device's page doesn't list its replies");
+        return;
+    }
+    s->pinged_peer = g_strdup(s->pages[s->next].peer_id);
+    ts_window_show_ping(window);
+    draw_page(s);
+}
+
+/* Presses the Ping button of the device's page shown. */
+static void press_ping(Screenshots *s)
+{
+    GtkWidget *button = find_button(GTK_WIDGET(s->window), "_Ping");
+
+    if (button == NULL || !gtk_widget_is_sensitive(button)) {
+        fail(s, "the device's page has no Ping button to press");
+        return;
+    }
+    s->ping_handler = g_signal_connect(s->window, "pinged", G_CALLBACK(on_pinged), s);
+    g_signal_emit_by_name(button, "clicked"); /* as a click does, without its animation's wait */
+    if (g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "_Stop") != 0 ||
+        ts_window_get_ping(s->window) == NULL) {
+        fail(s, "pressing Ping didn't start pinging");
+        return;
+    }
+}
+
 /* Counts the rows of Mullvad's countries the window shows open, and gives the first one's title, or
  * NULL. The page of Mullvad's exit nodes is the window's one preferences page. */
 static guint count_open_countries(GtkWidget *widget, const char **first)
@@ -700,6 +785,14 @@ static void show_next(Screenshots *s)
     close_menus(s);
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
+    if (page->no_ping) {
+        GtkWidget *button = find_button(GTK_WIDGET(s->window), "_Ping");
+
+        if (button == NULL || gtk_widget_is_sensitive(button)) {
+            fail(s, "Mullvad's exit node's page offers a ping it can't answer");
+            return;
+        }
+    }
     if (page->mullvad) {
         ts_window_show_mullvad(s->window);
         if (!opened_country_in_use(s->window)) {
@@ -708,6 +801,21 @@ static void show_next(Screenshots *s)
         }
         if (open_countries(GTK_WIDGET(s->window)) == 0) {
             fail(s, "the window didn't show Mullvad's exit nodes");
+            return;
+        }
+    }
+    if (page->service != NULL && !ts_window_show_service(s->window, page->service)) {
+        fail(s, "the window didn't show the service's page");
+        return;
+    }
+    /* Another device's page, Mullvad's or a service's, closes the one pinged, and the ping with
+     * it. */
+    if (s->pinged_peer != NULL &&
+        (page->mullvad || page->service != NULL ||
+         (page->peer_id != NULL && strcmp(page->peer_id, s->pinged_peer) != 0))) {
+        g_clear_pointer(&s->pinged_peer, g_free);
+        if (ts_window_get_ping(s->window) != NULL) {
+            fail(s, "the window kept the ping of a device whose page closed");
             return;
         }
     }
@@ -743,6 +851,10 @@ static void show_next(Screenshots *s)
         ts_window_check_network(s->window);
         return;
     }
+    if (page->ping) {
+        press_ping(s);
+        return;
+    }
     if (page->send_opened) {
         /* Nothing is read or sent unless Send is pressed, which it isn't. */
         GFile *file = g_file_new_for_path("report.pdf");
@@ -776,20 +888,35 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
     return NULL;
 }
 
+/* The device listed last in a section of the sidebar, or NULL. */
+static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_entry *rows,
+                                      size_t n, ts_section section)
+{
+    const ts_peer *last = NULL;
+
+    for (size_t i = 0; i < n; i++) {
+        if (rows[i].section == section && rows[i].peer != TS_SIDEBAR_SELF &&
+            rows[i].peer != TS_SIDEBAR_MULLVAD)
+            last = &status->peers[rows[i].peer];
+    }
+    return last;
+}
+
 /*
  * The pages tailscaled's state lets the window show: the login page; or this
- * device, the exit node in use or else the first one listed, Mullvad's exit
- * nodes while the tailnet has them (mullvad-in-use while one of them is the
- * exit node in use), and the first device listed online or else offline,
- * then the search for that device's name, the main menu open over it, while
- * the menu offers it the dialog that says how to add an account, the
- * preferences window, the tray icon's menu, and then, if asked to switch
- * accounts and another is saved, the window switched to it.
+ * device, the exit node in use or else the first one listed, when asked the
+ * last device listed online with its replies to a ping, Mullvad's exit nodes
+ * while the tailnet has them (mullvad-in-use while one of them is the exit
+ * node in use), the first service listed, and the first device listed online
+ * or else offline, then the search for that device's name, the main menu open
+ * over it, while the menu offers it the dialog that says how to add an
+ * account, the preferences window, the tray icon's menu, and then, if asked
+ * to switch accounts and another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
-    const ts_peer *exit_node = NULL, *peer;
+    const ts_peer *exit_node = NULL, *peer, *pinged;
     ts_sidebar_entry *rows;
     size_t n;
 
@@ -800,7 +927,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
         return;
     rows = g_new(ts_sidebar_entry, status->n_peers + 2);
-    n = ts_sidebar_build(status, rows, status->n_peers + 2);
+    n = ts_sidebar_build(status, 0, rows, status->n_peers + 2);
     for (size_t i = 0; i < status->n_peers && exit_node == NULL; i++) {
         if (status->peers[i].exit_node)
             exit_node = &status->peers[i];
@@ -814,7 +941,12 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (s->check_network)
         add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
     if (exit_node != NULL)
-        add_page(s, (Page){.name = "exit-nodes", .peer_id = g_strdup(exit_node->id)});
+        add_page(s, (Page){.name = "exit-nodes",
+                           .peer_id = g_strdup(exit_node->id),
+                           .no_ping = ts_peer_is_mullvad(exit_node)});
+    pinged = s->ping ? last_in_section(status, rows, n, TS_SECTION_ONLINE) : NULL;
+    if (pinged != NULL)
+        add_page(s, (Page){.name = "ping", .peer_id = g_strdup(pinged->id), .ping = TRUE});
     if (status->n_mullvad > 0) {
         gboolean in_use = FALSE;
 
@@ -822,6 +954,9 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
             in_use = in_use || status->mullvad[i].exit_node;
         add_page(s, (Page){.name = in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
     }
+    if (snapshot->services.n_services > 0)
+        add_page(s, (Page){.name = "services",
+                           .service = g_strdup(snapshot->services.services[0].name)});
     if (peer != NULL) {
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "search", .search = g_strdup(peer->name)});
@@ -891,7 +1026,7 @@ static void on_updated(TsWindow *window, gpointer data)
 }
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         const ts_netcheck_options *netcheck, int *status)
+                         const ts_netcheck_options *netcheck, gboolean ping, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -903,6 +1038,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->check_network = netcheck != NULL;
     if (netcheck != NULL)
         ts_window_set_netcheck_options(window, netcheck);
+    s->ping = ping;
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);

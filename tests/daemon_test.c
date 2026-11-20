@@ -1,8 +1,9 @@
 /*
  * The core and the GLib client against a real tailscaled over its Unix socket:
  * run as `daemon unix:PATH`. Run it only against a throwaway tailscaled that
- * has never logged in, as CI starts one. It only reads, and of what tailscaled
- * answers it prints at most an HTTP status.
+ * has never logged in, as CI starts one. It only reads, but for a ping, which
+ * has no device to go to, and of what tailscaled answers it prints at most an
+ * HTTP status.
  */
 #include <gio/gio.h>
 #include <stdlib.h>
@@ -11,8 +12,10 @@
 #include "check.h"
 #include "core/derpmap.h"
 #include "core/localapi.h"
+#include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/services.h"
 #include "core/status.h"
 #include "ui/client.h"
 
@@ -141,6 +144,19 @@ static void test_profiles(void)
         ts_profiles_free(profiles, n);
 }
 
+/* Before a network map, tailscaled lists no services: from 1.98 on it answers 503, as the fake does,
+ * and before, it hasn't the request. */
+static void test_services(const ts_status *status)
+{
+    ts_localapi_response r;
+    int major = 0, minor = 0;
+
+    CHECK(sscanf(status->version, "%d.%d", &major, &minor) == 2);
+    CHECK(get(TS_SERVICES_PATH, &r) == TS_LOCALAPI_OK);
+    CHECK(r.status == (major > 1 || (major == 1 && minor >= 98) ? 503 : 404));
+    ts_localapi_response_free(&r);
+}
+
 /* An error tailscaled answers with, as the core reads it. */
 static void test_not_found(void)
 {
@@ -148,6 +164,38 @@ static void test_not_found(void)
 
     CHECK(get("/localapi/v0/no-such-endpoint", &r) == TS_LOCALAPI_OK);
     CHECK(r.status == 404 && !ts_localapi_succeeded(&r));
+    ts_localapi_response_free(&r);
+}
+
+/* A ping, as Tailspin sends it: never logged in, tailscaled has no device to send it to, and
+ * says so as tailscale ping hears it, which the fake mimics. */
+static void test_ping(void)
+{
+    char *path = ts_ping_path("100.64.0.1");
+    ts_localapi_response r;
+    ts_ping_result result;
+    bool parsed;
+
+    CHECK(path != NULL);
+    if (path == NULL)
+        return;
+    ts_localapi_request(tailscaled, "POST", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
+                        TS_LOCALAPI_MAX_RESPONSE, &r);
+    free(path);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 200);
+    if (r.error == TS_LOCALAPI_OK && r.status != 200)
+        fprintf(stderr, "daemon: tailscaled answered the ping with status %d\n", r.status);
+    parsed = ts_localapi_succeeded(&r) && ts_ping_parse(r.body, r.body_len, &result);
+    ts_localapi_response_free(&r);
+    CHECK(parsed);
+    if (parsed) {
+        CHECK_STR(result.err, "no matching peer");
+        CHECK(!result.local_ip && result.via == TS_PING_VIA_UNKNOWN);
+        ts_ping_result_clear(&result);
+    }
+    /* What servePing checks first, as the fake does. */
+    CHECK(get("/localapi/v0/ping?ip=100.64.0.1&size=0&type=disco", &r) == TS_LOCALAPI_OK &&
+          r.status == 400);
     ts_localapi_response_free(&r);
 }
 
@@ -186,6 +234,8 @@ static void test_client_fetch(void)
         /* and no other account to switch to */
         CHECK(w.snapshot->have_profiles && w.snapshot->n_profiles == 0);
         CHECK_STR(w.snapshot->profile.id, "");
+        /* nor services */
+        CHECK(w.snapshot->services.n_services == 0);
     }
     ts_snapshot_free(w.snapshot);
 }
@@ -251,10 +301,12 @@ int main(int argc, char **argv)
         return 1;
     }
     test_logged_out(&status);
+    test_services(&status);
     ts_status_clear(&status);
     test_prefs();
     test_profiles();
     test_not_found();
+    test_ping();
     test_client_fetch();
     test_derp_map();
     return check_report("daemon");
