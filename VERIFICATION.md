@@ -90,16 +90,17 @@ has the menu rebuild until it's current. `dbusmenu.c` and `dbusmenu.h` haven't c
 since, nor have the Makefile's rules that build `dbusmenu.c`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/10#issuecomment-7039429276)
 says the three properties asked for, below, are proved for the code as it is, under the
-assumptions below as they're stated, for any sequence of events in a menu's life, and that they
-cover calls that return: termination isn't claimed. It says the run took the app's build, where
+assumptions below as they're stated (the request numbered them 1 to 7; its sixth is the fourth and
+fifth bullets here), for any sequence of events in a menu's life, and that they cover calls that
+return: termination isn't claimed. It says the run took the app's build, where
 `TS_DBUS_MENU_MAX_ID` is `G_MAXINT32`, with
 `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on Linux x86-64 and GCC's
 implementation-defined behaviour, and compiled the file against GLib 2.84.4's headers, taking
-GLib's behaviour to be 2.80's. Its text stops
-partway through the first of the three, in a list of the GLib and GDBus argument requirements
-checked at each call that begins with every string made into a GVariant string being valid UTF-8,
-and doesn't say what the 42 cover; it links to the run's project on Aristotle's site, and lists
-the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context.
+GLib's behaviour to be 2.80's. Its text stops partway through the first of the three: of the GLib
+and GDBus argument requirements it lists as checked at each call, it gets only as far as every
+string made into a GVariant string being valid UTF-8. It doesn't say what the 42 cover; it links
+to the run's project on Aristotle's site, and lists the run's files as `dbusmenu.c`, with
+`dbusmenu.h` and the Makefile as context.
 
 The run before, at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8), had
 `dbusmenu.c` as it was before #7: 40 of 40 properties proved. It assumed two things this run
