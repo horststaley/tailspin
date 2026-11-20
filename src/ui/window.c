@@ -1939,9 +1939,13 @@ static void schedule_poll(TsWindow *self)
 
 static void on_refresh_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
+    TsWindow *self = data;
+
     (void)action;
     (void)parameter;
-    ts_window_refresh(TS_WINDOW(data));
+    /* Asked to, it asks which exit node tailscaled recommends too, though it asked lately. */
+    ts_suggestion_asked_clear(&self->suggestion_asked);
+    ts_window_refresh(self);
 }
 
 static void on_search_action(GSimpleAction *action, GVariant *parameter, gpointer data)

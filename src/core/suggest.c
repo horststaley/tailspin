@@ -74,6 +74,18 @@ bool ts_use_exit_node_available(const ts_prefs *prefs, const ts_status *status,
     return ts_prefs_can_toggle_exit_node(prefs) || recommended;
 }
 
+/* How many exit nodes the status lists online, Mullvad's among them. */
+static size_t online_exit_nodes(const ts_status *status)
+{
+    size_t n = 0;
+
+    for (size_t i = 0; i < status->n_peers; i++)
+        n += status->peers[i].exit_node_option && status->peers[i].online;
+    for (size_t i = 0; i < status->n_mullvad; i++)
+        n += status->mullvad[i].exit_node_option && status->mullvad[i].online;
+    return n;
+}
+
 /* This device's stable ID, "" before tailscaled knows it. */
 static const char *self_id(const ts_status *status)
 {
@@ -88,6 +100,7 @@ void ts_suggestion_asked_set(ts_suggestion_asked *asked, const ts_status *status
     asked->asked = asked->self_id != NULL; /* else it asks again */
     asked->state = status->backend_state;
     asked->recommended = ts_suggestion_find(suggestion, status) != NULL;
+    asked->exit_nodes = online_exit_nodes(status);
     asked->at = now;
 }
 
@@ -109,8 +122,10 @@ bool ts_suggestion_due(const ts_suggestion_asked *asked, const ts_status *status
         return true;
     /* One gone offline, or out of the tailnet: tailscaled recommends another from 1.86 on. One
      * offline when it was recommended, as older ones may recommend, which counts as none, waits
-     * its minute. */
-    return asked->recommended && ts_suggestion_find(suggestion, status) == NULL;
+     * its minute, unless another comes online, which tailscaled may recommend. */
+    if (asked->recommended)
+        return ts_suggestion_find(suggestion, status) == NULL;
+    return online_exit_nodes(status) > asked->exit_nodes;
 }
 
 /* Reads a decimal number of up to 9 digits at *p, and moves *p past it. */

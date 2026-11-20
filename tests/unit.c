@@ -1380,8 +1380,9 @@ static void test_suggestion(void)
 }
 
 /* The window asks which exit node tailscaled recommends when it hasn't, when tailscaled's state or
- * this device changes, and, while connected, once the node it recommended online goes offline, and
- * else once a minute; disconnected or connecting, only as the state changes. */
+ * this device changes, and, while connected, once the node it recommended goes offline, or, none
+ * recommended, once another comes online, and else once a minute; disconnected or connecting,
+ * only as the state changes. */
 static void test_suggestion_due(void)
 {
     ts_suggestion_asked asked = {0};
@@ -1422,11 +1423,19 @@ static void test_suggestion_due(void)
     g.id = "nGone7CNTRL";
     CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
     g.id = "nExit3CNTRL";
-    /* None recommended: a minute too. */
+    /* None recommended: a minute too, unless another exit node comes online, which tailscaled
+     * may recommend; one going offline changes nothing. */
     ts_suggestion_asked_set(&asked, &s, &none, t);
     CHECK(!asked.recommended);
     CHECK(!ts_suggestion_due(&asked, &s, &none, t + 1));
     CHECK(ts_suggestion_due(&asked, &s, &none, t + TS_SUGGEST_KEEP_US));
+    recommended->online = false;
+    CHECK(!ts_suggestion_due(&asked, &s, &none, t + 1));
+    ts_suggestion_asked_set(&asked, &s, &none, t);
+    CHECK(!ts_suggestion_due(&asked, &s, &none, t + 1));
+    recommended->online = true;
+    CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
+    ts_suggestion_asked_set(&asked, &s, &none, t);
     /* Disconnected: at once, then not again till the state changes. */
     s.backend_state = TS_BACKEND_STOPPED;
     CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
