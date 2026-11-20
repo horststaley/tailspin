@@ -190,7 +190,7 @@ TsServicePage *ts_service_page_new(TsWindow *window)
 
     row_list_init(&page->addresses, box, "Addresses");
     row_list_init(&page->ports, box, "Ports");
-    row_list_init(&page->hosts, box, "Hosted By");
+    row_list_init(&page->hosts, box, "Hosted by");
 
     adw_clamp_set_child(ADW_CLAMP(clamp), box);
     page->scroller = g_object_ref_sink(gtk_scrolled_window_new());

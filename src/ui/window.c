@@ -604,7 +604,7 @@ typedef struct {
     GtkWidget *icon;
     GtkWidget *label;
     GtkWidget *check; /* marks the exit node in use */
-    char *search_text; /* what a search finds the device by: see ts_search_text */
+    char *search_text; /* what a search finds it by: see ts_search_text, ts_search_service_text */
 } SidebarRow;
 
 static void sidebar_row_free(gpointer data)
@@ -983,9 +983,9 @@ void ts_window_files_changed(TsWindow *self)
 }
 
 /*
- * Brings the sidebar in line with the status: updates rows in place, adds and
- * removes rows only for devices that come and go, so selection and keyboard
- * focus stay put.
+ * Brings the sidebar in line with the status and the services: updates rows in
+ * place, adds and removes rows only for devices and services that come and go,
+ * so selection and keyboard focus stay put.
  */
 static void update_sidebar(TsWindow *self)
 {

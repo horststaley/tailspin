@@ -643,8 +643,11 @@ class Daemon:
         self.netcheck.reset(options.get("netcheck", {}))
         self.status = copy.deepcopy(self.base_status)
         self.prefs = copy.deepcopy(self.base_prefs)
-        # From the network map, which tailscaled has once it has logged in: None before.
+        # From the network map, which tailscaled has once it has logged in: None before, and in
+        # NoState, which it leaves once the first one comes.
         self.services = copy.deepcopy(options.get("services", self.base_services))
+        if state == "no-state":
+            self.services = None
         peers = self.status["Peer"]
         for i in range(int(options.get("extra_peers", 0))):
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
@@ -666,6 +669,13 @@ class Daemon:
         self.saved = {WORK_PROFILE["ID"]: self.saved_work_profile()} if self.profiles else {}
         self.status["BackendState"] = BACKEND_STATES[state]
         self.sync()
+
+    def lasting(self, options):
+        """options, and what a login or logout doesn't change, for a reset: whether the client is
+        root, how answers are sent, and tailscaled's version. Failures a scenario sets up don't
+        last."""
+        return dict(options, root=self.root, chunked=self.chunked, old=self.old,
+                    pre_services=self.pre_services)
 
     def denied(self):
         """Whether tailscaled refuses the client a write."""
@@ -737,7 +747,7 @@ class Daemon:
         if self.profile["ID"]:
             self.saved[self.profile["ID"]] = self.capture()
         profiles, saved, requests = self.profiles, self.saved, self.requests
-        self.reset({"state": "needs-login", "deny_writes": True, "root": self.root, "chunked": self.chunked})
+        self.reset(self.lasting({"state": "needs-login", "deny_writes": True}))
         self.prefs = new_profile_prefs(self.base_prefs)
         self.profiles, self.saved, self.requests = profiles, saved, requests
 
@@ -880,7 +890,7 @@ class Daemon:
         self.apply_prefs(prefs)
 
     def complete_login(self):
-        self.reset({"state": "running", "deny_writes": self.deny_writes, "root": self.root, "chunked": self.chunked})
+        self.reset(self.lasting({"state": "running", "deny_writes": self.deny_writes}))
 
     def log_out(self):
         """Logs out as tailscaled does: it deletes the profile and switches to a
@@ -890,7 +900,7 @@ class Daemon:
         gone = self.profile["ID"]
         profiles = [p for p in self.profiles if p["ID"] != gone]
         saved, requests = self.saved, self.requests
-        self.reset({"state": "needs-login", "deny_writes": True, "root": self.root, "chunked": self.chunked})
+        self.reset(self.lasting({"state": "needs-login", "deny_writes": True}))
         self.prefs = new_profile_prefs(self.base_prefs)
         self.profiles, self.saved, self.requests = profiles, saved, requests
 

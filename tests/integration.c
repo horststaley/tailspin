@@ -993,8 +993,11 @@ static void test_services(const fake_daemon *fake)
     CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
     ts_services_clear(&list);
 
-    /* Before a login, as a logout that failed leaves it, or after a restart without a network map. */
+    /* None before a login, or before the first network map comes; a logout that failed keeps
+     * the network map, which a restart then lacks. */
     scenario(fake, "{\"state\":\"needs-login\"}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+    scenario(fake, "{\"state\":\"no-state\"}");
     CHECK(fetch_services(fake, &list, NULL, 0) == 503);
     scenario(fake, "{\"logout_fails\":true}");
     request(fake, "POST", "/localapi/v0/logout", NULL, &r);
@@ -1005,11 +1008,21 @@ static void test_services(const fake_daemon *fake)
     CHECK(fake_control(fake, "POST", "/fake/restart", NULL) == 200);
     CHECK(fetch_services(fake, &list, NULL, 0) == 503);
 
-    /* tailscaled before 1.98 hasn't the request, nor before 1.64. */
+    /* tailscaled before 1.98 hasn't the request, nor before 1.64, whatever account it's on. */
     scenario(fake, "{\"pre_services\":true}");
     CHECK(fetch_services(fake, &list, body, sizeof body) == 404);
     CHECK_STR(body, "404 page not found\n");
+    request(fake, "PUT", "/localapi/v0/profiles/", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 201);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+    CHECK(fake_control(fake, "POST", "/fake/complete-login", NULL) == 200);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
     scenario(fake, "{\"old\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
     CHECK(fetch_services(fake, &list, NULL, 0) == 404);
 
     /* None; and an answer cut short, which can't be read. */
