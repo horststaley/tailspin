@@ -153,9 +153,10 @@ Tailspin, which the run doesn't get, so the run assumes:
   state, an action group or the connection, in a rebuild or in `ts_dbus_menu_free`, may run code,
   such as a finalizer. That code may change the menu model and the actions, and, outside
   `ts_dbus_menu_new` and `ts_dbus_menu_free`, read the layout or click with
-  `ts_dbus_menu_get_layout` and `ts_dbus_menu_click`, but it doesn't free the menu, call another
-  function in `dbusmenu.h` or run the main loop. What runs as the menu counts a model's items, or
-  reads an item's links and attributes, never takes items out of the model being counted or read.
+  `ts_dbus_menu_get_layout` and `ts_dbus_menu_click`, as Tailspin calls them, but it doesn't free
+  the menu, call another function in `dbusmenu.h` or run the main loop. What runs as the menu
+  counts a model's items, or reads an item's links and attributes, never takes items out of the
+  model being counted or read.
 - The menu model is a finite tree: no submenu or section contains itself.
 - While a click runs, neither an action's handler nor the function set with
   `ts_dbus_menu_set_click_func` frees the menu, calls a function in `dbusmenu.h` or runs the main
@@ -177,9 +178,9 @@ and after it:
    reads the menu, a click on an ID no item has, on a separator, a submenu or the root, and any
    other event, activate nothing.
 3. **Every item has its own ID, and keeps it.** In every layout the root's ID is 0 and every other
-   item's is a distinct positive number. Across a rebuild an item keeps its ID while the menu
-   still has an item with its key, and otherwise gets an ID no item had in the menu before the
-   rebuild. An item's key is the word `action`, its action attribute (such as `app.quit`) and its
+   item's is a distinct positive number. Across a rebuild an item keeps its ID if the layout
+   before the rebuild had an item with its key, and otherwise gets an ID no item had in that
+   layout. An item's key is the word `action`, its action attribute (such as `app.quit`) and its
    target as GLib prints it, joined by spaces, which for action names GLib accepts, as Tailspin's
    are, means the same action and the same printed target; a submenu's is the word `submenu` and
    its label; a separator's is the word `separator`. Keys of different kinds never match. Each key
