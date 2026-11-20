@@ -22,7 +22,8 @@ int ts_compare_ignoring_case(const char *a, const char *b)
     }
 }
 
-/* Orders peer rows by section, place among the pinned, name, stable ID, then position. */
+/* Orders peer rows by section, the recommended exit node first, then place among the pinned, name,
+ * stable ID, then position. */
 static int compare_rows(const ts_status *status, const ts_sidebar_entry *x,
                         const ts_sidebar_entry *y)
 {
@@ -32,6 +33,8 @@ static int compare_rows(const ts_status *status, const ts_sidebar_entry *x,
 
     if (x->section != y->section)
         return x->section < y->section ? -1 : 1;
+    if (x->recommended != y->recommended)
+        return x->recommended ? -1 : 1;
     if (x->pin != y->pin)
         return x->pin < y->pin ? -1 : 1;
     c = ts_compare_ignoring_case(a->name, b->name);
@@ -58,23 +61,50 @@ static size_t insert_row(ts_sidebar_entry *entries, size_t n, size_t cap, size_t
 
 static ts_sidebar_entry service_row(size_t service, size_t pin)
 {
-    return (ts_sidebar_entry){TS_SECTION_SERVICES, TS_SIDEBAR_SERVICE, service, pin};
+    return (ts_sidebar_entry){TS_SECTION_SERVICES, TS_SIDEBAR_SERVICE, service, pin, 0, false};
+}
+
+/* Whether the node is the exit node recommended: it has that ID, and offers to be an exit node. */
+static bool is_recommended(const ts_peer *node, const char *recommended)
+{
+    return recommended != NULL && recommended[0] != '\0' && node->exit_node_option &&
+           strcmp(node->id, recommended) == 0;
+}
+
+/* The index in status->mullvad of the recommended node, if it's one of Mullvad's the status lists
+ * apart and not among the peers, as the one in use is; else SIZE_MAX. */
+static size_t recommended_mullvad_node(const ts_status *status, const char *recommended)
+{
+    for (size_t i = 0; i < status->n_peers; i++) {
+        if (is_recommended(&status->peers[i], recommended))
+            return SIZE_MAX;
+    }
+    for (size_t i = 0; i < status->n_mullvad; i++) {
+        if (is_recommended(&status->mullvad[i], recommended))
+            return i;
+    }
+    return SIZE_MAX;
 }
 
 size_t ts_sidebar_build(const ts_status *status, const ts_services *services, const ts_pins *pins,
-                        ts_sidebar_entry *entries, size_t cap)
+                        const char *recommended, bool automatic, ts_sidebar_entry *entries,
+                        size_t cap)
 {
     static const ts_pins none = {NULL, 0};
-    size_t n = 0, first_peer, at;
+    size_t n = 0, first_peer, at, node = recommended_mullvad_node(status, recommended);
+    bool exits;
 
     if (pins == NULL)
         pins = &none;
     if (status->have_self && n < cap)
-        entries[n++] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SELF, 0, TS_PINS_NONE};
+        entries[n++] =
+            (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SELF, 0, TS_PINS_NONE, 0, false};
     first_peer = n;
     for (size_t i = 0; i < status->n_peers && n < cap; i++) {
-        ts_sidebar_entry row = {ts_sidebar_section(&status->peers[i]), i, 0,
-                                ts_pins_rank(pins->pinned, pins->n, status->peers[i].id)};
+        const ts_peer *peer = &status->peers[i];
+        ts_sidebar_entry row = {ts_sidebar_section(peer), i, 0,
+                                ts_pins_rank(pins->pinned, pins->n, peer->id), 0,
+                                is_recommended(peer, recommended)};
         size_t j = n;
         while (j > first_peer && compare_rows(status, &entries[j - 1], &row) > 0) {
             entries[j] = entries[j - 1];
@@ -83,11 +113,24 @@ size_t ts_sidebar_build(const ts_status *status, const ts_services *services, co
         entries[j] = row;
         n++;
     }
+    exits = (n > first_peer && entries[first_peer].section == TS_SECTION_EXIT_NODES) ||
+            status->n_mullvad > 0;
     at = first_peer;
+    if (automatic && exits)
+        n = insert_row(entries, n, cap, at++,
+                       (ts_sidebar_entry){TS_SECTION_EXIT_NODES, TS_SIDEBAR_AUTOMATIC, 0,
+                                          TS_PINS_NONE, 0, false});
+    if (node != SIZE_MAX)
+        n = insert_row(entries, n, cap, at++,
+                       (ts_sidebar_entry){TS_SECTION_EXIT_NODES, TS_SIDEBAR_MULLVAD_NODE, 0,
+                                          ts_pins_rank(pins->pinned, pins->n,
+                                                       status->mullvad[node].id),
+                                          node, true});
     while (at < n && entries[at].section <= TS_SECTION_EXIT_NODES)
         at++;
     if (status->n_mullvad > 0) {
-        ts_sidebar_entry mullvad = {TS_SECTION_EXIT_NODES, TS_SIDEBAR_MULLVAD, 0, TS_PINS_NONE};
+        ts_sidebar_entry mullvad = {TS_SECTION_EXIT_NODES, TS_SIDEBAR_MULLVAD, 0, TS_PINS_NONE, 0,
+                                    false};
 
         n = insert_row(entries, n, cap, at++, mullvad);
     }

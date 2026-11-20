@@ -107,6 +107,8 @@ static void test_fetch(const fake_daemon *fake)
         CHECK_STR(s->services.services[0].name, "svc:intranet");
         CHECK_STR(s->services.services[3].label, "Team <Wiki> & Docs");
     }
+    CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
+    CHECK_STR(s->suggestion.name, "de-fra-wg-002.mullvad.ts.net.");
     ts_snapshot_free(s);
 
     /* tailscaled shows the accounts to root and its operator alone; the rest
@@ -189,6 +191,48 @@ static void test_fetch_daemon_policy(const fake_daemon *fake)
         CHECK(!s->daemon_policy.exit_node_id && !s->daemon_policy.always_on &&
               s->daemon_policy.tailscale_dns == TS_DAEMON_USER_DECIDES);
         ts_snapshot_free(s);
+    }
+}
+
+/* tailscaled recommends an exit node from 1.66 on, while it's connected and has one to recommend;
+ * otherwise, or when its answer can't be read, the snapshot has none, and is still made, and it isn't
+ * asked while it isn't connected. */
+static void test_fetch_suggestion(const fake_daemon *fake)
+{
+    static const struct {
+        const char *scenario;
+        int asked; /* how many times it's asked for one */
+    } cases[] = {
+        {"{\"version\":\"1.64.2\"}", 1},
+        {"{\"old\":true}", 1},
+        {"{\"broken_suggest\":true}", 1},
+        {"{\"suggest_error\":\"no preferred DERP, try again later\"}", 1},
+        {"{\"suggestable\":[]}", 1},
+        {"{\"state\":\"stopped\"}", 0},
+        {"{\"state\":\"needs-login\"}", 0},
+        {"{\"state\":\"starting\"}", 0},
+    };
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        TsSnapshot *s;
+        char *requests = NULL;
+        int asked = 0;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->suggestion.id == NULL || s->suggestion.id[0] == '\0');
+        CHECK(ts_suggestion_find(&s->suggestion, &s->status) == NULL);
+        ts_snapshot_free(s);
+        CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &requests) == 200);
+        for (const char *p = requests; p != NULL && (p = strstr(p, TS_SUGGEST_PATH)) != NULL; p++)
+            asked++;
+        if (asked != cases[i].asked)
+            fprintf(stderr, "client: %s: asked %d times\n", cases[i].scenario, asked);
+        CHECK(asked == cases[i].asked);
+        free(requests);
     }
 }
 
@@ -1755,6 +1799,7 @@ int main(int argc, char **argv)
     test_fetch(&fake);
     test_fetch_services(&fake);
     test_fetch_daemon_policy(&fake);
+    test_fetch_suggestion(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_stop_exit_node(&fake);

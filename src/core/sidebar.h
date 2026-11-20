@@ -1,7 +1,9 @@
-/* The sidebar's rows: this device, exit nodes and Mullvad's, services, online and offline peers. */
+/* The sidebar's rows: this device, exit nodes, the Automatic choice and Mullvad's, services, online
+ * and offline peers. */
 #ifndef TAILSPIN_SIDEBAR_H
 #define TAILSPIN_SIDEBAR_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "pins.h"
@@ -23,13 +25,24 @@ typedef enum {
 #define TS_SIDEBAR_MULLVAD (SIZE_MAX - 1)
 /* ts_sidebar_entry.peer of a service's row. */
 #define TS_SIDEBAR_SERVICE (SIZE_MAX - 2)
+/* ts_sidebar_entry.peer of the Automatic choice's row: tailscaled chooses the exit node itself. */
+#define TS_SIDEBAR_AUTOMATIC (SIZE_MAX - 3)
+/* ts_sidebar_entry.peer of the row of one of Mullvad's exit nodes the status lists apart, when
+ * tailscaled recommends it. */
+#define TS_SIDEBAR_MULLVAD_NODE (SIZE_MAX - 4)
+
+/* How many rows ts_sidebar_build may write besides the peers' and the services'. */
+#define TS_SIDEBAR_EXTRA_ROWS 4
 
 typedef struct {
     ts_section section;
-    /* index into status->peers, or TS_SIDEBAR_SELF, TS_SIDEBAR_MULLVAD or TS_SIDEBAR_SERVICE */
+    /* index into status->peers, or TS_SIDEBAR_SELF, TS_SIDEBAR_MULLVAD, TS_SIDEBAR_SERVICE,
+     * TS_SIDEBAR_AUTOMATIC or TS_SIDEBAR_MULLVAD_NODE */
     size_t peer;
     size_t service; /* a service's row: the service's index in its list */
     size_t pin; /* a pinned peer's or service's place among the pinned, else TS_PINS_NONE */
+    size_t node;    /* a TS_SIDEBAR_MULLVAD_NODE row: the node's index in status->mullvad */
+    bool recommended; /* the row of the exit node tailscaled recommends */
 } ts_sidebar_entry;
 
 /* Exit nodes (offered or in use) go under Exit Nodes, whether online or not. */
@@ -41,12 +54,18 @@ ts_section ts_sidebar_section(const ts_peer *peer);
  * the order pinned, then the others by name ignoring ASCII case; the row of
  * Mullvad's exit nodes last among the exit nodes when the status lists any;
  * and a row for each service after the exit nodes, the pinned first, in the
- * order pinned, then the others in their list's order. services and pins may
- * be NULL, for none. entries must have room for status->n_peers + the
- * services + 2 rows; with less, the rows are cut short at cap.
+ * order pinned, then the others in their list's order. The exit node with
+ * the stable ID recommended (NULL or "" for none) comes first among the exit
+ * nodes, before the pinned, marked so, if the status lists it as offering to
+ * be one: one of Mullvad's the status lists apart gets a row of its own. With
+ * automatic, the Automatic choice's row comes before them all, while there's
+ * any exit node to choose from. services and pins may be NULL, for none.
+ * entries must have room for status->n_peers + the services +
+ * TS_SIDEBAR_EXTRA_ROWS rows; with less, the rows are cut short at cap.
  */
 size_t ts_sidebar_build(const ts_status *status, const ts_services *services, const ts_pins *pins,
-                        ts_sidebar_entry *entries, size_t cap);
+                        const char *recommended, bool automatic, ts_sidebar_entry *entries,
+                        size_t cap);
 
 /*
  * The order a search lists rows in, as ts_sidebar_build wrote them: the

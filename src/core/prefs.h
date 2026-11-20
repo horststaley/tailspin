@@ -18,6 +18,10 @@ typedef struct {
      * remembers one turned off through ts_prefs_use_exit_node_path, and forgets
      * it when an edit clears the exit node. */
     char *exit_node_prior;
+    /* How tailscaled chooses the exit node itself (AutoExitNode), from 1.86 on: "any", or "" while
+     * it doesn't. It then sets the exit node ID to the node it recommends; while it recommends
+     * none, it keeps the one it has, or "auto:any" before it has one. */
+    char *auto_exit_node;
     char *operator_user;
     char *control_url; /* the control server, "" for tailscaled's default */
     char *node_id;     /* the stable ID of the node logged in as, kept with the login, or "" */
@@ -53,6 +57,14 @@ bool ts_prefs_uses_exit_node(const ts_prefs *prefs);
  * node in use, or turns on the one tailscaled remembers. */
 bool ts_prefs_can_toggle_exit_node(const ts_prefs *prefs);
 
+/* Whether tailscaled chooses the exit node itself: with AutoExitNode, or with an exit node ID of
+ * "auto:" and how, as before it has chosen one, or as an admin's policy may set it. */
+bool ts_prefs_uses_auto_exit_node(const ts_prefs *prefs);
+
+/* Whether the exit node tailscaled remembers to turn back on is its own choosing ("auto:" and
+ * how), as it remembers when it was turned off while it chose the exit node itself. */
+bool ts_prefs_remembers_auto_exit_node(const ts_prefs *prefs);
+
 /* The request path that turns using an exit node on or off (POST): off, tailscaled
  * remembers it; on, it uses the one it remembers. */
 const char *ts_prefs_use_exit_node_path(bool use);
@@ -72,6 +84,11 @@ char *ts_prefs_edit_flag(ts_pref_flag flag, bool value);
 
 /* Uses the node with this stable ID as exit node; NULL or "" stops using one. */
 char *ts_prefs_edit_exit_node(const char *id);
+
+/* Has tailscaled choose the exit node itself, the one it recommends, which it changes as
+ * conditions change: tailscaled 1.86 and newer can (see ts_auto_exit_node_supported). Choosing a
+ * node, or stopping, ends it. */
+char *ts_prefs_edit_auto_exit_node(void);
 
 /* Starts or stops offering this node as an exit node, keeping its other routes. */
 char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise);

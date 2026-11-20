@@ -5,16 +5,19 @@ Run as `screenshots.py TAILSPIN FOLDER POLICY` with an X display, as CI does
 under Xvfb, TAILSPIN being the tests' build, which reads the administrator's
 policy at POLICY. It puts tests/fake_tailscaled.py in each state in turn and
 runs `TAILSPIN --screenshot FOLDER` against it, which saves the pages that
-state shows: connected with one of Mullvad's exit nodes in use, the page of
-Mullvad's exit nodes; the tray icon; connected, a network check against the
-fake's DERP, router and HTTP servers, exit nodes, a device's replies to a
-ping, Mullvad's exit nodes, a service, a peer, a device and an exit node
-pinned, a search that finds them, listed as Pinned, a search, the main menu,
-the Add an Account dialog, the preferences window and the tray icon's menu;
-connected again with --screenshot-switch, which also switches to another
-account; logged out; needs login. Then, with --screenshot-policy, the pages
-that show what the administrator's policy locks, hides, or locks all of as
-it's malformed, and what tailscaled's own policy sets; Tailspin checks they
+state shows: connected with tailscaled choosing the exit node itself, the page
+of the Automatic choice; with one of Mullvad's exit nodes in use, the page of
+Mullvad's exit nodes; with a tailscaled too old to recommend an exit node or
+choose one itself, the page of the Automatic choice; the tray icon;
+connected, a network check against the fake's DERP, router and HTTP servers,
+exit nodes, with the one recommended under Automatic, a device's replies to a
+ping, Mullvad's exit nodes, the Automatic choice, a service, a peer, a device
+and an exit node pinned, a search that finds them, listed as Pinned, a search,
+the main menu, the Add an Account dialog, the preferences window and the tray
+icon's menu; connected again with --screenshot-switch, which also switches to
+another account; logged out; needs login. Then, with --screenshot-policy, the
+pages that show what the administrator's policy locks, hides, or locks all of
+as it's malformed, and what tailscaled's own policy sets; Tailspin checks they
 show it, and tries what's locked. It fails if Tailspin fails, logs a GLib
 warning or critical, leaves out a page, or asks tailscaled for anything but
 reads, the pings --screenshot-ping sends and the switch --screenshot-switch
@@ -94,14 +97,28 @@ MULLVAD_IN_USE = CONNECTED + [
     ("PATCH", "/localapi/v0/prefs", '{"ExitNodeID": "nMullvad13CNTRL", "ExitNodeIDSet": true}'),
 ]
 
+# Connected as above, with tailscaled choosing the exit node itself: the one it recommends,
+# Frankfurt's.
+AUTOMATIC = CONNECTED + [
+    ("PATCH", "/localapi/v0/prefs", '{"AutoExitNode": "any", "AutoExitNodeSet": true}'),
+]
+
+# Connected to a tailscaled that recommends no exit node, nor chooses one itself.
+OLD_TAILSCALED = [("POST", "/fake/scenario", '{"version": "1.64.2-t1a2b3c4d5-g6e7f8a9b0"}')]
+
 # The requests that put the fake in a state, Tailspin's arguments besides
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
 # tailscaled for meanwhile.
 STATES = [
-    # With one of Mullvad's exit nodes in use, its city's switch is on. This
-    # run saves the other pages too, which the next saves again, with the
-    # tailnet's own exit node in use.
+    # With tailscaled choosing the exit node itself, the Automatic choice's
+    # switch is on. This run, and the two after it, save the other pages too,
+    # which the fourth saves again, with the tailnet's own exit node in use.
+    (AUTOMATIC, [], ["automatic-in-use"], set()),
+    # With one of Mullvad's exit nodes in use, its city's switch is on.
     (MULLVAD_IN_USE, [], ["mullvad-in-use"], set()),
+    # With a tailscaled before 1.66, nothing is recommended, and the
+    # Automatic choice's page says why it has no switch.
+    (OLD_TAILSCALED, [], ["automatic-unsupported"], set()),
     # --screenshot alone changes nothing, though another account is saved; the
     # network check only reads the DERP map, and the ping asks tailscaled to
     # ping the laptop.
@@ -115,6 +132,7 @@ STATES = [
             "exit-nodes",
             "ping",
             "mullvad",
+            "automatic",
             "services",
             "peer",
             "pinned",

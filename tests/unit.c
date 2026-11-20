@@ -28,6 +28,7 @@
 #include "core/status.h"
 #include "core/strbuf.h"
 #include "core/stun.h"
+#include "core/suggest.h"
 #include "core/taildrop.h"
 #include "core/tar.h"
 
@@ -1243,10 +1244,203 @@ static void test_prefs(void)
     ts_prefs_clear(&p);
     memset(&p, 0, sizeof p); /* as after a failed parse */
     CHECK(!ts_prefs_uses_exit_node(&p) && !ts_prefs_can_toggle_exit_node(&p));
+    CHECK(!ts_prefs_uses_auto_exit_node(&p));
     CHECK_STR(ts_prefs_use_exit_node_path(true),
               "/localapi/v0/set-use-exit-node-enabled?enabled=true");
     CHECK_STR(ts_prefs_use_exit_node_path(false),
               "/localapi/v0/set-use-exit-node-enabled?enabled=false");
+
+    /* tailscaled choosing the exit node itself: the node it chose, or "auto:any" till it has */
+    text = "{\"ExitNodeID\":\"nMullvad13CNTRL\",\"AutoExitNode\":\"any\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.auto_exit_node, "any");
+    CHECK(ts_prefs_uses_auto_exit_node(&p) && ts_prefs_uses_exit_node(&p));
+    ts_prefs_clear(&p);
+    text = "{\"ExitNodeID\":\"auto:any\",\"AutoExitNode\":\"any\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(ts_prefs_uses_auto_exit_node(&p) && ts_prefs_uses_exit_node(&p));
+    ts_prefs_clear(&p);
+    /* as an admin's policy sets it, before tailscaled has chosen one */
+    text = "{\"ExitNodeID\":\"auto:any\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.auto_exit_node, "");
+    CHECK(ts_prefs_uses_auto_exit_node(&p));
+    ts_prefs_clear(&p);
+    text = "{\"ExitNodeID\":\"auto:\",\"AutoExitNode\":7}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK_STR(p.auto_exit_node, "");
+    CHECK(!ts_prefs_uses_auto_exit_node(&p));
+    ts_prefs_clear(&p);
+    /* off, and remembering it: Use Exit Node has it choose again */
+    text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"auto:any\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(!ts_prefs_uses_auto_exit_node(&p) && ts_prefs_can_toggle_exit_node(&p));
+    CHECK(ts_prefs_remembers_auto_exit_node(&p));
+    ts_prefs_clear(&p);
+    /* a node remembered, or "auto:" alone, isn't its own choosing */
+    text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"nExit3CNTRL\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(!ts_prefs_remembers_auto_exit_node(&p));
+    ts_prefs_clear(&p);
+    text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"auto:\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(!ts_prefs_remembers_auto_exit_node(&p));
+    ts_prefs_clear(&p);
+    memset(&p, 0, sizeof p); /* as after a failed parse */
+    CHECK(!ts_prefs_remembers_auto_exit_node(&p));
+    check_edit(ts_prefs_edit_auto_exit_node(), "{\"AutoExitNode\":\"any\",\"AutoExitNodeSet\":true}");
+}
+
+/* tailscaled's answer to GET /localapi/v0/suggest-exit-node, malformed ones too. */
+static void test_suggestion(void)
+{
+    static const char *const malformed[] = {
+        "",
+        "null",
+        "[]",
+        "\"nMullvad13CNTRL\"",
+        "{\"ID\":\"nMullvad13CNTRL\",\"Na",
+        "{\"ID\":\"nMullvad13CNTRL\"} {}",
+        "{\"ID\":\"n\xff\"}",
+        "<html>500 Internal Server Error</html>",
+    };
+    ts_suggestion g;
+    ts_status s;
+    const char *text;
+
+    /* As tailscaled 1.104 writes it: compact, the location left out when it has none. */
+    text = "{\"ID\":\"nMullvad13CNTRL\",\"Name\":\"de-fra-wg-002.mullvad.ts.net.\","
+           "\"Location\":{\"Country\":\"Germany\",\"CountryCode\":\"DE\",\"City\":\"Frankfurt\","
+           "\"CityCode\":\"FRA\",\"Latitude\":50.1109,\"Longitude\":8.6821,\"Priority\":100}}\n";
+    CHECK(ts_suggestion_parse(text, strlen(text), &g));
+    CHECK_STR(g.id, "nMullvad13CNTRL");
+    CHECK_STR(g.name, "de-fra-wg-002.mullvad.ts.net.");
+    ts_suggestion_clear(&g);
+    CHECK(g.id == NULL && g.name == NULL);
+    text = "{\"ID\":\"nExit3CNTRL\",\"Name\":\"exit-amsterdam.example-tailnet.ts.net.\"}";
+    CHECK(ts_suggestion_parse(text, strlen(text), &g));
+    CHECK_STR(g.id, "nExit3CNTRL");
+    ts_suggestion_clear(&g);
+    /* None to recommend: as 1.104 and 1.66, with its location null, write it. */
+    text = "{\"ID\":\"\",\"Name\":\"\"}\n";
+    CHECK(ts_suggestion_parse(text, strlen(text), &g));
+    CHECK_STR(g.id, "");
+    CHECK_STR(g.name, "");
+    ts_suggestion_clear(&g);
+    text = "{\"ID\":\"\",\"Name\":\"\",\"Location\":null}";
+    CHECK(ts_suggestion_parse(text, strlen(text), &g));
+    CHECK_STR(g.id, "");
+    ts_suggestion_clear(&g);
+    /* Fields missing, null, of another type, or holding U+0000 read as "". */
+    CHECK(ts_suggestion_parse("{}", 2, &g));
+    CHECK_STR(g.id, "");
+    CHECK_STR(g.name, "");
+    ts_suggestion_clear(&g);
+    text = "{\"ID\":null,\"Name\":5,\"Location\":\"Berlin\"}";
+    CHECK(ts_suggestion_parse(text, strlen(text), &g));
+    CHECK_STR(g.id, "");
+    CHECK_STR(g.name, "");
+    ts_suggestion_clear(&g);
+    text = "{\"ID\":\"n\\u0000x\",\"Name\":[\"a\"]}";
+    CHECK(ts_suggestion_parse(text, strlen(text), &g));
+    CHECK_STR(g.id, "");
+    ts_suggestion_clear(&g);
+    /* Not a JSON object: no suggestion, and nothing to free. */
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+        memset(&g, 0x5a, sizeof g);
+        CHECK(!ts_suggestion_parse(malformed[i], strlen(malformed[i]), &g));
+        CHECK(g.id == NULL && g.name == NULL);
+    }
+
+    /* Found among the peers, or among Mullvad's nodes the status lists apart, if it offers to be an
+     * exit node. */
+    load_status(&s);
+    g.name = "";
+    g.id = "nMullvad13CNTRL";
+    CHECK(ts_suggestion_find(&g, &s) != NULL && ts_suggestion_find(&g, &s) >= s.mullvad &&
+          ts_suggestion_find(&g, &s) < s.mullvad + s.n_mullvad);
+    g.id = "nExit3CNTRL";
+    CHECK(ts_suggestion_find(&g, &s) == ts_status_find_peer(&s, "nExit3CNTRL"));
+    g.id = "nLaptop2CNTRL"; /* no exit node */
+    CHECK(ts_suggestion_find(&g, &s) == NULL);
+    g.id = "nSelf1CNTRL";
+    CHECK(ts_suggestion_find(&g, &s) == NULL);
+    g.id = "nosuch";
+    CHECK(ts_suggestion_find(&g, &s) == NULL);
+    g.id = "";
+    CHECK(ts_suggestion_find(&g, &s) == NULL);
+    g.id = NULL;
+    CHECK(ts_suggestion_find(&g, &s) == NULL);
+    ts_status_clear(&s);
+}
+
+static void test_auto_exit_node(void)
+{
+    ts_prefs p;
+    ts_status s;
+    ts_suggestion g = {"", ""};
+    const char *text;
+
+    CHECK(ts_version_at_least("1.86.0", 1, 86));
+    CHECK(ts_version_at_least("1.86.2-t1a2b3c4d5-g6e7f8a9b0", 1, 86));
+    CHECK(ts_version_at_least("1.104.7-tdeadbeef-gcafef00d", 1, 86));
+    CHECK(ts_version_at_least("1.86", 1, 86));
+    CHECK(ts_version_at_least("2.0.0", 1, 86));
+    CHECK(ts_version_at_least("1.87.0-dev20251120", 1, 86));
+    CHECK(!ts_version_at_least("1.85.9", 1, 86));
+    CHECK(!ts_version_at_least("1.8.6", 1, 86));
+    CHECK(!ts_version_at_least("0.999.0", 1, 86));
+    CHECK(!ts_version_at_least("", 1, 86));
+    CHECK(!ts_version_at_least("1", 1, 86));
+    CHECK(!ts_version_at_least("1.", 1, 86));
+    CHECK(!ts_version_at_least("1.x", 1, 86));
+    CHECK(!ts_version_at_least(".86", 1, 86));
+    CHECK(!ts_version_at_least("v1.90.0", 1, 86));
+    CHECK(!ts_version_at_least("1.1234567890", 1, 86)); /* too many digits */
+    CHECK(ts_version_at_least("1.123456789", 1, 86));
+    CHECK(!ts_version_at_least(NULL, 1, 86));
+    CHECK(ts_auto_exit_node_supported("1.86.0") && ts_auto_exit_node_supported("1.90.6-tdeadbeef"));
+    CHECK(!ts_auto_exit_node_supported("1.84.2-t1a2b3c4d5") && !ts_auto_exit_node_supported(""));
+
+    CHECK(ts_is_auto_exit_node("auto:any") && ts_is_auto_exit_node("AUTO:Any"));
+    CHECK(!ts_is_auto_exit_node("auto:") && !ts_is_auto_exit_node("auto:anyone"));
+    CHECK(!ts_is_auto_exit_node("auto:mullvad") && !ts_is_auto_exit_node(" auto:any"));
+    CHECK(!ts_is_auto_exit_node("") && !ts_is_auto_exit_node(NULL));
+    CHECK_STR(TS_AUTO_EXIT_NODE, "auto:any");
+
+    /* Use Exit Node turns off the one in use, or turns on the one remembered, or else the one
+     * recommended; with none of those, it has nothing to do. */
+    load_status(&s);
+    text = "{\"ExitNodeID\":\"\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(!ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nMullvad13CNTRL";
+    CHECK(ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nLaptop2CNTRL";
+    CHECK(!ts_use_exit_node_available(&p, &s, &g));
+    ts_prefs_clear(&p);
+    text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"nBackup4CNTRL\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(ts_use_exit_node_available(&p, &s, &g));
+    g.id = "";
+    CHECK(ts_use_exit_node_available(&p, &s, &g));
+    ts_prefs_clear(&p);
+    /* Remembering it chose the exit node itself, it can choose again only while it recommends one:
+     * else it would block internet traffic till it could. */
+    text = "{\"ExitNodeID\":\"\",\"InternalExitNodePrior\":\"auto:any\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(!ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nMullvad13CNTRL";
+    CHECK(ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nLaptop2CNTRL"; /* no exit node */
+    CHECK(!ts_use_exit_node_available(&p, &s, &g));
+    g.id = "nMullvad13CNTRL";
+    ts_prefs_clear(&p);
+    text = "{\"ExitNodeID\":\"nExit3CNTRL\"}";
+    CHECK(ts_prefs_parse(text, strlen(text), &p));
+    CHECK(ts_use_exit_node_available(&p, &s, &g));
+    ts_prefs_clear(&p);
+    ts_status_clear(&s);
 }
 
 static void test_admin_console(void)
@@ -1628,7 +1822,7 @@ static void test_sidebar(void)
 
     load_status(&s);
     CHECK(s.n_peers == 6 && s.n_mullvad == 10);
-    n = ts_sidebar_build(&s, NULL, NULL, rows, 9);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 9);
     CHECK(n == 8);
     for (size_t i = 0; i < n && i < 8; i++) {
         CHECK(rows[i].section == sections[i]);
@@ -1645,7 +1839,7 @@ static void test_sidebar(void)
     for (size_t cap = 0; cap <= 8; cap++) {
         bool mullvad = false;
 
-        n = ts_sidebar_build(&s, NULL, NULL, rows, cap);
+        n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, cap);
         CHECK(n == cap);
         CHECK(n == 0 || rows[0].peer == TS_SIDEBAR_SELF);
         for (size_t i = 0; i < n; i++)
@@ -1660,7 +1854,7 @@ static void test_sidebar(void)
     }
 
     s.have_self = false;
-    n = ts_sidebar_build(&s, NULL, NULL, rows, 9);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 9);
     CHECK(n == 7 && rows[0].section == TS_SECTION_EXIT_NODES && rows[2].peer == TS_SIDEBAR_MULLVAD);
     s.have_self = true;
     ts_status_clear(&s);
@@ -1676,12 +1870,12 @@ static void test_sidebar(void)
     twins[1].online = true;
     s.peers = twins;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
 
     /* With no exit node but Mullvad's, their row comes before the devices online. */
     s.n_mullvad = 1;
-    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
     CHECK(n == 3 && rows[0].peer == TS_SIDEBAR_MULLVAD && rows[0].section == TS_SECTION_EXIT_NODES);
     CHECK(rows[1].peer == 1 && rows[2].peer == 0);
 
@@ -1689,20 +1883,102 @@ static void test_sidebar(void)
      * alone; cut short before it, it's left out. */
     s.have_self = true;
     s.n_peers = 0;
-    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
     CHECK(n == 2 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_MULLVAD);
     twins[0].exit_node_option = twins[1].exit_node_option = true;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, NULL, NULL, rows, 8);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
     CHECK(n == 4 && rows[1].peer == 1 && rows[2].peer == 0 && rows[3].peer == TS_SIDEBAR_MULLVAD);
     CHECK(rows[1].section == TS_SECTION_EXIT_NODES && rows[3].section == TS_SECTION_EXIT_NODES);
-    CHECK(ts_sidebar_build(&s, NULL, NULL, rows, 3) == 3 && rows[2].peer == 0);
+    CHECK(ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 3) == 3 && rows[2].peer == 0);
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
     CHECK_STR(ts_section_title(TS_SECTION_SERVICES), "Services");
     CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online Devices");
     CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline Devices");
+}
+
+/* The Automatic choice leads the exit nodes, then the one recommended: a peer's own row, or a row of
+ * its own for one of Mullvad's the status lists apart. */
+static void test_sidebar_recommended(void)
+{
+    /* A device that isn't an exit node, this one, or none known. */
+    static const char *const others[] = {"nLaptop2CNTRL", "nSelf1CNTRL", "nosuch", ""};
+    ts_status s;
+    ts_sidebar_entry rows[12];
+    ts_peer offline;
+    size_t n, frankfurt = SIZE_MAX;
+
+    load_status(&s);
+    for (size_t i = 0; i < s.n_mullvad; i++) {
+        if (strcmp(s.mullvad[i].id, "nMullvad13CNTRL") == 0)
+            frankfurt = i;
+    }
+    CHECK(frankfurt < s.n_mullvad);
+    /* One of the tailnet's own: exit-amsterdam goes first, before backup-exit, whose name comes
+     * first. */
+    n = ts_sidebar_build(&s, NULL, NULL, "nExit3CNTRL", true, rows, 12);
+    CHECK(n == 9);
+    CHECK(rows[0].peer == TS_SIDEBAR_SELF && !rows[0].recommended);
+    CHECK(rows[1].peer == TS_SIDEBAR_AUTOMATIC && rows[1].section == TS_SECTION_EXIT_NODES);
+    CHECK(rows[2].peer < s.n_peers && strcmp(s.peers[rows[2].peer].id, "nExit3CNTRL") == 0 &&
+          rows[2].recommended);
+    CHECK(rows[3].peer < s.n_peers && strcmp(s.peers[rows[3].peer].id, "nBackup4CNTRL") == 0 &&
+          !rows[3].recommended);
+    CHECK(rows[4].peer == TS_SIDEBAR_MULLVAD && rows[5].section == TS_SECTION_ONLINE);
+    for (size_t i = 0; i < n; i++)
+        CHECK(rows[i].recommended == (i == 2));
+    /* One of Mullvad's: a row of its own, marked so, after the Automatic choice. */
+    n = ts_sidebar_build(&s, NULL, NULL, "nMullvad13CNTRL", true, rows, 12);
+    CHECK(n == 10);
+    CHECK(rows[1].peer == TS_SIDEBAR_AUTOMATIC);
+    CHECK(rows[2].peer == TS_SIDEBAR_MULLVAD_NODE && rows[2].node == frankfurt &&
+          rows[2].recommended && rows[2].section == TS_SECTION_EXIT_NODES);
+    CHECK(rows[3].peer < s.n_peers && strcmp(s.peers[rows[3].peer].name, "backup-exit") == 0);
+    CHECK(rows[5].peer == TS_SIDEBAR_MULLVAD);
+    /* Without the Automatic choice. */
+    n = ts_sidebar_build(&s, NULL, NULL, "nMullvad13CNTRL", false, rows, 12);
+    CHECK(n == 9 && rows[1].peer == TS_SIDEBAR_MULLVAD_NODE && rows[4].peer == TS_SIDEBAR_MULLVAD);
+    /* Recommending another kind of device marks nothing. */
+    for (size_t k = 0; k < sizeof others / sizeof others[0]; k++) {
+        n = ts_sidebar_build(&s, NULL, NULL, others[k], true, rows, 12);
+        CHECK(n == 9 && rows[1].peer == TS_SIDEBAR_AUTOMATIC);
+        for (size_t i = 0; i < n; i++)
+            CHECK(!rows[i].recommended && rows[i].peer != TS_SIDEBAR_MULLVAD_NODE);
+    }
+    /* Cut short, the rows keep their order. */
+    for (size_t cap = 0; cap <= 10; cap++) {
+        n = ts_sidebar_build(&s, NULL, NULL, "nMullvad13CNTRL", true, rows, cap);
+        CHECK(n == cap);
+        CHECK(cap < 2 || rows[1].peer == TS_SIDEBAR_AUTOMATIC);
+        CHECK(cap < 3 || rows[2].peer == TS_SIDEBAR_MULLVAD_NODE);
+        for (size_t i = 1; i < n; i++)
+            CHECK(rows[i - 1].section <= rows[i].section);
+    }
+    ts_status_clear(&s);
+
+    /* With no exit node to choose from, no Automatic choice: this device and an offline one. */
+    memset(&s, 0, sizeof s);
+    memset(&offline, 0, sizeof offline);
+    offline.name = "box";
+    offline.id = "n1";
+    s.have_self = true;
+    s.peers = &offline;
+    s.n_peers = 1;
+    n = ts_sidebar_build(&s, NULL, NULL, "n1", true, rows, 12);
+    CHECK(n == 2 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == 0 && !rows[1].recommended);
+    /* One that offers, offline, gets it, and is marked. */
+    offline.exit_node_option = true;
+    n = ts_sidebar_build(&s, NULL, NULL, "n1", true, rows, 12);
+    CHECK(n == 3 && rows[1].peer == TS_SIDEBAR_AUTOMATIC && rows[2].peer == 0 && rows[2].recommended);
+    /* Mullvad's alone are enough. */
+    offline.exit_node_option = false;
+    s.n_mullvad = 1;
+    s.mullvad = &offline;
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, true, rows, 12);
+    CHECK(n == 4 && rows[1].peer == TS_SIDEBAR_AUTOMATIC && rows[2].peer == TS_SIDEBAR_MULLVAD &&
+          rows[3].peer == 0);
 }
 
 /* The services' rows come after the exit nodes and Mullvad's row, in their list's order. */
@@ -1727,7 +2003,7 @@ static void test_sidebar_services(void)
     size_t n;
 
     load_status(&s);
-    n = ts_sidebar_build(&s, &three, NULL, rows, 12);
+    n = ts_sidebar_build(&s, &three, NULL, NULL, false, rows, 12);
     CHECK(n == 11);
     for (size_t i = 0; i < n && i < 11; i++) {
         CHECK(rows[i].section == sections[i]);
@@ -1746,7 +2022,7 @@ static void test_sidebar_services(void)
     for (size_t cap = 0; cap <= 11; cap++) {
         size_t services = 0;
 
-        n = ts_sidebar_build(&s, &three, NULL, rows, cap);
+        n = ts_sidebar_build(&s, &three, NULL, NULL, false, rows, cap);
         CHECK(n == cap);
         for (size_t i = 0; i < n; i++) {
             if (rows[i].peer != TS_SIDEBAR_SERVICE)
@@ -1772,24 +2048,24 @@ static void test_sidebar_services(void)
     peers[1].id = "n2";
     s.peers = peers;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, &two, NULL, rows, 12);
+    n = ts_sidebar_build(&s, &two, NULL, NULL, false, rows, 12);
     CHECK(n == 4 && rows[0].peer == TS_SIDEBAR_SERVICE && rows[0].service == 0);
     CHECK(rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 1);
     CHECK(rows[2].peer == 0 && rows[2].section == TS_SECTION_ONLINE);
     CHECK(rows[3].peer == 1 && rows[3].section == TS_SECTION_OFFLINE);
     s.have_self = true;
-    n = ts_sidebar_build(&s, &two, NULL, rows, 12);
+    n = ts_sidebar_build(&s, &two, NULL, NULL, false, rows, 12);
     CHECK(n == 5 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_SERVICE &&
           rows[2].peer == TS_SIDEBAR_SERVICE && rows[3].peer == 0 && rows[4].peer == 1);
     /* Cut short before them, they're left out; within them, the last ones are. */
-    n = ts_sidebar_build(&s, &two, NULL, rows, 1);
+    n = ts_sidebar_build(&s, &two, NULL, NULL, false, rows, 1);
     CHECK(n == 1 && rows[0].peer == TS_SIDEBAR_SELF);
-    n = ts_sidebar_build(&s, &two, NULL, rows, 2);
+    n = ts_sidebar_build(&s, &two, NULL, NULL, false, rows, 2);
     CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 0);
-    CHECK(ts_sidebar_build(&s, &two, NULL, rows, 0) == 0);
+    CHECK(ts_sidebar_build(&s, &two, NULL, NULL, false, rows, 0) == 0);
     /* Alone. */
     s.n_peers = 0;
-    n = ts_sidebar_build(&s, &one, NULL, rows, 12);
+    n = ts_sidebar_build(&s, &one, NULL, NULL, false, rows, 12);
     CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].section == TS_SECTION_SERVICES);
 }
 
@@ -1801,6 +2077,10 @@ static const char *row_name(const ts_status *s, const ts_services *services,
         return "self";
     if (row->peer == TS_SIDEBAR_MULLVAD)
         return "mullvad";
+    if (row->peer == TS_SIDEBAR_AUTOMATIC)
+        return "automatic";
+    if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
+        return s->mullvad[row->node].name;
     if (row->peer == TS_SIDEBAR_SERVICE)
         return services->services[row->service].name;
     return s->peers[row->peer].name;
@@ -1835,7 +2115,7 @@ static void test_sidebar_pins(void)
     size_t n;
 
     load_status(&s);
-    n = ts_sidebar_build(&s, &three, &pins, rows, 12);
+    n = ts_sidebar_build(&s, &three, &pins, NULL, false, rows, 12);
     CHECK(n == 11);
     ts_sidebar_search_order(rows, n, searched);
     for (size_t i = 0; i < n && i < 11; i++) {
@@ -1848,7 +2128,7 @@ static void test_sidebar_pins(void)
     for (size_t cap = 0; cap <= 11; cap++) {
         size_t n_pinned = 0;
 
-        n = ts_sidebar_build(&s, &three, &pins, rows, cap);
+        n = ts_sidebar_build(&s, &three, &pins, NULL, false, rows, cap);
         CHECK(n == cap);
         for (size_t i = 1; i < n; i++) {
             CHECK(rows[i - 1].section <= rows[i].section);
@@ -1870,8 +2150,8 @@ static void test_sidebar_pins(void)
         }
     }
     /* No pins: as without any, and a search keeps the order. */
-    n = ts_sidebar_build(&s, &three, &none, rows, 12);
-    CHECK(n == 11 && ts_sidebar_build(&s, &three, NULL, unpinned, 12) == 11);
+    n = ts_sidebar_build(&s, &three, &none, NULL, false, rows, 12);
+    CHECK(n == 11 && ts_sidebar_build(&s, &three, NULL, NULL, false, unpinned, 12) == 11);
     ts_sidebar_search_order(rows, n, searched);
     for (size_t i = 0; i < n && i < 11; i++) {
         CHECK(rows[i].pin == TS_PINS_NONE && unpinned[i].pin == TS_PINS_NONE);
@@ -1879,7 +2159,7 @@ static void test_sidebar_pins(void)
         CHECK(searched[i] == i);
     }
     /* Services pinned with no services listed. */
-    n = ts_sidebar_build(&s, NULL, &pins, rows, 12);
+    n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 12);
     CHECK(n == 8 && rows[4].peer < s.n_peers && rows[4].pin == 0);
     ts_status_clear(&s);
 
@@ -1896,15 +2176,76 @@ static void test_sidebar_pins(void)
     s.peers = twins;
     s.n_peers = 2;
     pins = (ts_pins){(const char *const[]){"n2"}, 1};
-    n = ts_sidebar_build(&s, NULL, &pins, rows, 8);
+    n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 8);
     CHECK(n == 2 && rows[0].peer == 0 && rows[0].pin == 0 && rows[1].peer == 1 &&
           rows[1].pin == TS_PINS_NONE);
     twins[1].id = "n2";
-    n = ts_sidebar_build(&s, NULL, &pins, rows, 8);
+    n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 8);
     CHECK(n == 2 && rows[0].pin == 0 && rows[1].pin == 0);
     ts_sidebar_search_order(rows, n, searched);
     CHECK(searched[0] == 0 && searched[1] == 1);
     ts_sidebar_search_order(rows, 0, searched);
+}
+
+/* The exit nodes, pinned and recommended, as the owner ordered them on card 85: Automatic, the one
+ * recommended, the pinned in the order pinned, then the others by name, Mullvad's row last. One
+ * both pinned and recommended shows once, where the recommended one goes, and a search lists it
+ * among the pinned, in the order pinned. */
+static void test_sidebar_recommended_pins(void)
+{
+    static const char *const exit_pinned[] = {"nExit3CNTRL"};
+    static const char *const both_pinned[] = {"nExit3CNTRL", "nBackup4CNTRL"};
+    static const char *const mullvad_pinned[] = {"nLaptop2CNTRL", "nMullvad13CNTRL", "nExit3CNTRL"};
+    static const char *const exits[] = {"automatic", "de-fra-wg-002", "exit-amsterdam",
+                                        "backup-exit", "mullvad"};
+    ts_sidebar_entry rows[12];
+    size_t searched[12], laptop = SIZE_MAX;
+    ts_pins pins;
+    ts_status s;
+    size_t n;
+
+    load_status(&s);
+    /* One of Mullvad's recommended, and exit-amsterdam pinned: it comes after the recommended one,
+     * before backup-exit, whose name comes first. */
+    pins = (ts_pins){exit_pinned, 1};
+    n = ts_sidebar_build(&s, NULL, &pins, "nMullvad13CNTRL", true, rows, 12);
+    CHECK(n == 10);
+    for (size_t i = 0; i < 5 && i + 1 < n; i++) {
+        CHECK_STR(row_name(&s, NULL, &rows[i + 1]), exits[i]);
+        CHECK(rows[i + 1].section == TS_SECTION_EXIT_NODES);
+        CHECK(rows[i + 1].recommended == (i == 1));
+    }
+    CHECK(rows[2].pin == TS_PINS_NONE && rows[3].pin == 0 && rows[4].pin == TS_PINS_NONE);
+
+    /* Both pinned, backup-exit second, and it recommended: it shows once, first, then
+     * exit-amsterdam; a search lists them in the order pinned. */
+    pins = (ts_pins){both_pinned, 2};
+    n = ts_sidebar_build(&s, NULL, &pins, "nBackup4CNTRL", true, rows, 12);
+    CHECK(n == 9);
+    CHECK_STR(row_name(&s, NULL, &rows[1]), "automatic");
+    CHECK_STR(row_name(&s, NULL, &rows[2]), "backup-exit");
+    CHECK(rows[2].recommended && rows[2].pin == 1);
+    CHECK_STR(row_name(&s, NULL, &rows[3]), "exit-amsterdam");
+    CHECK(!rows[3].recommended && rows[3].pin == 0);
+    CHECK_STR(row_name(&s, NULL, &rows[4]), "mullvad");
+    ts_sidebar_search_order(rows, n, searched);
+    CHECK(searched[3] == 0 && searched[2] == 1);
+
+    /* One of Mullvad's, pinned and recommended: its own row keeps its place among the pinned. */
+    pins = (ts_pins){mullvad_pinned, 3};
+    n = ts_sidebar_build(&s, NULL, &pins, "nMullvad13CNTRL", true, rows, 12);
+    CHECK(n == 10);
+    CHECK(rows[2].peer == TS_SIDEBAR_MULLVAD_NODE && rows[2].recommended && rows[2].pin == 1);
+    CHECK_STR(row_name(&s, NULL, &rows[3]), "exit-amsterdam");
+    CHECK(rows[3].pin == 2);
+    for (size_t i = 0; i < n; i++) {
+        if (rows[i].peer < s.n_peers && strcmp(s.peers[rows[i].peer].id, "nLaptop2CNTRL") == 0)
+            laptop = i;
+    }
+    CHECK(laptop < n && rows[laptop].section == TS_SECTION_ONLINE && rows[laptop].pin == 0);
+    ts_sidebar_search_order(rows, n, searched);
+    CHECK(laptop < n && searched[laptop] == 0 && searched[2] == 1 && searched[3] == 2);
+    ts_status_clear(&s);
 }
 
 static void test_pins(void)
@@ -3911,6 +4252,8 @@ int main(int argc, char **argv)
     test_route_approval();
     test_status_variants();
     test_prefs();
+    test_suggestion();
+    test_auto_exit_node();
     test_admin_console();
     test_logged_in();
     test_profiles();
@@ -3919,8 +4262,10 @@ int main(int argc, char **argv)
     test_mullvad_list();
     test_mullvad_names_and_codes();
     test_sidebar();
+    test_sidebar_recommended();
     test_sidebar_services();
     test_sidebar_pins();
+    test_sidebar_recommended_pins();
     test_pins();
     test_services_fixture();
     test_services_variants();

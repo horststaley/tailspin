@@ -155,7 +155,7 @@ static void test_pinned_first(void)
     }
     status.peers = peers;
     status.n_peers = 6;
-    n = ts_sidebar_build(&status, NULL, &pins, rows, 8);
+    n = ts_sidebar_build(&status, NULL, &pins, NULL, false, rows, 8);
     CHECK(n == 6);
     ts_sidebar_search_order(rows, n, places);
     for (size_t i = 0; i < n; i++)

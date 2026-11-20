@@ -100,6 +100,14 @@ static gboolean wants_running(const fake_daemon *fake)
         ts_prefs_clear(&check_prefs_);                                                         \
     } while (0)
 
+/* Checks how tailscaled chooses the exit node itself: "any", or "" while it doesn't. */
+#define CHECK_AUTO(fake, how)                                                                   \
+    do {                                                                                       \
+        ts_prefs check_prefs_ = read_prefs(fake);                                              \
+        CHECK_STR(check_prefs_.auto_exit_node, how);                                           \
+        ts_prefs_clear(&check_prefs_);                                                         \
+    } while (0)
+
 static char *current_account(const fake_daemon *fake)
 {
     ts_profile profile = {0};
@@ -148,6 +156,40 @@ static int count_requests(const fake_daemon *fake, const char *method, const cha
     free(body);
     return n;
 }
+
+/* The last request the fake had that changes something, as "METHOD PATH BODY", or "". */
+static char *last_change(const fake_daemon *fake)
+{
+    char *body = NULL, *last = g_strdup("");
+    ts_json_doc doc;
+
+    if (fake_control_body(fake, "GET", "/fake/requests", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        for (size_t k = 0, i = ts_json_first(&doc, 0); k < ts_json_count(&doc, 0);
+             k++, i = ts_json_skip(&doc, i)) {
+            char *m = NULL, *p = NULL, *b = NULL;
+
+            if (ts_field_string(&doc, i, "method", &m) && ts_field_string(&doc, i, "path", &p) &&
+                ts_field_string(&doc, i, "body", &b) && strcmp(m, "GET") != 0) {
+                g_free(last);
+                last = g_strdup_printf("%s %s %s", m, p, b);
+            }
+            free(m);
+            free(p);
+            free(b);
+        }
+        ts_json_free(&doc);
+    }
+    free(body);
+    return last;
+}
+
+#define CHECK_LAST_CHANGE(fake, expected)                                                       \
+    do {                                                                                       \
+        char *check_change_ = last_change(fake);                                               \
+        CHECK_STR(check_change_, expected);                                                    \
+        g_free(check_change_);                                                                 \
+    } while (0)
 
 /* The order the fake had the requests in that change something, as "METHOD PATH;". */
 static char *changes_made(const fake_daemon *fake)
@@ -424,12 +466,39 @@ static void test_use_exit_node(const fake_daemon *fake, TsActions *actions, Watc
                   "started use-exit-node;sent use-exit-node;done use-exit-node sent;");
     CHECK_EXIT_NODE(fake, "nExit3CNTRL", "nExit3CNTRL");
 
-    /* Cleared otherwise, as by `tailscale set --exit-node=`, it's forgotten. */
+    /* Cleared otherwise, as by `tailscale set --exit-node=`, it's forgotten: Use Exit Node then
+     * uses the one tailscaled recommends, Frankfurt's Mullvad server. */
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    run_ok(actions, TS_ACTION_USE_EXIT_NODE, NULL);
+    CHECK_SAID(w, "started use-exit-node;sent use-exit-node;done use-exit-node sent;");
+    CHECK_EXIT_NODE(fake, "nMullvad13CNTRL", "");
+    CHECK_LAST_CHANGE(fake, "PATCH /localapi/v0/prefs {\"ExitNodeID\":\"nMullvad13CNTRL\","
+                            "\"ExitNodeIDSet\":true,\"ExitNodeIP\":\"\",\"ExitNodeIPSet\":true}");
+
+    /* With none recommended either, there's none to turn on, and nothing is sent. */
+    scenario(fake, "{\"suggestable\": []}");
     send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
     run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NO_EXIT_NODE,
               "Couldn't turn on the exit node: tailscaled doesn't remember an exit node to turn "
-              "back on.");
+              "back on, nor recommend one.");
     CHECK_SAID(w, "started use-exit-node;done use-exit-node failed;");
+    CHECK(count_requests(fake, NULL, NULL) == 1);
+    /* Nor while it can't recommend one yet, or answers garbage. */
+    scenario(fake, "{\"suggest_error\": \"no preferred DERP, try again later\"}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NO_EXIT_NODE, NULL);
+    scenario(fake, "{\"broken_suggest\": true}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NO_EXIT_NODE, NULL);
+    CHECK(count_requests(fake, NULL, NULL) == 1);
+    CHECK_EXIT_NODE(fake, "", "");
+    /* One remembered goes first, though another is recommended. */
+    scenario(fake, "{}");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit");
+    run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
+    run_ok(actions, TS_ACTION_USE_EXIT_NODE, NULL);
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "nBackup4CNTRL");
+    g_string_truncate(w->said, 0);
 
     /* tailscaled turns it back on only while this device doesn't offer to be one. */
     scenario(fake, "{}");
@@ -557,6 +626,109 @@ static void test_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w
               "Couldn't change the exit node: only root and Tailscale's operator can change its "
               "settings.");
     CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    g_string_truncate(w->said, 0);
+}
+
+/* auto:any has tailscaled choose the exit node itself, from 1.86 on. */
+static void test_auto_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w)
+{
+    scenario(fake, "{}");
+    g_string_truncate(w->said, 0);
+    run_ok(actions, TS_ACTION_EXIT_NODE, "auto:any");
+    CHECK_SAID(w, "started exit-node;sent exit-node;done exit-node sent;");
+    CHECK_LAST_CHANGE(fake, "PATCH /localapi/v0/prefs {\"AutoExitNode\":\"any\",\"AutoExitNodeSet\":true}");
+    CHECK_AUTO(fake, "any");
+    CHECK_EXIT_NODE(fake, "nMullvad13CNTRL", ""); /* the one it recommends */
+    /* On already: nothing to do. */
+    run_ok(actions, TS_ACTION_EXIT_NODE, "auto:any");
+    CHECK_SAID(w, "started exit-node;done exit-node;");
+    CHECK(count_requests(fake, NULL, NULL) == 1);
+
+    /* With nothing recommended, tailscaled would choose none, and block internet traffic till it
+     * could: it isn't asked, wherever the request comes from. */
+    scenario(fake, "{\"suggestable\": []}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: tailscaled recommends no exit node now, so it can't "
+              "choose one automatically.");
+    CHECK_SAID(w, "started exit-node;done exit-node failed;");
+    CHECK(count_requests(fake, NULL, NULL) == 0);
+    CHECK_AUTO(fake, "");
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+    scenario(fake, "{\"suggest_error\": \"no preferred DERP, try again later\"}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NO_EXIT_NODE, NULL);
+    CHECK(count_requests(fake, NULL, NULL) == 0);
+
+    /* Stopped, tailscaled remembers it chose it itself, and Use Exit Node has it choose again. */
+    scenario(fake, "{}");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "auto:any");
+    g_string_truncate(w->said, 0);
+    run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
+    CHECK_AUTO(fake, "");
+    CHECK_EXIT_NODE(fake, "", "auto:any");
+    run_ok(actions, TS_ACTION_USE_EXIT_NODE, NULL);
+    CHECK_LAST_CHANGE(fake, "POST /localapi/v0/set-use-exit-node-enabled?enabled=true ");
+    CHECK_AUTO(fake, "any");
+    CHECK_EXIT_NODE(fake, "nMullvad13CNTRL", "auto:any");
+
+    /* Remembered, but with nothing recommended now, tailscaled would choose none, and block
+     * internet traffic till it could: Use Exit Node says so, and asks it nothing. */
+    scenario(fake, "{\"suggestable\": []}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"AutoExitNode\": \"any\", \"AutoExitNodeSet\": true}");
+    send_fake(fake, "POST", "/localapi/v0/set-use-exit-node-enabled?enabled=false", NULL);
+    CHECK_EXIT_NODE(fake, "", "auto:any");
+    g_string_truncate(w->said, 0);
+    run_fails(actions, TS_ACTION_USE_EXIT_NODE, NULL, TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't turn on the exit node: Automatic was in use, and tailscaled recommends no "
+              "exit node now.");
+    CHECK_SAID(w, "started use-exit-node;done use-exit-node failed;");
+    CHECK(count_requests(fake, NULL, NULL) == 2);
+    CHECK_EXIT_NODE(fake, "", "auto:any");
+
+    /* Choosing a device ends it; any case names it, but nothing else that starts the same. */
+    scenario(fake, "{}");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "auto:any");
+    run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
+    run_ok(actions, TS_ACTION_USE_EXIT_NODE, NULL);
+    run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit");
+    CHECK_AUTO(fake, "");
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "auto:any");
+    run_ok(actions, TS_ACTION_EXIT_NODE, "AUTO:Any");
+    CHECK_AUTO(fake, "any");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:mullvad", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: there's no device called \"auto:mullvad\" in the "
+              "tailnet.");
+
+    /* Not while this device offers to be an exit node: tailscaled would take it, then refuse every
+     * change while it uses one too. */
+    scenario(fake, "{}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
+    send_fake(fake, "PATCH", "/localapi/v0/prefs",
+              "{\"AdvertiseRoutes\": [\"0.0.0.0/0\", \"::/0\"], \"AdvertiseRoutesSet\": true}");
+    g_string_truncate(w->said, 0);
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_REFUSED,
+              "Couldn't change the exit node: this device offers to be an exit node, so it can't use "
+              "one.");
+    CHECK_SAID(w, "started exit-node;done exit-node failed;");
+    CHECK(count_requests(fake, NULL, NULL) == 2);
+    CHECK_AUTO(fake, "");
+    CHECK_EXIT_NODE(fake, "", "");
+
+    /* tailscaled before 1.86 can't, and isn't asked. */
+    scenario(fake, "{\"version\": \"1.84.2-t1a2b3c4d5-g6e7f8a9b0\"}");
+    g_string_truncate(w->said, 0);
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: choosing the exit node automatically needs "
+              "tailscaled 1.86 or newer.");
+    CHECK_SAID(w, "started exit-node;done exit-node failed;");
+    CHECK(count_requests(fake, NULL, NULL) == 0);
+    CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
+
+    /* Neither root nor the operator. */
+    scenario(fake, "{\"deny_writes\": true}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "auto:any", TS_ACTIONS_ERROR_NOT_OPERATOR,
+              "Couldn't change the exit node: only root and Tailscale's operator can change its "
+              "settings.");
+    CHECK_AUTO(fake, "");
     g_string_truncate(w->said, 0);
 }
 
@@ -738,6 +910,7 @@ static void test_actions(const fake_daemon *fake)
     test_connect(fake, actions, &w);
     test_use_exit_node(fake, actions, &w);
     test_exit_node(fake, actions, &w);
+    test_auto_exit_node(fake, actions, &w);
     test_switch_account(fake, actions, &w);
     test_order(fake, actions, &w);
     test_policy(fake, actions, &w);
@@ -960,6 +1133,9 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
     CHECK_EXIT_NODE(fake, "", "nBackup4CNTRL");
     CHECK(TAILSPIN(cmd, "--use-exit-node") == 0);
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "nBackup4CNTRL");
+    CHECK(TAILSPIN(cmd, "--exit-node=auto:any") == 0);
+    CHECK_AUTO(fake, "any");
+    CHECK_EXIT_NODE(fake, "nMullvad13CNTRL", "nBackup4CNTRL");
     CHECK(TAILSPIN(cmd, "--switch-account", "alex_w@work.example") == 0);
     CHECK_ACCOUNT(fake, "c3d4");
     CHECK(TAILSPIN(cmd, "--disconnect") == 0);
@@ -1839,15 +2015,15 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     CHECK_STR(n.body, said);
     g_free(said);
     /* A body that starts with tailscaled's name keeps it as it's written. */
-    scenario(fake, "{}");
+    scenario(fake, "{\"suggestable\": []}");
     send_fake(fake, "PATCH", "/localapi/v0/prefs", "{\"ExitNodeID\": \"\", \"ExitNodeIDSet\": true}");
     CHECK_TAILSPIN_FAILS(&cmd,
                          "tailspin: Couldn't turn on the exit node: tailscaled doesn't remember an "
-                         "exit node to turn back on.\n",
+                         "exit node to turn back on, nor recommend one.\n",
                          "--use-exit-node", "--notify");
     CHECK(n.shown == 5);
     CHECK_STR(n.summary, "Couldn't turn on the exit node");
-    CHECK_STR(n.body, "tailscaled doesn't remember an exit node to turn back on.");
+    CHECK_STR(n.body, "tailscaled doesn't remember an exit node to turn back on, nor recommend one.");
     /* Refused by the administrator's policy. */
     set_policy("[Policy]\nExitNodesPicker=lock\n");
     CHECK_TAILSPIN_FAILS(&cmd, "tailspin: Couldn't turn on the exit node: " REFUSED "\n",

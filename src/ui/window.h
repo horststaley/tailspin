@@ -146,6 +146,10 @@ void ts_window_use_exit_node(TsWindow *self, const char *id);
  * ts_window_set_flag. */
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
 
+/* Has tailscaled choose the exit node itself, the one it recommends; FALSE stops using an exit
+ * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */
+void ts_window_set_auto_exit_node(TsWindow *self, gboolean on);
+
 /* Puts Tailspin's icon in the tray or takes it out, as the preferences window does, and keeps
  * the setting; a setting that couldn't be kept is told with a toast, and changes nothing. */
 void ts_window_set_tray_icon(TsWindow *self, gboolean shown);
@@ -160,6 +164,10 @@ void ts_window_show_peer(TsWindow *self, const char *id);
 /* Shows the page of Mullvad's exit nodes, while the status lists any, and
  * selects its row unless the search leaves it out of the sidebar. */
 void ts_window_show_mullvad(TsWindow *self);
+
+/* Shows the page of the Automatic choice, while the sidebar lists exit nodes,
+ * and selects its row unless the search leaves it out of the sidebar. */
+void ts_window_show_automatic(TsWindow *self);
 
 /* Shows the page of the service with this name, and selects its row unless
  * the search leaves it out of the sidebar; FALSE if the window doesn't list

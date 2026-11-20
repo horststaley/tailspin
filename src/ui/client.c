@@ -100,6 +100,7 @@ void ts_snapshot_free(TsSnapshot *snapshot)
     ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
     ts_waiting_files_free(snapshot->files, snapshot->n_files);
     ts_services_clear(&snapshot->services);
+    ts_suggestion_clear(&snapshot->suggestion);
     g_free(snapshot);
 }
 
@@ -180,6 +181,20 @@ static void fetch_daemon_policy(const ts_localapi_addr *addr, TsSnapshot *snapsh
     ts_localapi_response_free(&resp);
 }
 
+/* Asks which exit node tailscaled recommends, while it's connected: tailscaled before 1.66
+ * answers 404, and one that can't recommend one yet 500, which leave the snapshot without one, as
+ * does an answer that can't be read. */
+static void fetch_suggestion(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+
+    if (snapshot->status.backend_state != TS_BACKEND_RUNNING)
+        return;
+    if (get(addr, TS_SUGGEST_PATH, &resp))
+        ts_suggestion_parse(resp.body, resp.body_len, &snapshot->suggestion);
+    ts_localapi_response_free(&resp);
+}
+
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Request *request = task_data;
@@ -208,6 +223,7 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                     fetch_files(&request->addr, snapshot);
                     fetch_services(&request->addr, snapshot);
                     fetch_daemon_policy(&request->addr, snapshot);
+                    fetch_suggestion(&request->addr, snapshot);
                 }
             }
         }

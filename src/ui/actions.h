@@ -17,10 +17,13 @@
 typedef enum {
     TS_ACTION_CONNECT,
     TS_ACTION_DISCONNECT,
-    /* Turns back on the exit node tailscaled remembers, as Use Exit Node does. */
+    /* Turns back on the exit node tailscaled remembers, or else uses the one it
+     * recommends, as Use Exit Node does; remembering it chose the exit node
+     * itself, only while it recommends one. */
     TS_ACTION_USE_EXIT_NODE,
     /* Uses the device the target names: its name, MagicDNS name, host name,
-     * Tailscale address or stable ID. */
+     * Tailscale address or stable ID; or, for auto:any, has tailscaled choose
+     * the exit node itself, as it can from 1.86 on, while it recommends one. */
     TS_ACTION_EXIT_NODE,
     /* Stops using the exit node, which tailscaled then remembers. */
     TS_ACTION_STOP_USING_EXIT_NODE,
@@ -34,9 +37,10 @@ typedef enum {
 #define TS_ACTIONS_ERROR (ts_actions_error_quark())
 typedef enum {
     TS_ACTIONS_ERROR_FAILED,       /* tailscaled couldn't be reached or read, or memory ran out */
-    TS_ACTIONS_ERROR_REFUSED,      /* tailscaled refused it */
+    TS_ACTIONS_ERROR_REFUSED,      /* tailscaled refused it, or can't take it as things are */
     TS_ACTIONS_ERROR_NOT_OPERATOR, /* tailscaled lets only root and its operator do it */
-    /* No exit node goes by that, or more than one does, or none is remembered to turn back on. */
+    /* No exit node goes by that, or more than one does, or none is remembered to turn back on
+     * nor recommended, or tailscaled can't choose one itself, now or ever. */
     TS_ACTIONS_ERROR_NO_EXIT_NODE,
     TS_ACTIONS_ERROR_NO_ACCOUNT, /* no account goes by that, or more than one does */
     TS_ACTIONS_ERROR_NOT_LOGGED_IN, /* this device isn't logged in to a tailnet */

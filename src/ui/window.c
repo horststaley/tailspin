@@ -9,6 +9,7 @@
 #include "core/taildrop.h"
 #include "ui/accounts.h"
 #include "ui/actions.h"
+#include "ui/automatic-page.h"
 #include "ui/client.h"
 #include "ui/files.h"
 #include "ui/mullvad-page.h"
@@ -118,14 +119,18 @@ struct _TsWindow {
     GtkListBox *sidebar;
     GtkWidget *placeholder; /* says that no device or service matches the search */
     AdwNavigationPage *content;
-    GtkStack *content_stack; /* a device's page, Mullvad's exit nodes, or a service's page */
+    GtkStack *content_stack; /* a device's page, the Automatic choice, Mullvad's exit nodes, or a
+                              * service's page */
     GtkWidget *pin_button;   /* pins the device or service shown */
     char *pins_account;      /* whose pins the sidebar shows (see ts_pins_account), or NULL */
     TsPeerPage *page;
+    TsAutomaticPage *automatic_page;
     TsMullvadPage *mullvad_page;
     TsServicePage *service_page;
     char *selected_id; /* "" for this device */
     GHashTable *rows;  /* stable ID ("" for this device) to sidebar row */
+    GtkListBoxRow *automatic_row; /* leads to the Automatic choice, while there are exit nodes */
+    gboolean automatic_shown;     /* the content shows the Automatic choice, not selected_id's page */
     GtkListBoxRow *mullvad_row; /* leads to Mullvad's exit nodes, while the status lists any */
     gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
     GHashTable *service_rows;   /* service name to sidebar row */
@@ -492,6 +497,14 @@ void ts_window_use_exit_node(TsWindow *self, const char *id)
         ts_actions_run(self->actions, TS_ACTION_EXIT_NODE, id, NULL, NULL);
 }
 
+void ts_window_set_auto_exit_node(TsWindow *self, gboolean on)
+{
+    if (on)
+        ts_actions_run(self->actions, TS_ACTION_EXIT_NODE, TS_AUTO_EXIT_NODE, NULL, NULL);
+    else
+        ts_actions_run(self->actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL, NULL, NULL);
+}
+
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
 {
     if (self->snapshot == NULL ||
@@ -683,21 +696,41 @@ static void on_switch_toggled(GObject *sw, GParamSpec *pspec, gpointer data)
 
 static const ts_peer *row_peer(const ts_status *status, const ts_sidebar_entry *row)
 {
-    return row->peer == TS_SIDEBAR_SELF ? &status->self : &status->peers[row->peer];
+    if (row->peer == TS_SIDEBAR_SELF)
+        return &status->self;
+    if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
+        return &status->mullvad[row->node];
+    return &status->peers[row->peer];
+}
+
+/* The device with this stable ID: a peer, or one of Mullvad's exit nodes the status lists apart,
+ * as the sidebar lists the one tailscaled recommends; NULL for "", this device. */
+static const ts_peer *find_node(const ts_status *status, const char *id)
+{
+    const ts_peer *peer = ts_status_find_peer(status, id);
+
+    for (size_t i = 0; peer == NULL && id[0] != '\0' && i < status->n_mullvad; i++) {
+        if (strcmp(status->mullvad[i].id, id) == 0)
+            peer = &status->mullvad[i];
+    }
+    return peer;
 }
 
 /* What a sidebar row shows, kept on the row so it can be updated in place. */
 typedef struct {
-    char *id; /* "" for this device; NULL for Mullvad's row and services' */
+    char *id; /* "" for this device; NULL for the rows of Mullvad, Automatic and services */
     char *service; /* a service's row: the service's name; else NULL */
     ts_section section;
     size_t position; /* in the order ts_sidebar_build gives */
     ts_section search_section; /* TS_SECTION_PINNED for a pinned row while searching, else section */
     size_t search_position;    /* in the order a search shows: see ts_sidebar_search_order */
     GtkWidget *icon;
+    GtkWidget *names; /* the label, and the note under it */
     GtkWidget *label;
+    GtkWidget *note;  /* says that tailscaled recommends the exit node; NULL till it first does */
+    GtkWidget *use;   /* uses it as the exit node; NULL with the note */
     GtkWidget *pin;   /* marks a pinned row */
-    GtkWidget *check; /* marks the exit node in use */
+    GtkWidget *check; /* marks the exit node in use, or the Automatic choice */
     char *search_text; /* what a search finds it by: see ts_search_text, ts_search_service_text */
 } SidebarRow;
 
@@ -716,6 +749,16 @@ static SidebarRow *sidebar_row_data(GtkListBoxRow *row)
     return g_object_get_data(G_OBJECT(row), "sidebar-row");
 }
 
+/* The recommended exit node's Use button: uses it, without leaving the page shown. */
+static void on_use_clicked(GtkButton *button, gpointer data)
+{
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(button));
+    const char *id = sidebar_row_data(data)->id;
+
+    if (TS_IS_WINDOW(root) && id != NULL && id[0] != '\0')
+        ts_window_use_exit_node(TS_WINDOW(root), id);
+}
+
 static GtkListBoxRow *sidebar_row_new(const char *id)
 {
     GtkWidget *row = gtk_list_box_row_new();
@@ -724,22 +767,74 @@ static GtkListBoxRow *sidebar_row_new(const char *id)
 
     data->id = g_strdup(id);
     data->icon = gtk_image_new();
+    data->names = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     data->label = gtk_label_new(NULL);
     data->pin = gtk_image_new_from_icon_name("view-pin-symbolic");
     data->check = gtk_image_new_from_icon_name("object-select-symbolic");
     gtk_label_set_xalign(GTK_LABEL(data->label), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(data->label), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_hexpand(data->label, TRUE);
+    gtk_widget_set_hexpand(data->names, TRUE);
+    gtk_widget_set_valign(data->names, GTK_ALIGN_CENTER);
     gtk_accessible_update_property(GTK_ACCESSIBLE(data->pin), GTK_ACCESSIBLE_PROPERTY_LABEL, "Pinned",
                                    -1);
     gtk_widget_set_visible(data->pin, FALSE);
+    gtk_box_append(GTK_BOX(data->names), data->label);
     gtk_box_append(GTK_BOX(box), data->icon);
-    gtk_box_append(GTK_BOX(box), data->label);
+    gtk_box_append(GTK_BOX(box), data->names);
     gtk_box_append(GTK_BOX(box), data->pin);
     gtk_box_append(GTK_BOX(box), data->check);
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     g_object_set_data_full(G_OBJECT(row), "sidebar-row", data, sidebar_row_free);
     return GTK_LIST_BOX_ROW(row);
+}
+
+/* Says, in the button's own name, which device the row's Use button uses. */
+static void name_use_button(SidebarRow *data, const char *name)
+{
+    char *label = g_strdup_printf("Use %s as the exit node", name);
+
+    gtk_accessible_update_property(GTK_ACCESSIBLE(data->use), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+                                   -1);
+    g_free(label);
+}
+
+/* Marks the row as the exit node tailscaled recommends, under its name, with a Use button, but
+ * while it's in use; the note and the button are made the first time, as few rows ever need them. */
+static void show_recommended(GtkListBoxRow *row, const ts_peer *peer, gboolean recommended)
+{
+    SidebarRow *data = sidebar_row_data(row);
+
+    if (data->note == NULL) {
+        if (!recommended)
+            return;
+        data->note = gtk_label_new("Recommended");
+        gtk_label_set_xalign(GTK_LABEL(data->note), 0.0f);
+        gtk_widget_add_css_class(data->note, "caption");
+        gtk_widget_add_css_class(data->note, "dim-label");
+        gtk_box_append(GTK_BOX(data->names), data->note);
+        data->use = gtk_button_new_with_label("Use");
+        gtk_widget_set_valign(data->use, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(data->use, "Use this exit node");
+        g_signal_connect(data->use, "clicked", G_CALLBACK(on_use_clicked), row);
+        gtk_box_insert_child_after(GTK_BOX(gtk_widget_get_parent(data->names)), data->use,
+                                   data->names);
+        name_use_button(data, peer->name);
+    }
+    gtk_widget_set_visible(data->note, recommended);
+    gtk_widget_set_visible(data->use, recommended && !peer->exit_node);
+}
+
+/* The row that leads to the Automatic choice; its check shows while it's on. */
+static GtkListBoxRow *automatic_row_new(void)
+{
+    GtkListBoxRow *row = sidebar_row_new(NULL);
+    SidebarRow *data = sidebar_row_data(row);
+
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "emblem-synchronizing-symbolic");
+    gtk_label_set_text(GTK_LABEL(data->label), "Automatic");
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row), "Tailscale chooses the exit node it recommends");
+    data->search_text = ts_search_fold("Automatic");
+    return row;
 }
 
 /* The row that leads to Mullvad's exit nodes. */
@@ -798,9 +893,10 @@ static gboolean service_row_fill(GtkListBoxRow *row, const ts_service *service,
     return search_changed;
 }
 
-/* Returns whether what a search finds the device by changed. */
+/* Returns whether what a search finds the device by changed. recommended: tailscaled recommends
+ * it as the exit node, which its Use button then uses, unless it's the one in use. */
 static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboolean is_self,
-                                 gboolean pinned)
+                                 gboolean pinned, gboolean recommended)
 {
     SidebarRow *data = sidebar_row_data(row);
     const char *icon, *tooltip;
@@ -812,18 +908,25 @@ static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboole
         tooltip = "This device";
     } else if (peer->exit_node) {
         icon = "network-vpn-symbolic";
-        tooltip = "The exit node in use";
+        tooltip = recommended ? "The exit node in use, which Tailscale recommends"
+                              : "The exit node in use";
     } else if (peer->exit_node_option) {
         icon = peer->online ? "network-vpn-symbolic" : "network-vpn-disabled-symbolic";
-        tooltip = peer->online ? "Offers an exit node" : "Offers an exit node, offline";
+        tooltip = recommended    ? "The exit node Tailscale recommends"
+                  : peer->online ? "Offers an exit node"
+                                 : "Offers an exit node, offline";
     } else {
         icon = peer->online ? "network-wired-symbolic" : "network-offline-symbolic";
         tooltip = peer->online ? "Online" : "Offline";
     }
     if (g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(data->icon)), icon) != 0)
         gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), icon);
-    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), peer->name) != 0)
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), peer->name) != 0) {
         gtk_label_set_text(GTK_LABEL(data->label), peer->name);
+        if (data->use != NULL)
+            name_use_button(data, peer->name);
+    }
+    show_recommended(row, peer, recommended);
     gtk_widget_set_visible(data->check, !is_self && peer->exit_node);
     set_pinned(row, pinned, tooltip);
     g_free(data->search_text);
@@ -904,7 +1007,8 @@ static void sync_row(GtkListBoxRow *row)
 
 static void sync_rows(TsWindow *self)
 {
-    GtkListBoxRow *row = self->mullvad_shown ? self->mullvad_row
+    GtkListBoxRow *row = self->mullvad_shown     ? self->mullvad_row
+                         : self->automatic_shown ? self->automatic_row
                          : self->service_shown != NULL
                              ? g_hash_table_lookup(self->service_rows, self->service_shown)
                              : g_hash_table_lookup(self->rows, self->selected_id);
@@ -926,17 +1030,20 @@ static void sync_rows(TsWindow *self)
         sync_row(value);
     if (self->mullvad_row != NULL)
         sync_row(self->mullvad_row);
+    if (self->automatic_row != NULL)
+        sync_row(self->automatic_row);
     if (row != NULL && selected != row)
         gtk_list_box_select_row(self->sidebar, row);
     self->updating = was_updating;
 }
 
-/* The device or service whose page shows, which the Pin button pins: none on this device's page or
- * Mullvad's, while the window shows a message in the pages' stead, or while the account isn't
- * known. */
+/* The device or service whose page shows, which the Pin button pins: none on this device's page,
+ * Mullvad's or the Automatic choice's, while the window shows a message in the pages' stead, or
+ * while the account isn't known. */
 static gboolean shown_pin(TsWindow *self, const char **id)
 {
     if (self->snapshot == NULL || self->pins_account == NULL || self->mullvad_shown ||
+        self->automatic_shown ||
         g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") != 0)
         return FALSE;
     *id = self->service_shown != NULL ? self->service_shown : self->selected_id;
@@ -960,13 +1067,14 @@ static void update_pin(TsWindow *self)
 static void update_content(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
-    const ts_peer *peer = ts_status_find_peer(status, self->selected_id);
+    const ts_peer *peer = find_node(status, self->selected_id);
     const ts_service *service = ts_services_find(&self->snapshot->services, self->service_shown);
     gboolean is_self = peer == NULL;
 
     update_pin(self);
-    /* The ping's page closes as another device's, this device's, Mullvad's or a service's shows. */
-    if (service != NULL || self->mullvad_shown || is_self ||
+    /* The ping's page closes as another device's, this device's, Mullvad's, the Automatic choice's
+     * or a service's shows. */
+    if (service != NULL || self->mullvad_shown || self->automatic_shown || is_self ||
         g_strcmp0(self->ping_peer, self->selected_id) != 0)
         drop_ping(self);
     if (service != NULL) {
@@ -976,6 +1084,16 @@ static void update_content(TsWindow *self)
         self->updating = FALSE;
         gtk_stack_set_visible_child(self->content_stack,
                                     ts_service_page_get_widget(self->service_page));
+        return;
+    }
+    if (self->automatic_shown) {
+        adw_navigation_page_set_title(self->content, "Automatic");
+        self->updating = TRUE;
+        ts_automatic_page_update(self->automatic_page, status, &self->snapshot->prefs,
+                                 &self->snapshot->suggestion);
+        self->updating = FALSE;
+        gtk_stack_set_visible_child(self->content_stack,
+                                    ts_automatic_page_get_widget(self->automatic_page));
         return;
     }
     if (self->mullvad_shown) {
@@ -1073,7 +1191,8 @@ static void on_ping_changed(TsPingRun *run, gpointer data)
 
 void ts_window_ping(TsWindow *self, const char *ip)
 {
-    if (self->page == NULL || self->mullvad_shown || self->service_shown != NULL ||
+    if (self->page == NULL || self->mullvad_shown || self->automatic_shown ||
+        self->service_shown != NULL ||
         self->selected_id[0] == '\0' ||
         (self->ping != NULL && ts_ping_run_get_state(self->ping) == TS_PING_RUNNING))
         return;
@@ -1144,14 +1263,15 @@ static void update_sidebar(TsWindow *self)
 {
     const ts_status *status = &self->snapshot->status;
     const ts_services *services = &self->snapshot->services;
-    size_t cap = status->n_peers + services->n_services + 2;
+    const ts_peer *recommended = ts_suggestion_find(&self->snapshot->suggestion, status);
+    size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t *search_places = g_new(size_t, cap);
     ts_pins pins = {NULL, 0};
     size_t n;
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     GHashTable *services_seen = g_hash_table_new(g_str_hash, g_str_equal);
-    gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE;
+    gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE, automatic_listed = FALSE;
     GHashTableIter iter;
     gpointer key, value;
     GtkListBoxRow *row;
@@ -1160,7 +1280,8 @@ static void update_sidebar(TsWindow *self)
         pins.pinned = ts_settings_get_pins(self->settings, self->pins_account);
         pins.n = g_strv_length((char **)pins.pinned);
     }
-    n = ts_sidebar_build(status, services, &pins, entries, cap);
+    n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL, TRUE,
+                         entries, cap);
     ts_sidebar_search_order(entries, n, search_places);
     self->updating = TRUE;
     for (size_t i = 0; i < n; i++) {
@@ -1181,6 +1302,15 @@ static void update_sidebar(TsWindow *self)
             }
             row = self->mullvad_row;
             mullvad_listed = TRUE;
+        } else if (entries[i].peer == TS_SIDEBAR_AUTOMATIC) {
+            if (self->automatic_row == NULL) {
+                self->automatic_row = automatic_row_new();
+                added = TRUE;
+            }
+            row = self->automatic_row;
+            automatic_listed = TRUE;
+            gtk_widget_set_visible(sidebar_row_data(row)->check,
+                                   ts_prefs_uses_auto_exit_node(&self->snapshot->prefs));
         } else if (entries[i].peer == TS_SIDEBAR_SERVICE) {
             service = &services->services[entries[i].service];
             row = g_hash_table_lookup(self->service_rows, service->name);
@@ -1212,7 +1342,8 @@ static void update_sidebar(TsWindow *self)
         data->section = entries[i].section;
         data->search_position = search_places[i];
         data->search_section = pinned ? TS_SECTION_PINNED : entries[i].section;
-        if (peer != NULL && sidebar_row_fill(row, peer, is_self, pinned) && !added)
+        if (peer != NULL &&
+            sidebar_row_fill(row, peer, is_self, pinned, entries[i].recommended) && !added)
             refilter = TRUE;
         if (service != NULL &&
             service_row_fill(row, service, status->magic_dns_suffix, pinned) && !added)
@@ -1238,6 +1369,16 @@ static void update_sidebar(TsWindow *self)
         reorder = TRUE;
         if (self->mullvad_shown) { /* the tailnet no longer has them: this device's page shows */
             self->mullvad_shown = FALSE;
+            g_free(self->selected_id);
+            self->selected_id = g_strdup("");
+        }
+    }
+    if (!automatic_listed && self->automatic_row != NULL) {
+        gtk_list_box_remove(self->sidebar, GTK_WIDGET(self->automatic_row));
+        self->automatic_row = NULL;
+        reorder = TRUE;
+        if (self->automatic_shown) { /* no exit nodes left to choose from: this device's page shows */
+            self->automatic_shown = FALSE;
             g_free(self->selected_id);
             self->selected_id = g_strdup("");
         }
@@ -1284,10 +1425,11 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
     if (self->updating || row == NULL || self->snapshot == NULL)
         return;
     self->mullvad_shown = row == self->mullvad_row;
+    self->automatic_shown = row == self->automatic_row;
     g_clear_pointer(&self->service_shown, g_free);
     if (sidebar_row_data(row)->service != NULL) {
         self->service_shown = g_strdup(sidebar_row_data(row)->service);
-    } else if (!self->mullvad_shown) {
+    } else if (!self->mullvad_shown && !self->automatic_shown) {
         g_free(self->selected_id);
         self->selected_id = g_strdup(sidebar_row_data(row)->id);
     }
@@ -1308,6 +1450,7 @@ void ts_window_show_peer(TsWindow *self, const char *id)
     if (self->snapshot == NULL || !g_hash_table_contains(self->rows, id))
         return;
     self->mullvad_shown = FALSE;
+    self->automatic_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
@@ -1321,6 +1464,19 @@ void ts_window_show_mullvad(TsWindow *self)
     if (self->snapshot == NULL || self->mullvad_row == NULL)
         return;
     self->mullvad_shown = TRUE;
+    self->automatic_shown = FALSE;
+    g_clear_pointer(&self->service_shown, g_free);
+    update_content(self);
+    sync_rows(self);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
+}
+
+void ts_window_show_automatic(TsWindow *self)
+{
+    if (self->snapshot == NULL || self->automatic_row == NULL)
+        return;
+    self->automatic_shown = TRUE;
+    self->mullvad_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     update_content(self);
     sync_rows(self);
@@ -1332,6 +1488,7 @@ gboolean ts_window_show_service(TsWindow *self, const char *name)
     if (self->snapshot == NULL || !g_hash_table_contains(self->service_rows, name))
         return FALSE;
     self->mullvad_shown = FALSE;
+    self->automatic_shown = FALSE;
     g_free(self->service_shown);
     self->service_shown = g_strdup(name);
     update_content(self);
@@ -1395,7 +1552,8 @@ static void update_actions(TsWindow *self)
     set_action_enabled(self, "use-exit-node",
                        snapshot != NULL && !changing &&
                            states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN &&
-                           ts_prefs_can_toggle_exit_node(&snapshot->prefs));
+                           ts_use_exit_node_available(&snapshot->prefs, &snapshot->status,
+                                                      &snapshot->suggestion));
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "use-exit-node")),
         g_variant_new_boolean(snapshot != NULL && ts_prefs_uses_exit_node(&snapshot->prefs)));
@@ -2098,8 +2256,9 @@ static void on_connected_changed(GSimpleAction *action, GVariant *value, gpointe
         set_connected(data, g_variant_get_boolean(value));
 }
 
-/* Turns the exit node off, which tailscaled then remembers, or the one it
- * remembers back on; the next fetch shows which is in use. */
+/* Use Exit Node, in the main menu and the tray's: turns the exit node off,
+ * which tailscaled then remembers, or back on, the one it remembers or else
+ * the one it recommends; the next fetch shows which is in use. */
 static void on_use_exit_node_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
     TsWindow *self = data;
@@ -2612,10 +2771,12 @@ static GtkWidget *build_peers_view(TsWindow *self)
     adw_navigation_split_view_set_sidebar(self->split, ADW_NAVIGATION_PAGE(sidebar_page));
 
     self->page = ts_peer_page_new(self);
+    self->automatic_page = ts_automatic_page_new(self);
     self->mullvad_page = ts_mullvad_page_new(self);
     self->service_page = ts_service_page_new(self);
     self->content_stack = GTK_STACK(gtk_stack_new());
     gtk_stack_add_child(self->content_stack, ts_peer_page_get_widget(self->page));
+    gtk_stack_add_child(self->content_stack, ts_automatic_page_get_widget(self->automatic_page));
     gtk_stack_add_child(self->content_stack, ts_mullvad_page_get_widget(self->mullvad_page));
     gtk_stack_add_child(self->content_stack, ts_service_page_get_widget(self->service_page));
     adw_header_bar_pack_end(ADW_HEADER_BAR(content_header), pin_button(self));
@@ -2637,7 +2798,9 @@ static void ts_window_dispose(GObject *object)
         adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), NULL);
         self->toasts = NULL;
         self->mullvad_row = NULL;
+        self->automatic_row = NULL;
         g_clear_pointer(&self->page, ts_peer_page_free);
+        g_clear_pointer(&self->automatic_page, ts_automatic_page_free);
         g_clear_pointer(&self->mullvad_page, ts_mullvad_page_free);
         g_clear_pointer(&self->service_page, ts_service_page_free);
     }

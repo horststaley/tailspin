@@ -38,6 +38,8 @@ typedef struct {
     gboolean ping;              /* pings the device with its page's button, and shows the replies */
     gboolean no_ping;           /* the device's Ping button can't be pressed, as Mullvad's can't */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
+    gboolean automatic;         /* shows the Automatic choice */
+    gboolean use_recommended;   /* the sidebar offers the exit node recommended, with its Use button */
     char *service;              /* the service whose page to show, or NULL */
     char *pin[2]; /* devices to pin first, in order, with their pages' Pin button, or NULL */
     char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
@@ -443,7 +445,8 @@ static gboolean tray_menu_matches(TsWindow *window)
     if (ok && exit_node != TS_ITEM_HIDDEN)
         ok = layout_item_is(items[i++], "Use _Exit Node",
                             exit_node == TS_ITEM_SHOWN &&
-                                ts_prefs_can_toggle_exit_node(&snapshot->prefs),
+                                ts_use_exit_node_available(&snapshot->prefs, &snapshot->status,
+                                                           &snapshot->suggestion),
                             "checkmark", ts_prefs_uses_exit_node(&snapshot->prefs));
     if (ok && exit_why != NULL) /* why it's locked, which can't be picked */
         ok = layout_item_is(items[i++], exit_why, FALSE, "", FALSE);
@@ -940,6 +943,19 @@ static GtkWidget *find_button(GtkWidget *widget, const char *label)
     return NULL;
 }
 
+/* Whether the page of the Automatic choice shows what tailscaled can do: its switch, on while
+ * tailscaled chooses the exit node itself, or, from a tailscaled that can't, no switch. */
+static gboolean automatic_matches(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GtkWidget *row = find_row(GTK_WIDGET(window), "Choose Automatically");
+
+    if (!ts_auto_exit_node_supported(snapshot->status.version))
+        return row == NULL;
+    return row != NULL && !adw_switch_row_get_active(ADW_SWITCH_ROW(row)) ==
+                              !ts_prefs_uses_auto_exit_node(&snapshot->prefs);
+}
+
 /* The rows the window draws in its group with this title. */
 static guint count_rows(GtkWidget *widget, const char *group, gboolean in_group)
 {
@@ -1001,7 +1017,7 @@ static void press_ping(Screenshots *s)
 }
 
 /* Counts the rows of Mullvad's countries the window shows open, and gives the first one's title, or
- * NULL. The page of Mullvad's exit nodes is the window's one preferences page. */
+ * NULL. The page of Mullvad's exit nodes is the window's one preferences page with expander rows. */
 static guint count_open_countries(GtkWidget *widget, const char **first)
 {
     guint open = 0;
@@ -1041,7 +1057,8 @@ static gboolean opened_country_in_use(TsWindow *window)
 }
 
 /* Opens every country of Mullvad's exit nodes the window shows, as clicking each would; returns how
- * many it opened. The page of Mullvad's exit nodes is the window's one preferences page. */
+ * many it opened. The page of Mullvad's exit nodes is the window's one preferences page with
+ * expander rows. */
 static guint open_countries(GtkWidget *widget)
 {
     guint opened = 0;
@@ -1085,15 +1102,33 @@ static GtkListBox *find_sidebar(GtkWidget *widget)
     return NULL;
 }
 
-/* The name a sidebar row shows: its icon, then its name. */
+/* The name a sidebar row shows after its icon, above the note a recommended exit node has. */
 static const char *row_name(GtkListBoxRow *row)
 {
     for (GtkWidget *child = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
          child != NULL; child = gtk_widget_get_next_sibling(child)) {
-        if (GTK_IS_LABEL(child))
-            return gtk_label_get_text(GTK_LABEL(child));
+        GtkWidget *label = GTK_IS_BOX(child) ? gtk_widget_get_first_child(child) : child;
+
+        if (GTK_IS_LABEL(label))
+            return gtk_label_get_text(GTK_LABEL(label));
     }
     return NULL;
+}
+
+/* Whether a sidebar row stays above the pinned ones in its section, whatever is pinned: the
+ * Automatic choice's, by its icon (see the window's automatic_row_new), and the recommended exit
+ * node's, which shows a note under its name. */
+static gboolean above_pins(GtkListBoxRow *row)
+{
+    GtkWidget *icon = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
+    GtkWidget *names = icon != NULL ? gtk_widget_get_next_sibling(icon) : NULL;
+    GtkWidget *label = GTK_IS_BOX(names) ? gtk_widget_get_first_child(names) : NULL;
+    GtkWidget *note = label != NULL ? gtk_widget_get_next_sibling(label) : NULL;
+
+    if (GTK_IS_IMAGE(icon) &&
+        g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "emblem-synchronizing-symbolic") == 0)
+        return TRUE;
+    return note != NULL && gtk_widget_get_visible(note);
 }
 
 /* The heading above a sidebar row, or NULL for none. */
@@ -1104,15 +1139,21 @@ static const char *row_heading(GtkListBoxRow *row)
     return GTK_IS_LABEL(header) ? gtk_label_get_text(GTK_LABEL(header)) : NULL;
 }
 
-/* The name the sidebar's first row under this section's heading shows, or NULL. */
-static const char *first_in_sidebar(TsWindow *window, const char *section)
+/* The name the sidebar's first row under this section's heading shows, but for the rows that stay
+ * above the pinned ones (see above_pins); NULL if none. */
+static const char *first_pinned_in_sidebar(TsWindow *window, const char *section)
 {
     GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
     GtkListBoxRow *row;
+    gboolean in_section = FALSE;
 
     for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
          i++) {
-        if (g_strcmp0(row_heading(row), section) == 0)
+        const char *heading = row_heading(row);
+
+        if (heading != NULL)
+            in_section = strcmp(heading, section) == 0;
+        if (in_section && !above_pins(row))
             return row_name(row);
     }
     return NULL;
@@ -1177,10 +1218,12 @@ static gboolean press_pin(Screenshots *s, const char *id)
     return pinned;
 }
 
-/* Pins the page's devices, and checks that each is now first in its section of the sidebar. */
+/* Pins the page's devices, and checks that each is now first in its section of the sidebar, but for
+ * the Automatic choice and the recommended exit node, which stay above it, unless it's that one. */
 static gboolean pin_devices(Screenshots *s, const Page *page)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
+    const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, &snapshot->status);
 
     for (size_t i = 0; i < G_N_ELEMENTS(page->pin) && page->pin[i] != NULL; i++) {
         const ts_peer *peer = ts_status_find_peer(&snapshot->status, page->pin[i]);
@@ -1192,8 +1235,8 @@ static gboolean pin_devices(Screenshots *s, const Page *page)
         }
         if (!press_pin(s, page->pin[i]))
             return FALSE;
-        first = first_in_sidebar(s->window, ts_section_title(ts_sidebar_section(peer)));
-        if (g_strcmp0(first, peer->name) != 0) {
+        first = first_pinned_in_sidebar(s->window, ts_section_title(ts_sidebar_section(peer)));
+        if (peer != recommended && g_strcmp0(first, peer->name) != 0) {
             fail(s, "the sidebar doesn't list the device pinned first in its section");
             return FALSE;
         }
@@ -1230,14 +1273,25 @@ static void show_next(Screenshots *s)
             return;
         }
     }
+    if (page->automatic) {
+        ts_window_show_automatic(s->window);
+        if (!automatic_matches(s->window)) {
+            fail(s, "the page of the Automatic choice doesn't show what tailscaled can do");
+            return;
+        }
+    }
+    if (page->use_recommended && find_button(GTK_WIDGET(s->window), "Use") == NULL) {
+        fail(s, "the sidebar doesn't offer the exit node recommended");
+        return;
+    }
     if (page->service != NULL && !ts_window_show_service(s->window, page->service)) {
         fail(s, "the window didn't show the service's page");
         return;
     }
-    /* Another device's page, Mullvad's or a service's, closes the one pinged, and the ping with
-     * it. */
+    /* Another device's page, Mullvad's, the Automatic choice's or a service's, closes the one
+     * pinged, and the ping with it. */
     if (s->pinged_peer != NULL &&
-        (page->mullvad || page->service != NULL ||
+        (page->mullvad || page->automatic || page->service != NULL ||
          (page->peer_id != NULL && strcmp(page->peer_id, s->pinged_peer) != 0))) {
         g_clear_pointer(&s->pinged_peer, g_free);
         if (ts_window_get_ping(s->window) != NULL) {
@@ -1313,8 +1367,7 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
                                        size_t n, ts_section section)
 {
     for (size_t i = 0; i < n; i++) {
-        if (rows[i].section == section && rows[i].peer != TS_SIDEBAR_SELF &&
-            rows[i].peer != TS_SIDEBAR_MULLVAD)
+        if (rows[i].section == section && rows[i].peer < status->n_peers)
             return &status->peers[rows[i].peer];
     }
     return NULL;
@@ -1327,27 +1380,12 @@ static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_
     const ts_peer *last = NULL;
 
     for (size_t i = 0; i < n; i++) {
-        if (rows[i].section == section && rows[i].peer != TS_SIDEBAR_SELF &&
-            rows[i].peer != TS_SIDEBAR_MULLVAD)
+        if (rows[i].section == section && rows[i].peer < status->n_peers)
             last = &status->peers[rows[i].peer];
     }
     return last;
 }
 
-/*
- * The pages tailscaled's state lets the window show: the login page; or this
- * device, the exit node in use or else the first one listed, when asked the
- * last device listed online with its replies to a ping, Mullvad's exit nodes
- * while the tailnet has them (mullvad-in-use while one of them is the exit
- * node in use), the first service listed, the first device listed online or
- * else offline, then, with exit nodes and devices online, the last exit node
- * and device online listed pinned with their pages' Pin buttons, the device's
- * page shown, and a search for the tailnet's domain, which lists them as
- * Pinned, then the search for the first device's name, the main menu open
- * over it, while the menu offers it the dialog that says how to add an
- * account, the preferences window, the tray icon's menu, and then, if asked
- * to switch accounts and another is saved, the window switched to it.
- */
 /* A page's name made from the policy run's: NAME and suffix. */
 static const char *policy_page(Screenshots *s, const char *suffix)
 {
@@ -1388,10 +1426,30 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
         add_page(s, (Page){.name = policy_page(s, "-tray-menu"), .saved = SAVE_TRAY_MENU});
 }
 
+/*
+ * The pages tailscaled's state lets the window show: the login page; or this
+ * device, the exit node in use or else the first one listed, with the exit
+ * node recommended offered under Automatic in the sidebar, if it's another,
+ * when asked the last device listed online with its replies to a ping,
+ * Mullvad's exit nodes while the tailnet has them (mullvad-in-use while one of
+ * them is the exit node in use), the Automatic choice while there are exit
+ * nodes (automatic-in-use while tailscaled chooses the exit node itself,
+ * automatic-unsupported from a tailscaled that can't), the first service
+ * listed, the first device listed online or else offline, then, with exit
+ * nodes and devices online, the last exit node and device online listed
+ * pinned with their pages' Pin buttons, the device's page shown, and a search
+ * for the tailnet's domain, which lists them as Pinned, then the search for
+ * the first device's name, the main menu open over it, while the menu offers
+ * it the dialog that says how to add an account, the preferences window, the
+ * tray icon's menu, and then, if asked to switch accounts and another is
+ * saved, the window switched to it.
+ */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
+    const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, status);
     const ts_peer *exit_node = NULL, *peer, *pinged, *pinned_exit, *pinned;
+    gboolean automatic = FALSE;
     ts_sidebar_entry *rows;
     size_t n;
 
@@ -1401,8 +1459,11 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
         return;
-    rows = g_new(ts_sidebar_entry, status->n_peers + 2);
-    n = ts_sidebar_build(status, NULL, NULL, rows, status->n_peers + 2);
+    rows = g_new(ts_sidebar_entry, status->n_peers + TS_SIDEBAR_EXTRA_ROWS);
+    n = ts_sidebar_build(status, NULL, NULL, recommended != NULL ? recommended->id : NULL, TRUE,
+                         rows, status->n_peers + TS_SIDEBAR_EXTRA_ROWS);
+    for (size_t i = 0; i < n; i++)
+        automatic = automatic || rows[i].peer == TS_SIDEBAR_AUTOMATIC;
     for (size_t i = 0; i < status->n_peers && exit_node == NULL; i++) {
         if (status->peers[i].exit_node)
             exit_node = &status->peers[i];
@@ -1423,7 +1484,8 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (exit_node != NULL)
         add_page(s, (Page){.name = "exit-nodes",
                            .peer_id = g_strdup(exit_node->id),
-                           .no_ping = ts_peer_is_mullvad(exit_node)});
+                           .no_ping = ts_peer_is_mullvad(exit_node),
+                           .use_recommended = recommended != NULL && !recommended->exit_node});
     pinged = s->ping ? last_in_section(status, rows, n, TS_SECTION_ONLINE) : NULL;
     if (pinged != NULL)
         add_page(s, (Page){.name = "ping", .peer_id = g_strdup(pinged->id), .ping = TRUE});
@@ -1434,6 +1496,11 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
             in_use = in_use || status->mullvad[i].exit_node;
         add_page(s, (Page){.name = in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
     }
+    if (automatic)
+        add_page(s, (Page){.name = !ts_auto_exit_node_supported(status->version) ? "automatic-unsupported"
+                                   : ts_prefs_uses_auto_exit_node(&snapshot->prefs) ? "automatic-in-use"
+                                                                                     : "automatic",
+                           .automatic = TRUE});
     if (snapshot->services.n_services > 0)
         add_page(s, (Page){.name = "services",
                            .service = g_strdup(snapshot->services.services[0].name)});

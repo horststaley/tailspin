@@ -1028,9 +1028,12 @@ static void show_item(TsPeerPage *page, GtkWidget *row, ts_policy_item item)
 static void update_settings(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs)
 {
     const ts_peer *exit = ts_status_find_peer(status, prefs->exit_node_id);
+    char *automatic = NULL;
     const char *value;
 
-    if (exit != NULL)
+    if (exit != NULL && ts_prefs_uses_auto_exit_node(prefs))
+        value = automatic = g_strdup_printf("Automatic: %s", exit->name);
+    else if (exit != NULL)
         value = exit->name;
     else if (prefs->exit_node_ip[0] != '\0')
         value = prefs->exit_node_ip;
@@ -1041,6 +1044,7 @@ static void update_settings(TsPeerPage *page, const ts_status *status, const ts_
     else
         value = "Off";
     gtk_label_set_text(GTK_LABEL(page->exit_node_value), value);
+    g_free(automatic);
     gtk_widget_set_visible(page->exit_node_arrow, exit != NULL);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(page->exit_node_row), exit != NULL);
     g_free(page->exit_node_id);
