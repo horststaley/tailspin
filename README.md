@@ -192,9 +192,11 @@ started. Preferences has the same switch, Save Received Files as They Come.
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
 change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false,
 and `RefreshSeconds`, from 1 to 60, 5 unless set; in its `Taildrop` group, `ReceiveFolder`. It
-reads the file as it starts, and a value it can't read is as if unset. A change that can't be
-written, as to a file Tailspin couldn't read, which it leaves as it is, doesn't happen, and a
-message says why; Show Offline Devices still shows or hides them, till Tailspin ends.
+reads the file as it starts, and a value it can't read is as if unset. Each change reads the
+file again and writes that setting alone, so two Tailspins, or your own edits to the file, don't
+undo each other's. A change that can't be written, as to a file Tailspin can't read, which it
+leaves as it is, doesn't happen, and a message says why; Show Offline Devices still shows or
+hides them, till Tailspin ends.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
 does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP
