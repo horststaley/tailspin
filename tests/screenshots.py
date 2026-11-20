@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Saves Tailspin's pages as PNG files, against the fake tailscaled.
 
-Run as `screenshots.py TAILSPIN FOLDER` with an X display, as CI does under
-Xvfb. It puts tests/fake_tailscaled.py in each state in turn and runs
-`TAILSPIN --screenshot FOLDER` against it, which saves the pages that state
-shows: connected with one of Mullvad's exit nodes in use, the page of
+Run as `screenshots.py TAILSPIN FOLDER POLICY` with an X display, as CI does
+under Xvfb, TAILSPIN being the tests' build, which reads the administrator's
+policy at POLICY. It puts tests/fake_tailscaled.py in each state in turn and
+runs `TAILSPIN --screenshot FOLDER` against it, which saves the pages that
+state shows: connected with one of Mullvad's exit nodes in use, the page of
 Mullvad's exit nodes; the tray icon; connected, a network check against the
 fake's DERP, router and HTTP servers, exit nodes, a device's replies to a
 ping, Mullvad's exit nodes, a service, a peer, a device and an exit node
 pinned, a search that finds them, listed as Pinned, a search, the main menu,
 the Add an Account dialog, the preferences window and the tray icon's menu;
 connected again with --screenshot-switch, which also switches to another
-account; logged out; needs login. It fails if Tailspin fails, logs a GLib
+account; logged out; needs login. Then, with --screenshot-policy, the pages
+that show what the administrator's policy locks, hides, or locks all of as
+it's malformed, and what tailscaled's own policy sets; Tailspin checks they
+show it, and tries what's locked. It fails if Tailspin fails, logs a GLib
 warning or critical, leaves out a page, or asks tailscaled for anything but
 reads, the pings --screenshot-ping sends and the switch --screenshot-switch
 makes.
@@ -52,6 +56,36 @@ CONNECTED = [
         ' {"endpoint": "198.51.100.7:41641", "latency": 0.0121}]}}',
     )
 ]
+# Connected as above, with tailscaled's own system policy, which it enforces: it picks the exit
+# node, keeps the device connected, uses the tailnet's DNS settings and doesn't offer it as an exit
+# node.
+DAEMON_POLICY = [
+    (
+        "POST",
+        "/fake/scenario",
+        '{"work_operator": false, "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
+        ' {"name": "notes.txt", "data": "Bring the charger."}],'
+        ' "syspolicy": {"ExitNodeID": "nExit3CNTRL", "AlwaysOn.Enabled": true,'
+        ' "UseTailscaleDNSSettings": "always", "AdvertiseExitNode": "never"}}',
+    )
+]
+
+# The administrator's policies, by the keys Tailspin knows: one that locks what the screenshots
+# show, but the exit node, which another locks; one that hides it all; and one with a typo, which
+# locks it all, the exit node too.
+POLICY_KEYS = ["ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop", "RunExitNode",
+               "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS"]
+POLICY_LOCKED = "[Policy]\nExitNodesPicker = show\n" + "".join("%s=lock\n" % k for k in POLICY_KEYS[1:])
+POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k in POLICY_KEYS)
+POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
+
+
+def policy_pages(name, mullvad=True, preferences=True):
+    """The pages --screenshot-policy=NAME saves."""
+    return [name, name + "-peer"] + ([name + "-mullvad"] if mullvad else []) + [name + "-menu"] + \
+        ([name + "-preferences"] if preferences else []) + [name + "-tray-menu"]
+
+
 # The laptop's ping, which --screenshot-ping sends with its page's button.
 PING = ("POST", "/localapi/v0/ping?ip=100.100.2.2&size=0&type=disco")
 
@@ -107,6 +141,15 @@ STATES = [
     (LOGGED_OUT, [], ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
+    # The administrator's policy, and tailscaled's: what they lock or hide asks tailscaled nothing.
+    (CONNECTED, ["--screenshot-policy=policy-locked"], policy_pages("policy-locked"), set(),
+     POLICY_LOCKED),
+    (CONNECTED, ["--screenshot-policy=policy-hidden"],
+     policy_pages("policy-hidden", mullvad=False), set(), POLICY_HIDDEN),
+    (CONNECTED, ["--screenshot-policy=policy-malformed"], policy_pages("policy-malformed"), set(),
+     POLICY_MALFORMED),
+    (DAEMON_POLICY, ["--screenshot-policy=policy-tailscaled"],
+     policy_pages("policy-tailscaled", preferences=False), set(), None),
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
@@ -204,10 +247,21 @@ def screenshot(tailspin, address, folder, arguments, pages):
     return problems
 
 
+def set_policy(path, text):
+    """Writes the administrator's policy the tests' Tailspin reads, or takes it away."""
+    if text is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("usage: screenshots.py TAILSPIN FOLDER")
-    tailspin, folder = sys.argv[1], sys.argv[2]
+    if len(sys.argv) != 4:
+        sys.exit("usage: screenshots.py TAILSPIN FOLDER POLICY")
+    tailspin, folder, policy = sys.argv[1], sys.argv[2], sys.argv[3]
     sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
     os.makedirs(folder, exist_ok=True)
 
@@ -225,7 +279,8 @@ def main():
         address = line[len("LISTENING ") :]
         ports = fake_json(address, "/fake/netcheck")
         netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
-        for setup, arguments, pages, allowed in STATES:
+        for setup, arguments, pages, allowed, *policy_text in STATES:
+            set_policy(policy, policy_text[0] if policy_text else None)
             arguments = [netcheck if a is NETCHECK else a for a in arguments]
             for method, path, body in setup:
                 status, _ = request(address, method, path, body)
@@ -237,6 +292,7 @@ def main():
                 if made["method"] != "GET" and (made["method"], made["path"]) not in allowed:
                     problems.append("Tailspin sent tailscaled %s %s" % (made["method"], made["path"]))
     finally:
+        set_policy(policy, None)
         fake.stdin.close()
         try:
             fake.wait(timeout=10)
@@ -245,7 +301,7 @@ def main():
 
     # Pages that came out the same would mean one was saved before the window showed it.
     seen = {}
-    for _, _, pages, _ in STATES:
+    for _, _, pages, *_ in STATES:
         for page in pages:
             path = os.path.join(folder, page + ".png")
             if not os.path.exists(path):

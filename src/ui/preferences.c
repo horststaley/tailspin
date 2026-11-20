@@ -8,6 +8,7 @@ typedef struct {
     TsSettings *settings;
     GtkWidget *tray_icon;
     GtkWidget *refresh;
+    GtkWidget *taildrop; /* its group, which the administrator's policy may hide */
     GtkWidget *auto_save;
 } Preferences;
 
@@ -102,6 +103,7 @@ AdwDialog *ts_preferences_new(TsWindow *window, TsSettings *settings)
     adw_preferences_group_add(group, p->refresh);
 
     group = add_group(ADW_PREFERENCES_PAGE(page), "Taildrop");
+    p->taildrop = GTK_WIDGET(group);
     p->auto_save = switch_row(group, "Save Received Files as They Come", "",
                               G_CALLBACK(on_auto_save_toggled), dialog);
     /* The folder's name, from the disk, is text, not markup. */
@@ -118,13 +120,16 @@ void ts_preferences_update(AdwDialog *dialog)
     TsFiles *files = ts_window_get_files(p->window);
     const char *folder = files != NULL ? ts_files_get_receive_folder(files) : NULL;
     char *where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
+    ts_item_state taildrop = ts_window_get_item_state(p->window, TS_POLICY_TAILDROP);
+    const char *locked = ts_window_get_item_reason(p->window, TS_POLICY_TAILDROP);
 
     adw_switch_row_set_active(ADW_SWITCH_ROW(p->tray_icon), ts_settings_get_tray_icon(p->settings));
     /* Set only when it changed, as setting it rewrites what the user may be typing in it. */
     if (adw_spin_row_get_value(ADW_SPIN_ROW(p->refresh)) != ts_settings_get_refresh_seconds(p->settings))
         adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));
     adw_switch_row_set_active(ADW_SWITCH_ROW(p->auto_save), files != NULL && ts_files_get_auto_save(files));
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(p->auto_save), where);
-    gtk_widget_set_sensitive(p->auto_save, files != NULL);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(p->auto_save), locked != NULL ? locked : where);
+    gtk_widget_set_sensitive(p->auto_save, files != NULL && taildrop == TS_ITEM_SHOWN);
+    gtk_widget_set_visible(p->taildrop, taildrop != TS_ITEM_HIDDEN);
     g_free(where);
 }

@@ -187,6 +187,7 @@ static GtkWidget *value_row(AdwPreferencesGroup *group, const char *title, GtkWi
     return row;
 }
 
+/* A switch; its subtitle is kept, for when a policy's lock no longer says why in its place. */
 static GtkWidget *switch_row(TsPeerPage *page, AdwPreferencesGroup *group, const char *title,
                              const char *subtitle, GCallback handler)
 {
@@ -194,6 +195,7 @@ static GtkWidget *switch_row(TsPeerPage *page, AdwPreferencesGroup *group, const
 
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
     adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);
+    g_object_set_data_full(G_OBJECT(row), "subtitle", g_strdup(subtitle), g_free);
     g_signal_connect(row, "notify::active", handler, page);
     adw_preferences_group_add(group, row);
     return row;
@@ -1010,6 +1012,19 @@ static void update_health(TsPeerPage *page, const ts_status *status)
         row_list_add(&page->health, text_row(status->health[i], FALSE));
 }
 
+/* Shows a switch as the policies have its item: hidden; or locked, saying why in place of its
+ * subtitle, with its value as tailscaled has it; or as it is. */
+static void show_item(TsPeerPage *page, GtkWidget *row, ts_policy_item item)
+{
+    ts_item_state state = ts_window_get_item_state(page->window, item);
+    const char *why = ts_window_get_item_reason(page->window, item);
+
+    gtk_widget_set_visible(row, state != TS_ITEM_HIDDEN);
+    gtk_widget_set_sensitive(row, state == TS_ITEM_SHOWN);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(row),
+                                why != NULL ? why : g_object_get_data(G_OBJECT(row), "subtitle"));
+}
+
 static void update_settings(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs)
 {
     const ts_peer *exit = ts_status_find_peer(status, prefs->exit_node_id);
@@ -1036,6 +1051,10 @@ static void update_settings(TsPeerPage *page, const ts_status *status, const ts_
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->allow_lan), prefs->exit_node_allow_lan_access);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->accept_routes), prefs->route_all);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->accept_dns), prefs->corp_dns);
+    show_item(page, page->advertise_exit, TS_POLICY_RUN_EXIT_NODE);
+    show_item(page, page->allow_lan, TS_POLICY_LAN_ACCESS);
+    show_item(page, page->accept_routes, TS_POLICY_SUBNET_ROUTES);
+    show_item(page, page->accept_dns, TS_POLICY_TAILSCALE_DNS);
 }
 
 static void set_date(GtkWidget *label, ts_time t)
@@ -1103,7 +1122,9 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     gtk_widget_set_visible(GTK_WIDGET(page->health.group), is_self && status->n_health > 0);
     gtk_widget_set_visible(GTK_WIDGET(page->details), !is_self);
     gtk_widget_set_visible(GTK_WIDGET(page->exit_group),
-                           !is_self && (peer->exit_node_option || peer->exit_node));
+                           !is_self && (peer->exit_node_option || peer->exit_node) &&
+                               ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) !=
+                                   TS_ITEM_HIDDEN);
     gtk_widget_set_visible(GTK_WIDGET(page->ping_group), !is_self);
     page->peer_online = peer->online;
     g_free(page->ping_ip);
@@ -1120,6 +1141,7 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
         update_details(page, peer, now);
         adw_switch_row_set_active(ADW_SWITCH_ROW(page->use_exit),
                                   peer->exit_node || strcmp(prefs->exit_node_id, peer->id) == 0);
+        show_item(page, page->use_exit, TS_POLICY_EXIT_NODES);
         update_routes(page, peer, peer->routes, peer->n_routes, FALSE);
     }
 }
@@ -1233,8 +1255,10 @@ static FileRow *file_row(TsPeerPage *page, const char *name)
     return r;
 }
 
-/* This device's received files, rows updated in place; a save shows its progress. */
-static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot)
+/* This device's received files, rows updated in place; a save shows its progress. Locked,
+ * they can't be saved or deleted, but a save under way can still be stopped. */
+static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot,
+                            gboolean usable)
 {
     const char *folder = ts_files_get_receive_folder(files);
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
@@ -1246,6 +1270,8 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_visible(page->auto_save, snapshot->have_files);
     gtk_widget_set_visible(page->none_row, snapshot->have_files && snapshot->n_files == 0);
     gtk_widget_set_visible(page->save_all, snapshot->have_files && snapshot->n_files > 1);
+    gtk_widget_set_sensitive(page->save_all, usable);
+    gtk_widget_set_sensitive(page->auto_save, usable);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), ts_files_get_auto_save(files));
     where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
@@ -1280,6 +1306,8 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
         gtk_widget_set_visible(r->save, save == NULL);
         gtk_widget_set_visible(r->remove, save == NULL);
         gtk_widget_set_visible(r->cancel, save != NULL);
+        gtk_widget_set_sensitive(r->save, usable);
+        gtk_widget_set_sensitive(r->remove, usable);
     }
     g_hash_table_iter_init(&iter, page->file_rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
@@ -1297,17 +1325,23 @@ void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapsho
     const ts_peer *peer = page->peer_id != NULL && !is_self
                               ? ts_status_find_peer(&snapshot->status, page->peer_id)
                               : NULL;
+    ts_item_state taildrop = ts_window_get_item_state(page->window, TS_POLICY_TAILDROP);
+    const char *locked = ts_window_get_item_reason(page->window, TS_POLICY_TAILDROP);
 
-    /* Without the operator's rights, tailscaled refuses to send files, as it refuses the list. */
-    page->can_send = peer != NULL && !snapshot->files_refused &&
+    /* Without the operator's rights, tailscaled refuses to send files, as it refuses the list;
+     * the administrator's policy may lock Taildrop, or hide it. */
+    page->can_send = peer != NULL && !snapshot->files_refused && taildrop == TS_ITEM_SHOWN &&
                      ts_taildrop_can_send(peer->taildrop_target);
-    gtk_widget_set_visible(GTK_WIDGET(page->send_group), peer != NULL);
+    gtk_widget_set_visible(GTK_WIDGET(page->send_group), peer != NULL && taildrop != TS_ITEM_HIDDEN);
     /* A tailscaled without Taildrop, or without a folder for it, lists no files. */
     gtk_widget_set_visible(GTK_WIDGET(page->received_group),
-                           is_self && (snapshot->have_files || snapshot->files_refused));
+                           is_self && (snapshot->have_files || snapshot->files_refused) &&
+                               taildrop != TS_ITEM_HIDDEN);
+    adw_preferences_group_set_description(page->received_group, locked);
     if (peer != NULL) {
         adw_preferences_group_set_description(
-            page->send_group, page->can_send          ? "Or drop them on this page."
+            page->send_group, locked != NULL          ? locked
+                              : page->can_send          ? "Or drop them on this page."
                               : snapshot->files_refused ? "Only root and Tailscale's operator can send files."
                                                         : ts_taildrop_target_reason(peer->taildrop_target));
         gtk_widget_set_sensitive(page->send_files, page->can_send);
@@ -1315,5 +1349,5 @@ void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapsho
     }
     update_sends(page, files);
     if (is_self)
-        update_received(page, files, snapshot);
+        update_received(page, files, snapshot, taildrop == TS_ITEM_SHOWN);
 }

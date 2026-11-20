@@ -5,6 +5,10 @@
 
 #include "core/mullvad.h"
 
+/* What the page's group says, but while the policies lock the exit node. */
+#define DESCRIPTION \
+    "Send your internet traffic through one of Mullvad VPN's servers, in the city you choose."
+
 struct _TsMullvadPage {
     TsWindow *window;
     GtkWidget *widget; /* an AdwPreferencesPage */
@@ -34,9 +38,7 @@ TsMullvadPage *ts_mullvad_page_new(TsWindow *window)
     page->window = window;
     page->widget = adw_preferences_page_new();
     g_object_ref_sink(page->widget);
-    adw_preferences_group_set_description(
-        ADW_PREFERENCES_GROUP(group),
-        "Send your internet traffic through one of Mullvad VPN's servers, in the city you choose.");
+    adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(group), DESCRIPTION);
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page->widget), ADW_PREFERENCES_GROUP(group));
     page->group = ADW_PREFERENCES_GROUP(group);
     page->countries = g_ptr_array_new();
@@ -121,8 +123,13 @@ static void make_rows(TsMullvadPage *page, const ts_mullvad_list *list)
 
 void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const ts_prefs *prefs)
 {
+    gboolean usable = ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) == TS_ITEM_SHOWN;
+    const char *locked = ts_window_get_item_reason(page->window, TS_POLICY_EXIT_NODES);
     ts_mullvad_list list;
     char *shape;
+
+    /* Locked, the switches show the exit node in use, but can't change it. */
+    adw_preferences_group_set_description(page->group, locked != NULL ? locked : DESCRIPTION);
 
     if (!ts_mullvad_build(status, prefs->exit_node_id, &list))
         return;
@@ -159,6 +166,7 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
         g_object_set_data_full(row, "node-id", g_strdup(status->mullvad[city->node].id), g_free);
         adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);
         adw_switch_row_set_active(ADW_SWITCH_ROW(row), in_use);
+        gtk_widget_set_sensitive(GTK_WIDGET(row), usable);
         g_free(subtitle);
     }
     ts_mullvad_clear(&list);
