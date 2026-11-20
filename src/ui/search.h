@@ -1,9 +1,10 @@
-/* Finding devices by what the user types in the sidebar's search entry. */
+/* Finding devices and services by what the user types in the sidebar's search entry. */
 #ifndef TAILSPIN_SEARCH_H
 #define TAILSPIN_SEARCH_H
 
 #include <glib.h>
 
+#include "core/services.h"
 #include "core/status.h"
 
 /*
@@ -19,8 +20,12 @@ char *ts_search_fold(const char *text);
  * Tailscale addresses, one to a line. */
 char *ts_search_text(const ts_peer *peer);
 
-/* Whether a device's search text has each word of a folded query in it.
- * A query without words matches every device. */
+/* What a search finds a service by, folded: what people call it, its name,
+ * its DNS name (NULL for none), addresses and ports, one to a line. */
+char *ts_search_service_text(const ts_service *service, const char *dns_name);
+
+/* Whether a device's or a service's search text has each word of a folded
+ * query in it. A query without words matches everything. */
 gboolean ts_search_matches(const char *text, const char *query);
 
 #endif

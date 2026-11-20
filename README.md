@@ -20,6 +20,10 @@ Tailspin is not made by or affiliated with Tailscale.
   Node, in the main menu, turns off the exit node in use, and back on.
 - For a tailnet with Mullvad's add-on, lists Mullvad's exit nodes by country and city, on a page
   of their own; turning a city on uses one of its servers as the exit node.
+- Lists the Tailscale Services this device can reach, between the exit nodes and the devices,
+  with `tailscaled` 1.98 or newer. A service's page shows its DNS name and addresses, with
+  buttons to copy them, the ports it takes, and the device that hosts it for this device. The
+  search finds services by name, DNS name, address or port.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
@@ -68,7 +72,7 @@ This builds `./tailspin`.
 make check
 ```
 
-This builds everything, then runs unit tests of the core, of the device search, and of the
+This builds everything, then runs unit tests of the core, of the search, and of the
 accounts' menu labels and the commands the dialogs give, and tests that drive the core, its
 GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
@@ -100,11 +104,10 @@ make screenshots
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
 a device's replies to a ping, Mullvad's exit nodes, with none in use and with one in use, a
-peer, a search, the main menu, the
-Add an Account dialog, the question of which device to send a file named on the command line to,
-the tray icon's menu as GTK draws it, the switch to another account, logged out and needs login.
-It also checks the tray's menu, as it goes to the tray, in each state. It needs an X display, but
-no tray. It runs
+service, a peer, a search, the main menu, the Add an Account dialog, the question of which device
+to send a file named on the command line to, the tray icon's menu as GTK draws it, the switch to
+another account, logged out and needs login. It also checks the tray's menu, as it goes to the
+tray, in each state. It needs an X display, but no tray. It runs
 `./tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can show in
 `FOLDER`, then quits; it only reads `tailscaled`'s state. `--screenshot` needs `--socket`, so
 that it never saves your own tailnet's pages by mistake. With
@@ -232,6 +235,14 @@ city, as `tailscale exit-node list` groups them. Turning a city on uses its onli
 the highest priority the control server gives it, else its server with the highest priority;
 each city shows which server that is, or the one in use. Turning it off stops using an exit
 node.
+
+`tailscaled` 1.98 and newer list the Tailscale Services the tailnet's access controls let this
+device reach; with an older one, Tailspin lists none. `tailscaled` doesn't say which devices host
+a service, but the control server routes a service's addresses to a device that hosts it, and a
+service's page names the devices whose routes hold them. Where several devices host a service,
+the control server routes each device to one of them, so the page names that one alone; while it
+routes this device to none, the page says so. Creating and changing services is the admin
+console's.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

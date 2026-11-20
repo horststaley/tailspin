@@ -15,6 +15,7 @@
 #include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/services.h"
 #include "core/status.h"
 #include "ui/client.h"
 
@@ -143,6 +144,19 @@ static void test_profiles(void)
         ts_profiles_free(profiles, n);
 }
 
+/* Before a network map, tailscaled lists no services: from 1.98 on it answers 503, as the fake does,
+ * and before, it hasn't the request. */
+static void test_services(const ts_status *status)
+{
+    ts_localapi_response r;
+    int major = 0, minor = 0;
+
+    CHECK(sscanf(status->version, "%d.%d", &major, &minor) == 2);
+    CHECK(get(TS_SERVICES_PATH, &r) == TS_LOCALAPI_OK);
+    CHECK(r.status == (major > 1 || (major == 1 && minor >= 98) ? 503 : 404));
+    ts_localapi_response_free(&r);
+}
+
 /* An error tailscaled answers with, as the core reads it. */
 static void test_not_found(void)
 {
@@ -220,6 +234,8 @@ static void test_client_fetch(void)
         /* and no other account to switch to */
         CHECK(w.snapshot->have_profiles && w.snapshot->n_profiles == 0);
         CHECK_STR(w.snapshot->profile.id, "");
+        /* nor services */
+        CHECK(w.snapshot->services.n_services == 0);
     }
     ts_snapshot_free(w.snapshot);
 }
@@ -285,6 +301,7 @@ int main(int argc, char **argv)
         return 1;
     }
     test_logged_out(&status);
+    test_services(&status);
     ts_status_clear(&status);
     test_prefs();
     test_profiles();

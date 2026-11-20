@@ -37,6 +37,7 @@ typedef struct {
     gboolean ping;              /* pings the device with its page's button, and shows the replies */
     gboolean no_ping;           /* the device's Ping button can't be pressed, as Mullvad's can't */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
+    char *service;              /* the service whose page to show, or NULL */
 } Page;
 
 typedef struct {
@@ -103,6 +104,7 @@ static void finish(Screenshots *s, gboolean saved_all)
         g_free(s->pages[i].peer_id);
         g_free(s->pages[i].search);
         g_free(s->pages[i].switch_to);
+        g_free(s->pages[i].service);
     }
     g_free(s->pinged_peer);
     g_free(s->folder);
@@ -798,9 +800,15 @@ static void show_next(Screenshots *s)
             return;
         }
     }
-    /* Another device's page, or Mullvad's, closes the one pinged, and the ping with it. */
+    if (page->service != NULL && !ts_window_show_service(s->window, page->service)) {
+        fail(s, "the window didn't show the service's page");
+        return;
+    }
+    /* Another device's page, Mullvad's or a service's, closes the one pinged, and the ping with
+     * it. */
     if (s->pinged_peer != NULL &&
-        (page->mullvad || (page->peer_id != NULL && strcmp(page->peer_id, s->pinged_peer) != 0))) {
+        (page->mullvad || page->service != NULL ||
+         (page->peer_id != NULL && strcmp(page->peer_id, s->pinged_peer) != 0))) {
         g_clear_pointer(&s->pinged_peer, g_free);
         if (ts_window_get_ping(s->window) != NULL) {
             fail(s, "the window kept the ping of a device whose page closed");
@@ -895,11 +903,11 @@ static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_
  * device, the exit node in use or else the first one listed, when asked the
  * last device listed online with its replies to a ping, Mullvad's exit nodes
  * while the tailnet has them (mullvad-in-use while one of them is the exit
- * node in use), and the first device listed online or else offline,
- * then the search for that device's name, the main menu open over it, while
- * the menu offers it the dialog that says how to add an account, the tray
- * icon's menu, and then, if asked to switch accounts and another is saved,
- * the window switched to it.
+ * node in use), the first service listed, and the first device listed online
+ * or else offline, then the search for that device's name, the main menu open
+ * over it, while the menu offers it the dialog that says how to add an
+ * account, the tray icon's menu, and then, if asked to switch accounts and
+ * another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -915,7 +923,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
         return;
     rows = g_new(ts_sidebar_entry, status->n_peers + 2);
-    n = ts_sidebar_build(status, rows, status->n_peers + 2);
+    n = ts_sidebar_build(status, 0, rows, status->n_peers + 2);
     for (size_t i = 0; i < status->n_peers && exit_node == NULL; i++) {
         if (status->peers[i].exit_node)
             exit_node = &status->peers[i];
@@ -942,6 +950,9 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
             in_use = in_use || status->mullvad[i].exit_node;
         add_page(s, (Page){.name = in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
     }
+    if (snapshot->services.n_services > 0)
+        add_page(s, (Page){.name = "services",
+                           .service = g_strdup(snapshot->services.services[0].name)});
     if (peer != NULL) {
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "search", .search = g_strdup(peer->name)});

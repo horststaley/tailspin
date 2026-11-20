@@ -99,6 +99,7 @@ void ts_snapshot_free(TsSnapshot *snapshot)
     ts_profile_clear(&snapshot->profile);
     ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
     ts_waiting_files_free(snapshot->files, snapshot->n_files);
+    ts_services_clear(&snapshot->services);
     g_free(snapshot);
 }
 
@@ -157,6 +158,17 @@ static void fetch_files(const ts_localapi_addr *addr, TsSnapshot *snapshot)
     ts_localapi_response_free(&resp);
 }
 
+/* Reads the services this device can reach; tailscaled before 1.98 answers 404, and one without a
+ * network map 503, which leave the snapshot without any, as does an answer that can't be read. */
+static void fetch_services(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+
+    if (get(addr, TS_SERVICES_PATH, &resp))
+        ts_services_parse(resp.body, resp.body_len, &snapshot->services);
+    ts_localapi_response_free(&resp);
+}
+
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Request *request = task_data;
@@ -183,6 +195,7 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                 if (snapshot->ok) {
                     fetch_profiles(&request->addr, snapshot);
                     fetch_files(&request->addr, snapshot);
+                    fetch_services(&request->addr, snapshot);
                 }
             }
         }

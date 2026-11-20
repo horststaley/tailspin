@@ -21,6 +21,7 @@
 #include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/taildrop.h"
@@ -903,7 +904,7 @@ static void test_big_tailnet(const fake_daemon *fake)
     CHECK(fetch_status(fake, &s));
     CHECK(s.n_peers == 2006);
     rows = calloc(s.n_peers + 2, sizeof *rows);
-    n = ts_sidebar_build(&s, rows, s.n_peers + 2);
+    n = ts_sidebar_build(&s, 0, rows, s.n_peers + 2);
     CHECK(n == s.n_peers + 2); /* this device, every peer, and Mullvad's exit nodes */
     CHECK(n > 0 && rows[0].peer == TS_SIDEBAR_SELF);
     for (size_t i = 2; i < n; i++) {
@@ -916,6 +917,106 @@ static void test_big_tailnet(const fake_daemon *fake)
     }
     free(rows);
     ts_status_clear(&s);
+}
+
+/* GETs the services; the response's HTTP status, or 0 when none came, with the services parsed
+ * from a 2xx answer into *out, else none, and the answer's text in body, if not NULL. */
+static int fetch_services(const fake_daemon *fake, ts_services *out, char *body, size_t size)
+{
+    ts_localapi_response r;
+    int status;
+
+    memset(out, 0, sizeof *out);
+    request(fake, "GET", TS_SERVICES_PATH, NULL, &r);
+    status = r.error == TS_LOCALAPI_OK ? r.status : 0;
+    if (ts_localapi_succeeded(&r) && !ts_services_parse(r.body, r.body_len, out))
+        status = -1;
+    if (body != NULL)
+        snprintf(body, size, "%s", r.body != NULL ? r.body : "");
+    ts_localapi_response_free(&r);
+    return status;
+}
+
+/* The services this device can reach, as the fake lists them as tailscaled does, and the device
+ * whose routes carry each one's addresses, from the status. */
+static void test_services(const fake_daemon *fake)
+{
+    ts_localapi_response r;
+    ts_services list;
+    ts_status s;
+    size_t hosts[8];
+    char body[1024];
+
+    scenario(fake, "{}");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 200);
+    /* As tailscaled's encoder writes them: compact, by name, with <, > and & escaped. */
+    CHECK(strncmp(body, "{\"svc:intranet\":{\"Name\":\"svc:intranet\",\"DisplayName\":\"Intranet\","
+                        "\"Addrs\":[\"100.100.20.1\",\"fd7a:115c:a1e0::14:1\"],",
+                  strlen("{\"svc:intranet\":{\"Name\":\"svc:intranet\",\"DisplayName\":\"Intranet\","
+                         "\"Addrs\":[\"100.100.20.1\",\"fd7a:115c:a1e0::14:1\"],")) == 0);
+    CHECK(strstr(body, "\"DisplayName\":\"Team \\u003cWiki\\u003e \\u0026 Docs\"") != NULL);
+    CHECK(strlen(body) > 2 && strcmp(body + strlen(body) - 2, "}\n") == 0);
+    CHECK(list.n_services == 4);
+    CHECK(fetch_status(fake, &s));
+    for (size_t i = 0; i < list.n_services; i++) {
+        size_t n = ts_service_hosts(&s, &list.services[i], hosts, 8);
+
+        if (strcmp(list.services[i].name, "svc:metrics") == 0)
+            CHECK(n == 0);
+        else
+            CHECK(n == 1 && hosts[0] < s.n_peers && strcmp(s.peers[hosts[0]].id, "nRouter5CNTRL") == 0);
+    }
+    ts_status_clear(&s);
+    ts_services_clear(&list);
+
+    /* Only GET. */
+    request(fake, "POST", TS_SERVICES_PATH, "", &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 405);
+    CHECK(r.body != NULL && strcmp(r.body, "only GET allowed\n") == 0);
+    ts_localapi_response_free(&r);
+
+    /* An account switched to that doesn't run has no network map, so none; back, they're there. */
+    CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 503);
+    CHECK_STR(body, "no netmap\n");
+    CHECK(switch_profile(fake, "a1b2", NULL, 0) == 204);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+
+    /* After a logout, tailscaled is on a new profile, without a network map; a login brings one. */
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 204);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+    CHECK(fake_control(fake, "POST", "/fake/complete-login", NULL) == 200);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+
+    /* Before a login, as a logout that failed leaves it, or after a restart without a network map. */
+    scenario(fake, "{\"state\":\"needs-login\"}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+    scenario(fake, "{\"logout_fails\":true}");
+    request(fake, "POST", "/localapi/v0/logout", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_OK && r.status == 500);
+    ts_localapi_response_free(&r);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
+    ts_services_clear(&list);
+    CHECK(fake_control(fake, "POST", "/fake/restart", NULL) == 200);
+    CHECK(fetch_services(fake, &list, NULL, 0) == 503);
+
+    /* tailscaled before 1.98 hasn't the request, nor before 1.64. */
+    scenario(fake, "{\"pre_services\":true}");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 404);
+    CHECK_STR(body, "404 page not found\n");
+    scenario(fake, "{\"old\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == 404);
+
+    /* None; and an answer cut short, which can't be read. */
+    scenario(fake, "{\"services\":{}}");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 200 && list.n_services == 0);
+    CHECK_STR(body, "{}\n");
+    scenario(fake, "{\"broken_services\":true}");
+    CHECK(fetch_services(fake, &list, NULL, 0) == -1 && list.n_services == 0 && list.services == NULL);
 }
 
 /* CI sets TAILSPIN_REQUIRE_UNIX_SOCKETS, where they work, so these tests can't skip there. */
@@ -2089,6 +2190,7 @@ int main(int argc, char **argv)
     test_profiles(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
+    test_services(&fake);
     test_taildrop_targets(&fake);
     test_taildrop_send(&fake);
     test_taildrop_receive(&fake);

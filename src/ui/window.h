@@ -1,4 +1,5 @@
-/* The main window: a sidebar of devices and the selected device's page, or Mullvad's exit nodes. */
+/* The main window: a sidebar of devices and services, and the selected one's page, or Mullvad's
+ * exit nodes. */
 #ifndef TAILSPIN_WINDOW_H
 #define TAILSPIN_WINDOW_H
 
@@ -120,6 +121,11 @@ void ts_window_show_peer(TsWindow *self, const char *id);
 /* Shows the page of Mullvad's exit nodes, while the status lists any, and
  * selects its row unless the search leaves it out of the sidebar. */
 void ts_window_show_mullvad(TsWindow *self);
+
+/* Shows the page of the service with this name, and selects its row unless
+ * the search leaves it out of the sidebar; FALSE if the window doesn't list
+ * the service. */
+gboolean ts_window_show_service(TsWindow *self, const char *name);
 
 /* Opens the search and searches for text at once, as if it was typed. */
 void ts_window_search(TsWindow *self, const char *text);

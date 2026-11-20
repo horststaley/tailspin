@@ -30,6 +30,22 @@ char *ts_search_text(const ts_peer *peer)
     return folded;
 }
 
+char *ts_search_service_text(const ts_service *service, const char *dns_name)
+{
+    GString *text = g_string_new(NULL);
+    char *folded;
+
+    g_string_append_printf(text, "%s\n%s\n%s", service->label, service->name,
+                           dns_name != NULL ? dns_name : "");
+    for (size_t i = 0; i < service->n_addrs; i++)
+        g_string_append_printf(text, "\n%s", service->addrs[i]);
+    for (size_t i = 0; i < service->n_ports; i++)
+        g_string_append_printf(text, "\n%s", service->ports[i]);
+    folded = ts_search_fold(text->str);
+    g_string_free(text, TRUE);
+    return folded;
+}
+
 gboolean ts_search_matches(const char *text, const char *query)
 {
     const char *p = query + strspn(query, SPACES);

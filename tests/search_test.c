@@ -1,4 +1,4 @@
-/* Finding devices by the search entry's text. */
+/* Finding devices and services by the search entry's text. */
 #include <glib.h>
 #include <string.h>
 
@@ -56,6 +56,36 @@ static void test_text(void)
     g_free(text);
 }
 
+static void test_service_text(void)
+{
+    char *addrs[] = {"100.100.20.1", "fd7a:115c:a1e0::14:1"};
+    char *ports[] = {"tcp:443", "udp:8125"};
+    ts_service service;
+    char *text;
+
+    memset(&service, 0, sizeof service);
+    service.name = "svc:intranet";
+    service.label = "Caf\xc3\xa9 Intranet";
+    service.addrs = addrs;
+    service.n_addrs = 2;
+    service.ports = ports;
+    service.n_ports = 2;
+    text = ts_search_service_text(&service, "intranet.example.ts.net");
+    CHECK_STR(text, "cafe\xcc\x81 intranet\nsvc:intranet\nintranet.example.ts.net\n100.100.20.1\n"
+                    "fd7a:115c:a1e0::14:1\ntcp:443\nudp:8125");
+    CHECK(ts_search_matches(text, "443"));
+    CHECK(ts_search_matches(text, "udp 8125"));
+    CHECK(!ts_search_matches(text, "tcp:8125"));
+    g_free(text);
+
+    /* Without a DNS name, addresses or ports. */
+    service.n_addrs = 0;
+    service.n_ports = 0;
+    text = ts_search_service_text(&service, NULL);
+    CHECK_STR(text, "cafe\xcc\x81 intranet\nsvc:intranet\n");
+    g_free(text);
+}
+
 static gboolean matches(const char *text, const char *query)
 {
     char *folded_text = ts_search_fold(text);
@@ -102,6 +132,7 @@ int main(void)
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
     test_fold();
     test_text();
+    test_service_text();
     test_matches();
     return check_report("search");
 }

@@ -1,0 +1,26 @@
+{
+  "svc:intranet": {
+    "Name": "svc:intranet",
+    "DisplayName": "Intranet",
+    "Addrs": ["100.100.20.1", "fd7a:115c:a1e0::14:1"],
+    "Ports": ["tcp:443", "tcp:80"],
+    "Actions": [{"Type": "http", "Port": 443}]
+  },
+  "svc:metrics": {
+    "Name": "svc:metrics",
+    "DisplayName": "Metrics",
+    "Addrs": ["100.100.20.2", "fd7a:115c:a1e0::14:2"],
+    "Ports": ["tcp:3000-3002", "udp:8125"]
+  },
+  "svc:nas": {
+    "Name": "svc:nas",
+    "Addrs": ["100.100.20.3", "fd7a:115c:a1e0::14:3"],
+    "Ports": ["tcp:445", "tcp:2049"]
+  },
+  "svc:wiki": {
+    "Name": "svc:wiki",
+    "DisplayName": "Team <Wiki> & Docs",
+    "Addrs": ["100.100.20.4", "fd7a:115c:a1e0::14:4"],
+    "Ports": ["tcp:443"]
+  }
+}

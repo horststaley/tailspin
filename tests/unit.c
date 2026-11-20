@@ -21,6 +21,7 @@
 #include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/strbuf.h"
@@ -1618,7 +1619,7 @@ static void test_sidebar(void)
 
     load_status(&s);
     CHECK(s.n_peers == 6 && s.n_mullvad == 10);
-    n = ts_sidebar_build(&s, rows, 9);
+    n = ts_sidebar_build(&s, 0, rows, 9);
     CHECK(n == 8);
     for (size_t i = 0; i < n && i < 8; i++) {
         CHECK(rows[i].section == sections[i]);
@@ -1635,7 +1636,7 @@ static void test_sidebar(void)
     for (size_t cap = 0; cap <= 8; cap++) {
         bool mullvad = false;
 
-        n = ts_sidebar_build(&s, rows, cap);
+        n = ts_sidebar_build(&s, 0, rows, cap);
         CHECK(n == cap);
         CHECK(n == 0 || rows[0].peer == TS_SIDEBAR_SELF);
         for (size_t i = 0; i < n; i++)
@@ -1650,7 +1651,7 @@ static void test_sidebar(void)
     }
 
     s.have_self = false;
-    n = ts_sidebar_build(&s, rows, 9);
+    n = ts_sidebar_build(&s, 0, rows, 9);
     CHECK(n == 7 && rows[0].section == TS_SECTION_EXIT_NODES && rows[2].peer == TS_SIDEBAR_MULLVAD);
     s.have_self = true;
     ts_status_clear(&s);
@@ -1666,12 +1667,12 @@ static void test_sidebar(void)
     twins[1].online = true;
     s.peers = twins;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
 
     /* With no exit node but Mullvad's, their row comes before the devices online. */
     s.n_mullvad = 1;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 3 && rows[0].peer == TS_SIDEBAR_MULLVAD && rows[0].section == TS_SECTION_EXIT_NODES);
     CHECK(rows[1].peer == 1 && rows[2].peer == 0);
 
@@ -1679,19 +1680,458 @@ static void test_sidebar(void)
      * alone; cut short before it, it's left out. */
     s.have_self = true;
     s.n_peers = 0;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 2 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_MULLVAD);
     twins[0].exit_node_option = twins[1].exit_node_option = true;
     s.n_peers = 2;
-    n = ts_sidebar_build(&s, rows, 8);
+    n = ts_sidebar_build(&s, 0, rows, 8);
     CHECK(n == 4 && rows[1].peer == 1 && rows[2].peer == 0 && rows[3].peer == TS_SIDEBAR_MULLVAD);
     CHECK(rows[1].section == TS_SECTION_EXIT_NODES && rows[3].section == TS_SECTION_EXIT_NODES);
-    CHECK(ts_sidebar_build(&s, rows, 3) == 3 && rows[2].peer == 0);
+    CHECK(ts_sidebar_build(&s, 0, rows, 3) == 3 && rows[2].peer == 0);
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
+    CHECK_STR(ts_section_title(TS_SECTION_SERVICES), "Services");
     CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online Devices");
     CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline Devices");
+}
+
+/* The services' rows come after the exit nodes and Mullvad's row, in their list's order. */
+static void test_sidebar_services(void)
+{
+    /* NULL for this device's row, Mullvad's and the services'. */
+    static const char *const order[] = {
+        NULL, "backup-exit", "exit-amsterdam", NULL, NULL, NULL, NULL,
+        "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
+        "home-router", "laptop", "pixel",
+    };
+    static const ts_section sections[] = {
+        TS_SECTION_SELF,     TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES, TS_SECTION_EXIT_NODES,
+        TS_SECTION_SERVICES, TS_SECTION_SERVICES,   TS_SECTION_SERVICES,   TS_SECTION_ONLINE,
+        TS_SECTION_ONLINE,   TS_SECTION_ONLINE,     TS_SECTION_OFFLINE,
+    };
+    ts_status s;
+    ts_sidebar_entry rows[12];
+    ts_peer peers[2];
+    size_t n;
+
+    load_status(&s);
+    n = ts_sidebar_build(&s, 3, rows, 12);
+    CHECK(n == 11);
+    for (size_t i = 0; i < n && i < 11; i++) {
+        CHECK(rows[i].section == sections[i]);
+        if (i == 0)
+            CHECK(rows[i].peer == TS_SIDEBAR_SELF);
+        else if (i == 3)
+            CHECK(rows[i].peer == TS_SIDEBAR_MULLVAD);
+        else if (i >= 4 && i <= 6)
+            CHECK(rows[i].peer == TS_SIDEBAR_SERVICE && rows[i].service == i - 4);
+        else
+            CHECK(rows[i].peer < s.n_peers && strcmp(s.peers[rows[i].peer].name, order[i]) == 0);
+    }
+    /* Cut short, the rows keep their order, the services' indexes counting up from 0 after
+     * Mullvad's row. The fixture's exit nodes are among the first three peers tailscaled lists, so
+     * from five rows on the services follow Mullvad's, each taking the last device's place. */
+    for (size_t cap = 0; cap <= 11; cap++) {
+        size_t services = 0;
+
+        n = ts_sidebar_build(&s, 3, rows, cap);
+        CHECK(n == cap);
+        for (size_t i = 0; i < n; i++) {
+            if (rows[i].peer != TS_SIDEBAR_SERVICE)
+                continue;
+            CHECK(rows[i].section == TS_SECTION_SERVICES && rows[i].service == services);
+            CHECK(i > 0 && (rows[i - 1].peer == TS_SIDEBAR_MULLVAD ||
+                            rows[i - 1].peer == TS_SIDEBAR_SERVICE));
+            services++;
+        }
+        for (size_t i = 1; i < n; i++)
+            CHECK(rows[i - 1].section <= rows[i].section);
+        CHECK(services == (cap < 5 ? 0 : cap - 4 < 3 ? cap - 4 : 3));
+    }
+    ts_status_clear(&s);
+
+    /* Without exit nodes, the services come after this device, else first. */
+    memset(&s, 0, sizeof s);
+    memset(peers, 0, sizeof peers);
+    peers[0].name = "online";
+    peers[0].id = "n1";
+    peers[0].online = true;
+    peers[1].name = "offline";
+    peers[1].id = "n2";
+    s.peers = peers;
+    s.n_peers = 2;
+    n = ts_sidebar_build(&s, 2, rows, 12);
+    CHECK(n == 4 && rows[0].peer == TS_SIDEBAR_SERVICE && rows[0].service == 0);
+    CHECK(rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 1);
+    CHECK(rows[2].peer == 0 && rows[2].section == TS_SECTION_ONLINE);
+    CHECK(rows[3].peer == 1 && rows[3].section == TS_SECTION_OFFLINE);
+    s.have_self = true;
+    n = ts_sidebar_build(&s, 2, rows, 12);
+    CHECK(n == 5 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_SERVICE &&
+          rows[2].peer == TS_SIDEBAR_SERVICE && rows[3].peer == 0 && rows[4].peer == 1);
+    /* Cut short before them, they're left out; within them, the last ones are. */
+    n = ts_sidebar_build(&s, 2, rows, 1);
+    CHECK(n == 1 && rows[0].peer == TS_SIDEBAR_SELF);
+    n = ts_sidebar_build(&s, 2, rows, 2);
+    CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].service == 0);
+    CHECK(ts_sidebar_build(&s, 2, rows, 0) == 0);
+    /* Alone. */
+    s.n_peers = 0;
+    n = ts_sidebar_build(&s, 1, rows, 12);
+    CHECK(n == 2 && rows[1].peer == TS_SIDEBAR_SERVICE && rows[1].section == TS_SECTION_SERVICES);
+}
+
+static bool parse_services(const char *json, ts_services *out)
+{
+    return ts_services_parse(json, strlen(json), out);
+}
+
+/* A service's addresses or ports. */
+static bool strings_are(char *const *strings, size_t n, const char *const *want, size_t n_want)
+{
+    if (n != n_want)
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(strings[i], want[i]) != 0)
+            return false;
+    }
+    return true;
+}
+
+static void test_services_fixture(void)
+{
+    static const char *const intranet_addrs[] = {"100.100.20.1", "fd7a:115c:a1e0::14:1"};
+    static const char *const intranet_ports[] = {"tcp:443", "tcp:80"};
+    static const char *const metrics_ports[] = {"tcp:3000-3002", "udp:8125"};
+    size_t len;
+    char *json = read_fixture("services.json", &len);
+    ts_services list;
+    const ts_service *s;
+
+    CHECK(ts_services_parse(json, len, &list));
+    free(json);
+    CHECK(list.n_services == 4);
+    if (list.n_services != 4)
+        return;
+    /* By what people call them, ignoring case: a display name, else the name without "svc:". */
+    CHECK_STR(list.services[0].name, "svc:intranet");
+    CHECK_STR(list.services[0].label, "Intranet");
+    CHECK_STR(list.services[1].name, "svc:metrics");
+    CHECK_STR(list.services[1].label, "Metrics");
+    CHECK_STR(list.services[2].name, "svc:nas");
+    CHECK_STR(list.services[2].label, "nas");
+    CHECK_STR(list.services[3].name, "svc:wiki");
+    CHECK_STR(list.services[3].label, "Team <Wiki> & Docs");
+    s = &list.services[0];
+    CHECK(strings_are(s->addrs, s->n_addrs, intranet_addrs, 2));
+    CHECK(strings_are(s->ports, s->n_ports, intranet_ports, 2));
+    s = &list.services[1];
+    CHECK(strings_are(s->ports, s->n_ports, metrics_ports, 2));
+    CHECK(ts_services_find(&list, "svc:nas") == &list.services[2]);
+    CHECK(ts_services_find(&list, "nas") == NULL);
+    CHECK(ts_services_find(&list, NULL) == NULL);
+    ts_services_clear(&list);
+    CHECK(list.services == NULL && list.n_services == 0);
+
+    /* As tailscaled's encoder writes the answer: compact, sorted by name, with <, > and &
+     * escaped. */
+    CHECK(parse_services("{\"svc:wiki\":{\"Name\":\"svc:wiki\",\"DisplayName\":"
+                         "\"Team \\u003cWiki\\u003e \\u0026 Docs\",\"Addrs\":[\"100.100.20.4\"],"
+                         "\"Ports\":[\"tcp:443\"],\"Actions\":[{\"Type\":\"http\",\"Port\":443}]}}\n",
+                         &list));
+    CHECK(list.n_services == 1);
+    if (list.n_services == 1)
+        CHECK_STR(list.services[0].label, "Team <Wiki> & Docs");
+    ts_services_clear(&list);
+}
+
+static void test_services_variants(void)
+{
+    static const char *const malformed[] = {
+        "", "   ", "[]", "[{\"Name\":\"svc:web\"}]", "\"svc:web\"", "42", "true",
+        "{\"svc:web\":{\"Name\":\"svc:w", "{\"svc:web\":{}} {}", "{\"svc:web\":{\"Name\":\"svc:web\",}}",
+        "{\"svc:web\" {\"Name\":\"svc:web\"}}", "{\"svc:web\":{\"Name\":\"svc:\xff\"}}",
+    };
+    static const char *const kept_addrs[] = {"100.64.0.1", "fd7a:115c:a1e0::1"};
+    static const char *const kept_ports[] = {"tcp:443"};
+    ts_services list;
+
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+        memset(&list, 0x5a, sizeof list);
+        CHECK(!parse_services(malformed[i], &list));
+        CHECK(list.services == NULL && list.n_services == 0);
+    }
+
+    /* None: null, as tailscaled answers without this device's node, or an empty object. */
+    CHECK(parse_services("null", &list) && list.n_services == 0 && list.services == NULL);
+    CHECK(parse_services(" {} \n", &list) && list.n_services == 0 && list.services == NULL);
+
+    /* Entries that aren't objects, or have no name, are left out. */
+    CHECK(parse_services("{\"svc:a\":null,\"svc:b\":1,\"svc:c\":\"svc:c\",\"svc:d\":[],"
+                         "\"svc:e\":{\"Name\":\"svc:e\"},\"\":{\"Name\":\"\"},\"\":{}}",
+                         &list));
+    CHECK(list.n_services == 1);
+    if (list.n_services == 1) {
+        CHECK_STR(list.services[0].name, "svc:e");
+        CHECK_STR(list.services[0].label, "e");
+        CHECK(list.services[0].n_addrs == 0 && list.services[0].n_ports == 0);
+    }
+    ts_services_clear(&list);
+
+    /* Without a Name, or with one that isn't a string or is empty, the key names it. */
+    CHECK(parse_services("{\"svc:a\":{},\"svc:b\":{\"Name\":5},\"svc:c\":{\"Name\":\"\"},"
+                         "\"svc:d\":{\"Name\":\"a\\u0000b\"}}",
+                         &list));
+    CHECK(list.n_services == 4);
+    if (list.n_services == 4) {
+        CHECK_STR(list.services[0].name, "svc:a");
+        CHECK_STR(list.services[1].name, "svc:b");
+        CHECK_STR(list.services[2].name, "svc:c");
+        CHECK_STR(list.services[3].name, "svc:d");
+    }
+    ts_services_clear(&list);
+
+    /* A second entry of a name is left out, the first kept, whether keys or names repeat. */
+    CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:x\",\"DisplayName\":\"First\"},"
+                         "\"svc:b\":{\"Name\":\"svc:x\",\"DisplayName\":\"Second\"},"
+                         "\"svc:c\":{\"Name\":\"svc:c\"},\"svc:c\":{\"Name\":\"svc:c\",\"DisplayName\":\"C\"}}",
+                         &list));
+    CHECK(list.n_services == 2);
+    if (list.n_services == 2) {
+        CHECK_STR(list.services[0].label, "c");
+        CHECK_STR(list.services[1].label, "First");
+    }
+    ts_services_clear(&list);
+
+    /* Addresses and ports that aren't strings, hold U+0000, or are empty are left out; a list
+     * that isn't an array is none. */
+    CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:a\",\"Addrs\":[\"100.64.0.1\",7,\"\",null,"
+                         "\"a\\u0000\",\"fd7a:115c:a1e0::1\"],\"Ports\":[\"\",\"tcp:443\",{},[]]},"
+                         "\"svc:b\":{\"Name\":\"svc:b\",\"Addrs\":\"100.64.0.2\",\"Ports\":{\"tcp\":443}},"
+                         "\"svc:c\":{\"Name\":\"svc:c\",\"Addrs\":[\"\"],\"Ports\":[\"\"]}}",
+                         &list));
+    CHECK(list.n_services == 3);
+    if (list.n_services == 3) {
+        CHECK(strings_are(list.services[0].addrs, list.services[0].n_addrs, kept_addrs, 2));
+        CHECK(strings_are(list.services[0].ports, list.services[0].n_ports, kept_ports, 1));
+        CHECK(list.services[1].n_addrs == 0 && list.services[1].n_ports == 0);
+        CHECK(list.services[2].n_addrs == 0 && list.services[2].n_ports == 0);
+    }
+    ts_services_clear(&list);
+
+    /* What people call one: its display name, else its name without "svc:", else its name; a
+     * display name that isn't a string, or holds U+0000, is none. */
+    CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:web\",\"DisplayName\":\"\"},"
+                         "\"svc:b\":{\"Name\":\"plain\"},\"svc:c\":{\"Name\":\"svc:\"},"
+                         "\"svc:d\":{\"Name\":\"svc:db\",\"DisplayName\":7},"
+                         "\"svc:e\":{\"Name\":\"svc:mail\",\"DisplayName\":\"x\\u0000\"}}",
+                         &list));
+    CHECK(list.n_services == 5);
+    if (list.n_services == 5) {
+        CHECK_STR(list.services[0].label, "db");
+        CHECK_STR(list.services[1].label, "mail");
+        CHECK_STR(list.services[2].label, "plain");
+        CHECK_STR(list.services[3].label, "svc:");
+        CHECK_STR(list.services[4].label, "web");
+    }
+    ts_services_clear(&list);
+
+    /* Ordered by label ignoring ASCII case, then exactly, then by name. */
+    CHECK(parse_services("{\"svc:b\":{},\"svc:z\":{\"DisplayName\":\"A\"},"
+                         "\"svc:y\":{\"DisplayName\":\"a\"},\"svc:x\":{\"DisplayName\":\"a\"},"
+                         "\"svc:c\":{\"DisplayName\":\"\xc3\x89t\xc3\xa9\"}}",
+                         &list));
+    CHECK(list.n_services == 5);
+    if (list.n_services == 5) {
+        CHECK_STR(list.services[0].name, "svc:z");
+        CHECK_STR(list.services[1].name, "svc:x");
+        CHECK_STR(list.services[2].name, "svc:y");
+        CHECK_STR(list.services[3].name, "svc:b");
+        CHECK_STR(list.services[4].name, "svc:c");
+    }
+    ts_services_clear(&list);
+}
+
+/* Many services, as a big tailnet may have, in the order tailscaled's encoder writes them. */
+static void test_services_many(void)
+{
+    ts_strbuf b;
+    char *json;
+    size_t len;
+    ts_services list;
+    bool sorted = true;
+
+    ts_strbuf_init(&b);
+    ts_strbuf_append_str(&b, "{");
+    for (int i = 0; i < 500; i++) {
+        char entry[160];
+
+        snprintf(entry, sizeof entry,
+                 "%s\"svc:s%03d\":{\"Name\":\"svc:s%03d\",\"DisplayName\":\"%c%03d\","
+                 "\"Addrs\":[\"100.64.%d.%d\"],\"Ports\":[\"tcp:%d\"]}",
+                 i > 0 ? "," : "", i, i, i % 2 ? 'b' : 'A', 499 - i, i / 250, i % 250 + 1, i + 1);
+        ts_strbuf_append_str(&b, entry);
+    }
+    ts_strbuf_append_str(&b, "}");
+    json = ts_strbuf_finish(&b, &len);
+    CHECK(json != NULL && ts_services_parse(json, len, &list));
+    free(json);
+    CHECK(list.n_services == 500);
+    for (size_t i = 1; i < list.n_services; i++)
+        sorted = sorted && ts_compare_ignoring_case(list.services[i - 1].label,
+                                                    list.services[i].label) < 0;
+    CHECK(sorted);
+    if (list.n_services == 500) {
+        CHECK_STR(list.services[0].label, "A001");
+        CHECK_STR(list.services[0].name, "svc:s498");
+        CHECK_STR(list.services[499].label, "b498");
+        CHECK_STR(list.services[499].name, "svc:s001");
+        CHECK(list.services[499].n_addrs == 1 && list.services[499].n_ports == 1);
+    }
+    ts_services_clear(&list);
+}
+
+static void check_dns_name(const char *name, const char *suffix, const char *want)
+{
+    ts_service service;
+    char *dns;
+
+    memset(&service, 0, sizeof service);
+    service.name = (char *)name;
+    dns = ts_service_dns_name(&service, suffix);
+    if (want == NULL)
+        CHECK(dns == NULL);
+    else
+        CHECK_STR(dns, want);
+    free(dns);
+}
+
+static void test_service_dns_name(void)
+{
+    check_dns_name("svc:web", "example-tailnet.ts.net", "web.example-tailnet.ts.net");
+    /* The domain without the dots around it, as `tailscale service list` trims them. */
+    check_dns_name("svc:web", ".example-tailnet.ts.net.", "web.example-tailnet.ts.net");
+    check_dns_name("svc:web", "..x..", "web.x");
+    check_dns_name("svc:web", "", NULL);
+    check_dns_name("svc:web", "...", NULL);
+    /* A name without "svc:" and a label has none. */
+    check_dns_name("web", "example-tailnet.ts.net", NULL);
+    check_dns_name("svc:", "example-tailnet.ts.net", NULL);
+    check_dns_name("SVC:web", "example-tailnet.ts.net", NULL);
+    check_dns_name("", "example-tailnet.ts.net", NULL);
+}
+
+static void test_service_hosts(void)
+{
+    char *router_ips[] = {"100.100.5.5/32", "192.168.1.0/24", "100.100.20.1/32"};
+    char *nas_ips[] = {"x/32", "100.100.20.1", "100.100.20.1/32/1", "::ffff:100.100.20.1/128",
+                       "FD7A:115C:A1E0:0:0:0:14:1/128"};
+    char *wide_ips[] = {"100.100.20.0/24", "100.100.20.1/31", "fd7a:115c:a1e0::14:1/127",
+                        "100.100.20.1/032", "100.100.20.1/ 32"};
+    char *self_ips[] = {"100.100.1.1/32", "fd7a:115c:a1e0::14:1/128"};
+    char *addrs[] = {"100.100.20.1", "fd7a:115c:a1e0::14:1"};
+    char *v6_only[] = {"fd7a:115c:a1e0::14:1"};
+    char *bad_addrs[] = {"not an address", "100.100.20.1/32"};
+    ts_peer peers[4];
+    ts_status status;
+    ts_service service;
+    size_t hosts[5];
+
+    memset(&status, 0, sizeof status);
+    memset(peers, 0, sizeof peers);
+    memset(&service, 0, sizeof service);
+    service.name = "svc:intranet";
+    service.addrs = addrs;
+    service.n_addrs = 2;
+    peers[0].name = "Router";
+    peers[0].id = "n3";
+    peers[0].allowed_ips = router_ips;
+    peers[0].n_allowed_ips = 3;
+    peers[1].name = "nas";
+    peers[1].id = "n2";
+    peers[1].allowed_ips = nas_ips;
+    peers[1].n_allowed_ips = 5;
+    peers[2].name = "wide";
+    peers[2].id = "n4";
+    peers[2].allowed_ips = wide_ips;
+    peers[2].n_allowed_ips = 5;
+    peers[3].name = "router";
+    peers[3].id = "n1";
+    peers[3].allowed_ips = router_ips;
+    peers[3].n_allowed_ips = 3;
+    status.self.name = "workstation";
+    status.self.id = "n0";
+    status.self.allowed_ips = self_ips;
+    status.self.n_allowed_ips = 2;
+    status.peers = peers;
+    status.n_peers = 4;
+
+    /* An address alone among the prefixes routed to it, however IPv6 is written; not a prefix
+     * holding it, an IPv4 address mapped to IPv6, or text that isn't a prefix. */
+    CHECK(ts_peer_hosts_service(&peers[0], &service));
+    CHECK(ts_peer_hosts_service(&peers[1], &service));
+    CHECK(!ts_peer_hosts_service(&peers[2], &service));
+    CHECK(ts_peer_hosts_service(&status.self, &service));
+
+    /* Without this device, as it isn't known; then with it, first; peers by name ignoring case,
+     * then by stable ID. */
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 3);
+    CHECK(hosts[0] == 1 && hosts[1] == 3 && hosts[2] == 0);
+    status.have_self = true;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 4);
+    CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 3 && hosts[3] == 0);
+    /* Cut short, it writes the first ones and counts them all. */
+    hosts[2] = 99;
+    CHECK(ts_service_hosts(&status, &service, hosts, 2) == 4);
+    CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 99);
+    CHECK(ts_service_hosts(&status, &service, hosts, 1) == 4 && hosts[0] == TS_SERVICE_HOST_SELF);
+    CHECK(ts_service_hosts(&status, &service, NULL, 0) == 4);
+    status.have_self = false;
+    CHECK(ts_service_hosts(&status, &service, hosts, 2) == 3 && hosts[0] == 1 && hosts[1] == 3);
+
+    /* IPv6 alone: the nas, and this device. */
+    service.addrs = v6_only;
+    service.n_addrs = 1;
+    status.have_self = true;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 2);
+    CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1);
+    /* Addresses that aren't addresses match nothing; nor does a service without any. */
+    service.addrs = bad_addrs;
+    service.n_addrs = 2;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
+    service.n_addrs = 0;
+    CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
+}
+
+/* The fixture's services, and the device whose routes carry their addresses. */
+static void test_services_fixture_hosts(void)
+{
+    size_t len;
+    char *json = read_fixture("services.json", &len);
+    ts_services list;
+    ts_status status;
+    size_t hosts[8];
+    bool ok = ts_services_parse(json, len, &list);
+
+    free(json);
+    CHECK(ok && list.n_services == 4);
+    if (!ok || list.n_services != 4)
+        return;
+    load_status(&status);
+    for (size_t i = 0; i < list.n_services; i++) {
+        size_t n = ts_service_hosts(&status, &list.services[i], hosts, 8);
+
+        /* Metrics' host isn't the router, and this device reaches it through none. */
+        if (strcmp(list.services[i].name, "svc:metrics") == 0) {
+            CHECK(n == 0);
+        } else {
+            CHECK(n == 1 && hosts[0] < status.n_peers &&
+                  strcmp(status.peers[hosts[0]].name, "home-router") == 0);
+        }
+    }
+    ts_status_clear(&status);
+    ts_services_clear(&list);
 }
 
 static void test_http_head(void)
@@ -3039,6 +3479,13 @@ int main(int argc, char **argv)
     test_mullvad_list();
     test_mullvad_names_and_codes();
     test_sidebar();
+    test_sidebar_services();
+    test_services_fixture();
+    test_services_variants();
+    test_services_many();
+    test_service_dns_name();
+    test_service_hosts();
+    test_services_fixture_hosts();
     test_http_head();
     test_taildrop_target();
     test_taildrop_paths();
