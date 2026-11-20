@@ -256,9 +256,9 @@ void ts_policy_free(TsPolicy *policy)
 
 char *ts_policy_refusal(const TsPolicy *policy)
 {
-    if (policy->policy.state == TS_POLICY_FAILED)
-        return g_strdup_printf("Tailspin locks what its policy can, as %s.", policy->error);
-    return g_strdup("this computer's administrator doesn't allow it.");
+    char *failed = ts_policy_banner(policy);
+
+    return failed != NULL ? failed : g_strdup("this computer's administrator doesn't allow it.");
 }
 
 const char *ts_policy_lock_reason(const TsPolicy *policy)

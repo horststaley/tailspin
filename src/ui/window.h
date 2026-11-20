@@ -115,8 +115,8 @@ const TsSnapshot *ts_window_get_snapshot(TsWindow *self);
 /* Whether widgets are being set from tailscaled's state, not by the user. */
 gboolean ts_window_is_updating(TsWindow *self);
 
-/* The administrator's policy, as the window last read it, each time it read tailscaled's
- * state; never NULL. */
+/* The administrator's policy, as the window last read it, as it reads tailscaled's state and as
+ * the user asks for what it may lock (see ts_window_read_policy); never NULL. */
 const TsPolicy *ts_window_get_policy(TsWindow *self);
 
 /* Reads the administrator's policy again, as the user asks for something it may lock, and shows

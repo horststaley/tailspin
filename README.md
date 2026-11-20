@@ -471,16 +471,17 @@ may have spaces around it.
 
 A lock holds Tailspin alone: the `tailscale` command, and other clients of `tailscaled`, can still
 change what it locks, as root or Tailscale's operator. `tailscaled` itself enforces the settings
-of a system policy of its own, which one that takes `--syspolicy-file` reads from
-`/etc/tailscale/syspolicy.json`. Of those, Tailspin shows what sets what its own policy could lock,
-rather than locking it again, as locked, saying which setting does, and leaves refusing changes to
-`tailscaled`: the exit node, `ExitNodeID`, a device's or `auto:any` for `tailscaled` to choose
-it, or `ExitNodeIP`, unless `ExitNode.AllowOverride` lets users choose another; `AlwaysOn.Enabled`, which keeps the device connected, so that it can't log
-out; and `AdvertiseExitNode`, `ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
-`UseTailscaleDNSSettings`, set to `always` or `never`. It reads them through the local API
-(`/localapi/v0/policy/`). `tailscaled` doesn't enforce its settings for Tailscale's apps, such as
-`ExitNodesPicker` or `AdminConsole`, so Tailspin doesn't read those there: set them in its own
-file.
+of a system policy of its own, which a `tailscaled` new enough to have the `--syspolicy-file`
+option reads from `/etc/tailscale/syspolicy.json`, unless the option names another file. Of
+those, Tailspin shows what sets what its own policy could lock, rather than locking it again, as
+locked, saying which setting does, and leaves refusing changes to `tailscaled`: the exit node,
+`ExitNodeID`, a device's or `auto:any` for `tailscaled` to choose it, or `ExitNodeIP`, unless
+`ExitNode.AllowOverride` lets users choose another; `AlwaysOn.Enabled`, which keeps the device
+connected, so that it can't log out; and `AdvertiseExitNode`, `ExitNodeAllowLANAccess`,
+`UseTailscaleSubnets` and `UseTailscaleDNSSettings`, set to `always` or `never`. It reads them
+through the local API (`/localapi/v0/policy/`). `tailscaled` doesn't enforce its settings for
+Tailscale's apps, such as `ExitNodesPicker` or `AdminConsole`, so Tailspin doesn't read those
+there: set them in its own file.
 
 ## Layout
 
