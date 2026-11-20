@@ -86,6 +86,20 @@ static size_t online_exit_nodes(const ts_status *status)
     return n;
 }
 
+/* The exit node in use, by stable ID, "" for none, as while tailscaled hasn't chosen one yet. */
+static const char *exit_node_in_use(const ts_status *status)
+{
+    for (size_t i = 0; i < status->n_peers; i++) {
+        if (status->peers[i].exit_node)
+            return status->peers[i].id;
+    }
+    for (size_t i = 0; i < status->n_mullvad; i++) {
+        if (status->mullvad[i].exit_node)
+            return status->mullvad[i].id;
+    }
+    return "";
+}
+
 /* This device's stable ID, "" before tailscaled knows it. */
 static const char *self_id(const ts_status *status)
 {
@@ -96,8 +110,10 @@ void ts_suggestion_asked_set(ts_suggestion_asked *asked, const ts_status *status
                              const ts_suggestion *suggestion, int64_t now)
 {
     free(asked->self_id);
+    free(asked->exit_node);
     asked->self_id = strdup(self_id(status));
-    asked->asked = asked->self_id != NULL; /* else it asks again */
+    asked->exit_node = strdup(exit_node_in_use(status));
+    asked->asked = asked->self_id != NULL && asked->exit_node != NULL; /* else it asks again */
     asked->state = status->backend_state;
     asked->recommended = ts_suggestion_find(suggestion, status) != NULL;
     asked->exit_nodes = online_exit_nodes(status);
@@ -107,6 +123,7 @@ void ts_suggestion_asked_set(ts_suggestion_asked *asked, const ts_status *status
 void ts_suggestion_asked_clear(ts_suggestion_asked *asked)
 {
     free(asked->self_id);
+    free(asked->exit_node);
     memset(asked, 0, sizeof *asked);
 }
 
@@ -119,6 +136,10 @@ bool ts_suggestion_due(const ts_suggestion_asked *asked, const ts_status *status
     if (status->backend_state != TS_BACKEND_RUNNING)
         return false;
     if (now - asked->at >= TS_SUGGEST_KEEP_US || now < asked->at)
+        return true;
+    /* Another in use, as when tailscaled moves Automatic to the one it recommends now, though the
+     * one before is still online: once, as the next ask notes it. */
+    if (strcmp(exit_node_in_use(status), asked->exit_node) != 0)
         return true;
     /* One gone offline, or out of the tailnet: tailscaled recommends another from 1.86 on. One
      * offline when it was recommended, as older ones may recommend, which counts as none, waits

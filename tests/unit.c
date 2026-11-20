@@ -1380,9 +1380,9 @@ static void test_suggestion(void)
 }
 
 /* The window asks which exit node tailscaled recommends when it hasn't, when tailscaled's state or
- * this device changes, and, while connected, once the node it recommended goes offline, or, none
- * recommended, once another comes online, and else once a minute; disconnected or connecting,
- * only as the state changes. */
+ * this device changes, and, while connected, once the exit node in use changes, once the node it
+ * recommended goes offline, or, none recommended, once another comes online, and else once a
+ * minute; disconnected or connecting, only as the state changes. */
 static void test_suggestion_due(void)
 {
     ts_suggestion_asked asked = {0};
@@ -1408,6 +1408,18 @@ static void test_suggestion_due(void)
     CHECK(!ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US - 1));
     CHECK(ts_suggestion_due(&asked, &s, &g, t + TS_SUGGEST_KEEP_US));
     CHECK(ts_suggestion_due(&asked, &s, &g, t - 1)); /* the clock went back */
+    /* Another exit node in use, or none, as when tailscaled moves Automatic to the one it
+     * recommends now: at once, then not again. */
+    CHECK_STR(asked.exit_node, "nExit3CNTRL");
+    recommended->exit_node = false;
+    CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
+    ts_suggestion_asked_set(&asked, &s, &g, t);
+    CHECK_STR(asked.exit_node, "");
+    CHECK(!ts_suggestion_due(&asked, &s, &g, t + 1));
+    recommended->exit_node = true;
+    CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
+    ts_suggestion_asked_set(&asked, &s, &g, t);
+    CHECK(!ts_suggestion_due(&asked, &s, &g, t + 1));
     /* The node recommended goes offline: at once. */
     recommended->online = false;
     CHECK(ts_suggestion_due(&asked, &s, &g, t + 1));
@@ -1460,7 +1472,7 @@ static void test_suggestion_due(void)
     s.have_self = true;
     CHECK(ts_suggestion_due(&asked, &s, &none, t + 1));
     ts_suggestion_asked_clear(&asked);
-    CHECK(!asked.asked && asked.self_id == NULL);
+    CHECK(!asked.asked && asked.self_id == NULL && asked.exit_node == NULL);
     CHECK(ts_suggestion_due(&asked, &s, &none, t));
     ts_status_clear(&s);
 

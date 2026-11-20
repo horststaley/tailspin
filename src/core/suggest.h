@@ -72,6 +72,7 @@ typedef struct {
     char *self_id;          /* this device's stable ID then, "" before tailscaled knew it */
     bool recommended;       /* one was recommended then (see ts_suggestion_find) */
     size_t exit_nodes;      /* the exit nodes online then, Mullvad's among them */
+    char *exit_node;        /* the exit node in use then, by stable ID, "" for none */
     int64_t at;             /* when, in microseconds of a monotonic clock */
 } ts_suggestion_asked;
 
@@ -84,9 +85,11 @@ void ts_suggestion_asked_clear(ts_suggestion_asked *asked);
  * Whether the window's next read should ask tailscaled which exit node it
  * recommends, rather than keep suggestion, the answer it has, status being
  * what it read last: when it hasn't asked; when tailscaled's state, or this
- * device, has changed since it did; and, while connected, once the node
- * recommended then isn't any more, as it went offline, or, none recommended,
- * once another exit node is online, and else every TS_SUGGEST_KEEP_US.
+ * device, has changed since it did; and, while connected, once the exit node
+ * in use changes, as when tailscaled moves Automatic to the one it recommends
+ * now, once the node recommended then isn't any more, as it went offline, or,
+ * none recommended, once another exit node is online, and else every
+ * TS_SUGGEST_KEEP_US.
  * Disconnected, tailscaled has nothing new to recommend till its state
  * changes; connecting, it may, but the window asks again once it's connected.
  * The actions ask each time they read tailscaled's state.
