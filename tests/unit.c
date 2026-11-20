@@ -20,6 +20,7 @@
 #include "core/netcheck.h"
 #include "core/ping.h"
 #include "core/pins.h"
+#include "core/policy.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/services.h"
@@ -3677,6 +3678,207 @@ static void test_ping_parse(void)
     }
 }
 
+/* ---- The administrator's policy, and tailscaled's ---- */
+
+static void test_policy_names(void)
+{
+    static const char *const keys[TS_POLICY_N_ITEMS] = {
+        "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
+        "RunExitNode", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
+    };
+    ts_policy_value value = TS_POLICY_LOCK;
+    ts_policy_item item;
+
+    for (int i = 0; i < TS_POLICY_N_ITEMS; i++) {
+        CHECK_STR(ts_policy_key((ts_policy_item)i), keys[i]);
+        item = TS_POLICY_N_ITEMS;
+        CHECK(ts_policy_item_from_key(keys[i], &item) && item == (ts_policy_item)i);
+    }
+    CHECK(ts_policy_key(TS_POLICY_N_ITEMS) == NULL);
+    CHECK(ts_policy_key((ts_policy_item)-1) == NULL);
+    /* Keys are exact: case, spaces, Tailscale's keys for tailscaled's own settings. */
+    item = TS_POLICY_N_ITEMS;
+    CHECK(!ts_policy_item_from_key("exitnodespicker", &item));
+    CHECK(!ts_policy_item_from_key("ExitNodesPicker ", &item));
+    CHECK(!ts_policy_item_from_key("", &item));
+    CHECK(!ts_policy_item_from_key("UseTailscaleDNSSettings", &item));
+    CHECK(!ts_policy_item_from_key("ExitNodesPicker[de]", &item));
+    CHECK(item == TS_POLICY_N_ITEMS);
+
+    CHECK(ts_policy_value_parse("show", &value) && value == TS_POLICY_SHOW);
+    CHECK(ts_policy_value_parse("lock", &value) && value == TS_POLICY_LOCK);
+    CHECK(ts_policy_value_parse("hide", &value) && value == TS_POLICY_HIDE);
+    value = TS_POLICY_SHOW;
+    CHECK(!ts_policy_value_parse("Hide", &value));
+    CHECK(!ts_policy_value_parse("LOCK", &value));
+    CHECK(!ts_policy_value_parse("hidden", &value));
+    CHECK(!ts_policy_value_parse("hid", &value));
+    CHECK(!ts_policy_value_parse(" lock", &value));
+    CHECK(!ts_policy_value_parse("", &value));
+    CHECK(!ts_policy_value_parse("true", &value));
+    CHECK(!ts_policy_value_parse("always", &value));
+    CHECK(value == TS_POLICY_SHOW);
+}
+
+static void test_policy_get(void)
+{
+    ts_policy none = {TS_POLICY_NONE, {TS_POLICY_HIDE, TS_POLICY_LOCK}};
+    ts_policy failed = {TS_POLICY_FAILED, {TS_POLICY_SHOW, TS_POLICY_HIDE}};
+    ts_policy read = {TS_POLICY_READ, {[TS_POLICY_ACCOUNTS] = TS_POLICY_LOCK,
+                                       [TS_POLICY_TAILDROP] = TS_POLICY_HIDE}};
+    ts_policy odd = {(ts_policy_state)7, {TS_POLICY_SHOW}};
+    ts_policy bad_value = {TS_POLICY_READ, {[TS_POLICY_LOG_OUT] = (ts_policy_value)9}};
+
+    for (int i = 0; i < TS_POLICY_N_ITEMS; i++) {
+        ts_policy_item item = (ts_policy_item)i;
+
+        /* No file: as without a policy, whatever the values say. */
+        CHECK(ts_policy_get(&none, item) == TS_POLICY_SHOW && ts_policy_allows(&none, item));
+        /* A file that couldn't be read locks everything, never hides it. */
+        CHECK(ts_policy_get(&failed, item) == TS_POLICY_LOCK && !ts_policy_allows(&failed, item));
+        /* A state out of range locks too. */
+        CHECK(ts_policy_get(&odd, item) == TS_POLICY_LOCK);
+    }
+    CHECK(ts_policy_get(&read, TS_POLICY_ACCOUNTS) == TS_POLICY_LOCK);
+    CHECK(ts_policy_get(&read, TS_POLICY_TAILDROP) == TS_POLICY_HIDE);
+    CHECK(ts_policy_get(&read, TS_POLICY_EXIT_NODES) == TS_POLICY_SHOW);
+    CHECK(!ts_policy_allows(&read, TS_POLICY_ACCOUNTS) && !ts_policy_allows(&read, TS_POLICY_TAILDROP));
+    CHECK(ts_policy_allows(&read, TS_POLICY_EXIT_NODES));
+    /* A value out of range locks; so does an item out of range. */
+    CHECK(ts_policy_get(&bad_value, TS_POLICY_LOG_OUT) == TS_POLICY_LOCK);
+    CHECK(ts_policy_get(&none, TS_POLICY_N_ITEMS) == TS_POLICY_LOCK);
+    CHECK(!ts_policy_allows(&none, (ts_policy_item)-1));
+}
+
+static bool daemon_policy(const char *json, ts_daemon_policy *out)
+{
+    return ts_daemon_policy_parse(json, strlen(json), out);
+}
+
+static void test_daemon_policy(void)
+{
+    ts_daemon_policy p;
+    ts_prefs running = {0}, stopped = {0};
+
+    running.want_running = true;
+    /* As tailscaled sends it: settings with their origins, each "always" or "never". */
+    CHECK(daemon_policy("{\"Summary\": {\"Scope\": \"Device\"}, \"Settings\": {"
+                        "\"ExitNodeID\": {\"Value\": \"nExit1CNTRL\", \"Origin\": "
+                        "{\"Name\": \"JSONFile\", \"Scope\": \"Device\"}},"
+                        "\"AlwaysOn.Enabled\": {\"Value\": true},"
+                        "\"AdvertiseExitNode\": {\"Value\": \"never\"},"
+                        "\"ExitNodeAllowLANAccess\": {\"Value\": \"always\"},"
+                        "\"UseTailscaleSubnets\": {\"Value\": \"user-decides\"},"
+                        "\"UseTailscaleDNSSettings\": {\"Value\": \"always\"},"
+                        "\"AdminConsole\": {\"Value\": \"hide\"}}}",
+                        &p));
+    CHECK(p.exit_node_id && !p.exit_node_ip && !p.exit_node_override && p.always_on);
+    CHECK(p.run_exit_node == TS_DAEMON_NEVER && p.lan_access == TS_DAEMON_ALWAYS);
+    CHECK(p.subnet_routes == TS_DAEMON_USER_DECIDES && p.tailscale_dns == TS_DAEMON_ALWAYS);
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_EXIT_NODES, &running), "ExitNodeID");
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_LOG_OUT, &running), "AlwaysOn.Enabled");
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_LOG_OUT, &stopped) == NULL);
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_RUN_EXIT_NODE, &running), "AdvertiseExitNode");
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_LAN_ACCESS, &running), "ExitNodeAllowLANAccess");
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_SUBNET_ROUTES, &running) == NULL);
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_TAILSCALE_DNS, &running), "UseTailscaleDNSSettings");
+    /* Its GUI settings, as AdminConsole, are for Tailscale's own apps: it enforces none of them. */
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_ADMIN_CONSOLE, &running) == NULL);
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_ACCOUNTS, &running) == NULL);
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_TAILDROP, &running) == NULL);
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_N_ITEMS, &running) == NULL);
+
+    /* The exit node's address; and the user may override either. */
+    CHECK(daemon_policy("{\"Settings\": {\"ExitNodeIP\": {\"Value\": \"100.64.0.9\"}}}", &p));
+    CHECK(!p.exit_node_id && p.exit_node_ip);
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_EXIT_NODES, &running), "ExitNodeIP");
+    CHECK(daemon_policy("{\"Settings\": {\"ExitNodeID\": {\"Value\": \"auto:any\"},"
+                        "\"ExitNode.AllowOverride\": {\"Value\": true}}}",
+                        &p));
+    CHECK(p.exit_node_id && p.exit_node_override);
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_EXIT_NODES, &running) == NULL);
+
+    /* A setting with an error is unset, as tailscaled reads it, but for the exit node's,
+     * whose error stops tailscaled changing the exit node all the same. */
+    CHECK(daemon_policy("{\"Settings\": {"
+                        "\"ExitNodeID\": {\"Error\": \"can't read it\"},"
+                        "\"AlwaysOn.Enabled\": {\"Value\": true, \"Error\": \"no\"},"
+                        "\"UseTailscaleDNSSettings\": {\"Value\": \"always\", \"Error\": \"no\"},"
+                        "\"ExitNodeAllowLANAccess\": {\"Value\": \"never\", \"Error\": null}}}",
+                        &p));
+    CHECK(p.exit_node_id && !p.always_on && p.tailscale_dns == TS_DAEMON_USER_DECIDES);
+    CHECK(p.lan_access == TS_DAEMON_NEVER);
+
+    /* Values of another kind, or text tailscaled doesn't take, decide nothing. */
+    CHECK(daemon_policy("{\"Settings\": {"
+                        "\"AlwaysOn.Enabled\": {\"Value\": \"true\"},"
+                        "\"ExitNode.AllowOverride\": {\"Value\": 1},"
+                        "\"AdvertiseExitNode\": {\"Value\": \"Always\"},"
+                        "\"ExitNodeAllowLANAccess\": {\"Value\": true},"
+                        "\"UseTailscaleSubnets\": {\"Value\": [\"never\"]},"
+                        "\"UseTailscaleDNSSettings\": \"always\"}}",
+                        &p));
+    CHECK(!p.exit_node_id && !p.exit_node_ip && !p.exit_node_override && !p.always_on);
+    CHECK(p.run_exit_node == TS_DAEMON_USER_DECIDES && p.lan_access == TS_DAEMON_USER_DECIDES);
+    CHECK(p.subnet_routes == TS_DAEMON_USER_DECIDES && p.tailscale_dns == TS_DAEMON_USER_DECIDES);
+    /* An escaped value reads as its text. */
+    CHECK(daemon_policy("{\"Settings\": {\"AdvertiseExitNode\": {\"Value\": \"alw\\u0061ys\"}}}", &p));
+    CHECK(p.run_exit_node == TS_DAEMON_ALWAYS);
+
+    /* No policy: null, {}, no settings, or settings of another kind. */
+    CHECK(daemon_policy("null", &p) && !p.exit_node_id && !p.always_on);
+    CHECK(daemon_policy("{}", &p) && p.tailscale_dns == TS_DAEMON_USER_DECIDES);
+    CHECK(daemon_policy("{\"Settings\": null}", &p) && !p.exit_node_ip);
+    CHECK(daemon_policy("{\"Settings\": [\"ExitNodeID\"]}", &p) && !p.exit_node_id);
+    /* Not an answer of the kind: false, setting nothing. */
+    memset(&p, 0xff, sizeof p);
+    CHECK(!daemon_policy("[]", &p));
+    CHECK(!p.exit_node_id && !p.exit_node_ip && !p.always_on && p.lan_access == TS_DAEMON_USER_DECIDES);
+    memset(&p, 0xff, sizeof p);
+    CHECK(!daemon_policy("{\"Settings\": {\"ExitNodeID\": ", &p) && !p.exit_node_id);
+    CHECK(!daemon_policy("", &p) && !daemon_policy("\"always\"", &p) && !p.always_on);
+    CHECK(!ts_daemon_policy_parse(NULL, 0, &p) && !p.exit_node_id);
+}
+
+static void test_policy_item_state(void)
+{
+    ts_policy none = {TS_POLICY_NONE, {0}};
+    ts_policy failed = {TS_POLICY_FAILED, {0}};
+    ts_policy read = {TS_POLICY_READ, {[TS_POLICY_EXIT_NODES] = TS_POLICY_HIDE,
+                                       [TS_POLICY_TAILSCALE_DNS] = TS_POLICY_LOCK,
+                                       [TS_POLICY_LAN_ACCESS] = TS_POLICY_HIDE,
+                                       [TS_POLICY_SUBNET_ROUTES] = TS_POLICY_LOCK}};
+    ts_daemon_policy nothing = {0}, daemon = {0};
+    ts_prefs prefs = {0};
+
+    daemon.exit_node_id = true;
+    daemon.tailscale_dns = TS_DAEMON_ALWAYS;
+    daemon.run_exit_node = TS_DAEMON_NEVER;
+    prefs.want_running = true;
+    for (int i = 0; i < TS_POLICY_N_ITEMS; i++) {
+        ts_policy_item item = (ts_policy_item)i;
+
+        CHECK(ts_policy_item_state(&none, &nothing, item, &prefs) == TS_ITEM_SHOWN);
+        CHECK(ts_policy_item_state(&none, NULL, item, &prefs) == TS_ITEM_SHOWN);
+        /* Unreadable: every item locked, but those tailscaled sets, which show why. */
+        CHECK(ts_policy_item_state(&failed, &nothing, item, &prefs) == TS_ITEM_LOCKED);
+        CHECK(ts_policy_item_state(&failed, &daemon, item, &prefs) ==
+              (ts_daemon_policy_sets(&daemon, item, &prefs) != NULL ? TS_ITEM_ENFORCED
+                                                                    : TS_ITEM_LOCKED));
+    }
+    /* tailscaled's settings show as it enforces them, unless Tailspin's policy hides the item. */
+    CHECK(ts_policy_item_state(&none, &daemon, TS_POLICY_TAILSCALE_DNS, &prefs) == TS_ITEM_ENFORCED);
+    CHECK(ts_policy_item_state(&none, &daemon, TS_POLICY_RUN_EXIT_NODE, &prefs) == TS_ITEM_ENFORCED);
+    CHECK(ts_policy_item_state(&none, &daemon, TS_POLICY_SUBNET_ROUTES, &prefs) == TS_ITEM_SHOWN);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_EXIT_NODES, &prefs) == TS_ITEM_HIDDEN);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_TAILSCALE_DNS, &prefs) == TS_ITEM_ENFORCED);
+    CHECK(ts_policy_item_state(&read, &nothing, TS_POLICY_TAILSCALE_DNS, &prefs) == TS_ITEM_LOCKED);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_SUBNET_ROUTES, &prefs) == TS_ITEM_LOCKED);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_LAN_ACCESS, &prefs) == TS_ITEM_HIDDEN);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_RUN_EXIT_NODE, &prefs) == TS_ITEM_ENFORCED);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_ACCOUNTS, &prefs) == TS_ITEM_SHOWN);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -3737,5 +3939,9 @@ int main(int argc, char **argv)
     test_ping_path();
     test_ping_seconds();
     test_ping_parse();
+    test_policy_names();
+    test_policy_get();
+    test_daemon_policy();
+    test_policy_item_state();
     return check_report("unit");
 }

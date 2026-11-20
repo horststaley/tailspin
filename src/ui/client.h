@@ -8,6 +8,7 @@
 #include "core/localapi.h"
 #include "core/netcheck.h"
 #include "core/ping.h"
+#include "core/policy.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/services.h"
@@ -37,12 +38,16 @@ typedef struct {
      * has a network map: none before, or when it answers otherwise. */
     gboolean have_services; /* it listed them */
     ts_services services;
+    /* What tailscaled's own system policy sets of what Tailspin's policy can lock, which
+     * tailscaled enforces: nothing when it has no policy, or doesn't say. */
+    ts_daemon_policy daemon_policy;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
 
-/* Reads status and prefs, then the profiles, the files and the services, whose
- * absence isn't a failure. source is the GTask's source object. */
+/* Reads status and prefs, then the profiles, the files, the services and
+ * tailscaled's system policy, whose absence isn't a failure. source is the
+ * GTask's source object. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
 
