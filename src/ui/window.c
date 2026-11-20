@@ -1648,14 +1648,19 @@ static void on_action_started(TsActions *actions, int action, gpointer data)
     change_sent(self);
 }
 
-/* While an account switch waits, the device pages are hidden, and the connect
- * switches are off limits, as a change would apply to whichever account is
- * current when it arrives. */
+/* An action's change goes to tailscaled: counted from now if the window was made after the
+ * action started. While an account switch waits, the device pages are hidden, and the connect
+ * switches are off limits, as a change would apply to whichever account is current when it
+ * arrives. */
 static void on_action_sent(TsActions *actions, int action, gpointer data)
 {
     TsWindow *self = data;
 
     (void)actions;
+    if (!self->action_running) {
+        self->action_running = TRUE;
+        change_sent(self);
+    }
     if (action != TS_ACTION_SWITCH_ACCOUNT)
         return;
     self->switch_pending = TRUE;
@@ -1671,10 +1676,11 @@ static void on_action_sent(TsActions *actions, int action, gpointer data)
  * An action ended, whoever asked for it. If it failed, the window says why, as
  * for a change from its menus, but not for a command line that says why in a
  * terminal itself. Once a change it counted is answered, it fetches again; one
- * started before the window was made isn't counted. The next fetch shows where
- * a switch left tailscaled: see apply_snapshot. A failure may come after the
- * switch, as tailscaled answers 500 when starting the other account fails, or
- * when the answer itself times out.
+ * sent before the window was made isn't counted, but ends its fetches begun
+ * before, all the same. The next fetch shows where a switch left tailscaled:
+ * see apply_snapshot. A failure may come after the switch, as tailscaled
+ * answers 500 when starting the other account fails, or when the answer
+ * itself times out.
  */
 static void on_action_done(TsActions *actions, int action, gboolean sent, const GError *error,
                            GVariant *platform_data, gpointer data)
@@ -1698,6 +1704,8 @@ static void on_action_done(TsActions *actions, int action, gboolean sent, const 
     if (self->action_running) {
         self->action_running = FALSE;
         change_answered(self);
+    } else {
+        ts_window_changed(self);
     }
 }
 

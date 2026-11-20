@@ -183,19 +183,24 @@ static char *operator_hint(void)
     return hint;
 }
 
+/* What the command line says the action came to, error's remote name stripped:
+ * the actions' message, or a sentence of its own for a Tailspin that didn't
+ * answer. */
+static const char *failure_text(const GError *error)
+{
+    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT))
+        return "The Tailspin running for this tailscaled didn't answer in time.";
+    if (g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY))
+        return "The Tailspin running for this tailscaled quit before saying how the action went.";
+    return error->message;
+}
+
 /* Says why the action couldn't be done, if it couldn't, and takes error: the exit status. */
 static int report(GError *error)
 {
     if (error == NULL)
         return EXIT_SUCCESS;
-    g_dbus_error_strip_remote_error(error);
-    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT))
-        g_printerr("tailspin: The Tailspin running for this tailscaled didn't answer in time.\n");
-    else if (g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY))
-        g_printerr("tailspin: The Tailspin running for this tailscaled quit before saying how "
-                   "the action went.\n");
-    else
-        g_printerr("tailspin: %s\n", error->message);
+    g_printerr("tailspin: %s\n", failure_text(error));
     if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
         char *hint = operator_hint();
 
@@ -234,7 +239,7 @@ static char *body_markup(const char *text)
 static void notify_failure(ts_action action, const GError *error)
 {
     const char *title = ts_action_get_failure(action);
-    const char *reason = error->message;
+    const char *reason = failure_text(error);
     GVariantBuilder hints;
     GDBusConnection *bus;
     GVariant *reply;
@@ -300,8 +305,13 @@ int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_act
             g_variant_unref(reply);
             return EXIT_SUCCESS;
         }
-        if (!nobody_answers(error))
+        if (!nobody_answers(error)) {
+            g_dbus_error_strip_remote_error(error);
+            /* The running Tailspin's window showed the actions' own failures; not its silence. */
+            if (error->domain != TS_ACTIONS_ERROR)
+                notify_failure(action, error);
             return report(error);
+        }
         g_clear_error(&error);
     }
     error = run_here(addr, action, target);

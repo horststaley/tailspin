@@ -36,9 +36,9 @@ typedef struct _TsCommandLineService TsCommandLineService;
 
 /*
  * Answers the command line's requests on app's D-Bus connection, once app is
- * registered as the primary instance: runs each with actions, holding app
- * till it's done. NULL without a connection, as with --screenshot, or if it
- * can't, which it says.
+ * registered, at its object path: runs each with actions, holding app till
+ * it's done. The command line finds it under app's ID, which a non-unique app
+ * doesn't own. NULL without a session bus, or if it can't, which it says.
  */
 TsCommandLineService *ts_command_line_service_new(GApplication *app, TsActions *actions);
 void ts_command_line_service_free(TsCommandLineService *service);

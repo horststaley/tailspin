@@ -8,8 +8,10 @@
 #include <arpa/inet.h>
 #include <gio/gio.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -442,9 +444,9 @@ static void test_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w
               "Couldn't change the exit node: no device in the tailnet has the address "
               "100.64.0.1.");
     run_fails(actions, TS_ACTION_EXIT_NODE, "Laptop", TS_ACTIONS_ERROR_NO_EXIT_NODE,
-              "Couldn't change the exit node: laptop doesn't offer an exit node.");
+              "Couldn't change the exit node: \"laptop\" doesn't offer an exit node.");
     run_fails(actions, TS_ACTION_EXIT_NODE, "100.100.5.5", TS_ACTIONS_ERROR_NO_EXIT_NODE,
-              "Couldn't change the exit node: home-router doesn't offer an exit node.");
+              "Couldn't change the exit node: \"home-router\" doesn't offer an exit node.");
     run_fails(actions, TS_ACTION_EXIT_NODE, "workstation", TS_ACTIONS_ERROR_NO_EXIT_NODE,
               "Couldn't change the exit node: this device can't be its own exit node.");
     run_fails(actions, TS_ACTION_EXIT_NODE, "", TS_ACTIONS_ERROR_NO_EXIT_NODE,
@@ -467,7 +469,7 @@ static void test_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w
     scenario(fake, "{\"host_names\": {\"nBackup4CNTRL\": \"laptop\", \"nExit3CNTRL\": "
                    "\"workstation\"}}");
     run_fails(actions, TS_ACTION_EXIT_NODE, "laptop", TS_ACTIONS_ERROR_NO_EXIT_NODE,
-              "Couldn't change the exit node: laptop doesn't offer an exit node.");
+              "Couldn't change the exit node: \"laptop\" doesn't offer an exit node.");
     run_fails(actions, TS_ACTION_EXIT_NODE, "workstation", TS_ACTIONS_ERROR_NO_EXIT_NODE,
               "Couldn't change the exit node: this device can't be its own exit node.");
     CHECK_EXIT_NODE(fake, "nExit3CNTRL", "");
@@ -530,6 +532,27 @@ static void test_switch_account(const fake_daemon *fake, TsActions *actions, Wat
               "Couldn't switch accounts: more than one account is called \"alex@example.com\"; "
               "give its tailnet too, as in \"alex@example.com (example-tailnet.ts.net)\".");
     run_ok(actions, TS_ACTION_SWITCH_ACCOUNT, "alex@example.com (home)");
+    CHECK_ACCOUNT(fake, "e5f6");
+
+    /* By its ID, as the window's menu switches, which wins over another account's name. */
+    scenario(fake, "{\"extra_profiles\": [{\"id\": \"e5f6\", \"name\": \"c3d4\", "
+                   "\"tailnet\": \"Home\"}]}");
+    run_ok(actions, TS_ACTION_SWITCH_ACCOUNT, "c3d4");
+    CHECK_ACCOUNT(fake, "c3d4");
+    run_ok(actions, TS_ACTION_SWITCH_ACCOUNT, "a1b2");
+    CHECK_ACCOUNT(fake, "a1b2");
+
+    /* Two alike in name and tailnet: only their IDs tell them apart. */
+    scenario(fake, "{\"extra_profiles\": [{\"id\": \"e5f6\", \"name\": \"alex@example.com\", "
+                   "\"tailnet\": \"example-tailnet.ts.net\"}]}");
+    run_fails(actions, TS_ACTION_SWITCH_ACCOUNT, "alex@example.com", TS_ACTIONS_ERROR_NO_ACCOUNT,
+              "Couldn't switch accounts: more than one account is called \"alex@example.com\"; "
+              "give its ID instead: a1b2, e5f6.");
+    run_fails(actions, TS_ACTION_SWITCH_ACCOUNT, "ALEX@example.com (Example-Tailnet.ts.net)",
+              TS_ACTIONS_ERROR_NO_ACCOUNT,
+              "Couldn't switch accounts: more than one account is called \"ALEX@example.com "
+              "(Example-Tailnet.ts.net)\"; give its ID instead: a1b2, e5f6.");
+    run_ok(actions, TS_ACTION_SWITCH_ACCOUNT, "e5f6");
     CHECK_ACCOUNT(fake, "e5f6");
 
     /* tailscaled shows the accounts to root and the operator alone. */
@@ -786,15 +809,26 @@ static void test_command_line(const fake_daemon *fake, const char *tailspin)
 
 /* ---- On a bus of the test's own ---- */
 
+/* In the bus's process, before it starts: it goes when the test does, however the test ends. */
+static void end_with_test(gpointer data)
+{
+    (void)data;
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+}
+
 /* Starts dbus-daemon with the test's config; NULL and *missing if it isn't installed. */
 static GSubprocess *start_bus(const char *config, char **address, gboolean *missing)
 {
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE);
     char *option = g_strconcat("--config-file=", config, NULL);
     GError *error = NULL;
-    GSubprocess *bus = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error, "dbus-daemon",
-                                        option, "--nofork", "--print-address=1", NULL);
     GDataInputStream *out;
+    GSubprocess *bus;
 
+    g_subprocess_launcher_set_child_setup(launcher, end_with_test, NULL, NULL);
+    bus = g_subprocess_launcher_spawn(launcher, &error, "dbus-daemon", option, "--nofork",
+                                      "--print-address=1", NULL);
+    g_object_unref(launcher);
     g_free(option);
     *address = NULL;
     *missing = FALSE;
@@ -952,6 +986,69 @@ static void notifications_stop(Notifications *n)
     g_free(n->summary);
     g_free(n->body);
     g_free(n->desktop_entry);
+}
+
+/* Stands in for a Tailspin that quits while it runs an action: it takes the call to Run, and goes
+ * without answering. */
+typedef struct {
+    GDBusConnection *connection;
+    guint registration;
+    GDBusMethodInvocation *invocation; /* the call it never answers */
+} Quitter;
+
+static void on_run_and_quit(GDBusConnection *connection, const char *sender, const char *path,
+                            const char *interface, const char *method, GVariant *parameters,
+                            GDBusMethodInvocation *invocation, gpointer data)
+{
+    Quitter *q = data;
+
+    (void)sender;
+    (void)path;
+    (void)interface;
+    (void)method;
+    (void)parameters;
+    q->invocation = invocation;
+    g_dbus_connection_close(connection, NULL, NULL, NULL);
+}
+
+/* Owns the app's ID on the test's bus, answering Run as the quitter does. */
+static gboolean quitter_start(Quitter *q, const char *address, const char *app_id)
+{
+    static const char xml[] =
+        "<node><interface name='io.github.horststaley.Tailspin.Actions'><method name='Run'>"
+        "<arg type='s' direction='in'/><arg type='av' direction='in'/>"
+        "<arg type='a{sv}' direction='in'/></method></interface></node>";
+    static const GDBusInterfaceVTable vtable = {on_run_and_quit, NULL, NULL, {0}};
+    GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(xml, NULL);
+    char *path = g_strdelimit(g_strconcat("/", app_id, NULL), ".", '/');
+    GVariant *reply;
+    guint32 owned = 0;
+
+    memset(q, 0, sizeof *q);
+    q->connection = connect_bus(address);
+    if (q->connection != NULL)
+        q->registration = g_dbus_connection_register_object(q->connection, path, info->interfaces[0],
+                                                            &vtable, q, NULL, NULL);
+    g_dbus_node_info_unref(info);
+    g_free(path);
+    if (q->registration == 0)
+        return FALSE;
+    reply = call(q->connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                 "org.freedesktop.DBus", "RequestName", g_variant_new("(su)", app_id, 4),
+                 G_VARIANT_TYPE("(u)"), NULL);
+    if (reply != NULL) {
+        g_variant_get(reply, "(u)", &owned);
+        g_variant_unref(reply);
+    }
+    return owned == 1;
+}
+
+static void quitter_stop(Quitter *q)
+{
+    if (q->registration != 0)
+        g_dbus_connection_unregister_object(q->connection, q->registration);
+    g_clear_object(&q->invocation);
+    g_clear_object(&q->connection);
 }
 
 /* Stands in for the Tailspin running: the application, as it starts, offers the
@@ -1343,6 +1440,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     gboolean started;
     Notifications n;
     char *id, *said;
+    Quitter q;
     Primary p;
 
     cmd.socket = g_strdup_printf("tcp:%s:%s", fake->addr.host, fake->addr.port);
@@ -1364,13 +1462,13 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     CHECK_STR(n.desktop_entry, APP_ID);
     /* A name's markup is the name's: the body escapes it. */
     CHECK_TAILSPIN_FAILS(&cmd,
-                         "tailspin: Couldn't change the exit node: Caf\xc3\xa9\xe2\x80\x99s "
-                         "<b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80 doesn't offer an "
+                         "tailspin: Couldn't change the exit node: \"Caf\xc3\xa9\xe2\x80\x99s "
+                         "<b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80\" doesn't offer an "
                          "exit node.\n",
                          "--exit-node=nCafe7CNTRL");
     CHECK(n.shown == 2);
-    CHECK_STR(n.body, "Caf\xc3\xa9\xe2\x80\x99s &lt;b&gt;&amp;amp; \"quoted\" \xe4\xb8\xad "
-                      "\xf0\x9f\x98\x80 doesn't offer an exit node.");
+    CHECK_STR(n.body, "\"Caf\xc3\xa9\xe2\x80\x99s &lt;b&gt;&amp;amp; \"quoted\" \xe4\xb8\xad "
+                      "\xf0\x9f\x98\x80\" doesn't offer an exit node.");
     scenario(fake, "{\"deny_writes\": true}");
     said = not_operator("Couldn't disconnect");
     CHECK_TAILSPIN_FAILS(&cmd, said, "--disconnect");
@@ -1381,9 +1479,22 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     CHECK_STR(n.body, said);
     g_free(said);
 
+    /* A Tailspin that quits while it runs the action: the command line says so, and tells the
+     * desktop too, as that Tailspin's window can't. */
+    id = ts_client_app_id(APP_ID, &fake->addr);
+    CHECK(quitter_start(&q, address, id));
+    CHECK_TAILSPIN_FAILS(&cmd,
+                         "tailspin: The Tailspin running for this tailscaled quit before saying "
+                         "how the action went.\n",
+                         "--connect");
+    CHECK(q.invocation != NULL && n.shown == 4);
+    CHECK_STR(n.summary, "Couldn't connect");
+    CHECK_STR(n.body,
+              "The Tailspin running for this tailscaled quit before saying how the action went.");
+    quitter_stop(&q);
+
     /* The test stands in for the Tailspin running: first one that doesn't answer the command
      * line, as one from before it did, or one still starting; the command line does it itself. */
-    id = ts_client_app_id(APP_ID, &fake->addr);
     started = primary_start(&p, id, fake);
     if (started) {
         scenario(fake, "{}");
@@ -1398,7 +1509,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
             test_handed_over(fake, &p, &cmd);
             test_desktop_file(fake, desktop, &p, &cmd);
             /* The Tailspin running shows why one failed: the command line notifies no more. */
-            CHECK(n.shown == 3);
+            CHECK(n.shown == 4);
             g_object_unref(client);
         }
     }
@@ -1430,6 +1541,8 @@ int main(int argc, char **argv)
         g_setenv("DBUS_SESSION_BUS_ADDRESS", address, TRUE);
     if (fake_start(&fake, argv[1], argv[2], "tcp:127.0.0.1:0") != 1) {
         fprintf(stderr, "actions: couldn't start the fake tailscaled\n");
+        if (bus != NULL)
+            g_subprocess_force_exit(bus);
         return 1;
     }
     test_actions(&fake);

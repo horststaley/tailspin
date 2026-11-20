@@ -304,7 +304,8 @@ once the action is done. When the action can't be done, it says why and exits wi
 it gives the command that makes you the operator; no device goes by that name or address, or the
 one that does offers no exit node, or more than one exit node goes by that name, and it says to
 give the MagicDNS name or address; no account goes by that name, or more than one does, and it
-says to add the tailnet. Case doesn't count in names, and a MagicDNS name may end with its dot.
+says to add the tailnet, or, for accounts alike in that too, gives their IDs, which name them as
+well. Case doesn't count in names, and a MagicDNS name may end with its dot.
 `--use-exit-node` turns back on the exit node turned off last, which `tailscaled` remembers; if
 it remembers none, it says so. An action goes alone, without files to send. With no Tailspin
 running to show why an action failed, and no terminal to say it in, as when the desktop's
@@ -320,7 +321,7 @@ tailspin --switch-account='alex@example.com (Work)'
 
 ```console
 $ tailspin --exit-node=laptop
-tailspin: Couldn't change the exit node: laptop doesn't offer an exit node.
+tailspin: Couldn't change the exit node: "laptop" doesn't offer an exit node.
 ```
 
 On D-Bus, the Tailspin running offers them as its application's actions, which `gapplication`

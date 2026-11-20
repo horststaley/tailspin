@@ -282,7 +282,7 @@ static void no_exit_node(const ts_status *status, const Target *t, guint others,
                     "this device can't be its own exit node.");
     else if (others == 1)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "%s doesn't offer an exit node.", other->name);
+                    "\"%s\" doesn't offer an exit node.", other->name);
     else if (others > 1)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
                     "no device called \"%s\" offers an exit node.", t->text);
@@ -367,40 +367,70 @@ static gboolean account_matches(const ts_profile *profile, AccountWay way, const
     }
 }
 
+/* Says that more than one of the accounts found goes by the target, and how to
+ * tell them apart: by their tailnets too, unless two go by the same title, as
+ * the same account logged in twice would, and then by their IDs. */
+static void several_accounts(GPtrArray *found, const char *text, GError **error)
+{
+    char *hint = ts_account_title(g_ptr_array_index(found, 0));
+    gboolean alike = FALSE;
+
+    for (guint i = 0; i < found->len && !alike; i++) {
+        char *title = ts_account_title(g_ptr_array_index(found, i));
+        char *folded = ts_search_fold(title);
+
+        for (guint j = i + 1; j < found->len && !alike; j++) {
+            char *other = ts_account_title(g_ptr_array_index(found, j));
+
+            alike = folds_to(other, folded);
+            g_free(other);
+        }
+        g_free(folded);
+        g_free(title);
+    }
+    if (alike) {
+        GString *ids = g_string_new(NULL);
+
+        for (guint i = 0; i < found->len; i++)
+            g_string_append_printf(ids, "%s%s", i > 0 ? ", " : "",
+                                   ((const ts_profile *)g_ptr_array_index(found, i))->id);
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
+                    "more than one account is called \"%s\"; give its ID instead: %s.", text,
+                    ids->str);
+        g_string_free(ids, TRUE);
+    } else {
+        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
+                    "more than one account is called \"%s\"; give its tailnet too, as in \"%s\".",
+                    text, hint);
+    }
+    g_free(hint);
+}
+
 /* The saved account the target names the surest way any is named; else NULL,
  * with error saying none goes by it, or more than one does. */
 static const ts_profile *find_account(const TsSnapshot *snapshot, const char *text, GError **error)
 {
-    const ts_profile *found = NULL;
-    gboolean several = FALSE;
+    GPtrArray *found = g_ptr_array_new();
+    const ts_profile *account = NULL;
     Target t;
 
     target_init(&t, text);
-    for (int way = 0; way < N_ACCOUNT_WAYS && found == NULL; way++) {
+    for (int way = 0; way < N_ACCOUNT_WAYS && found->len == 0; way++) {
         for (size_t i = 0; i < snapshot->n_profiles; i++) {
-            if (!account_matches(&snapshot->profiles[i], (AccountWay)way, &t))
-                continue;
-            if (found != NULL) {
-                several = TRUE;
-                break;
-            }
-            found = &snapshot->profiles[i];
+            if (account_matches(&snapshot->profiles[i], (AccountWay)way, &t))
+                g_ptr_array_add(found, &snapshot->profiles[i]);
         }
     }
     target_clear(&t);
-    if (several) {
-        char *title = ts_account_title(found);
-
-        g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
-                    "more than one account is called \"%s\"; give its tailnet too, as in \"%s\".",
-                    text, title);
-        g_free(title);
-        return NULL;
-    }
-    if (found == NULL)
+    if (found->len == 1)
+        account = g_ptr_array_index(found, 0);
+    else if (found->len > 1)
+        several_accounts(found, text, error);
+    else
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
                     "there's no account called \"%s\" on this device.", text);
-    return found;
+    g_ptr_array_unref(found);
+    return account;
 }
 
 /* ---- Running the actions ---- */

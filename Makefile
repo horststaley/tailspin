@@ -66,8 +66,7 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 # The client, the pings, the search, the accounts' labels and commands, the tray icon and the
-# actions are
-# tested with GLib alone, and cairo for the icon.
+# actions are tested with GLib alone, and cairo for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
