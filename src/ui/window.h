@@ -13,11 +13,16 @@
 #define TS_TYPE_WINDOW (ts_window_get_type())
 G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
 
+typedef struct _TsActions TsActions;   /* ui/actions.h */
 typedef struct _TsFiles TsFiles;       /* ui/files.h */
 typedef struct _TsSettings TsSettings; /* ui/settings.h */
 
-/* A window talking to tailscaled at addr; settings outlive it. */
-TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings);
+/* A window talking to tailscaled at addr; settings outlive it. Its switches
+ * and menus connect, use exit nodes and switch accounts through actions,
+ * which tell it how each goes, whoever asked: it shows why one failed, unless
+ * the one who asked says why itself, as the command line does. */
+TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSettings *settings,
+                        TsActions *actions);
 
 /* Reads tailscaled's state again after a change Taildrop made, such as a file
  * saved and deleted: a read begun before it, which may predate it, is dropped. */

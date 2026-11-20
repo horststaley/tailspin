@@ -11,15 +11,21 @@ char *ts_menu_escape(const char *text)
     return escaped;
 }
 
-char *ts_account_label(const ts_profile *profile)
+char *ts_account_title(const ts_profile *profile)
 {
     const char *name = profile->name[0] != '\0' ? profile->name : profile->id;
-    char *label = profile->tailnet[0] != '\0' && strcmp(profile->tailnet, name) != 0
-                      ? g_strdup_printf("%s (%s)", name, profile->tailnet)
-                      : g_strdup(name);
-    char *escaped = ts_menu_escape(label);
 
-    g_free(label);
+    return profile->tailnet[0] != '\0' && strcmp(profile->tailnet, name) != 0
+               ? g_strdup_printf("%s (%s)", name, profile->tailnet)
+               : g_strdup(name);
+}
+
+char *ts_account_label(const ts_profile *profile)
+{
+    char *title = ts_account_title(profile);
+    char *escaped = ts_menu_escape(title);
+
+    g_free(title);
     return escaped;
 }
 

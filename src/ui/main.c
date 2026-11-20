@@ -5,7 +5,9 @@
 #include <stdlib.h>
 
 #include "core/localapi.h"
+#include "ui/actions.h"
 #include "ui/client.h"
+#include "ui/command-line.h"
 #include "ui/screenshot.h"
 #include "ui/settings.h"
 #include "ui/window.h"
@@ -21,11 +23,82 @@ static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
 static TsSettings *settings; /* once a window is made */
+static TsActions *actions;   /* once Tailspin is the instance that runs them */
+static TsCommandLineService *command_line_service; /* while it answers the command line */
+
+/*
+ * Runs the action the options ask for, if any, through the Tailspin running
+ * for the same tailscaled or here: its exit status, or -1 if they ask for none.
+ */
+static int run_action(GVariantDict *options)
+{
+    static const char *const alone[] = {"hidden", "screenshot", "screenshot-switch",
+                                        "screenshot-ping", "screenshot-netcheck"};
+    gboolean found, notify;
+    GError *error = NULL;
+    ts_action action;
+    char *target, *id;
+    int status;
+
+    if (!ts_command_line_get_action(options, &found, &action, &target, &notify, &error)) {
+        g_printerr("tailspin: %s\n", error->message);
+        g_error_free(error);
+        return EXIT_FAILURE;
+    }
+    if (!found)
+        return -1;
+    for (size_t i = 0; i < G_N_ELEMENTS(alone); i++) {
+        if (g_variant_dict_contains(options, alone[i])) {
+            g_printerr("tailspin: --%s doesn't go with --%s\n", ts_action_get_name(action),
+                       alone[i]);
+            g_free(target);
+            return EXIT_FAILURE;
+        }
+    }
+    if (g_variant_dict_contains(options, G_OPTION_REMAINING)) {
+        g_printerr("tailspin: --%s doesn't go with files to send\n", ts_action_get_name(action));
+        g_free(target);
+        return EXIT_FAILURE;
+    }
+    id = ts_client_app_id(APP_ID, &daemon_addr);
+    status = ts_command_line_run(id, &daemon_addr, action, target, notify);
+    g_free(id);
+    g_free(target);
+    return status;
+}
+
+/*
+ * Sends the files named on the command line, as GApplication would if the
+ * options hadn't taken them: opened here, or in the Tailspin already running.
+ * Returns the exit status.
+ */
+static int open_files(GApplication *app, char **paths)
+{
+    guint n = g_strv_length(paths);
+    GError *error = NULL;
+    GFile **files;
+
+    if (!g_application_register(app, NULL, &error)) {
+        g_printerr("tailspin: %s\n", error->message);
+        g_error_free(error);
+        return EXIT_FAILURE;
+    }
+    files = g_new(GFile *, n);
+    for (guint i = 0; i < n; i++)
+        files[i] = g_file_new_for_commandline_arg(paths[i]);
+    g_application_open(app, files, (int)n, "");
+    for (guint i = 0; i < n; i++)
+        g_object_unref(files[i]);
+    g_free(files);
+    return EXIT_SUCCESS;
+}
 
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
     const char *spec = NULL;
     gboolean socket_given;
+    char **files;
+    int status;
 
     (void)data;
     socket_given = g_variant_dict_lookup(options, "socket", "&s", &spec);
@@ -35,6 +108,9 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);
         return EXIT_FAILURE;
     }
+    status = run_action(options);
+    if (status >= 0)
+        return status;
     g_variant_dict_lookup(options, "screenshot-switch", "b", &screenshot_switch);
     g_variant_dict_lookup(options, "hidden", "b", &start_hidden);
     if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
@@ -90,6 +166,11 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         g_application_set_application_id(app, id);
         g_free(id);
     }
+    if (g_variant_dict_lookup(options, G_OPTION_REMAINING, "^aay", &files)) {
+        status = open_files(app, files);
+        g_strfreev(files);
+        return status;
+    }
     return -1;
 }
 
@@ -114,7 +195,7 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
         settings = ts_settings_new(path);
         g_free(path);
     }
-    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, settings);
+    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, settings, actions);
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
@@ -135,6 +216,23 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
     else
         ts_window_present(created);
     return created;
+}
+
+/* Once Tailspin is the instance that runs its actions: they go on D-Bus as the
+ * application's, and the command line hands them over. */
+static void on_startup(GApplication *app, gpointer data)
+{
+    (void)data;
+    actions = ts_actions_new(&daemon_addr);
+    ts_actions_add_to(actions, G_ACTION_MAP(app));
+    command_line_service = ts_command_line_service_new(app, actions);
+}
+
+static void on_shutdown(GApplication *app, gpointer data)
+{
+    (void)app;
+    (void)data;
+    g_clear_pointer(&command_line_service, ts_command_line_service_free);
 }
 
 static void on_activate(GApplication *app, gpointer data)
@@ -183,13 +281,18 @@ static void on_quit(GSimpleAction *action, GVariant *parameter, gpointer app)
 
 int main(int argc, char **argv)
 {
-    static const GActionEntry actions[] = {
+    static const GActionEntry entries[] = {
         {"quit", on_quit, NULL, NULL, NULL, {0}},
     };
     static const char *const quit_accels[] = {"<Control>q", NULL};
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
     static const char *const search_accels[] = {"<Control>f", NULL};
     static const char *const preferences_accels[] = {"<Control>comma", NULL};
+    static const GOptionEntry files_entry[] = {
+        {G_OPTION_REMAINING, 0, G_OPTION_FLAG_NONE, G_OPTION_ARG_FILENAME_ARRAY, NULL, NULL,
+         "[FILE…]"},
+        G_OPTION_ENTRY_NULL,
+    };
     AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_HANDLES_OPEN);
     int status;
 
@@ -228,18 +331,24 @@ int main(int argc, char **argv)
                                   "icon within 10 seconds, or the icon is turned off in "
                                   "Preferences, the window shows",
                                   NULL);
+    ts_command_line_add_options(G_APPLICATION(app));
+    /* Files to send: the options take them, so that an action can refuse them. */
+    g_application_add_main_option_entries(G_APPLICATION(app), files_entry);
     g_application_set_option_context_summary(
         G_APPLICATION(app), "An unofficial graphical interface for the Tailscale daemon.");
-    g_action_map_add_action_entries(G_ACTION_MAP(app), actions, G_N_ELEMENTS(actions), app);
+    g_action_map_add_action_entries(G_ACTION_MAP(app), entries, G_N_ELEMENTS(entries), app);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit", quit_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.refresh", refresh_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.search", search_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.preferences", preferences_accels);
     g_signal_connect(app, "handle-local-options", G_CALLBACK(on_handle_local_options), NULL);
+    g_signal_connect(app, "startup", G_CALLBACK(on_startup), NULL);
+    g_signal_connect(app, "shutdown", G_CALLBACK(on_shutdown), NULL);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     g_signal_connect(app, "open", G_CALLBACK(on_open), NULL);
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
+    g_clear_object(&actions);
     ts_settings_free(settings);
     g_free(screenshot_folder);
     g_free(screenshot_netcheck);

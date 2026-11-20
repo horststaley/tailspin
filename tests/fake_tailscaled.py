@@ -651,6 +651,10 @@ class Daemon:
         peers = self.status["Peer"]
         for i in range(int(options.get("extra_peers", 0))):
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
+        # Host names for peers, by stable ID: two devices may go by the same one.
+        host_names = options.get("host_names", {})
+        for peer in peers.values():
+            peer["HostName"] = host_names.get(peer["ID"], peer["HostName"])
         if state == "stopped":
             self.prefs["WantRunning"] = False
         if state == "needs-login":  # never logged in: no login kept
@@ -667,6 +671,14 @@ class Daemon:
             self.profile = self.profiles[0]
         # What tailscaled keeps for each saved profile but the current one.
         self.saved = {WORK_PROFILE["ID"]: self.saved_work_profile()} if self.profiles else {}
+        # More accounts saved, each {"id", "name", "tailnet"}: kept as the second one is.
+        for i, extra in enumerate(options.get("extra_profiles", []) if self.profiles else []):
+            profile = login_profile(
+                extra["id"], extra["name"], 3001 + i, extra["name"], "", "", extra["tailnet"],
+                "nExtra%dCNTRL" % i, "2025-09-01T00:00:00Z",
+            )
+            self.profiles.append(profile)
+            self.saved[profile["ID"]] = self.saved_work_profile()
         self.status["BackendState"] = BACKEND_STATES[state]
         self.sync()
 

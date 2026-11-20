@@ -65,15 +65,16 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client, the pings, the search, the accounts' labels and commands, and the tray icon are
-# tested with GLib alone, and cairo for the icon.
+# The client, the pings, the search, the accounts' labels and commands, the tray icon and the
+# actions are tested with GLib alone, and cairo for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
-	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o
+	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
+	$(BUILD)/test/tests/actions_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -147,6 +148,11 @@ $(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/ui/dbusmenu.o 
 		$(BUILD)/test/ui/accounts.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS) $(CAIRO_LIBS)
 
+$(BUILD)/test/actions: $(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/fake.o \
+		$(BUILD)/test/ui/actions.o $(BUILD)/test/ui/command-line.o $(BUILD)/test/ui/client.o \
+		$(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
@@ -164,8 +170,8 @@ declarations:
 
 check: declarations tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUILD)/test/client \
 		$(BUILD)/test/client-fallback $(BUILD)/test/client-rename $(BUILD)/test/files \
-		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/daemon \
-		$(BUILD)/test/ping
+		$(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray $(BUILD)/test/actions \
+		$(BUILD)/test/daemon $(BUILD)/test/ping
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -176,6 +182,8 @@ check: declarations tailspin $(BUILD)/test/unit $(BUILD)/test/integration $(BUIL
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf
+	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf ./tailspin \
+		data/io.github.horststaley.Tailspin.desktop
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)

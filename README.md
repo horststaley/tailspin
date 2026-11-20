@@ -53,13 +53,16 @@ Tailspin is not made by or affiliated with Tailscale.
   device, with the address it answered from, through a peer relay, or relayed by a DERP server,
   with the server's region. It says when the device is offline or doesn't answer, and when a
   ping gets no reply in time. Pinging can be stopped, and stops when you leave the page.
+- Lets scripts and the desktop's launcher connect, disconnect, use an exit node or stop using
+  one, and switch accounts: through D-Bus, its command line and its desktop file.
 
 ## Requirements
 
 - A C compiler, `make` and `pkg-config`.
 - GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
-- Python 3, `dbus-daemon` and `tar`, for the tests only.
+- Python 3, `dbus-daemon` and `tar`, for the tests only, and `desktop-file-validate`, if it's
+  installed, to check the desktop file.
 
 ## Build
 
@@ -89,7 +92,11 @@ against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1,
 Tailscale's servers, nor ask DNS. The tests never talk to a real `tailscaled`. They are built
 with AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon
 of its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
-skips that part if `dbus-daemon` isn't installed. The core's test makes a folder's archive, as
+skips that part if `dbus-daemon` isn't installed. The actions' test runs each action against the
+fake, failures too; then, on a bus of its own started the same way, where it stands in for the
+Tailspin running, it runs them as `gapplication` and the command line do, runs `./tailspin` with
+each action, without a display, handed over or done alone, and runs the desktop file's actions.
+It too skips the bus without `dbus-daemon`. The core's test makes a folder's archive, as
 Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
@@ -275,10 +282,86 @@ again with the same address, it shows the window of the Tailspin already running
 the tray or not, and with another address, it runs on its own, so it never hands over to a
 Tailspin that talks to another daemon. With `--screenshot`, it always runs on its own.
 
+## Scripts and the desktop
+
+Tailspin's window, menus and tray icon connect, disconnect, use exit nodes and switch accounts
+through one set of actions, which scripts can run too, through D-Bus or the command line, and so
+can the desktop's launcher, through Tailspin's desktop file:
+
+| Action | On D-Bus | On the command line |
+| --- | --- | --- |
+| Connect to the tailnet | `connect` | `--connect` |
+| Disconnect from it | `disconnect` | `--disconnect` |
+| Turn the exit node back on, as Use Exit Node does | `use-exit-node` | `--use-exit-node` |
+| Use a device as exit node: its name, MagicDNS name, host name or Tailscale address | `exit-node`, with the device as a string | `--exit-node=DEVICE` |
+| Stop using the exit node | `stop-using-exit-node` | `--stop-using-exit-node` |
+| Switch to an account: its name, its name and tailnet as the menu lists them, or its ID | `switch-account`, with the account as a string | `--switch-account=ACCOUNT` |
+
+On the command line, the action goes to the Tailspin running for the same `tailscaled`, which
+does it, or, if none is running, the command does it itself, without a window. It prints nothing
+once the action is done. When the action can't be done, it says why and exits with status 1:
+
+- `tailscaled` can't be reached, or refuses it;
+- you're neither root nor Tailscale's operator: it gives the command that makes you the operator;
+- this device isn't logged in, or waits for an admin of its tailnet to approve it, which
+  connecting and the exit node need;
+- no device goes by that name or address, the one that does offers no exit node, or more than one
+  exit node goes by that name: give its MagicDNS name or address;
+- no account goes by that name, or more than one does: add the tailnet, or, for accounts alike in
+  that too, give the ID it lists.
+
+Case doesn't count in names, and a MagicDNS name may end with its dot. `--use-exit-node` turns
+back on the exit node turned off last, which `tailscaled` remembers; if it remembers none, it
+says so. An action goes alone, without files to send. With `--notify`, as the desktop file's
+actions give it, the command also says why an action failed in a desktop notification; on a
+desktop that shows none, the Tailspin running says it in its window instead.
+
+```sh
+tailspin --connect
+tailspin --exit-node=exit-amsterdam
+tailspin --exit-node=100.100.3.3
+tailspin --stop-using-exit-node
+tailspin --switch-account='alex@example.com (Work)'
+tailspin --connect --notify
+```
+
+```console
+$ tailspin --exit-node=laptop
+tailspin: Couldn't change the exit node: "laptop" doesn't offer an exit node.
+```
+
+On D-Bus, the Tailspin running offers them as its application's actions, which `gapplication`
+runs; scripts can activate them with any D-Bus library. A device or an account goes as a GVariant
+string, in single quotes:
+
+```sh
+gapplication action io.github.horststaley.Tailspin connect
+gapplication action io.github.horststaley.Tailspin exit-node "'exit-amsterdam'"
+gapplication action io.github.horststaley.Tailspin switch-account "'alex@example.com'"
+```
+
+When an action asked for over D-Bus can't be done, the Tailspin running says why in its window,
+and asks the desktop to bring the window forward, as for its own menus; it leaves the command
+line's to the command line, unless that was asked to notify and the desktop shows no
+notifications. D-Bus gets no answer once the action is done, so a script that needs the error,
+or an exit status, uses the command line.
+`io.github.horststaley.Tailspin` is the ID of the Tailspin that talks to the default socket; one
+started with another address has an ID of its own, ending in `.Socket_` and a checksum, which
+`busctl --user list | grep Tailspin` shows. The command line, given the same `--socket`, finds
+it.
+
+`data/io.github.horststaley.Tailspin.desktop` puts Connect, Disconnect and Use Exit Node in the
+menu the desktop's launcher shows for Tailspin, as GNOME's dash and KDE's application launcher
+do. Each runs the command line with `--notify`, so it goes to the Tailspin running, if one is,
+and a failure shows in a notification, or, on a desktop that shows none, in that Tailspin's
+window. Until Tailspin comes packaged, put `tailspin` in a folder on your `PATH`, such as
+`~/.local/bin`, and copy the desktop file into `~/.local/share/applications`.
+
 ## Layout
 
 - `src/core/`: the local API client, JSON and HTTP parsing, and the models, in plain C
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, and the D-Bus
-  daemon's config for the tray icon's test.
+  daemon's config for the tray icon's and the actions' tests.
+- `data/`: the desktop file.

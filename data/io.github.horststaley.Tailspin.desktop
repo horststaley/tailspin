@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Tailspin
+Comment=An unofficial graphical interface for the Tailscale daemon
+Exec=tailspin
+Terminal=false
+Categories=Network;
+Actions=connect;disconnect;use-exit-node;
+
+[Desktop Action connect]
+Name=Connect
+Exec=tailspin --connect --notify
+
+[Desktop Action disconnect]
+Name=Disconnect
+Exec=tailspin --disconnect --notify
+
+[Desktop Action use-exit-node]
+Name=Use Exit Node
+Exec=tailspin --use-exit-node --notify
