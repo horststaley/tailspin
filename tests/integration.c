@@ -975,10 +975,11 @@ static void test_services(const fake_daemon *fake)
     CHECK(r.body != NULL && strcmp(r.body, "only GET allowed\n") == 0);
     ts_localapi_response_free(&r);
 
-    /* An account switched to that doesn't run has no network map, so none; back, they're there. */
+    /* An account switched to has its own network map, though it doesn't run, whose tailnet has
+     * none; back, they're there. */
     CHECK(switch_profile(fake, "c3d4", NULL, 0) == 204);
-    CHECK(fetch_services(fake, &list, body, sizeof body) == 503);
-    CHECK_STR(body, "no netmap\n");
+    CHECK(fetch_services(fake, &list, body, sizeof body) == 200 && list.n_services == 0);
+    CHECK_STR(body, "{}\n");
     CHECK(switch_profile(fake, "a1b2", NULL, 0) == 204);
     CHECK(fetch_services(fake, &list, NULL, 0) == 200 && list.n_services == 4);
     ts_services_clear(&list);

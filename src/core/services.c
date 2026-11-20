@@ -224,6 +224,19 @@ bool ts_peer_hosts_service(const ts_peer *peer, const ts_service *service)
     return false;
 }
 
+bool ts_route_is_tailscale_address(const char *route)
+{
+    static const unsigned char ula[6] = {0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0};
+    unsigned char addr[16];
+    int family;
+
+    if (!parse_single(route, &family, addr))
+        return false;
+    if (family == AF_INET6)
+        return memcmp(addr, ula, sizeof ula) == 0;
+    return addr[0] == 100 && (addr[1] & 0xc0) == 64 && !(addr[1] == 115 && (addr[2] & 0xfe) == 92);
+}
+
 /* Orders peers as the sidebar does: by name ignoring ASCII case, then by stable ID. */
 static int compare_hosts(const ts_peer *a, const ts_peer *b)
 {

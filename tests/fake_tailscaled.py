@@ -691,14 +691,14 @@ class Daemon:
         status["User"] = {str(WORK_PROFILE["UserProfile"]["ID"]): dict(WORK_PROFILE["UserProfile"])}
         if not self.work_operator:  # as after a plain `sudo tailscale login`
             prefs["OperatorUser"] = ""
-        # tailscaled drops the network map as it switches, and a profile that doesn't want to run
-        # gets none.
+        # tailscaled drops the network map as it switches, then fetches this account's, though it
+        # doesn't want to run, before it pauses, as the status shows: its tailnet has no services.
         return {
             "state": "stopped",
             "status": status,
             "prefs": prefs,
             "deny_writes": not self.work_operator,
-            "services": None,
+            "services": {},
         }
 
     def capture(self):

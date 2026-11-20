@@ -63,6 +63,14 @@ char *ts_service_dns_name(const ts_service *service, const char *magic_dns_suffi
 bool ts_peer_hosts_service(const ts_peer *peer, const ts_service *service);
 
 /*
+ * Whether a route is one Tailscale address alone: "ADDR/32" in 100.64.0.0/10
+ * but for ChromeOS's 100.115.92.0/23, or "ADDR/128" in fd7a:115c:a1e0::/48.
+ * Tailscale's own code takes no such route for a subnet: it's the node's own
+ * address, or a service's that the control server routes to it.
+ */
+bool ts_route_is_tailscale_address(const char *route);
+
+/*
  * Writes the nodes that host the service for this device, at most cap, and
  * returns how many there are: this device first, as TS_SERVICE_HOST_SELF,
  * then indexes into status->peers, by name ignoring ASCII case, then by

@@ -6,6 +6,7 @@
 
 #include "core/format.h"
 #include "core/ping.h"
+#include "core/services.h"
 #include "core/taildrop.h"
 #include "ui/accounts.h"
 #include "ui/files.h"
@@ -961,8 +962,8 @@ static void update_addresses(TsPeerPage *page, const ts_peer *peer)
 
 /*
  * Subnet routes, leaving out the default routes an exit node advertises: the
- * routes a peer serves, or the routes this device offers and whether the
- * control server approved them.
+ * routes a peer serves, but for the addresses of the services it hosts, or the
+ * routes this device offers and whether the control server approved them.
  */
 static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *routes, size_t n,
                           gboolean is_self)
@@ -972,7 +973,7 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
 
     g_ptr_array_add(key, g_strdup(is_self ? "offered" : "served"));
     for (size_t i = 0; i < n; i++) {
-        if (ts_route_is_exit(routes[i]))
+        if (ts_route_is_exit(routes[i]) || (!is_self && ts_route_is_tailscale_address(routes[i])))
             continue;
         g_ptr_array_add(shown, routes[i]);
         g_ptr_array_add(key, g_strdup_printf("%s %d", routes[i],

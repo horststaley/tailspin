@@ -241,8 +241,9 @@ device reach; with an older one, Tailspin lists none. `tailscaled` doesn't say w
 a service, but the control server routes a service's addresses to a device that hosts it, and a
 service's page names the devices whose routes hold them. Where several devices host a service,
 the control server routes each device to one of them, so the page names that one alone; while it
-routes this device to none, the page says so. Creating and changing services is the admin
-console's.
+routes this device to none, the page says so. A host's own page leaves a service's addresses
+out of its subnet routes, where the control server can list them. Creating and changing services
+is the admin console's.
 
 Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
 Tailspin turned off, but forgets it when something else clears the exit node, such as

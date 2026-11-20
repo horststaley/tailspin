@@ -807,10 +807,16 @@ static void test_status_fixture(void)
 
     p = peer(&s, "nRouter5CNTRL");
     CHECK_STR(p->owner, "tagged-devices");
-    CHECK(p->n_routes == 2);
-    if (p->n_routes == 2) {
+    /* Its subnets, then the addresses of the services it hosts, which the control server routes
+     * to it as it does subnets. */
+    CHECK(p->n_routes == 8);
+    if (p->n_routes == 8) {
         CHECK_STR(p->routes[0], "192.168.1.0/24");
         CHECK_STR(p->routes[1], "10.20.0.0/16");
+        CHECK(!ts_route_is_tailscale_address(p->routes[0]) &&
+              !ts_route_is_tailscale_address(p->routes[1]));
+        for (size_t i = 2; i < 8; i++)
+            CHECK(ts_route_is_tailscale_address(p->routes[i]));
     }
     CHECK(p->created == 1643853906);
 
@@ -2105,6 +2111,36 @@ static void test_service_hosts(void)
 }
 
 /* The fixture's services, and the device whose routes carry their addresses. */
+static void test_route_is_tailscale_address(void)
+{
+    static const char *const yes[] = {
+        "100.64.0.0/32", "100.127.255.255/32", "100.100.20.1/32", "100.115.91.255/32",
+        "100.115.94.0/32", "fd7a:115c:a1e0::14:1/128", "FD7A:115C:A1E0:ffff:ffff:ffff:ffff:ffff/128",
+        "fd7a:115c:a1e0::/128",
+    };
+    static const char *const no[] = {
+        /* outside the ranges, or ChromeOS's */
+        "100.63.255.255/32", "100.128.0.0/32", "10.0.0.1/32", "100.115.92.0/32",
+        "100.115.93.255/32", "fd7a:115c:a1e1::1/128", "fd7a:115c:a0e0::1/128", "::/128",
+        "::ffff:100.100.20.1/128",
+        /* not one address alone, or no prefix */
+        "100.100.20.0/24", "100.100.20.1/31", "fd7a:115c:a1e0::/48", "fd7a:115c:a1e0::1/127",
+        "100.100.20.1", "100.100.20.1/032", "100.100.20.1/32 ", "/32", "", "0.0.0.0/0", "::/0",
+        "192.168.1.0/24",
+    };
+
+    for (size_t i = 0; i < sizeof yes / sizeof yes[0]; i++) {
+        if (!ts_route_is_tailscale_address(yes[i]))
+            fprintf(stderr, "not a Tailscale address: %s\n", yes[i]);
+        CHECK(ts_route_is_tailscale_address(yes[i]));
+    }
+    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) {
+        if (ts_route_is_tailscale_address(no[i]))
+            fprintf(stderr, "a Tailscale address: %s\n", no[i]);
+        CHECK(!ts_route_is_tailscale_address(no[i]));
+    }
+}
+
 static void test_services_fixture_hosts(void)
 {
     size_t len;
@@ -3485,6 +3521,7 @@ int main(int argc, char **argv)
     test_services_many();
     test_service_dns_name();
     test_service_hosts();
+    test_route_is_tailscale_address();
     test_services_fixture_hosts();
     test_http_head();
     test_taildrop_target();
