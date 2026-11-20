@@ -1824,23 +1824,26 @@ static void test_bus(const char *config)
         static const char *const all[] = {NULL};
         TsDbusMenu *twice = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
                                              G_ACTION_GROUP(a.win));
+        TsDbusMenu *blocked = ts_dbus_menu_new(G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                                               G_ACTION_GROUP(a.win));
         const char *name = g_dbus_connection_get_unique_name(other);
         GError *error = NULL;
         GVariant *reply;
 
         CHECK(ts_dbus_menu_export(twice, other, "/Twice", &error) && error == NULL);
+        /* GLib would refuse this one itself; the menu's own registration stays, as below. */
+        CHECK(!ts_dbus_menu_export(twice, other, "/Twice", NULL));
         CHECK(!ts_dbus_menu_export(twice, other, "/Elsewhere", &error));
         CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
         CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
               strstr(error->message, "/Elsewhere") == NULL); /* where it is */
         g_clear_error(&error);
+        /* Last, on another connection: the menu keeps its own, which it leaves /Twice on below. */
         CHECK(!ts_dbus_menu_export(twice, app, "/Elsewhere", &error));
         CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
         CHECK(error != NULL && strstr(error->message, "/Twice") != NULL &&
               strstr(error->message, "/Elsewhere") == NULL);
         g_clear_error(&error);
-        /* GLib would refuse this one itself; the menu's own registration stays, as below. */
-        CHECK(!ts_dbus_menu_export(twice, other, "/Twice", NULL));
         /* It answers at /Twice, and nothing does at /Elsewhere. */
         reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
                      g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", NULL);
@@ -1851,8 +1854,20 @@ static void test_bus(const char *config)
                      g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
         CHECK(reply == NULL && error != NULL);
         g_clear_error(&error);
+        /* A menu GLib doesn't export, as another holds the path, isn't exported: it exports
+         * elsewhere after, and leaves there as it's freed. */
+        CHECK(!ts_dbus_menu_export(blocked, other, "/Twice", &error));
+        CHECK(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_EXISTS));
+        g_clear_error(&error);
+        CHECK(ts_dbus_menu_export(blocked, other, "/Third", &error) && error == NULL);
+        ts_dbus_menu_free(blocked);
+        reply = call(w.connection, name, "/Third", "com.canonical.dbusmenu", "GetLayout",
+                     g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
+        CHECK(reply == NULL && error != NULL);
+        g_clear_error(&error);
         ts_dbus_menu_free(twice);
-        /* Freed, it left /Twice, which it could only do with its registration kept. */
+        /* Freed, it left /Twice, which it could only do with its registration and connection
+         * kept. */
         reply = call(w.connection, name, "/Twice", "com.canonical.dbusmenu", "GetLayout",
                      g_variant_new("(ii^as)", 0, -1, all), "(u(ia{sv}av))", &error);
         CHECK(reply == NULL && error != NULL);
