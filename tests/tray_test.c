@@ -2096,11 +2096,13 @@ static void test_reentrant_rebuild(void)
 }
 
 /*
- * A rebuild whose read runs code that changes the menu and reads it, while a
+ * A rebuild whose walk runs code that changes the menu and reads it, while a
  * section the menu let go of takes an item out of the menu as it ends, before
- * or after the section the read runs in: the read doesn't rebuild inside the
- * rebuild, whose tree, read before that change, would then go over the
- * current one, so a click on the item finds it gone.
+ * or after the section that code runs in: the read gets the layout from
+ * before; the walk's change leaves the menu stale, and the release's, made
+ * after the walk, is seen too before the click acts, so a click on the item
+ * finds it gone. Other's action is its own, so the item keeps its ID while it
+ * stays.
  */
 static void test_release_in_reentrant_rebuild(void)
 {
@@ -2117,7 +2119,7 @@ static void test_release_in_reentrant_rebuild(void)
         if (!after)
             g_menu_append(menu, "Item", "app.item");
         g_menu_append_section(menu, NULL, G_MENU_MODEL(inner));
-        g_menu_append(section, "Other", "app.item");
+        g_menu_append(section, "Other", "app.other");
         g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
         if (after)
             g_menu_append(menu, "Item", "app.item");
