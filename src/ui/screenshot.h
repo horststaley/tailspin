@@ -12,8 +12,9 @@
  * tailscaled to it, as the menu does, and leaves it there. With netcheck, it
  * also checks the network from this device's page, with those options, which
  * point the probes at a test's servers, and saves that page; with NULL, it
- * checks nothing. With ping, it also pings the exit node from its page, with
- * the page's Ping button, and saves that page with the replies.
+ * checks nothing. With ping, it also pings the last device listed online
+ * from its page, with the page's Ping button, and saves that page with the
+ * replies.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, int *status);

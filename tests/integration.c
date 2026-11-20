@@ -1960,12 +1960,9 @@ static void test_ping(const fake_daemon *fake)
     CHECK(r.via == TS_PING_VIA_PEER_RELAY && r.latency_us == 25100);
     CHECK_STR(r.endpoint, "203.0.113.9:7777:vni:3");
     ts_ping_result_clear(&r);
-    /* Relayed by DERP, in Amsterdam's region, which the fake's DERP map hasn't. */
-    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 200);
-    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 900 && r.latency_us == 41200);
-    CHECK_STR(r.derp_code, "ams");
-    CHECK_STR(r.endpoint, "");
-    ts_ping_result_clear(&r);
+    /* Relayed by DERP in its home region, Amsterdam's, which the fake's DERP map hasn't: tailscaled
+     * has no server to send it through, so it never answers. */
+    CHECK(ping_ip(fake, "100.100.3.3", 300, &r) == -(int)TS_LOCALAPI_ERR_TIMEOUT);
     /* This device, and an address no device has. */
     CHECK(ping_ip(fake, "100.100.1.1", TIMEOUT_MS, &r) == 200 && r.local_ip);
     CHECK_STR(r.err, "100.100.1.1 is local Tailscale IP");
@@ -2023,6 +2020,15 @@ static void test_ping(const fake_daemon *fake)
         CHECK_STR(r.err, "unknown peer");
         ts_ping_result_clear(&r);
     }
+
+    /* With Amsterdam's region in the map, the exit node's ping comes through it. */
+    scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\"},"
+                   "{\"id\":5,\"code\":\"ams\",\"name\":\"Amsterdam\"}]}}");
+    CHECK(ping_ip(fake, "100.100.3.3", TIMEOUT_MS, &r) == 200);
+    CHECK(r.via == TS_PING_VIA_DERP && r.derp_region == 5 && r.latency_us == 41200);
+    CHECK_STR(r.derp_code, "ams");
+    CHECK_STR(r.endpoint, "");
+    ts_ping_result_clear(&r);
 
     /* Other types of ping don't say which way they came. */
     {

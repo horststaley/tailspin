@@ -205,8 +205,9 @@ int main(int argc, char **argv)
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-ping", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
-                                  "With --screenshot, also ping the exit node from its page, with "
-                                  "the page's Ping button, and save that page with the replies",
+                                  "With --screenshot, also ping the last device listed online from "
+                                  "its page, with the page's Ping button, and save that page with "
+                                  "the replies",
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-netcheck", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,

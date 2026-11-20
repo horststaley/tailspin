@@ -91,6 +91,7 @@ struct _TsPeerPage {
     gboolean pinging;     /* the button stops the run under way */
     gboolean peer_online; /* as the status last said */
     char *ping_ip;        /* the address a ping goes to: the first, if it's one; else NULL */
+    const char *no_ping;  /* why the device can't be pinged, or NULL */
 
     GtkWidget *scroll_to; /* the group the page scrolls to once it's laid out */
     guint scroll_tick;    /* scrolls there, or 0 */
@@ -805,8 +806,8 @@ static char *ping_summary(TsPeerPage *page, const TsPingRun *run)
     const GPtrArray *pings;
     guint answered = 0;
 
-    if (run == NULL && page->ping_ip == NULL)
-        return g_strdup("The device has no Tailscale address to ping.");
+    if (run == NULL && page->no_ping != NULL)
+        return g_strdup(page->no_ping);
     if (run == NULL && !page->peer_online)
         return g_strdup("The device is offline, so it may not answer.");
     if (run == NULL)
@@ -1105,7 +1106,11 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     gtk_widget_set_visible(GTK_WIDGET(page->ping_group), !is_self);
     page->peer_online = peer->online;
     g_free(page->ping_ip);
-    page->ping_ip = is_self ? NULL : ping_address(peer);
+    /* Mullvad's servers have no disco key, so tailscaled sends them no ping, and waits forever. */
+    page->ping_ip = is_self || ts_peer_is_mullvad(peer) ? NULL : ping_address(peer);
+    page->no_ping = ts_peer_is_mullvad(peer)  ? "Mullvad's exit nodes don't answer Tailscale's pings."
+                    : page->ping_ip == NULL ? "The device has no Tailscale address to ping."
+                                            : NULL;
     if (is_self) {
         update_settings(page, status, prefs);
         update_health(page, status);

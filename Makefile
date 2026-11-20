@@ -86,9 +86,9 @@ $(BUILD)/test/tests/files_test.o: tests/files_test.c
 $(BUILD)/test/ui/tray.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500
 $(BUILD)/test/ui/dbusmenu.o: TEST_DEFINES := -DTS_DBUS_MENU_MAX_ID=200
 $(BUILD)/test/tests/tray_test.o: TEST_DEFINES := -DTS_TRAY_TOKEN_MS=500 -DTS_DBUS_MENU_MAX_ID=200
-# The ping test's pings go a tenth of a second apart, not a second, and give up after half a second,
+# The ping test's pings go a quarter of a second apart, not a second, and give up after a second,
 # not 5.
-PING_TEST_DEFINES := -DTS_PING_INTERVAL_MS=100 -DTS_PING_TIMEOUT_MS=500
+PING_TEST_DEFINES := -DTS_PING_INTERVAL_MS=250 -DTS_PING_TIMEOUT_MS=1000
 $(BUILD)/test/ui/ping-run.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 $(BUILD)/test/tests/ping_test.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 

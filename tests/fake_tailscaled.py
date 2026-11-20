@@ -508,11 +508,12 @@ class Netcheck:
 # has gets "no matching peer", as does any while tailscaled isn't running, and
 # this device's own the local IP's error. An online peer answers a disco ping
 # the way its status says it's reached: its CurAddr directly, else through its
-# PeerRelay, else through its home DERP region, Relay, whose ID is the fake
-# DERP map's (UNKNOWN_DERP_REGION for a code it hasn't); other types of ping,
-# such as TSMP, without saying which way. An offline peer, or one reached none
-# of those ways, never answers: the request waits till the client hangs up, as
-# tailscaled waits for the request's context to end.
+# PeerRelay, else through its home DERP region, Relay, if the fake's DERP map
+# has that region; other types of ping, such as TSMP, without saying which way.
+# An offline peer, or one reached none of those ways, never answers, as
+# tailscaled has nowhere to send a ping to one whose home region its map lacks:
+# the request waits till the client hangs up, as tailscaled waits for the
+# request's context to end.
 #
 # A scenario's "pings" script the answers for an address instead, used in turn,
 # the last one kept for the pings after: {"endpoint": "IP:PORT"}, {"peer_relay":
@@ -522,7 +523,6 @@ class Netcheck:
 # status 200; each with "delay", the seconds the answer takes.
 
 DEFAULT_LATENCY = {"direct": 0.0123, "peer_relay": 0.0251, "derp": 0.0412}
-UNKNOWN_DERP_REGION = 900
 # How long a ping without an answer waits for its client to hang up, at most.
 PING_HOLD_SECONDS = 60
 # strconv.Atoi's integers.
@@ -768,18 +768,9 @@ class Daemon:
             return self.scripted_ping(ip, {"endpoint": peer["CurAddr"]})
         if peer.get("PeerRelay"):
             return self.scripted_ping(ip, {"peer_relay": peer["PeerRelay"]})
-        if peer.get("Relay"):
-            region = self.netcheck.region_id(peer["Relay"])
-            return {
-                "status": 200,
-                "body": ping_result(
-                    ip,
-                    peer,
-                    latency=DEFAULT_LATENCY["derp"],
-                    derp_id=region if region is not None else UNKNOWN_DERP_REGION,
-                    derp_code=peer["Relay"],
-                ),
-            }
+        region = self.netcheck.region_id(peer.get("Relay"))
+        if region is not None:
+            return self.scripted_ping(ip, {"derp": region})
         return {"silent": True}
 
     def scripted_ping(self, ip, answer):

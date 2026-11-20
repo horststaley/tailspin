@@ -1,8 +1,8 @@
 /*
  * Pinging a device from its page, src/ui/ping-run.c, against the fake
  * LocalAPI, as the page's Ping and Stop buttons, and its closing, drive it:
- * run as `ping PYTHON FAKE_SCRIPT`. It's built to wait a tenth of a second
- * between pings, not a second, and half a second for each answer, not 5.
+ * run as `ping PYTHON FAKE_SCRIPT`. It's built to wait a quarter of a second
+ * between pings, not a second, and a second for each answer, not 5.
  */
 #include <arpa/inet.h>
 #include <gio/gio.h>
@@ -134,15 +134,24 @@ static int64_t held_pings(const fake_daemon *fake)
     return held;
 }
 
-/* Waits up to two seconds for the fake to hold this many pings. */
-static gboolean wait_held(const fake_daemon *fake, int64_t want)
+/* Waits up to ms for the fake to hold this many pings. */
+static gboolean wait_held(const fake_daemon *fake, int64_t want, gint64 ms)
 {
-    for (int i = 0; i < 200; i++) {
+    gint64 end = g_get_monotonic_time() + ms * 1000;
+
+    do {
         if (held_pings(fake) == want)
             return TRUE;
         g_usleep(10000);
-    }
+    } while (g_get_monotonic_time() < end);
     return FALSE;
+}
+
+/* Whether tailscaled sees the client hang up well before the ping would time out: the request
+ * was dropped, not left to its timeout. */
+static gboolean hung_up(const fake_daemon *fake)
+{
+    return wait_held(fake, 0, TS_PING_TIMEOUT_MS / 2);
 }
 
 static const TsPinged *ping_at(TsPingRun *run, guint i)
@@ -207,7 +216,8 @@ static void test_replies(const fake_daemon *fake)
     g_main_loop_unref(w.loop);
 }
 
-/* The way each device's status says it's reached, as tailscaled answers. */
+/* The way each device's status says it's reached, as tailscaled answers, with a DERP map that
+ * has the exit node's home region. */
 static void test_ways(const fake_daemon *fake)
 {
     static const struct {
@@ -219,11 +229,11 @@ static void test_ways(const fake_daemon *fake)
         {"100.100.2.2", TS_PING_VIA_DIRECT, 12300, "198.51.100.7:41641"},
         {"fd7a:115c:a1e0::2", TS_PING_VIA_DIRECT, 12300, "198.51.100.7:41641"},
         {"100.100.5.5", TS_PING_VIA_PEER_RELAY, 25100, "203.0.113.9:7777:vni:3"},
-        /* Amsterdam's region, which the fake's DERP map hasn't: only its code is known. */
         {"100.100.3.3", TS_PING_VIA_DERP, 41200, "ams"},
     };
 
-    scenario(fake, "{}");
+    scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\"},"
+                   "{\"id\":5,\"code\":\"ams\",\"name\":\"Amsterdam\"}]}}");
     for (size_t d = 0; d < G_N_ELEMENTS(devices); d++) {
         Watch w = {0};
         TsPingRun *run = ping_to(&fake->addr, devices[d].ip, &w);
@@ -238,7 +248,8 @@ static void test_ways(const fake_daemon *fake)
                 continue;
             if (devices[d].via == TS_PING_VIA_DERP) {
                 CHECK_STR(p->result.derp_code, devices[d].where);
-                CHECK(p->result.derp_region == 900 && p->region_name == NULL);
+                CHECK_STR(p->region_name, "Amsterdam");
+                CHECK(p->result.derp_region == 5);
             } else {
                 CHECK_STR(p->result.endpoint, devices[d].where);
             }
@@ -252,22 +263,26 @@ static void test_ways(const fake_daemon *fake)
 static void test_timeouts(const fake_daemon *fake)
 {
     Watch w = {0}, mixed = {0};
-    gint64 start = g_get_monotonic_time();
+    gint64 start = g_get_monotonic_time(), took;
     TsPingRun *run;
 
     /* An offline device never answers. */
     scenario(fake, "{}");
     run = ping_to(&fake->addr, "100.100.6.6", &w);
+    took = g_get_monotonic_time() - start;
     CHECK(ts_ping_run_get_state(run) == TS_PING_DONE && ts_ping_run_get_error(run) == NULL);
     CHECK(w.changes == TS_PING_COUNT && ts_ping_run_get_pings(run)->len == TS_PING_COUNT);
     for (guint i = 0; i < TS_PING_COUNT; i++) {
         const TsPinged *p = ping_at(run, i);
         CHECK(p != NULL && p->timed_out && p->error == NULL && p->result.err == NULL);
     }
-    CHECK(g_get_monotonic_time() - start >= TS_PING_COUNT * TS_PING_TIMEOUT_MS * 1000);
+    /* Each waited its whole time, and the next went at once, without the pause after a reply:
+     * pauses would add (TS_PING_COUNT - 1) of them. */
+    CHECK(took >= TS_PING_COUNT * TS_PING_TIMEOUT_MS * 1000);
+    CHECK(took < (TS_PING_COUNT * TS_PING_TIMEOUT_MS + 2 * TS_PING_INTERVAL_MS) * 1000);
     ts_ping_run_free(run);
     g_main_loop_unref(w.loop);
-    CHECK(wait_held(fake, 0));
+    CHECK(wait_held(fake, 0, 2000));
 
     /* Nor does one ping of a run whose others are answered. */
     scenario(fake, "{\"pings\":{\"100.100.2.2\":[{\"endpoint\":\"198.51.100.7:41641\"},"
@@ -365,13 +380,12 @@ static void test_stop(const fake_daemon *fake)
     scenario(fake, "{\"pings\":{\"100.100.2.2\":[{\"silent\":true}]}}");
     w.loop = g_main_loop_new(NULL, FALSE);
     run = ts_ping_run_start(&fake->addr, "100.100.2.2", on_changed, &w);
-    CHECK(wait_held(fake, 1));
+    CHECK(wait_held(fake, 1, 2000));
     ts_ping_run_stop(run);
     CHECK(ts_ping_run_get_state(run) == TS_PING_STOPPED && ts_ping_run_get_error(run) == NULL);
     CHECK(ts_ping_run_get_pings(run)->len == 0);
-    /* tailscaled sees its client hang up, well before the ping would time out. */
-    CHECK(wait_held(fake, 0));
-    run_loop(&w, 2 * TS_PING_TIMEOUT_MS);
+    CHECK(hung_up(fake));
+    run_loop(&w, TS_PING_TIMEOUT_MS + 2 * TS_PING_INTERVAL_MS); /* past when it would have ended */
     CHECK(w.changes == 0 && ts_ping_run_get_state(run) == TS_PING_STOPPED);
     made = requests(fake);
     CHECK(made->len == 1);
@@ -406,10 +420,10 @@ static void test_free(const fake_daemon *fake)
     scenario(fake, "{\"pings\":{\"100.100.2.2\":[{\"silent\":true}]}}");
     w.loop = g_main_loop_new(NULL, FALSE);
     run = ts_ping_run_start(&fake->addr, "100.100.2.2", on_changed, &w);
-    CHECK(wait_held(fake, 1));
+    CHECK(wait_held(fake, 1, 2000));
     ts_ping_run_free(run);
-    CHECK(wait_held(fake, 0));
-    run_loop(&w, 2 * TS_PING_TIMEOUT_MS);
+    CHECK(hung_up(fake));
+    run_loop(&w, TS_PING_TIMEOUT_MS + 2 * TS_PING_INTERVAL_MS);
     CHECK(w.changes == 0);
     g_main_loop_unref(w.loop);
 

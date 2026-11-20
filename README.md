@@ -99,7 +99,7 @@ make screenshots
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake
 `tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
-an exit node's replies to a ping, Mullvad's exit nodes, with none in use and with one in use, a
+a device's replies to a ping, Mullvad's exit nodes, with none in use and with one in use, a
 peer, a search, the main menu, the
 Add an Account dialog, the question of which device to send a file named on the command line to,
 the tray icon's menu as GTK draws it, the switch to another account, logged out and needs login.
@@ -111,7 +111,7 @@ that it never saves your own tailnet's pages by mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
 UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
-of the exit node's page, and saves that page with the replies. Connected, the tests run it again with
+on the page of the last device listed online, and saves that page with the replies. Connected, the tests run it again with
 `--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
 menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
 
@@ -221,7 +221,8 @@ came: straight from the device, with the address and port it answered from; thro
 relay, another device that relays traffic for the tailnet; or relayed by one of the tailnet's
 DERP servers, with its region, as `tailscaled`'s DERP map names it. Stop stops pinging, as does
 leaving the page: showing another one, hiding or closing the window, or, in a narrow window,
-going back to the list of devices.
+going back to the list of devices. Mullvad's exit nodes don't answer Tailscale's pings, so their
+pages offer none.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices but for the one in use, as `tailscale status` leaves

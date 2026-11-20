@@ -34,7 +34,8 @@ typedef struct {
     const char *dialog_heading; /* that dialog's heading */
     gboolean send_opened;       /* shows the device chooser for report.pdf, named on the command line */
     gboolean check_network;     /* checks the network, and shows its result */
-    gboolean ping;              /* pings the device shown with its page's button, and shows the replies */
+    gboolean ping;              /* pings the device with its page's button, and shows the replies */
+    gboolean no_ping;           /* the device's Ping button can't be pressed, as Mullvad's can't */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
 } Page;
 
@@ -44,7 +45,7 @@ typedef struct {
     gboolean switch_account; /* also switch accounts: see ts_screenshot_start */
     gboolean check_network;  /* also check the network: see ts_screenshot_start */
     gboolean ping;           /* also ping a device: see ts_screenshot_start */
-    gboolean pinged;         /* a device was pinged, and the window should drop it once its page closes */
+    char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     int *status;
     Page pages[MAX_PAGES];
     guint n_pages;
@@ -103,6 +104,7 @@ static void finish(Screenshots *s, gboolean saved_all)
         g_free(s->pages[i].search);
         g_free(s->pages[i].switch_to);
     }
+    g_free(s->pinged_peer);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
     g_idle_add_once(close_window, s->window);
@@ -690,7 +692,7 @@ static void on_pinged(TsWindow *window, gpointer data)
         fail(s, "the device's page doesn't list its replies");
         return;
     }
-    s->pinged = TRUE;
+    s->pinged_peer = g_strdup(s->pages[s->next].peer_id);
     ts_window_show_ping(window);
     draw_page(s);
 }
@@ -777,6 +779,14 @@ static void show_next(Screenshots *s)
     close_menus(s);
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
+    if (page->no_ping) {
+        GtkWidget *button = find_button(GTK_WIDGET(s->window), "_Ping");
+
+        if (button == NULL || gtk_widget_is_sensitive(button)) {
+            fail(s, "Mullvad's exit node's page offers a ping it can't answer");
+            return;
+        }
+    }
     if (page->mullvad) {
         ts_window_show_mullvad(s->window);
         if (!opened_country_in_use(s->window)) {
@@ -789,8 +799,9 @@ static void show_next(Screenshots *s)
         }
     }
     /* Another device's page, or Mullvad's, closes the one pinged, and the ping with it. */
-    if (s->pinged && (page->peer_id != NULL || page->mullvad)) {
-        s->pinged = FALSE;
+    if (s->pinged_peer != NULL &&
+        (page->mullvad || (page->peer_id != NULL && strcmp(page->peer_id, s->pinged_peer) != 0))) {
+        g_clear_pointer(&s->pinged_peer, g_free);
         if (ts_window_get_ping(s->window) != NULL) {
             fail(s, "the window kept the ping of a device whose page closed");
             return;
@@ -865,12 +876,26 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
     return NULL;
 }
 
+/* The device listed last in a section of the sidebar, or NULL. */
+static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_entry *rows,
+                                      size_t n, ts_section section)
+{
+    const ts_peer *last = NULL;
+
+    for (size_t i = 0; i < n; i++) {
+        if (rows[i].section == section && rows[i].peer != TS_SIDEBAR_SELF &&
+            rows[i].peer != TS_SIDEBAR_MULLVAD)
+            last = &status->peers[rows[i].peer];
+    }
+    return last;
+}
+
 /*
  * The pages tailscaled's state lets the window show: the login page; or this
- * device, the exit node in use or else the first one listed, when asked its
- * replies to a ping, Mullvad's exit nodes while the tailnet has them
- * (mullvad-in-use while one of them is the exit node in use), and the first
- * device listed online or else offline,
+ * device, the exit node in use or else the first one listed, when asked the
+ * last device listed online with its replies to a ping, Mullvad's exit nodes
+ * while the tailnet has them (mullvad-in-use while one of them is the exit
+ * node in use), and the first device listed online or else offline,
  * then the search for that device's name, the main menu open over it, while
  * the menu offers it the dialog that says how to add an account, the tray
  * icon's menu, and then, if asked to switch accounts and another is saved,
@@ -879,7 +904,7 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
-    const ts_peer *exit_node = NULL, *peer;
+    const ts_peer *exit_node = NULL, *peer, *pinged;
     ts_sidebar_entry *rows;
     size_t n;
 
@@ -904,9 +929,12 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (s->check_network)
         add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
     if (exit_node != NULL)
-        add_page(s, (Page){.name = "exit-nodes", .peer_id = g_strdup(exit_node->id)});
-    if (exit_node != NULL && s->ping)
-        add_page(s, (Page){.name = "ping", .ping = TRUE});
+        add_page(s, (Page){.name = "exit-nodes",
+                           .peer_id = g_strdup(exit_node->id),
+                           .no_ping = ts_peer_is_mullvad(exit_node)});
+    pinged = s->ping ? last_in_section(status, rows, n, TS_SECTION_ONLINE) : NULL;
+    if (pinged != NULL)
+        add_page(s, (Page){.name = "ping", .peer_id = g_strdup(pinged->id), .ping = TRUE});
     if (status->n_mullvad > 0) {
         gboolean in_use = FALSE;
 
