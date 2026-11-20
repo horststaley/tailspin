@@ -18,19 +18,23 @@ void ts_command_line_add_options(GApplication *app);
 
 /*
  * The action the parsed options ask for: *found says whether they ask for
- * one, then *action and *target (a copy, or NULL) say which. FALSE, with
- * error set, if they ask for more than one, or give an empty target.
+ * one, then *action and *target (a copy, or NULL) say which, and *notify
+ * whether a failure goes to a desktop notification too (--notify). FALSE,
+ * with error set, if they ask for more than one action, give an empty target,
+ * or --notify without an action.
  */
 gboolean ts_command_line_get_action(GVariantDict *options, gboolean *found, ts_action *action,
-                                    char **target, GError **error);
+                                    char **target, gboolean *notify, GError **error);
 
 /*
  * Runs the action: hands it to the Tailspin that owns app_id on the session
  * bus, which answers once it's done, or, if none does, does it here through
- * tailscaled at addr. Prints why it couldn't be done; returns the exit status.
+ * tailscaled at addr. Prints why it couldn't be done, and with notify also
+ * says it in a desktop notification, or, when the desktop shows none, leaves
+ * it to the window of the Tailspin running. Returns the exit status.
  */
 int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_action action,
-                        const char *target);
+                        const char *target, gboolean notify);
 
 typedef struct _TsCommandLineService TsCommandLineService;
 

@@ -9,12 +9,12 @@ Actions=connect;disconnect;use-exit-node;
 
 [Desktop Action connect]
 Name=Connect
-Exec=tailspin --connect
+Exec=tailspin --connect --notify
 
 [Desktop Action disconnect]
 Name=Disconnect
-Exec=tailspin --disconnect
+Exec=tailspin --disconnect --notify
 
 [Desktop Action use-exit-node]
 Name=Use Exit Node
-Exec=tailspin --use-exit-node
+Exec=tailspin --use-exit-node --notify

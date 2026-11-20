@@ -31,6 +31,7 @@ static const GDBusErrorEntry error_entries[] = {
     {TS_ACTIONS_ERROR_NO_EXIT_NODE, "io.github.horststaley.Tailspin.Error.NoExitNode"},
     {TS_ACTIONS_ERROR_NO_ACCOUNT, "io.github.horststaley.Tailspin.Error.NoAccount"},
     {TS_ACTIONS_ERROR_NOT_LOGGED_IN, "io.github.horststaley.Tailspin.Error.NotLoggedIn"},
+    {TS_ACTIONS_ERROR_NOT_APPROVED, "io.github.horststaley.Tailspin.Error.NotApproved"},
 };
 
 GQuark ts_actions_error_quark(void)
@@ -501,12 +502,11 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
 static gboolean in_tailnet(TsActions *self, GTask *task, const ts_status *status)
 {
     if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
-        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
-             "this device isn't logged in to a tailnet; log in from Tailspin's window.");
+        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN, "this device isn't logged in to a tailnet.");
         return FALSE;
     }
     if (status->backend_state == TS_BACKEND_NEEDS_MACHINE_AUTH) {
-        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN,
+        fail(self, task, TS_ACTIONS_ERROR_NOT_APPROVED,
              "an admin of your tailnet has to approve this device first.");
         return FALSE;
     }

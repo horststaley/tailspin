@@ -312,9 +312,9 @@ once the action is done. When the action can't be done, it says why and exits wi
 
 Case doesn't count in names, and a MagicDNS name may end with its dot. `--use-exit-node` turns
 back on the exit node turned off last, which `tailscaled` remembers; if it remembers none, it
-says so. An action goes alone, without files to send. With no terminal to say why an action
-failed in, as when the desktop's launcher runs it, the command also says it in a desktop
-notification.
+says so. An action goes alone, without files to send. With `--notify`, as the desktop file's
+actions give it, the command also says why an action failed in a desktop notification; on a
+desktop that shows none, the Tailspin running says it in its window instead.
 
 ```sh
 tailspin --connect
@@ -322,6 +322,7 @@ tailspin --exit-node=exit-amsterdam
 tailspin --exit-node=100.100.3.3
 tailspin --stop-using-exit-node
 tailspin --switch-account='alex@example.com (Work)'
+tailspin --connect --notify
 ```
 
 ```console
@@ -341,8 +342,9 @@ gapplication action io.github.horststaley.Tailspin switch-account "'alex@example
 
 When an action asked for over D-Bus can't be done, the Tailspin running says why in its window,
 and asks the desktop to bring the window forward, as for its own menus; it leaves the command
-line's to the command line. D-Bus gets no answer once the action is done, so a script that needs
-the error, or an exit status, uses the command line.
+line's to the command line, unless that was asked to notify and the desktop shows no
+notifications. D-Bus gets no answer once the action is done, so a script that needs the error,
+or an exit status, uses the command line.
 `io.github.horststaley.Tailspin` is the ID of the Tailspin that talks to the default socket; one
 started with another address has an ID of its own, ending in `.Socket_` and a checksum, which
 `busctl --user list | grep Tailspin` shows. The command line, given the same `--socket`, finds
@@ -350,10 +352,10 @@ it.
 
 `data/io.github.horststaley.Tailspin.desktop` puts Connect, Disconnect and Use Exit Node in the
 menu the desktop's launcher shows for Tailspin, as GNOME's dash and KDE's application launcher
-do. Each runs the command line, so it goes to the Tailspin running, if one is, and a failure
-shows in a notification. Until Tailspin
-comes packaged, put `tailspin` in a folder on your `PATH`, such as `~/.local/bin`, and copy the
-desktop file into `~/.local/share/applications`.
+do. Each runs the command line with `--notify`, so it goes to the Tailspin running, if one is,
+and a failure shows in a notification, or, on a desktop that shows none, in that Tailspin's
+window. Until Tailspin comes packaged, put `tailspin` in a folder on your `PATH`, such as
+`~/.local/bin`, and copy the desktop file into `~/.local/share/applications`.
 
 ## Layout
 

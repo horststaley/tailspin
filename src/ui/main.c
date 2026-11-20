@@ -34,13 +34,13 @@ static int run_action(GVariantDict *options)
 {
     static const char *const alone[] = {"hidden", "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck"};
+    gboolean found, notify;
     GError *error = NULL;
-    gboolean found;
     ts_action action;
     char *target, *id;
     int status;
 
-    if (!ts_command_line_get_action(options, &found, &action, &target, &error)) {
+    if (!ts_command_line_get_action(options, &found, &action, &target, &notify, &error)) {
         g_printerr("tailspin: %s\n", error->message);
         g_error_free(error);
         return EXIT_FAILURE;
@@ -61,7 +61,7 @@ static int run_action(GVariantDict *options)
         return EXIT_FAILURE;
     }
     id = ts_client_app_id(APP_ID, &daemon_addr);
-    status = ts_command_line_run(id, &daemon_addr, action, target);
+    status = ts_command_line_run(id, &daemon_addr, action, target, notify);
     g_free(id);
     g_free(target);
     return status;

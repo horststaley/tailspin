@@ -2,7 +2,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "ui/accounts.h"
 
@@ -63,6 +62,10 @@ void ts_command_line_add_options(GApplication *app)
             ts_action_takes_target(action) ? G_OPTION_ARG_STRING : G_OPTION_ARG_NONE,
             options[i].description, options[i].arg_description);
     }
+    g_application_add_main_option(app, "notify", 0, G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+                                  "With an action, also say why it failed in a desktop "
+                                  "notification, as the desktop file's actions do",
+                                  NULL);
     g_application_set_option_context_description(
         app, "--connect and the other actions go to the Tailspin running for the same tailscaled, "
              "which does them, or are done here, without a window, if none is running. If one "
@@ -70,12 +73,13 @@ void ts_command_line_add_options(GApplication *app)
 }
 
 gboolean ts_command_line_get_action(GVariantDict *dict, gboolean *found, ts_action *action,
-                                    char **target, GError **error)
+                                    char **target, gboolean *notify, GError **error)
 {
     const char *first = NULL;
 
     *found = FALSE;
     *target = NULL;
+    *notify = g_variant_dict_contains(dict, "notify");
     for (size_t i = 0; i < G_N_ELEMENTS(options); i++) {
         const char *name = ts_action_get_name(options[i].action);
         char *value = NULL;
@@ -103,6 +107,11 @@ gboolean ts_command_line_get_action(GVariantDict *dict, gboolean *found, ts_acti
         g_free(value);
         g_clear_pointer(target, g_free);
         *found = FALSE;
+        return FALSE;
+    }
+    if (*notify && !*found) {
+        g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_FAILED,
+                    "--notify goes with an action, such as --connect");
         return FALSE;
     }
     return TRUE;
@@ -135,14 +144,14 @@ static gboolean nobody_answers(const GError *error)
            g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED);
 }
 
-/* What the command line says of itself to the Tailspin running: that it says why an action
- * failed itself, in its terminal or a notification, so that the window needn't. */
-static GVariant *platform_data(void)
+/* What the command line says of itself to the Tailspin running: whether it says why the action
+ * failed itself, so that the window needn't. */
+static GVariant *platform_data(gboolean reports)
 {
     GVariantBuilder b;
 
     g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&b, "{sv}", "reports-failures", g_variant_new_boolean(TRUE));
+    g_variant_builder_add(&b, "{sv}", "reports-failures", g_variant_new_boolean(reports));
     return g_variant_builder_end(&b);
 }
 
@@ -172,15 +181,20 @@ static GError *run_here(const ts_localapi_addr *addr, ts_action action, const ch
     return w.error;
 }
 
-/* What the command line says after a refusal for want of the operator. */
-static char *operator_hint(void)
+/* What the command line says after the error, of what to do about it, or NULL. */
+static char *hint(const GError *error)
 {
-    char *command = ts_operator_command(g_get_user_name());
-    char *hint = g_strdup_printf("To make your user the operator of the account in use, run: %s",
-                                 command);
+    char *command, *text;
 
+    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_LOGGED_IN))
+        return g_strdup("Log in from Tailspin's window.");
+    if (!g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR))
+        return NULL;
+    command = ts_operator_command(g_get_user_name());
+    text = g_strdup_printf("To make your user the operator of the account in use, run: %s",
+                           command);
     g_free(command);
-    return hint;
+    return text;
 }
 
 /* What the command line says the action came to, error's remote name stripped:
@@ -198,21 +212,20 @@ static const char *failure_text(const GError *error)
 /* Says why the action couldn't be done, if it couldn't, and takes error: the exit status. */
 static int report(GError *error)
 {
+    char *advice;
+
     if (error == NULL)
         return EXIT_SUCCESS;
+    advice = hint(error);
     g_printerr("tailspin: %s\n", failure_text(error));
-    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
-        char *hint = operator_hint();
-
-        g_printerr("%s\n", hint);
-        g_free(hint);
-    }
+    if (advice != NULL)
+        g_printerr("%s\n", advice);
+    g_free(advice);
     g_error_free(error);
     return EXIT_FAILURE;
 }
 
-/* Text as a notification's body takes it, as markup: &, < and > escaped, which
- * is all a body's text needs, and every server reads. */
+/* Text as markup for a notification's body: &, < and > escaped, all a body's text needs. */
 static char *body_markup(const char *text)
 {
     GString *markup = g_string_new(NULL);
@@ -231,91 +244,118 @@ static char *body_markup(const char *text)
 }
 
 /*
- * Tells the desktop why the action failed, in a notification, when the command
- * line has no terminal to say it in, as when the desktop's launcher runs it:
- * the Tailspin running leaves a command line's failures to it. Best effort:
- * without a session bus, or a notification server on it, it's said on stderr
- * alone.
+ * Whether the desktop shows notifications, its server answering on bus, and
+ * whether it reads markup in their bodies; a server that's D-Bus activated
+ * starts.
  */
-static void notify_failure(ts_action action, const GError *error)
+static gboolean shows_notifications(GDBusConnection *bus, gboolean *markup)
+{
+    GVariant *reply = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "GetCapabilities", NULL, G_VARIANT_TYPE("(as)"),
+        G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+    const char **capabilities;
+
+    *markup = FALSE;
+    if (reply == NULL)
+        return FALSE;
+    g_variant_get(reply, "(^a&s)", &capabilities);
+    *markup = g_strv_contains(capabilities, "body-markup");
+    g_free(capabilities);
+    g_variant_unref(reply);
+    return TRUE;
+}
+
+/* Tells the desktop why the action failed, in a notification, through its server on bus, which
+ * reads markup in the body or not. Best effort: what fails here was said on stderr all the same. */
+static void notify_failure(GDBusConnection *bus, ts_action action, const GError *error,
+                           gboolean markup)
 {
     const char *title = ts_action_get_failure(action);
     const char *reason = failure_text(error);
+    char *advice = hint(error), *text;
     GVariantBuilder hints;
-    GDBusConnection *bus;
     GVariant *reply;
     GString *body;
-    char *markup;
 
-    if (isatty(STDERR_FILENO) || (bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL)) == NULL)
-        return;
     /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
     if (g_str_has_prefix(reason, title) && g_str_has_prefix(reason + strlen(title), ": "))
         reason += strlen(title) + 2;
     body = g_string_new(reason);
     if (body->len > 0 && !g_str_has_prefix(body->str, "tailscaled")) /* a sentence, but a name */
         body->str[0] = g_ascii_toupper(body->str[0]);
-    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
-        char *hint = operator_hint();
-
-        g_string_append_printf(body, "\n%s", hint);
-        g_free(hint);
-    }
-    markup = body_markup(body->str);
+    if (advice != NULL)
+        g_string_append_printf(body, "\n%s", advice);
+    g_free(advice);
+    text = markup ? body_markup(body->str) : g_strdup(body->str);
     g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&hints, "{sv}", "desktop-entry",
                           g_variant_new_string("io.github.horststaley.Tailspin"));
     reply = g_dbus_connection_call_sync(
         bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications", "Notify",
-        g_variant_new("(susss@as@a{sv}i)", "Tailspin", 0, "", title, markup,
+        g_variant_new("(susss@as@a{sv}i)", "Tailspin", 0, "", title, text,
                       g_variant_new_strv(NULL, 0), g_variant_builder_end(&hints), -1),
         G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
     if (reply != NULL)
         g_variant_unref(reply);
-    g_free(markup);
+    g_free(text);
     g_string_free(body, TRUE);
-    g_object_unref(bus);
+}
+
+/*
+ * Hands the action to the Tailspin that owns app_id on bus, which answers once
+ * it's done, telling it whether the command line says why it failed itself:
+ * FALSE if none answers there, else TRUE, with error set if it failed.
+ */
+static gboolean hand_over(GDBusConnection *bus, const char *app_id, ts_action action,
+                          const char *target, gboolean reports, GError **error)
+{
+    char *path = object_path(app_id);
+    GVariantBuilder parameter;
+    GError *failure = NULL;
+    GVariant *reply;
+
+    g_variant_builder_init(&parameter, G_VARIANT_TYPE("av"));
+    if (target != NULL)
+        g_variant_builder_add(&parameter, "v", g_variant_new_string(target));
+    reply = g_dbus_connection_call_sync(
+        bus, app_id, path, INTERFACE, "Run",
+        g_variant_new("(s@av@a{sv})", ts_action_get_name(action), g_variant_builder_end(&parameter),
+                      platform_data(reports)),
+        G_VARIANT_TYPE_UNIT, G_DBUS_CALL_FLAGS_NO_AUTO_START, RUN_TIMEOUT_MS, NULL, &failure);
+    g_free(path);
+    if (reply != NULL) {
+        g_variant_unref(reply);
+        return TRUE;
+    }
+    if (nobody_answers(failure)) {
+        g_error_free(failure);
+        return FALSE;
+    }
+    g_dbus_error_strip_remote_error(failure);
+    g_propagate_error(error, failure);
+    return TRUE;
 }
 
 int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_action action,
-                        const char *target)
+                        const char *target, gboolean notify)
 {
-    GDBusConnection *bus;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+    gboolean shown = FALSE, markup = FALSE;
     GError *error = NULL;
 
     /* The errors' D-Bus names, so that a Tailspin's answer reads as the error it sent. */
     ts_actions_error_quark();
-    bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
-    if (bus != NULL) {
-        char *path = object_path(app_id);
-        GVariantBuilder parameter;
-        GVariant *reply;
-
-        g_variant_builder_init(&parameter, G_VARIANT_TYPE("av"));
-        if (target != NULL)
-            g_variant_builder_add(&parameter, "v", g_variant_new_string(target));
-        reply = g_dbus_connection_call_sync(
-            bus, app_id, path, INTERFACE, "Run",
-            g_variant_new("(s@av@a{sv})", ts_action_get_name(action),
-                          g_variant_builder_end(&parameter), platform_data()),
-            G_VARIANT_TYPE_UNIT, G_DBUS_CALL_FLAGS_NO_AUTO_START, RUN_TIMEOUT_MS, NULL, &error);
-        g_free(path);
-        g_object_unref(bus);
-        if (reply != NULL) {
-            g_variant_unref(reply);
-            return EXIT_SUCCESS;
-        }
-        if (!nobody_answers(error)) {
-            g_dbus_error_strip_remote_error(error);
-            notify_failure(action, error);
-            return report(error);
-        }
-        g_clear_error(&error);
-    }
-    error = run_here(addr, action, target);
-    if (error != NULL)
-        notify_failure(action, error);
+    if (notify && bus != NULL)
+        shown = shows_notifications(bus, &markup);
+    /* It says why on stderr, and in a notification when asked to; when it can't notify, the
+     * Tailspin running says it in its window instead. */
+    if (bus == NULL || !hand_over(bus, app_id, action, target, !notify || shown, &error))
+        error = run_here(addr, action, target);
+    if (error != NULL && shown)
+        notify_failure(bus, action, error, markup);
+    g_clear_object(&bus);
     return report(error);
 }
 
