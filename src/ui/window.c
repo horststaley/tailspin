@@ -771,7 +771,7 @@ static void update_content(TsWindow *self)
     gboolean is_self = peer == NULL;
 
     if (self->mullvad_shown) {
-        adw_navigation_page_set_title(self->content, "Mullvad Exit Nodes");
+        adw_navigation_page_set_title(self->content, "Mullvad");
         self->updating = TRUE;
         ts_mullvad_page_update(self->mullvad_page, status, &self->snapshot->prefs);
         self->updating = FALSE;

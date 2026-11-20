@@ -1535,6 +1535,11 @@ static void test_mullvad_names_and_codes(void)
         mullvad_peer("s1", "Sweden", "SE", "Stockholm", "STO", 0, true),
         mullvad_peer("s2", "Sverige", "SE", "Malmo", "MMX", 0, true),
     };
+    /* Cities, too, by name ignoring case. */
+    ts_peer germany[] = {
+        mullvad_peer("b1", "Germany", "DE", "Berlin", "BER", 0, true),
+        mullvad_peer("a1", "Germany", "DE", "aachen", "AAH", 0, true),
+    };
     /* Names that differ only in case, the code's first two nodes apart. */
     ts_peer paris[] = {
         mullvad_peer("f1", "France", "FR", "Paris", "PAR", 5, true),
@@ -1542,7 +1547,8 @@ static void test_mullvad_names_and_codes(void)
         mullvad_peer("f3", "France", "FR", "Paris", "PAR", 1, true),
     };
     static const char *const usa[] = {"USA"}, *const georgias[] = {"Georgia", "Georgia"},
-                             *const swedens[] = {"Sverige", "Sweden"}, *const france[] = {"France"};
+                             *const swedens[] = {"Sverige", "Sweden"}, *const france[] = {"France"},
+                             *const germanys[] = {"Germany"};
     static const size_t two[] = {2}, georgia_cities[] = {2, 1}, one_each[] = {1, 1};
     ts_mullvad_list list;
     ts_status s;
@@ -1574,6 +1580,13 @@ static void test_mullvad_names_and_codes(void)
     if (list.n_cities == 2) {
         check_city(&s, &list.cities[0], "Malmo", "s2", 1);
         check_city(&s, &list.cities[1], "Stockholm", "s1", 1);
+    }
+    ts_mullvad_clear(&list);
+
+    build_countries(&s, germany, 2, &list, germanys, two, 1);
+    if (list.n_cities == 2) {
+        check_city(&s, &list.cities[0], "aachen", "a1", 1);
+        check_city(&s, &list.cities[1], "Berlin", "b1", 1);
     }
     ts_mullvad_clear(&list);
 
@@ -1615,8 +1628,9 @@ static void test_sidebar(void)
         else
             CHECK(rows[i].peer < s.n_peers && strcmp(s.peers[rows[i].peer].name, order[i]) == 0);
     }
-    /* Cut short, the rows keep their order, Mullvad's last among the exit nodes, the last row making
-     * way for it once there's room for more than this device's. */
+    /* Cut short, the rows keep their order, Mullvad's last among the exit nodes; with the fixture,
+     * whose first peer tailscaled lists isn't an exit node, the last row makes way for it once
+     * there's room for more than this device's. */
     for (size_t cap = 0; cap <= 8; cap++) {
         bool mullvad = false;
 
@@ -1659,6 +1673,19 @@ static void test_sidebar(void)
     n = ts_sidebar_build(&s, rows, 8);
     CHECK(n == 3 && rows[0].peer == TS_SIDEBAR_MULLVAD && rows[0].section == TS_SECTION_EXIT_NODES);
     CHECK(rows[1].peer == 1 && rows[2].peer == 0);
+
+    /* With nothing after the exit nodes, Mullvad's row is last: this device alone, or with exit nodes
+     * alone; cut short before it, it's left out. */
+    s.have_self = true;
+    s.n_peers = 0;
+    n = ts_sidebar_build(&s, rows, 8);
+    CHECK(n == 2 && rows[0].peer == TS_SIDEBAR_SELF && rows[1].peer == TS_SIDEBAR_MULLVAD);
+    twins[0].exit_node_option = twins[1].exit_node_option = true;
+    s.n_peers = 2;
+    n = ts_sidebar_build(&s, rows, 8);
+    CHECK(n == 4 && rows[1].peer == 1 && rows[2].peer == 0 && rows[3].peer == TS_SIDEBAR_MULLVAD);
+    CHECK(rows[1].section == TS_SECTION_EXIT_NODES && rows[3].section == TS_SECTION_EXIT_NODES);
+    CHECK(ts_sidebar_build(&s, rows, 3) == 3 && rows[2].peer == 0);
 
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
