@@ -3057,7 +3057,7 @@ static void on_about_action(GSimpleAction *action, GVariant *parameter, gpointer
 
     (void)action;
     (void)parameter;
-    adw_dialog_present(ts_about_dialog_new(self->snapshot, self->fetch_error), GTK_WIDGET(self));
+    ts_window_present_dialog(self, ts_about_dialog_new(self->snapshot, self->fetch_error));
 }
 
 void ts_window_start_hidden(TsWindow *self)
