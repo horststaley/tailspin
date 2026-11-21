@@ -174,9 +174,27 @@ void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value);
  * tailscaled then remembers for Use Exit Node. */
 void ts_window_use_exit_node(TsWindow *self, const char *id);
 
+/*
+ * The routes this device offers are edited as a whole list, built from the one the window
+ * shows: these three edit it only once the window shows every change it sent answered, and else
+ * say with a toast that they didn't, as an edit built before would undo the change not yet shown.
+ */
+
 /* Offers this device as exit node, or stops, unless the administrator's policy locks that, as
  * ts_window_set_flag. */
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
+
+/*
+ * Offers the route text names from this device too, keeping the routes it offers, as the dialog
+ * from the routes' Offer… asks: unless Tailscale left account, the profile ID tailscaled showed
+ * as the dialog opened (any, if NULL), is logging out or switching accounts, or can't be
+ * reached, or the route can't be offered by then, as a toast says. A route offered waits for the
+ * tailnet's approval.
+ */
+void ts_window_offer_route(TsWindow *self, const char *text, const char *account);
+
+/* Stops offering a route this device lists, keeping the others. */
+void ts_window_stop_offering_route(TsWindow *self, const char *route);
 
 /* Has tailscaled choose the exit node itself, the one it recommends; FALSE stops using an exit
  * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */

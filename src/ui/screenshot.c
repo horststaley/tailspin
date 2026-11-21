@@ -10,6 +10,7 @@
 #include "ui/dbusmenu.h"
 #include "ui/exit-node-menu.h"
 #include "ui/mini-window.h"
+#include "ui/offer-route.h"
 #include "ui/preferences.h"
 #include "ui/tray-icon.h"
 #include "ui/tray-status.h"
@@ -2237,7 +2238,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * and a search for the tailnet's domain, which lists them as Pinned, then the
  * search for the first device's name, the main menu open over it, while the
  * menu offers it the dialog that says how to add an account, the preferences
- * window, the tray icon's menu, the mini window (mini-automatic while
+ * window, this device's page with the dialog that offers a subnet route from
+ * it, the tray icon's menu, the mini window (mini-automatic while
  * tailscaled chooses the exit node itself, else mini-mullvad while one of
  * Mullvad's exit nodes is in use), its exit node picker and, while the main
  * menu lists accounts, its account switcher, and then, if asked to switch
@@ -2331,6 +2333,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     add_page(s, (Page){.name = "preferences",
                        .dialog_action = "preferences",
                        .dialog_heading = TS_PREFERENCES_TITLE});
+    add_page(s, (Page){.name = "offer-route",
+                       .peer_id = g_strdup(""),
+                       .dialog_action = "offer-route",
+                       .dialog_heading = TS_OFFER_ROUTE_HEADING});
     for (size_t i = 0; i < status->n_peers; i++) {
         if (ts_taildrop_can_send(status->peers[i].taildrop_target)) {
             add_page(s, (Page){.name = "send-to", .send_opened = TRUE});

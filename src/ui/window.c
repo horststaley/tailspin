@@ -15,6 +15,7 @@
 #include "ui/files.h"
 #include "ui/mini-window.h"
 #include "ui/mullvad-page.h"
+#include "ui/offer-route.h"
 #include "ui/peer-page.h"
 #include "ui/preferences.h"
 #include "ui/search.h"
@@ -53,6 +54,7 @@ struct _TsWindow {
     gboolean fetch_again;
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
+    guint shown_changes; /* edit_changes as the fetch the window shows began */
     gboolean action_running; /* one of the actions started, counted among the changes */
     gboolean updating;
     gboolean login_pending;
@@ -89,6 +91,7 @@ struct _TsWindow {
     char *tray_bus;       /* the session bus's address, or NULL without one or once the window has left */
     char *tray_id;        /* the icon's ID */
     AdwDialog *preferences; /* the preferences window, while it's open */
+    AdwDialog *offer_route; /* the dialog that offers a subnet route, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
     TsNetcheck *netcheck; /* the last network check's result, or NULL */
     gboolean netchecking; /* a network check is under way */
@@ -540,6 +543,28 @@ void ts_window_set_auto_exit_node(TsWindow *self, gboolean on)
         ts_actions_run(self->actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL, NULL, NULL);
 }
 
+/*
+ * Sends body, an edit of the routes this device offers, which it takes, once the window shows
+ * tailscaled's state as it is after every change the window sent, or counted, was answered.
+ * Built from the list shown, it would else undo a change not yet shown, so it's dropped, and a
+ * toast says so. doing is what it does, as "offer 10.0.0.0/8", for the toasts.
+ */
+static void send_routes_edit(TsWindow *self, char *body, const char *doing)
+{
+    char *text;
+
+    if (self->edits_pending == 0 && self->shown_changes == self->edit_changes) {
+        text = g_strdup_printf("Couldn't %s", doing);
+        send_edit(self, body, text);
+    } else {
+        free(body);
+        text = g_strdup_printf("Didn't %s: the last change isn't shown yet. Try again in a moment.",
+                               doing);
+        ts_window_toast(self, text);
+    }
+    g_free(text);
+}
+
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
 {
     if (self->snapshot == NULL ||
@@ -547,9 +572,62 @@ void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
                  advertise ? "Couldn't offer this device as exit node"
                            : "Couldn't stop offering this device as exit node"))
         return;
-    send_edit(self, ts_prefs_edit_advertise_exit_node(&self->snapshot->prefs, advertise),
-              advertise ? "Couldn't offer this device as exit node"
-                        : "Couldn't stop offering this device as exit node");
+    send_routes_edit(self, ts_prefs_edit_advertise_exit_node(&self->snapshot->prefs, advertise),
+                     advertise ? "offer this device as exit node"
+                               : "stop offering this device as exit node");
+}
+
+void ts_window_offer_route(TsWindow *self, const char *text, const char *account)
+{
+    const TsSnapshot *snapshot = self->snapshot;
+    char route[TS_PREFIX_TEXT_SIZE];
+    ts_route_check verdict;
+    char *what;
+
+    /* Tailscale may have switched accounts, begun logging out, or gone out of reach since the
+     * dialog opened, and the route was meant for the account it showed then. */
+    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+        !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
+        ts_window_toast(self, "Didn't offer the route: Tailscale's state changed meanwhile.");
+        return;
+    }
+    verdict = ts_prefs_check_route(&snapshot->prefs, text, route);
+    if (verdict == TS_ROUTE_OFFERED) {
+        what = g_strdup_printf("Didn't offer %s: this device offers it already.", route);
+        ts_window_toast(self, what);
+        g_free(what);
+        return;
+    }
+    if (verdict != TS_ROUTE_OK) /* the dialog lets no other through */
+        return;
+    what = g_strdup_printf("offer %s", route);
+    send_routes_edit(self, ts_prefs_edit_add_route(&snapshot->prefs, route), what);
+    g_free(what);
+}
+
+void ts_window_stop_offering_route(TsWindow *self, const char *route)
+{
+    char *doing;
+
+    if (self->snapshot == NULL)
+        return;
+    doing = g_strdup_printf("stop offering %s", route);
+    send_routes_edit(self, ts_prefs_edit_remove_route(&self->snapshot->prefs, route), doing);
+    g_free(doing);
+}
+
+static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)action;
+    (void)parameter;
+    /* One at a time: asked again while it's open, it stays as it is. */
+    if (self->offer_route == NULL) {
+        self->offer_route = ts_offer_route_dialog_new(self);
+        g_object_add_weak_pointer(G_OBJECT(self->offer_route), (gpointer *)&self->offer_route);
+    }
+    adw_dialog_present(self->offer_route, GTK_WIDGET(self));
 }
 
 static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data)
@@ -1611,6 +1689,7 @@ static void update_actions(TsWindow *self)
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "exit-node")),
         g_variant_new_string(ts_exit_node_choice(snapshot)));
+    set_action_enabled(self, "offer-route", snapshot != NULL && !changing);
 }
 
 /* Shows in the tray's icon and menu what the window shows; snapshot is NULL
@@ -1948,6 +2027,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes) {
         ts_snapshot_free(snapshot);
     } else {
+        self->shown_changes = GPOINTER_TO_UINT(data);
         apply_snapshot(self, snapshot);
         g_signal_emit(self, updated_signal, 0);
     }
@@ -2103,8 +2183,7 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
      * dialog was open; it spoke of the account current when it opened, and a
      * logout ends whichever is current. */
     if (snapshot == NULL || !ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs) ||
-        (account != NULL &&
-         (!snapshot->have_profiles || strcmp(account, snapshot->profile.id) != 0))) {
+        !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
         ts_window_toast(self, "Didn't log out: Tailscale's state changed meanwhile.");
         return;
     }
@@ -3152,6 +3231,8 @@ static void ts_window_init(TsWindow *self)
         /* Its state is the current profile's ID; a menu item's target picks another. */
         {"account", NULL, "s", "''", on_account_changed, {0}},
         {"add-account", on_add_account_action, NULL, NULL, NULL, {0}},
+        /* This device's page's Offer… */
+        {"offer-route", on_offer_route_action, NULL, NULL, NULL, {0}},
         /* For the tray's menu; Use Exit Node is in the main menu too. */
         {"present", on_present_action, NULL, NULL, NULL, {0}},
         {"connected", NULL, NULL, "false", on_connected_changed, {0}},

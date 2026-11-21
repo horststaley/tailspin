@@ -30,6 +30,11 @@ char *ts_account_label(const ts_profile *profile);
  * only while a saved one is, as logging in on a new one saves it. */
 gboolean ts_accounts_offer_add(const ts_profile *current);
 
+/* Whether account, the ID of the profile current as a dialog opened, or NULL if tailscaled
+ * showed none then, is still current: current, NULL while tailscaled shows none. A dialog that
+ * spoke of one account mustn't act on another. */
+gboolean ts_account_is_current(const char *account, const ts_profile *current);
+
 /* A word as a shell reads it back unchanged once pasted: as it is if it holds
  * only letters, digits and _@%+=:,./- (as Python's shlex.quote decides), else
  * in single quotes. User names can hold others, as winbind's DOMAIN\user. */

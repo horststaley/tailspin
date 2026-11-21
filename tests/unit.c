@@ -21,6 +21,7 @@
 #include "core/ping.h"
 #include "core/pins.h"
 #include "core/policy.h"
+#include "core/prefix.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/services.h"
@@ -1561,6 +1562,182 @@ static void test_auto_exit_node(void)
     CHECK(ts_use_exit_node_available(&p, &s, &g));
     ts_prefs_clear(&p);
     ts_status_clear(&s);
+}
+
+/* Reads text as a prefix and writes it back: want, or NULL for text that isn't one. */
+static void check_prefix(const char *text, const char *want)
+{
+    char out[TS_PREFIX_TEXT_SIZE];
+    ts_prefix p;
+
+    if (want == NULL) {
+        CHECK(!ts_prefix_parse(text, &p));
+        return;
+    }
+    CHECK(ts_prefix_parse(text, &p));
+    ts_prefix_format(&p, out);
+    CHECK_STR(out, want);
+}
+
+/* text's prefix with its address's bits past the prefix cleared, as written; masked says whether
+ * none were set. */
+static void check_masked(const char *text, bool masked, const char *want)
+{
+    char out[TS_PREFIX_TEXT_SIZE];
+    ts_prefix p;
+
+    CHECK(ts_prefix_parse(text, &p));
+    CHECK(ts_prefix_is_masked(&p) == masked);
+    ts_prefix_mask(&p);
+    CHECK(ts_prefix_is_masked(&p));
+    ts_prefix_format(&p, out);
+    CHECK_STR(out, want);
+}
+
+static void test_prefixes(void)
+{
+    char longest[TS_PREFIX_TEXT_SIZE + 8];
+    ts_prefix p = {.v6 = true, .bits = 7};
+
+    check_prefix("192.168.1.0/24", "192.168.1.0/24");
+    check_prefix("0.0.0.0/0", "0.0.0.0/0");
+    check_prefix("255.255.255.255/32", "255.255.255.255/32");
+    check_prefix("fd7a:115c:a1e0::/48", "fd7a:115c:a1e0::/48");
+    check_prefix("FD7A:115C:A1E0:0:0:0:0:0/48", "fd7a:115c:a1e0::/48");
+    check_prefix("2001:0db8:0000:0000:0000:ff00:0042:8329/128", "2001:db8::ff00:42:8329/128");
+    /* The first of two longest runs of zeros, and the longer of two. */
+    check_prefix("2001:db8:0:0:1:0:0:1/128", "2001:db8::1:0:0:1/128");
+    check_prefix("0:0:1:0:0:0:1:0/128", "0:0:1::1:0/128");
+    /* No run of two zero groups: none shortened. */
+    check_prefix("1:0:2:0:3:0:4:0/128", "1:0:2:0:3:0:4:0/128");
+    check_prefix("1:2:3:4:5:6:7:8/128", "1:2:3:4:5:6:7:8/128");
+    check_prefix("::/0", "::/0");
+    check_prefix("::1/128", "::1/128");
+    check_prefix("1::/16", "1::/16");
+    check_prefix("1:0:0:0:0:0:0:0/16", "1::/16");
+    check_prefix("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128",
+                 "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128");
+    /* IPv4-mapped addresses in dotted decimal, as Go writes them; others in hexadecimal, where
+     * glibc's inet_ntop would write ::1.2.3.4. */
+    check_prefix("::ffff:10.0.0.0/104", "::ffff:10.0.0.0/104");
+    check_prefix("::ffff:a00:0/104", "::ffff:10.0.0.0/104");
+    check_prefix("::1.2.3.4/128", "::102:304/128");
+    check_prefix("::102:304/128", "::102:304/128");
+    check_prefix("::ffff:0:1.2.3.4/128", "::ffff:0:102:304/128");
+
+    check_prefix("192.168.1.0", NULL);
+    check_prefix("192.168.1.0/", NULL);
+    check_prefix("192.168.1.0/33", NULL);
+    check_prefix("::/129", NULL);
+    check_prefix("192.168.1.0/024", NULL);
+    check_prefix("192.168.1.0/+24", NULL);
+    check_prefix("192.168.1.0/-0", NULL);
+    check_prefix("192.168.1.0/24/", NULL);
+    check_prefix("192.168.1.0/2 4", NULL);
+    check_prefix("192.168.01.0/24", NULL);
+    check_prefix("192.168.1/24", NULL);
+    check_prefix("1.2.3.4 /24", NULL);
+    check_prefix("fe80::1%eth0/64", NULL);
+    check_prefix("::ffff:1.2.3.04/128", NULL);
+    check_prefix("1:2:3:4:5:6:7:8:9/128", NULL);
+    check_prefix("/24", NULL);
+    check_prefix("", NULL);
+    check_prefix("ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255:ffff/128", NULL);
+
+    check_masked("10.0.0.0/8", true, "10.0.0.0/8");
+    check_masked("10.0.0.1/24", false, "10.0.0.0/24");
+    check_masked("192.168.1.255/23", false, "192.168.0.0/23");
+    check_masked("1.2.3.4/32", true, "1.2.3.4/32");
+    check_masked("1.2.3.4/0", false, "0.0.0.0/0");
+    check_masked("fd7a:115c:a1e0::1/48", false, "fd7a:115c:a1e0::/48");
+    check_masked("2001:db8::1/127", false, "2001:db8::/127");
+    check_masked("2001:db8::ff/121", false, "2001:db8::80/121");
+    check_masked("::1/128", true, "::1/128");
+
+    /* The longest text fits, with its NUL. */
+    memset(p.addr, 0xff, sizeof p.addr);
+    p.bits = 128;
+    memset(longest, 'x', sizeof longest);
+    ts_prefix_format(&p, longest);
+    CHECK(strlen(longest) == TS_PREFIX_TEXT_SIZE - 1);
+    CHECK(longest[TS_PREFIX_TEXT_SIZE] == 'x');
+}
+
+/* ts_prefs_check_route's verdict on text, and the route it writes. */
+static void check_route(const ts_prefs *prefs, const char *text, ts_route_check want,
+                        const char *want_route)
+{
+    char route[TS_PREFIX_TEXT_SIZE];
+
+    CHECK(ts_prefs_check_route(prefs, text, route) == want);
+    CHECK_STR(route, want_route);
+}
+
+static void test_routes(void)
+{
+    char *offered[4] = {"0.0.0.0/0", "192.168.50.0/24", "::/0", "fd7a:115c:a1e0:ab12::/64"};
+    char spaced[80];
+    ts_prefs p;
+
+    memset(&p, 0, sizeof p);
+    p.advertise_routes = offered;
+    p.n_advertise_routes = 4;
+    check_route(&p, "10.1.0.0/16", TS_ROUTE_OK, "10.1.0.0/16");
+    check_route(&p, " \t10.1.0.0/16\r\n", TS_ROUTE_OK, "10.1.0.0/16");
+    check_route(&p, "FD00:0::/8", TS_ROUTE_OK, "fd00::/8");
+    check_route(&p, "10.1.0.1/16", TS_ROUTE_HOST_BITS, "10.1.0.0/16");
+    check_route(&p, "192.168.50.0/24", TS_ROUTE_OFFERED, "192.168.50.0/24");
+    check_route(&p, "FD7A:115C:A1E0:AB12:0:0:0:0/64", TS_ROUTE_OFFERED, "fd7a:115c:a1e0:ab12::/64");
+    check_route(&p, "192.168.50.1/24", TS_ROUTE_HOST_BITS, "192.168.50.0/24");
+    check_route(&p, "0.0.0.0/0", TS_ROUTE_DEFAULT, "0.0.0.0/0");
+    check_route(&p, "::/0", TS_ROUTE_DEFAULT, "::/0");
+    check_route(&p, "1.2.3.4/0", TS_ROUTE_DEFAULT, "0.0.0.0/0");
+    /* 4via6: at least a /96, and a site ID of 0xffff or less, the CLI's rules. */
+    check_route(&p, "fd7a:115c:a1e0:b1a::/96", TS_ROUTE_OK, "fd7a:115c:a1e0:b1a::/96");
+    check_route(&p, "fd7a:115c:a1e0:b1a:0:7:a00:0/120", TS_ROUTE_OK, "fd7a:115c:a1e0:b1a:0:7:a00:0/120");
+    check_route(&p, "fd7a:115c:a1e0:b1a:0:ffff:a00:0/104", TS_ROUTE_OK,
+                "fd7a:115c:a1e0:b1a:0:ffff:a00:0/104");
+    check_route(&p, "fd7a:115c:a1e0:b1a::/95", TS_ROUTE_BAD_VIA, "fd7a:115c:a1e0:b1a::/95");
+    check_route(&p, "fd7a:115c:a1e0:b1a::/64", TS_ROUTE_BAD_VIA, "fd7a:115c:a1e0:b1a::/64");
+    check_route(&p, "fd7a:115c:a1e0:b1a::/63", TS_ROUTE_BAD_VIA, "fd7a:115c:a1e0:b1a::/63");
+    check_route(&p, "fd7a:115c:a1e0:b1a:1:0:a00:0/104", TS_ROUTE_BAD_VIA,
+                "fd7a:115c:a1e0:b1a:1:0:a00:0/104");
+    check_route(&p, "fd7a:115c:a1e0:b1a:100:0:a00:0/104", TS_ROUTE_BAD_VIA,
+                "fd7a:115c:a1e0:b1a:100:0:a00:0/104");
+    /* Next to the range, or around it: not 4via6. */
+    check_route(&p, "fd7a:115c:a1e0:b1b::/64", TS_ROUTE_OK, "fd7a:115c:a1e0:b1b::/64");
+    check_route(&p, "fd7a:115c:a1e0:1b1a::/64", TS_ROUTE_OK, "fd7a:115c:a1e0:1b1a::/64");
+    check_route(&p, "fd7a:115c:a1e0::/48", TS_ROUTE_OK, "fd7a:115c:a1e0::/48");
+    check_route(&p, "fd7a:115c:a1e0:b1a::1/64", TS_ROUTE_HOST_BITS, "fd7a:115c:a1e0:b1a::/64");
+    check_route(&p, "192.168.50.0", TS_ROUTE_NOT_PREFIX, "");
+    check_route(&p, "a route", TS_ROUTE_NOT_PREFIX, "");
+    check_route(&p, "", TS_ROUTE_NOT_PREFIX, "");
+    check_route(&p, "   ", TS_ROUTE_NOT_PREFIX, "");
+    /* Spaces around it aside, as long as text gets. */
+    memset(spaced, ' ', sizeof spaced - 1);
+    spaced[sizeof spaced - 1] = '\0';
+    memcpy(spaced + 4, "10.1.0.0/16", 11);
+    check_route(&p, spaced, TS_ROUTE_OK, "10.1.0.0/16");
+    memset(spaced, '1', 70);
+    spaced[70] = '\0';
+    check_route(&p, spaced, TS_ROUTE_NOT_PREFIX, "");
+
+    /* Edits keep the other routes, the exit node's among them, and only drop the one asked for. */
+    check_edit(ts_prefs_edit_add_route(&p, "10.1.0.0/16"),
+               "{\"AdvertiseRoutes\":[\"0.0.0.0/0\",\"192.168.50.0/24\",\"::/0\","
+               "\"fd7a:115c:a1e0:ab12::/64\",\"10.1.0.0/16\"],\"AdvertiseRoutesSet\":true}");
+    check_edit(ts_prefs_edit_remove_route(&p, "192.168.50.0/24"),
+               "{\"AdvertiseRoutes\":[\"0.0.0.0/0\",\"::/0\",\"fd7a:115c:a1e0:ab12::/64\"],"
+               "\"AdvertiseRoutesSet\":true}");
+    check_edit(ts_prefs_edit_remove_route(&p, "10.9.0.0/16"),
+               "{\"AdvertiseRoutes\":[\"0.0.0.0/0\",\"192.168.50.0/24\",\"::/0\","
+               "\"fd7a:115c:a1e0:ab12::/64\"],\"AdvertiseRoutesSet\":true}");
+    p.n_advertise_routes = 0;
+    check_edit(ts_prefs_edit_add_route(&p, "10.1.0.0/16"),
+               "{\"AdvertiseRoutes\":[\"10.1.0.0/16\"],\"AdvertiseRoutesSet\":true}");
+    check_edit(ts_prefs_edit_remove_route(&p, "10.1.0.0/16"),
+               "{\"AdvertiseRoutes\":[],\"AdvertiseRoutesSet\":true}");
+    check_route(&p, "192.168.50.0/24", TS_ROUTE_OK, "192.168.50.0/24");
 }
 
 static void test_admin_console(void)
@@ -4375,6 +4552,8 @@ int main(int argc, char **argv)
     test_suggestion();
     test_suggestion_due();
     test_auto_exit_node();
+    test_prefixes();
+    test_routes();
     test_admin_console();
     test_logged_in();
     test_profiles();

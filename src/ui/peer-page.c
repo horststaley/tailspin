@@ -54,6 +54,7 @@ struct _TsPeerPage {
     GtkWidget *sent;
 
     RowList routes;
+    GtkWidget *offer_route; /* the routes' Offer…, on this device's page */
     RowList health;
 
     /* Taildrop: sending to another device, and this device's received files. */
@@ -528,10 +529,16 @@ static void on_check_network_clicked(GtkButton *button, gpointer data)
     ts_window_check_network(page->window);
 }
 
+/* The network check's button's labels, without a mnemonic: the dialogs over this page take
+ * Alt+C, for Cancel or Close, which GTK would otherwise share with this button behind them, and
+ * then neither close nor check. */
+#define CHECK_LABEL "Check"
+#define CHECKING_LABEL "Checking…"
+
 static void build_network(TsPeerPage *page, GtkWidget *box)
 {
     page->network_group = add_group(box, "Network");
-    page->check_network = gtk_button_new_with_mnemonic("_Check");
+    page->check_network = gtk_button_new_with_label(CHECK_LABEL);
     gtk_widget_add_css_class(page->check_network, "flat");
     g_signal_connect(page->check_network, "clicked", G_CALLBACK(on_check_network_clicked), page);
     adw_preferences_group_set_header_suffix(page->network_group, page->check_network);
@@ -616,7 +623,7 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
 
     gtk_widget_set_visible(GTK_WIDGET(page->network_group), is_self);
     gtk_widget_set_sensitive(page->check_network, !checking);
-    gtk_button_set_label(GTK_BUTTON(page->check_network), checking ? "Checking…" : "_Check");
+    gtk_button_set_label(GTK_BUTTON(page->check_network), checking ? CHECKING_LABEL : CHECK_LABEL);
     gtk_widget_set_visible(page->network_error, check != NULL && check->error != NULL);
     if (check != NULL && check->error != NULL)
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->network_error), check->error);
@@ -913,6 +920,11 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     build_ping(page, box);
     build_files(page, box);
     row_list_init(&page->routes, add_group(box, "Subnet Routes"));
+    /* No mnemonic, as its dialog's Offer takes Alt+O over it (see Check's). */
+    page->offer_route = gtk_button_new_with_label("Offer…");
+    gtk_widget_add_css_class(page->offer_route, "flat");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(page->offer_route), "win.offer-route");
+    adw_preferences_group_set_header_suffix(page->routes.group, page->offer_route);
     row_list_init(&page->health, add_group(box, "Warnings"));
 
     adw_clamp_set_child(ADW_CLAMP(clamp), box);
@@ -963,10 +975,18 @@ static void update_addresses(TsPeerPage *page, const ts_peer *peer)
                                           peer->n_ips == 0 ? "No addresses yet." : NULL);
 }
 
+static void on_stop_offering_clicked(GtkButton *button, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    ts_window_stop_offering_route(page->window, g_object_get_data(G_OBJECT(button), "route"));
+}
+
 /*
  * Subnet routes, leaving out the default routes an exit node advertises: the
  * routes a peer serves, but for the addresses of the services it hosts, or the
- * routes this device offers and whether the control server approved them.
+ * routes this device offers, whether the control server approved them, and a
+ * button that stops offering each.
  */
 static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *routes, size_t n,
                           gboolean is_self)
@@ -985,14 +1005,23 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
     if (row_list_needs_rebuild(&page->routes, (char *const *)key->pdata, key->len)) {
         adw_preferences_group_set_title(page->routes.group,
                                         is_self ? "Offered Subnet Routes" : "Subnet Routes");
+        gtk_widget_set_visible(page->offer_route, is_self);
         for (guint i = 0; i < shown->len; i++) {
             const char *route = g_ptr_array_index(shown, i);
             GtkWidget *row = text_row(route, TRUE);
-            if (is_self)
+            if (is_self) {
+                char *label = g_strdup_printf("Stop offering %s", route);
+                GtkWidget *stop = icon_button("list-remove-symbolic", "Stop Offering", label);
+
                 adw_action_row_set_subtitle(ADW_ACTION_ROW(row),
                                             ts_peer_route_approved(peer, route)
                                                 ? "Approved"
                                                 : "Waiting for approval");
+                g_object_set_data_full(G_OBJECT(stop), "route", g_strdup(route), g_free);
+                g_signal_connect(stop, "clicked", G_CALLBACK(on_stop_offering_clicked), page);
+                adw_action_row_add_suffix(ADW_ACTION_ROW(row), stop);
+                g_free(label);
+            }
             row_list_add(&page->routes, row);
         }
         adw_preferences_group_set_description(

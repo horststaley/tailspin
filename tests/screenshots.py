@@ -15,7 +15,8 @@ router and HTTP servers, exit nodes, with the one recommended under Automatic,
 a device's replies to a ping, Mullvad's exit nodes, the Automatic choice, a
 service, a peer, a device and an exit node pinned, a search that finds them,
 listed as Pinned, a search, the main menu, the Add an Account dialog, the
-preferences window, the tray icon's menu, and the mini window, with its exit
+preferences window, the dialog that offers a subnet route, the tray icon's
+menu, and the mini window, with its exit
 node picker and its account switcher open; connected again with
 --screenshot-switch, which also switches to another account; disconnected, the
 mini window; logged out; needs login. Then, with --screenshot-policy, the pages
@@ -152,6 +153,7 @@ STATES = [
             "menu",
             "add-account",
             "preferences",
+            "offer-route",
             "send-to",
             "tray-menu",
             "mini",
