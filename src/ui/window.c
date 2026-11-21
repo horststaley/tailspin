@@ -2609,7 +2609,8 @@ static void switch_window(TsWindow *self, gboolean mini)
 
 void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog)
 {
-    if (self->mini_in_use)
+    /* Not while Tailspin quits, its windows hidden till a logout's answer, as reveal doesn't. */
+    if (self->mini_in_use && !self->quitting)
         switch_window(self, FALSE);
     else
         reveal(self);

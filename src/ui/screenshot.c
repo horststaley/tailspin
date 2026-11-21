@@ -966,6 +966,37 @@ static GtkWidget *accounts_give_focus_back(TsWindow *window, GtkWidget *popover)
                                                                                                  : NULL;
 }
 
+/*
+ * Whether a row hidden with the keyboard's focus in it first gives the focus to a row that shows, as
+ * GTK, which moves it only at the window's next frame, would leave it on the hidden row for a dialog
+ * opening before then to keep and give back: this device's row, here, hidden as the window's
+ * snapshot loses this device, put back as it was after.
+ */
+static gboolean hidden_row_gives_focus_up(TsWindow *window)
+{
+    TsSnapshot *snapshot = (TsSnapshot *)ts_window_get_snapshot(window);
+    TsMiniWindow *mini = ts_window_get_mini(window);
+    GPtrArray *rows = g_ptr_array_new();
+    GtkWidget *state, *device;
+    gboolean up;
+
+    collect_rows(GTK_WIDGET(mini), rows);
+    if (ts_tray_device_address(snapshot) == NULL || rows->len < 2) {
+        g_ptr_array_unref(rows);
+        return TRUE; /* no row of this device to hide */
+    }
+    state = rows->pdata[0];
+    device = rows->pdata[1];
+    g_ptr_array_unref(rows);
+    gtk_widget_grab_focus(device);
+    snapshot->status.have_self = FALSE;
+    ts_mini_window_update(mini, snapshot);
+    up = !gtk_widget_get_visible(device) && gtk_root_get_focus(GTK_ROOT(mini)) == state;
+    snapshot->status.have_self = TRUE;
+    ts_mini_window_update(mini, snapshot);
+    return up;
+}
+
 /* Whether the mini window's account switcher is the main menu's accounts, the one in use picked. */
 static gboolean accounts_match(TsWindow *window, GtkWidget *popover)
 {
@@ -1387,6 +1418,10 @@ static void draw_page(Screenshots *s)
         if (ts_window_get_mini(s->window) == NULL ||
             !mini_matches(s->window, GTK_WIDGET(ts_window_get_mini(s->window)))) {
             fail(s, "the mini window doesn't show what tailscaled showed");
+            return;
+        }
+        if (page->saved == SAVE_MINI_EXIT_NODES && !hidden_row_gives_focus_up(s->window)) {
+            fail(s, "the mini window's row, hidden with the keyboard's focus in it, kept the focus");
             return;
         }
         s->target = page->saved == SAVE_MINI_EXIT_NODES

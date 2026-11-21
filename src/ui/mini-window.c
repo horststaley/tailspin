@@ -61,6 +61,37 @@ static void set_row(GtkWidget *row, const char *name_format, const char *title, 
 }
 
 /* What the state row says under the state: the tailnet, or why there's none to show. */
+/* The nearest row above row that shows: the state's, which always does, at least. */
+static GtkWidget *row_above(TsMiniWindow *self, GtkWidget *row)
+{
+    GtkWidget *rows[] = {self->account_row, self->exit_node_row, self->device_row, self->state_row};
+    gboolean above = FALSE;
+
+    for (size_t i = 0; i < G_N_ELEMENTS(rows); i++) {
+        if (rows[i] == row)
+            above = TRUE;
+        else if (above && gtk_widget_get_visible(rows[i]))
+            return rows[i];
+    }
+    return self->state_row;
+}
+
+/*
+ * Shows or hides a row. Hidden with the keyboard's focus in it, it first gives the focus to the
+ * nearest row above that shows: GTK would move the focus only at the window's next frame, to the
+ * list rather than a row, and a dialog opening before then, as the full window opens one in the
+ * mini window when an account switch picked from it ends, keeps the hidden row as the focus it
+ * gives back as it closes.
+ */
+static void show_row(TsMiniWindow *self, GtkWidget *row, gboolean shown)
+{
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(self));
+
+    if (!shown && focus != NULL && (focus == row || gtk_widget_is_ancestor(focus, row)))
+        gtk_widget_grab_focus(row_above(self, row));
+    gtk_widget_set_visible(row, shown);
+}
+
 static const char *state_detail(const TsSnapshot *snapshot)
 {
     if (snapshot == NULL)
@@ -160,7 +191,7 @@ static void update_account(TsMiniWindow *self, const TsSnapshot *snapshot)
     GMenuModel *accounts = ts_window_get_accounts_menu(self->window);
     char *title;
 
-    gtk_widget_set_visible(self->account_row, accounts != NULL && snapshot != NULL);
+    show_row(self, self->account_row, accounts != NULL && snapshot != NULL);
     if (accounts == NULL || snapshot == NULL)
         return;
     if (gtk_menu_button_get_menu_model(GTK_MENU_BUTTON(self->account_button)) != accounts)
@@ -178,11 +209,11 @@ void ts_mini_window_update(TsMiniWindow *self, const TsSnapshot *snapshot)
     gboolean pick = ts_exit_node_can_pick(snapshot);
 
     set_row(self->state_row, NULL, ts_tray_state_text(snapshot), state_detail(snapshot), NULL);
-    gtk_widget_set_visible(self->device_row, address != NULL);
+    show_row(self, self->device_row, address != NULL);
     if (address != NULL)
         set_row(self->device_row, "This device, %s", snapshot->status.self.name, address, NULL);
     /* Shown while the policies hide the picker too, as this device's page names the exit node. */
-    gtk_widget_set_visible(self->exit_node_row, pick);
+    show_row(self, self->exit_node_row, pick);
     if (pick) {
         char *label = ts_exit_node_label(&snapshot->status, &snapshot->prefs);
 
