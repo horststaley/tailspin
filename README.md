@@ -77,6 +77,9 @@ Tailspin is not made by or affiliated with Tailscale.
 - Follows a policy the computer's administrator sets, which locks or hides choosing exit nodes,
   switching accounts, logging out, the admin console, Taildrop and this device's settings, and
   shows what `tailscaled`'s own system policy sets of these.
+- About Tailspin, in the main menu, says what Tailspin is, its license and where it's made, and
+  offers troubleshooting text to copy into a bug report: the GTK, libadwaita and GLib versions
+  it runs with, and `tailscaled`'s version and state.
 
 ## Requirements
 
@@ -148,36 +151,36 @@ the tray icon, connected, with two files received, a network check, exit nodes, 
 under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use and with one
 in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a service, a peer,
 an exit node and a device pinned, a search that finds them, listing them as Pinned, a search, the
-main menu, the Add an Account dialog, the preferences window, the dialog that offers a subnet route
-from this device, the question of which device to send a file named on the command line to, the
-tray icon's menu as GTK draws it, the mini window, with its exit node menu and its account menu
-open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the exit node itself,
-the switch to another account, the mini window disconnected, logged out, the dialog that changes
-the control server, holding a login whose key expired, the control server changed, and put back as
-a login came meanwhile, and needs login; then, with an administrator's policy that locks what they
-show, but the exit node, one that hides it all, one that's malformed, which locks it all, and with
-`tailscaled`'s own policy, the pages that show what each locks or hides, the login page among them.
-It shows the mini window first, before `tailscaled`'s state is read, as Tailspin does when it was
-open last. It also checks the tray's menu, as it goes to the tray, in each state, and the main menu
-and the pages against the policies, this device's page with the subnet route it offers too, and
-tries, through the window, what Tailspin's policy locks or hides, offering and stopping offering a
-route among it, which mustn't ask `tailscaled` anything; and it checks that the mini window grows
-to fit its rows as they come, and shows what `tailscaled` showed; that the keyboard reaches each of
-its controls; that they have names for screen readers, as GTK's test accessibility backend keeps
-them; and that its menus' rows say they're disabled while the switch to another account is under
-way. It needs an X display, but no tray. It runs
+main menu, the Add an Account dialog, the preferences window, the About window, the dialog that
+offers a subnet route from this device, the question of which device to send a file named on the
+command line to, the tray icon's menu as GTK draws it, the mini window, with its exit node menu and
+its account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
+exit node itself, the switch to another account, the mini window disconnected, logged out, the
+dialog that changes the control server, holding a login whose key expired, the control server
+changed, and put back as a login came meanwhile, and needs login; then, with an administrator's
+policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
+which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
+hides, the login page among them. It shows the mini window first, before `tailscaled`'s state is
+read, as Tailspin does when it was open last. It also checks the tray's menu, as it goes to the
+tray, in each state, and the main menu and the pages against the policies, this device's page with
+the subnet route it offers too, and tries, through the window, what Tailspin's policy locks or
+hides, offering and stopping offering a route among it, which mustn't ask `tailscaled` anything;
+and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
+showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
+GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
+the switch to another account is under way. It needs an X display, but no tray. It runs
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
-show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own
-settings in memory, where it pins the exit node and the device online listed last, with their
-pages' pin buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's
-pages by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves
-that page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's
-NAT-PMP and PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also
-presses the Ping button on the page of the last device listed online, and saves that page with the
-replies. Connected, the tests run it again with `--screenshot-switch`, which also switches
-`tailscaled` to another saved account, as the main menu does, saves that page, and leaves
-`tailscaled` on that account: don't use it on your own. With `--screenshot-control-server=NAME`,
-logged out, it saves instead one page, named `NAME`, once it changed the control server to
+show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
+in memory, where it pins the exit node and the device online listed last, with their pages' pin
+buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
+mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
+PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
+button on the page of the last device listed online, and saves that page with the replies.
+Connected, the tests run it again with `--screenshot-switch`, which also switches `tailscaled` to
+another saved account, as the main menu does, saves that page, and leaves `tailscaled` on that
+account: don't use it on your own. With `--screenshot-control-server=NAME`, logged out, it saves
+instead one page, named `NAME`, once it changed the control server to
 `https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
 on that server unless a login came meanwhile: don't use it on your own either. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,

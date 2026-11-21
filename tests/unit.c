@@ -771,6 +771,7 @@ static void test_status_fixture(void)
 
     load_status(&s);
     CHECK(s.backend_state == TS_BACKEND_RUNNING);
+    CHECK_STR(s.backend_state_text, "Running");
     CHECK_STR(s.version, "1.90.6-tdeadbeef-gcafef00d");
     CHECK_STR(s.auth_url, "");
     CHECK_STR(s.tailnet, "example-tailnet.ts.net");
@@ -949,6 +950,7 @@ static void test_status_variants(void)
 
     CHECK(ts_status_parse("{}", 2, &s));
     CHECK(s.backend_state == TS_BACKEND_UNKNOWN && !s.have_self && s.n_peers == 0);
+    CHECK_STR(s.backend_state_text, "");
     CHECK_STR(s.version, "");
     CHECK_STR(s.tailnet, "");
     ts_status_clear(&s);
@@ -988,6 +990,70 @@ static void test_status_variants(void)
     CHECK(ts_backend_state_from_string("NoState") == TS_BACKEND_NO_STATE);
     CHECK(ts_backend_state_from_string("running") == TS_BACKEND_UNKNOWN);
     CHECK(ts_backend_state_from_string("") == TS_BACKEND_UNKNOWN);
+}
+
+/* The About window's line for tailscaled: its version and state as it names them, what it leaves
+ * out said so, a state Tailspin doesn't know by tailscaled's name, said so, and, unread, why. */
+static void test_status_debug_line(void)
+{
+    const char *unknown = "{\"BackendState\":\"InUseOtherUser\",\"Version\":\"1.86.2\"}";
+    ts_status s;
+    char *line;
+
+    memset(&s, 0, sizeof s);
+    s.backend_state = TS_BACKEND_RUNNING;
+    s.version = "1.104.7-t1234";
+    s.backend_state_text = "Running";
+    line = ts_status_debug_line(&s, NULL);
+    CHECK_STR(line, "tailscaled 1.104.7-t1234, Running\n");
+    free(line);
+    /* With a status, the error of a read before it is past. */
+    line = ts_status_debug_line(&s, "Permission denied.");
+    CHECK_STR(line, "tailscaled 1.104.7-t1234, Running\n");
+    free(line);
+    s.version = "";
+    line = ts_status_debug_line(&s, NULL);
+    CHECK_STR(line, "tailscaled (no version given), Running\n");
+    free(line);
+    /* Each state Tailspin knows, by tailscaled's name for it, with nothing said after it. */
+    {
+        static char *const known[] = {"NoState", "NeedsLogin", "NeedsMachineAuth",
+                                      "Stopped", "Starting",   "Running"};
+
+        s.version = "1.104.7";
+        for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) {
+            char want[64];
+
+            s.backend_state = ts_backend_state_from_string(known[i]);
+            s.backend_state_text = known[i];
+            snprintf(want, sizeof want, "tailscaled 1.104.7, %s\n", known[i]);
+            line = ts_status_debug_line(&s, NULL);
+            CHECK(s.backend_state != TS_BACKEND_UNKNOWN);
+            CHECK_STR(line, want);
+            free(line);
+        }
+    }
+    s.backend_state = TS_BACKEND_UNKNOWN;
+    s.backend_state_text = "";
+    line = ts_status_debug_line(&s, NULL);
+    CHECK_STR(line, "tailscaled 1.104.7, (no state given)\n");
+    free(line);
+    line = ts_status_debug_line(NULL, "There is no tailscaled socket at /run/x.sock.");
+    CHECK_STR(line,
+              "tailscaled: couldn't be read: There is no tailscaled socket at /run/x.sock.\n");
+    free(line);
+    line = ts_status_debug_line(NULL, NULL);
+    CHECK_STR(line, "tailscaled: not read yet\n");
+    free(line);
+
+    /* A state Tailspin doesn't know keeps the name tailscaled gives it. */
+    CHECK(ts_status_parse(unknown, strlen(unknown), &s));
+    CHECK(s.backend_state == TS_BACKEND_UNKNOWN);
+    CHECK_STR(s.backend_state_text, "InUseOtherUser");
+    line = ts_status_debug_line(&s, NULL);
+    CHECK_STR(line, "tailscaled 1.86.2, InUseOtherUser (a state Tailspin doesn't know)\n");
+    free(line);
+    ts_status_clear(&s);
 }
 
 static void test_logged_in(void)
@@ -4725,6 +4791,7 @@ int main(int argc, char **argv)
     test_admin_console();
     test_control_url();
     test_logged_in();
+    test_status_debug_line();
     test_profiles();
     test_is_mullvad();
     test_mullvad_fixture();

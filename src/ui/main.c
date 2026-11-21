@@ -14,8 +14,6 @@
 #include "ui/settings.h"
 #include "ui/window.h"
 
-#define APP_ID "io.github.horststaley.Tailspin"
-
 static ts_localapi_addr daemon_addr;
 static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
@@ -65,7 +63,7 @@ static int run_action(GVariantDict *options)
         g_free(target);
         return EXIT_FAILURE;
     }
-    id = ts_client_app_id(APP_ID, &daemon_addr);
+    id = ts_client_app_id(TS_APP_ID, &daemon_addr);
     status = ts_command_line_run(id, &daemon_addr, action, target, notify);
     g_free(id);
     g_free(target);
@@ -211,7 +209,7 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         /* One Tailspin for each tailscaled: started again with the same address, it shows the
          * window of the one running, hidden in the tray or not; with another, it runs apart,
          * never handing over to one that talks to another daemon. */
-        char *id = ts_client_app_id(APP_ID, &daemon_addr);
+        char *id = ts_client_app_id(TS_APP_ID, &daemon_addr);
 
         g_application_set_application_id(app, id);
         g_free(id);
@@ -272,7 +270,7 @@ static TsWindow *show_window(GApplication *app, Show how)
         char *bus = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, NULL, NULL);
 
         if (bus != NULL)
-            ts_window_add_tray(created, bus, APP_ID);
+            ts_window_add_tray(created, bus, TS_APP_ID);
         g_free(bus);
     }
     if (how == SHOW_HIDDEN)
@@ -398,7 +396,7 @@ int main(int argc, char **argv)
          "[FILE…]"},
         G_OPTION_ENTRY_NULL,
     };
-    AdwApplication *app = adw_application_new(APP_ID, G_APPLICATION_HANDLES_OPEN);
+    AdwApplication *app = adw_application_new(TS_APP_ID, G_APPLICATION_HANDLES_OPEN);
     int status;
 
     g_application_add_main_option(

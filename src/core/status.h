@@ -66,6 +66,7 @@ typedef struct {
 /* Strings are never NULL; self is all zeros unless have_self. */
 typedef struct {
     ts_backend_state backend_state;
+    char *backend_state_text; /* the state as tailscaled names it, which backend_state reads */
     char *version;
     char *auth_url; /* where to log in, while a login waits for the user */
     char *tailnet;  /* the tailnet's name */
@@ -92,6 +93,16 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out);
 void ts_status_clear(ts_status *status);
 
 ts_backend_state ts_backend_state_from_string(const char *s);
+
+/*
+ * The line the About window's troubleshooting text gives tailscaled: "tailscaled VERSION, STATE",
+ * as status has them, "(no version given)" or "(no state given)" for what tailscaled left out, and
+ * "(a state Tailspin doesn't know)" after a state Tailspin doesn't know; without status,
+ * "tailscaled: couldn't be read: " and error, why the window couldn't read it, or, without that
+ * either, as before the window first reads it, "tailscaled: not read yet". Each ends with a line
+ * break. malloc'd; NULL if memory ran out.
+ */
+char *ts_status_debug_line(const ts_status *status, const char *error);
 
 /*
  * Whether tailscaled has a login that logging out would end: in each state

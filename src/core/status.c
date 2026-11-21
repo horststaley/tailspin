@@ -7,6 +7,7 @@
 
 #include "fields.h"
 #include "json.h"
+#include "strbuf.h"
 
 ts_backend_state ts_backend_state_from_string(const char *s)
 {
@@ -27,6 +28,34 @@ ts_backend_state ts_backend_state_from_string(const char *s)
             return states[i].state;
     }
     return TS_BACKEND_UNKNOWN;
+}
+
+char *ts_status_debug_line(const ts_status *status, const char *error)
+{
+    ts_strbuf b;
+
+    ts_strbuf_init(&b);
+    if (status == NULL && error != NULL) {
+        ts_strbuf_append_str(&b, "tailscaled: couldn't be read: ");
+        ts_strbuf_append_str(&b, error);
+    } else if (status == NULL) {
+        ts_strbuf_append_str(&b, "tailscaled: not read yet");
+    } else {
+        ts_strbuf_append_str(&b, "tailscaled ");
+        ts_strbuf_append_str(&b, status->version != NULL && status->version[0] != '\0'
+                                     ? status->version
+                                     : "(no version given)");
+        ts_strbuf_append_str(&b, ", ");
+        if (status->backend_state_text == NULL || status->backend_state_text[0] == '\0') {
+            ts_strbuf_append_str(&b, "(no state given)");
+        } else {
+            ts_strbuf_append_str(&b, status->backend_state_text);
+            if (status->backend_state == TS_BACKEND_UNKNOWN)
+                ts_strbuf_append_str(&b, " (a state Tailspin doesn't know)");
+        }
+    }
+    ts_strbuf_append_str(&b, "\n");
+    return ts_strbuf_finish(&b, NULL);
 }
 
 bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs)
@@ -199,7 +228,6 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
 bool ts_status_parse(const char *json, size_t len, ts_status *out)
 {
     ts_json_doc doc;
-    char *state = NULL;
     size_t users, self, tailnet;
     bool ok;
 
@@ -214,14 +242,14 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out)
     self = ts_json_object_get(&doc, 0, "Self");
     tailnet = ts_json_object_get(&doc, 0, "CurrentTailnet");
 
-    ok = ts_field_string(&doc, 0, "BackendState", &state) &&
+    ok = ts_field_string(&doc, 0, "BackendState", &out->backend_state_text) &&
          ts_field_string(&doc, 0, "Version", &out->version) &&
          ts_field_string(&doc, 0, "AuthURL", &out->auth_url) &&
          ts_field_string(&doc, 0, "MagicDNSSuffix", &out->magic_dns_suffix) &&
          ts_field_string(&doc, tailnet, "Name", &out->tailnet) &&
          ts_field_strings(&doc, 0, "Health", &out->health, &out->n_health);
     if (ok)
-        out->backend_state = ts_backend_state_from_string(state);
+        out->backend_state = ts_backend_state_from_string(out->backend_state_text);
     if (ok && ts_json_type_at(&doc, self) == TS_JSON_OBJECT) {
         ok = parse_peer(&doc, self, users, &out->self);
         out->have_self = ok;
@@ -229,7 +257,6 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out)
     if (ok)
         ok = parse_peers(&doc, users, out);
 
-    free(state);
     ts_json_free(&doc);
     if (!ok)
         ts_status_clear(out);
@@ -238,6 +265,7 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out)
 
 void ts_status_clear(ts_status *status)
 {
+    free(status->backend_state_text);
     free(status->version);
     free(status->auth_url);
     free(status->tailnet);
