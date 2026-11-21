@@ -17,6 +17,8 @@ struct _TsMiniWindow {
     GtkWidget *exit_node_row;
     GtkWidget *exit_node_button; /* opens the picker */
     char *exit_node_shape;       /* what the picker lists: see ts_menu_shape */
+    guint exit_nodes_idle;       /* brings a picker that closed up to date: see on_exit_nodes_active */
+    gboolean disposed;
     GtkWidget *account_row;
     GtkWidget *account_button; /* opens the account switcher */
 };
@@ -34,8 +36,8 @@ static void update_menus(TsMiniWindow *self);
  * name and description, which GTK doesn't take from a list's row on its own:
  * the name is name_format, with title for its %s, or else title; the
  * description is subtitle, then why, while the policies lock what the row's menu
- * does, as its menu says too. Only when they change, as a screen reader may say
- * them again each time.
+ * does, which then doesn't open (see set_menu). Only when they change, as a
+ * screen reader may say them again each time.
  */
 static void set_row(GtkWidget *row, const char *name_format, const char *title, const char *subtitle,
                     const char *why)
@@ -70,14 +72,22 @@ static const char *state_detail(const TsSnapshot *snapshot)
     return snapshot->status.tailnet;
 }
 
-/* Replaces the picker's menu, only when what it lists changed, as replacing it closes it while it's
- * open. */
+/*
+ * Replaces the picker's menu, only when what it lists changed, and not while it's open: replacing it
+ * then would close it under the user, and GTK 4.14 trips on the old popover, which a timer of its
+ * tooltips still points at. It's brought up to date once it closes (see on_exit_nodes_active).
+ */
 static void update_exit_nodes(TsMiniWindow *self, const TsSnapshot *snapshot)
 {
-    ts_pins pins = ts_window_get_pins(self->window);
-    GMenu *menu = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
-    char *shape = ts_menu_shape(G_MENU_MODEL(menu));
+    ts_pins pins;
+    GMenu *menu;
+    char *shape;
 
+    if (gtk_menu_button_get_active(GTK_MENU_BUTTON(self->exit_node_button)))
+        return;
+    pins = ts_window_get_pins(self->window);
+    menu = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
+    shape = ts_menu_shape(G_MENU_MODEL(menu));
     if (g_strcmp0(shape, self->exit_node_shape) != 0) {
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(self->exit_node_button), G_MENU_MODEL(menu));
         g_free(self->exit_node_shape);
@@ -86,6 +96,27 @@ static void update_exit_nodes(TsMiniWindow *self, const TsSnapshot *snapshot)
         g_free(shape);
     }
     g_object_unref(menu);
+}
+
+static gboolean on_exit_nodes_idle(gpointer data)
+{
+    TsMiniWindow *self = data;
+
+    self->exit_nodes_idle = 0;
+    update_exit_nodes(self, ts_window_get_snapshot(self->window));
+    return G_SOURCE_REMOVE;
+}
+
+/* The picker opened or closed: closed, it shows what changed while it was open, from an idle, as its
+ * popover is still on its way out. */
+static void on_exit_nodes_active(GObject *button, GParamSpec *pspec, gpointer data)
+{
+    TsMiniWindow *self = data;
+
+    (void)pspec;
+    if (!self->disposed && !gtk_menu_button_get_active(GTK_MENU_BUTTON(button)) &&
+        self->exit_nodes_idle == 0)
+        self->exit_nodes_idle = g_idle_add(on_exit_nodes_idle, self);
 }
 
 /* The current account and the window's menu of accounts, while the window lists them. */
@@ -324,6 +355,16 @@ static void build(TsMiniWindow *self)
     adw_window_set_content(ADW_WINDOW(self), view);
 }
 
+/* Before its children go, which may still say the picker closed. */
+static void ts_mini_window_dispose(GObject *object)
+{
+    TsMiniWindow *self = TS_MINI_WINDOW(object);
+
+    self->disposed = TRUE;
+    g_clear_handle_id(&self->exit_nodes_idle, g_source_remove);
+    G_OBJECT_CLASS(ts_mini_window_parent_class)->dispose(object);
+}
+
 static void ts_mini_window_finalize(GObject *object)
 {
     g_free(TS_MINI_WINDOW(object)->exit_node_shape);
@@ -332,6 +373,7 @@ static void ts_mini_window_finalize(GObject *object)
 
 static void ts_mini_window_class_init(TsMiniWindowClass *klass)
 {
+    G_OBJECT_CLASS(klass)->dispose = ts_mini_window_dispose;
     G_OBJECT_CLASS(klass)->finalize = ts_mini_window_finalize;
 }
 
@@ -350,9 +392,13 @@ TsMiniWindow *ts_mini_window_new(TsWindow *window)
                                       gtk_window_get_application(GTK_WINDOW(window)), NULL);
 
     self->window = window;
-    gtk_widget_insert_action_group(GTK_WIDGET(self), "win", G_ACTION_GROUP(window));
+    /* Before the actions go in, so that a menu whose action is disabled closes while its items can
+     * still take the focus, and GTK gives the focus back to its row: the actions' own handler,
+     * connected as they go in, greys the items, and GTK drops the focus of one greyed. */
     g_signal_connect_object(window, "action-enabled-changed", G_CALLBACK(on_action_enabled_changed),
                             self, 0);
+    gtk_widget_insert_action_group(GTK_WIDGET(self), "win", G_ACTION_GROUP(window));
+    g_signal_connect(self->exit_node_button, "notify::active", G_CALLBACK(on_exit_nodes_active), self);
     ts_mini_window_update(self, ts_window_get_snapshot(window));
     return self;
 }

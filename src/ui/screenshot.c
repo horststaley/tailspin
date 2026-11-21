@@ -869,6 +869,35 @@ static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
     return ok;
 }
 
+/*
+ * Whether a change to what the open picker lists leaves it as it is, open, with the focus in it, as
+ * replacing its model would close it under the user: one of the tailnet's exit nodes going online
+ * or offline, here, in the window's snapshot, put back as it was after.
+ */
+static gboolean picker_stays_open(TsWindow *window, GtkWidget *popover)
+{
+    TsSnapshot *snapshot = (TsSnapshot *)ts_window_get_snapshot(window);
+    TsMiniWindow *mini = ts_window_get_mini(window);
+    ts_peer *node = NULL;
+    gboolean stays;
+
+    for (size_t i = 0; snapshot != NULL && node == NULL && i < snapshot->status.n_peers; i++) {
+        ts_peer *peer = &snapshot->status.peers[i];
+
+        if (peer->exit_node_option && !peer->exit_node && !ts_peer_is_mullvad(peer))
+            node = peer;
+    }
+    if (node == NULL)
+        return TRUE; /* nothing to change it with */
+    node->online = !node->online;
+    ts_mini_window_update(mini, snapshot);
+    stays = ts_mini_window_popup_exit_nodes(mini) == popover && gtk_widget_get_visible(popover) &&
+            menu_has_focus(popover);
+    node->online = !node->online;
+    ts_mini_window_update(mini, snapshot);
+    return stays;
+}
+
 /* Whether the mini window's account switcher is the main menu's accounts, the one in use picked. */
 static gboolean accounts_match(TsWindow *window, GtkWidget *popover)
 {
@@ -1304,6 +1333,10 @@ static void draw_page(Screenshots *s)
         /* Opened, the menu has the focus, for the keyboard to pick an item. */
         if (!menu_has_focus(s->target)) {
             fail(s, "the mini window's menu doesn't take the keyboard's focus");
+            return;
+        }
+        if (page->saved == SAVE_MINI_EXIT_NODES && !picker_stays_open(s->window, s->target)) {
+            fail(s, "the mini window's picker closed as what it lists changed");
             return;
         }
         s->frames_to_wait = 2;
