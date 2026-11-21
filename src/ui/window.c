@@ -3029,7 +3029,7 @@ static void on_control_server_action(GSimpleAction *action, GVariant *parameter,
         g_object_add_weak_pointer(G_OBJECT(self->control_server_dialog),
                                   (gpointer *)&self->control_server_dialog);
     }
-    adw_dialog_present(self->control_server_dialog, GTK_WIDGET(self));
+    ts_window_present_dialog(self, self->control_server_dialog);
 }
 
 static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gpointer data)
