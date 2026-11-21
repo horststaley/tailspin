@@ -94,6 +94,10 @@ struct _TsWindow {
     char *tray_bus;       /* the session bus's address, or NULL without one or once the window has left */
     char *tray_id;        /* the icon's ID */
     AdwDialog *preferences; /* the preferences window, while it's open */
+    AdwDialog *about;       /* the About window, while it's open */
+    /* Every About window opened, kept till the window goes: libadwaita's Save As… on its
+     * troubleshooting page holds none of its own, and the tray's menu can close it meanwhile. */
+    GPtrArray *abouts;
     AdwDialog *offer_route; /* the dialog that offers a subnet route, while it's open */
     AdwDialog *control_server_dialog; /* the dialog that changes the control server, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
@@ -3050,6 +3054,14 @@ static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gp
     ts_window_present_dialog(self, self->preferences);
 }
 
+static void on_about_closed(AdwDialog *dialog, gpointer data)
+{
+    TsWindow *self = data;
+
+    if (self->about == dialog)
+        self->about = NULL;
+}
+
 /* About Tailspin, its troubleshooting text from what the window read last, or why it couldn't. */
 static void on_about_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
@@ -3057,7 +3069,13 @@ static void on_about_action(GSimpleAction *action, GVariant *parameter, gpointer
 
     (void)action;
     (void)parameter;
-    ts_window_present_dialog(self, ts_about_dialog_new(self->snapshot, self->fetch_error));
+    /* One at a time: asked again while it's open, it stays as it is. */
+    if (self->about == NULL) {
+        self->about = ts_about_dialog_new(self->snapshot, self->fetch_error);
+        g_ptr_array_add(self->abouts, g_object_ref_sink(self->about));
+        g_signal_connect_object(self->about, "closed", G_CALLBACK(on_about_closed), self, 0);
+    }
+    ts_window_present_dialog(self, self->about);
 }
 
 void ts_window_start_hidden(TsWindow *self)
@@ -3401,6 +3419,7 @@ static void ts_window_finalize(GObject *object)
 
     g_clear_object(&self->cancellable);
     g_clear_object(&self->actions);
+    g_clear_pointer(&self->abouts, g_ptr_array_unref);
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     ts_suggestion_asked_clear(&self->suggestion_asked);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
@@ -3487,6 +3506,7 @@ static void ts_window_init(TsWindow *self)
     self->query = g_strdup("");
     self->show_offline = TRUE;
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    self->abouts = g_ptr_array_new_with_free_func(g_object_unref);
     self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
