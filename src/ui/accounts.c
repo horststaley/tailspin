@@ -34,6 +34,11 @@ gboolean ts_accounts_offer_add(const ts_profile *current)
     return current->id[0] != '\0';
 }
 
+gboolean ts_account_is_current(const char *account, const ts_profile *current)
+{
+    return account == NULL || (current != NULL && strcmp(account, current->id) == 0);
+}
+
 char *ts_shell_word(const char *word)
 {
     for (const char *p = word; *p != '\0'; p++) {

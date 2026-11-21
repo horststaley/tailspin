@@ -12,6 +12,7 @@ static const char *const keys[TS_POLICY_N_ITEMS] = {
     [TS_POLICY_ADMIN_CONSOLE] = "AdminConsole",
     [TS_POLICY_TAILDROP] = "Taildrop",
     [TS_POLICY_RUN_EXIT_NODE] = "RunExitNode",
+    [TS_POLICY_OFFER_ROUTES] = "OfferRoutes",
     [TS_POLICY_LAN_ACCESS] = "LocalNetworkAccess",
     [TS_POLICY_SUBNET_ROUTES] = "SubnetRoutes",
     [TS_POLICY_TAILSCALE_DNS] = "TailscaleDNS",
@@ -156,6 +157,7 @@ const char *ts_daemon_policy_sets(const ts_daemon_policy *daemon, ts_policy_item
     case TS_POLICY_ACCOUNTS:
     case TS_POLICY_ADMIN_CONSOLE:
     case TS_POLICY_TAILDROP:
+    case TS_POLICY_OFFER_ROUTES:
     case TS_POLICY_N_ITEMS:
     default:
         return NULL;

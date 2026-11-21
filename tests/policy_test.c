@@ -141,6 +141,7 @@ static void test_valid(void)
         [TS_POLICY_EXIT_NODES] = TS_POLICY_LOCK, [TS_POLICY_ACCOUNTS] = TS_POLICY_HIDE,
         [TS_POLICY_LOG_OUT] = TS_POLICY_LOCK,    [TS_POLICY_ADMIN_CONSOLE] = TS_POLICY_HIDE,
         [TS_POLICY_TAILDROP] = TS_POLICY_LOCK,   [TS_POLICY_RUN_EXIT_NODE] = TS_POLICY_HIDE,
+        [TS_POLICY_OFFER_ROUTES] = TS_POLICY_LOCK,
         [TS_POLICY_LAN_ACCESS] = TS_POLICY_SHOW, [TS_POLICY_SUBNET_ROUTES] = TS_POLICY_LOCK,
         [TS_POLICY_TAILSCALE_DNS] = TS_POLICY_HIDE,
     };
@@ -167,6 +168,7 @@ static void test_valid(void)
                        "# Taildrop's sends and saves.\n"
                        "Taildrop=lock  \n"
                        "RunExitNode=hide\n"
+                       "OfferRoutes=lock\n"
                        "LocalNetworkAccess=show\n"
                        "SubnetRoutes=lock\n"
                        "TailscaleDNS=hide\n",

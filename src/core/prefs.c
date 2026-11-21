@@ -181,7 +181,10 @@ char *ts_prefs_edit_auto_exit_node(void)
     return strdup("{\"AutoExitNode\":\"any\",\"AutoExitNodeSet\":true}");
 }
 
-char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise)
+/* The edit that offers current's routes but the exit node's, if drop_exit, and drop, if not NULL;
+ * then the n routes in add. */
+static char *edit_routes(const ts_prefs *current, bool drop_exit, const char *drop,
+                         const char *const *add, size_t n)
 {
     ts_strbuf b;
     bool first = true;
@@ -190,18 +193,83 @@ char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise)
     ts_strbuf_append_str(&b, "{\"AdvertiseRoutes\":[");
     for (size_t i = 0; i < current->n_advertise_routes; i++) {
         const char *route = current->advertise_routes[i];
-        if (ts_route_is_exit(route))
+        if ((drop_exit && ts_route_is_exit(route)) || (drop != NULL && strcmp(route, drop) == 0))
             continue;
         if (!first)
             ts_strbuf_append_str(&b, ",");
         ts_strbuf_append_json_string(&b, route);
         first = false;
     }
-    if (advertise) {
+    for (size_t i = 0; i < n; i++) {
         if (!first)
             ts_strbuf_append_str(&b, ",");
-        ts_strbuf_append_str(&b, "\"" EXIT_ROUTE_V4 "\",\"" EXIT_ROUTE_V6 "\"");
+        ts_strbuf_append_json_string(&b, add[i]);
+        first = false;
     }
     ts_strbuf_append_str(&b, "],\"AdvertiseRoutesSet\":true}");
     return ts_strbuf_finish(&b, NULL);
+}
+
+char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise)
+{
+    static const char *const exit_routes[] = {EXIT_ROUTE_V4, EXIT_ROUTE_V6};
+
+    return edit_routes(current, true, NULL, exit_routes, advertise ? 2 : 0);
+}
+
+/* fd7a:115c:a1e0:b1a::/64, where Tailscale maps a site's IPv4 networks into IPv6 (4via6). */
+static const unsigned char via_range[8] = {0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0, 0x0b, 0x1a};
+
+/* Whether p is a 4via6 route tailscale set refuses, as its ValidateViaPrefix does: in that
+ * range, but shorter than a /96, or with a site ID, the 32 bits after the range, over 0xffff. */
+static bool is_bad_via(const ts_prefix *p)
+{
+    return p->v6 && memcmp(p->addr, via_range, sizeof via_range) == 0 &&
+           (p->bits < 96 || p->addr[8] != 0 || p->addr[9] != 0);
+}
+
+/* Whether c is an ASCII space, tab or line break, as around text pasted in. */
+static bool is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text,
+                                    char route[TS_PREFIX_TEXT_SIZE])
+{
+    /* Longer than any prefix ts_prefix_parse reads, "ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255/128". */
+    char trimmed[64];
+    size_t start = 0, end = strlen(text);
+    ts_prefix p;
+
+    route[0] = '\0';
+    while (start < end && is_space(text[start]))
+        start++;
+    while (end > start && is_space(text[end - 1]))
+        end--;
+    if (end - start >= sizeof trimmed)
+        return TS_ROUTE_NOT_PREFIX;
+    memcpy(trimmed, text + start, end - start);
+    trimmed[end - start] = '\0';
+    if (!ts_prefix_parse(trimmed, &p))
+        return TS_ROUTE_NOT_PREFIX;
+    if (p.bits == 0 || !ts_prefix_is_masked(&p)) {
+        ts_prefix_mask(&p);
+        ts_prefix_format(&p, route);
+        return p.bits == 0 ? TS_ROUTE_DEFAULT : TS_ROUTE_HOST_BITS;
+    }
+    ts_prefix_format(&p, route);
+    if (is_bad_via(&p))
+        return TS_ROUTE_BAD_VIA;
+    return has_route(prefs, route) ? TS_ROUTE_OFFERED : TS_ROUTE_OK;
+}
+
+char *ts_prefs_edit_add_route(const ts_prefs *current, const char *route)
+{
+    return edit_routes(current, false, NULL, &route, 1);
+}
+
+char *ts_prefs_edit_remove_route(const ts_prefs *current, const char *route)
+{
+    return edit_routes(current, false, route, NULL, 0);
 }

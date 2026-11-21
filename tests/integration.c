@@ -657,6 +657,34 @@ static void test_advertise_exit_node(const fake_daemon *fake)
     ts_prefs_clear(&after);
 }
 
+/* A subnet route offered, and one taken back, keep the routes offered and the exit node's: the
+ * edits as the window sends them, read back from tailscaled's prefs. */
+static void test_offer_routes(const fake_daemon *fake)
+{
+    char route[TS_PREFIX_TEXT_SIZE];
+    ts_prefs before, after;
+
+    scenario(fake, "{}");
+    CHECK(edit(fake, ts_prefs_edit_exit_node(NULL), NULL));
+    CHECK(fetch_prefs(fake, &before));
+    CHECK(edit(fake, ts_prefs_edit_advertise_exit_node(&before, true), &after));
+    ts_prefs_clear(&before);
+    CHECK(ts_prefs_check_route(&after, " FD00:0::/8 ", route) == TS_ROUTE_OK);
+    CHECK_STR(route, "fd00::/8");
+    CHECK(edit(fake, ts_prefs_edit_add_route(&after, route), &before));
+    CHECK(before.n_advertise_routes == 4 && strcmp(before.advertise_routes[0], "192.168.50.0/24") == 0 &&
+          strcmp(before.advertise_routes[3], "fd00::/8") == 0);
+    CHECK(ts_prefs_advertises_exit_node(&before));
+    CHECK(ts_prefs_check_route(&before, "fd00::/8", route) == TS_ROUTE_OFFERED);
+    ts_prefs_clear(&after);
+    CHECK(edit(fake, ts_prefs_edit_remove_route(&before, "192.168.50.0/24"), &after));
+    CHECK(after.n_advertise_routes == 3 && strcmp(after.advertise_routes[2], "fd00::/8") == 0);
+    CHECK(ts_prefs_advertises_exit_node(&after));
+    CHECK(ts_prefs_check_route(&after, "192.168.50.0/24", route) == TS_ROUTE_OK);
+    ts_prefs_clear(&before);
+    ts_prefs_clear(&after);
+}
+
 /* tailscaled won't let a device use an exit node and offer itself as one at once. */
 static void test_exit_node_conflict(const fake_daemon *fake)
 {
@@ -2458,6 +2486,7 @@ int main(int argc, char **argv)
     test_suggestion(&fake);
     test_auto_exit_node(&fake);
     test_advertise_exit_node(&fake);
+    test_offer_routes(&fake);
     test_exit_node_conflict(&fake);
     test_permission_denied(&fake);
     test_login(&fake);

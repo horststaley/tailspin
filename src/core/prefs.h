@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "prefix.h"
+
 /* Strings are never NULL. */
 typedef struct {
     bool want_running;
@@ -97,5 +99,33 @@ char *ts_prefs_edit_auto_exit_node(void);
 
 /* Starts or stops offering this node as an exit node, keeping its other routes. */
 char *ts_prefs_edit_advertise_exit_node(const ts_prefs *current, bool advertise);
+
+/* Whether a subnet route this node could offer next can be offered, by ts_prefs_check_route. */
+typedef enum {
+    TS_ROUTE_OK,
+    TS_ROUTE_NOT_PREFIX, /* not ADDRESS/BITS, as ts_prefix_parse reads them */
+    TS_ROUTE_HOST_BITS,  /* bits set past its prefix's, as tailscale set refuses */
+    TS_ROUTE_DEFAULT,    /* a default route, which with the other makes this node an exit node */
+    /* in the 4via6 range, fd7a:115c:a1e0:b1a::/64, but shorter than a /96, or with a site ID, the
+     * 32 bits after the range, over 0xffff, as tailscale set refuses */
+    TS_ROUTE_BAD_VIA,
+    TS_ROUTE_OFFERED, /* offered already */
+} ts_route_check;
+
+/*
+ * Checks text, without the spaces around it, as a subnet route this node could offer next, as
+ * tailscale set --advertise-routes checks one, but for a default route, which Run as Exit Node
+ * offers with the other. Writes to route the route as tailscaled writes it: for
+ * TS_ROUTE_HOST_BITS, the network the address is in, and for TS_ROUTE_DEFAULT, that default
+ * route; "" for TS_ROUTE_NOT_PREFIX.
+ */
+ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text,
+                                    char route[TS_PREFIX_TEXT_SIZE]);
+
+/* Starts offering route, as ts_prefs_check_route wrote it, keeping the routes offered. */
+char *ts_prefs_edit_add_route(const ts_prefs *current, const char *route);
+
+/* Stops offering route, as prefs list it, keeping the others. */
+char *ts_prefs_edit_remove_route(const ts_prefs *current, const char *route);
 
 #endif
