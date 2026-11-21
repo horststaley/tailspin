@@ -60,7 +60,6 @@ static void set_row(GtkWidget *row, const char *name_format, const char *title, 
     g_free(name);
 }
 
-/* What the state row says under the state: the tailnet, or why there's none to show. */
 /* The nearest row above row that shows: the state's, which always does, at least. */
 static GtkWidget *row_above(TsMiniWindow *self, GtkWidget *row)
 {
@@ -92,6 +91,49 @@ static void show_row(TsMiniWindow *self, GtkWidget *row, gboolean shown)
     gtk_widget_set_visible(row, shown);
 }
 
+/*
+ * The focus given to a row that hid meanwhile, as a dialog that opened before the row hid gives
+ * back the focus it kept as it closes, without looking whether it still shows: it goes on to the
+ * nearest row above that shows, as show_row gives it.
+ */
+static void on_focus_widget(GObject *object, GParamSpec *pspec, gpointer data)
+{
+    TsMiniWindow *self = TS_MINI_WINDOW(object);
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(self));
+    GtkWidget *rows[] = {self->device_row, self->exit_node_row, self->account_row};
+
+    (void)pspec;
+    (void)data;
+    if (self->disposed || focus == NULL)
+        return;
+    for (size_t i = 0; i < G_N_ELEMENTS(rows); i++) {
+        if (!gtk_widget_get_visible(rows[i]) && (focus == rows[i] || gtk_widget_is_ancestor(focus, rows[i]))) {
+            gtk_widget_grab_focus(row_above(self, rows[i]));
+            return;
+        }
+    }
+}
+
+/*
+ * Gives a row's menu button its menu, in a new popover, whose scrolled window takes no focus of its
+ * own: GTK 4.14's popover menu moves the keyboard's focus round its items with Up, Down and Tab,
+ * but with one item, as the picker has while no exit node is offered, there's none to move it to,
+ * and the scrolled window took it, unnamed for screen readers, the next key taking it out of the
+ * open menu. Taking none, it leaves the focus on the item.
+ */
+static void set_menu_model(GtkWidget *button, GMenuModel *model)
+{
+    GtkPopover *popover;
+    GtkWidget *scroller;
+
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), model);
+    popover = gtk_menu_button_get_popover(GTK_MENU_BUTTON(button));
+    scroller = popover != NULL ? gtk_popover_get_child(popover) : NULL;
+    if (GTK_IS_SCROLLED_WINDOW(scroller))
+        gtk_widget_set_focusable(scroller, FALSE);
+}
+
+/* What the state row says under the state: the tailnet, or why there's none to show. */
 static const char *state_detail(const TsSnapshot *snapshot)
 {
     if (snapshot == NULL)
@@ -120,7 +162,7 @@ static void update_exit_nodes(TsMiniWindow *self, const TsSnapshot *snapshot)
     menu = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
     shape = ts_menu_shape(G_MENU_MODEL(menu));
     if (g_strcmp0(shape, self->exit_node_shape) != 0) {
-        gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(self->exit_node_button), G_MENU_MODEL(menu));
+        set_menu_model(self->exit_node_button, G_MENU_MODEL(menu));
         g_free(self->exit_node_shape);
         self->exit_node_shape = shape;
     } else {
@@ -195,7 +237,7 @@ static void update_account(TsMiniWindow *self, const TsSnapshot *snapshot)
     if (accounts == NULL || snapshot == NULL)
         return;
     if (gtk_menu_button_get_menu_model(GTK_MENU_BUTTON(self->account_button)) != accounts)
-        gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(self->account_button), accounts);
+        set_menu_model(self->account_button, accounts);
     /* A new profile, before its login finishes, is no account yet. */
     title = snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile) : g_strdup("None");
     set_row(self->account_row, NULL, "Account", title,
@@ -468,6 +510,7 @@ static void ts_mini_window_init(TsMiniWindow *self)
      * height as rows go, rather than jump as tailscaled's state comes and goes. */
     gtk_window_set_default_size(GTK_WINDOW(self), 360, -1);
     build(self);
+    g_signal_connect(self, "notify::focus-widget", G_CALLBACK(on_focus_widget), NULL);
 }
 
 TsMiniWindow *ts_mini_window_new(TsWindow *window)

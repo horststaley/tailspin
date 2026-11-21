@@ -767,12 +767,18 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     return ok;
 }
 
-/* Whether the focus is in an open menu, a popover, as the keyboard picks its items there. */
+/* Whether the focus is on an item of an open menu, a popover, as the keyboard picks its items there:
+ * not on the popover's own scrolled window, which screen readers have no name for. */
 static gboolean menu_has_focus(GtkWidget *popover)
 {
     GtkWidget *focus = gtk_root_get_focus(gtk_widget_get_root(popover));
+    GtkAccessibleRole role;
 
-    return focus != NULL && gtk_widget_is_ancestor(focus, popover);
+    if (focus == NULL || !gtk_widget_is_ancestor(focus, popover))
+        return FALSE;
+    role = gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(focus));
+    return role == GTK_ACCESSIBLE_ROLE_MENU_ITEM || role == GTK_ACCESSIBLE_ROLE_MENU_ITEM_CHECKBOX ||
+           role == GTK_ACCESSIBLE_ROLE_MENU_ITEM_RADIO;
 }
 
 /* Whether a menu, its sections and submenus, has an item with this string target. */
@@ -937,6 +943,56 @@ static GtkWidget *picker_gives_focus_back(TsWindow *window, GtkWidget *popover)
 }
 
 /*
+ * Whether the picker, offering Off alone, as while no exit node is offered, keeps the keyboard's
+ * focus on Off as Down, Up, Tab and Shift+Tab move it: GTK's popover menu moves the focus round its
+ * items, and with one, with none to move to, its scrolled window took it, from which the next key
+ * left the open menu. Here every exit node in the window's snapshot stops being one, and Mullvad's
+ * go, put back as they were after; then opens the picker again, as it was. Returns it, open, with
+ * the focus in it, else NULL.
+ */
+static GtkWidget *lone_item_keeps_focus(TsWindow *window, GtkWidget *popover)
+{
+    static const GtkDirectionType moves[] = {GTK_DIR_DOWN, GTK_DIR_UP, GTK_DIR_TAB_FORWARD, GTK_DIR_TAB_BACKWARD,
+                                             GTK_DIR_DOWN};
+    TsSnapshot *snapshot = (TsSnapshot *)ts_window_get_snapshot(window);
+    TsMiniWindow *mini = ts_window_get_mini(window);
+    size_t n_peers = snapshot->status.n_peers, n_mullvad = snapshot->status.n_mullvad;
+    bool *was = g_new(bool, 2 * n_peers + 1);
+    GtkWidget *off;
+    gboolean kept;
+
+    gtk_popover_popdown(GTK_POPOVER(popover));
+    for (size_t i = 0; i < n_peers; i++) {
+        ts_peer *peer = &snapshot->status.peers[i];
+
+        was[2 * i] = peer->exit_node;
+        was[2 * i + 1] = peer->exit_node_option;
+        peer->exit_node = peer->exit_node_option = false;
+    }
+    snapshot->status.n_mullvad = 0;
+    ts_mini_window_update(mini, snapshot);
+    popover = ts_mini_window_popup_exit_nodes(mini);
+    off = popover != NULL && menu_has_focus(popover) ? gtk_root_get_focus(gtk_widget_get_root(popover)) : NULL;
+    kept = off != NULL && g_menu_model_get_n_items(gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover))) == 1;
+    for (size_t i = 0; kept && i < G_N_ELEMENTS(moves); i++) {
+        gtk_widget_child_focus(popover, moves[i]);
+        kept = gtk_root_get_focus(gtk_widget_get_root(popover)) == off;
+    }
+    if (popover != NULL)
+        gtk_popover_popdown(GTK_POPOVER(popover));
+    for (size_t i = 0; i < n_peers; i++) {
+        snapshot->status.peers[i].exit_node = was[2 * i];
+        snapshot->status.peers[i].exit_node_option = was[2 * i + 1];
+    }
+    snapshot->status.n_mullvad = n_mullvad;
+    g_free(was);
+    ts_mini_window_update(mini, snapshot);
+    popover = ts_mini_window_popup_exit_nodes(mini);
+    return kept && popover != NULL && gtk_widget_get_visible(popover) && menu_has_focus(popover) ? popover
+                                                                                                 : NULL;
+}
+
+/*
  * Whether the account switcher, closing, gives the keyboard's focus back to its row at once, while
  * the menu of accounts is rebuilt in place at once, as the full window rebuilds it when the accounts
  * change, which removes the item that had the focus: GTK, which gives the focus back at its next
@@ -969,8 +1025,9 @@ static GtkWidget *accounts_give_focus_back(TsWindow *window, GtkWidget *popover)
 /*
  * Whether a row hidden with the keyboard's focus in it first gives the focus to a row that shows, as
  * GTK, which moves it only at the window's next frame, would leave it on the hidden row for a dialog
- * opening before then to keep and give back: this device's row, here, hidden as the window's
- * snapshot loses this device, put back as it was after.
+ * opening before then to keep and give back; and whether the focus given back to the hidden row, as
+ * such a dialog gives it back as it closes, goes on to a row that shows: this device's row, here,
+ * hidden as the window's snapshot loses this device, put back as it was after.
  */
 static gboolean hidden_row_gives_focus_up(TsWindow *window)
 {
@@ -989,9 +1046,13 @@ static gboolean hidden_row_gives_focus_up(TsWindow *window)
     device = rows->pdata[1];
     g_ptr_array_unref(rows);
     gtk_widget_grab_focus(device);
+    up = gtk_root_get_focus(GTK_ROOT(mini)) == device;
     snapshot->status.have_self = FALSE;
     ts_mini_window_update(mini, snapshot);
-    up = !gtk_widget_get_visible(device) && gtk_root_get_focus(GTK_ROOT(mini)) == state;
+    up = up && !gtk_widget_get_visible(device) && gtk_root_get_focus(GTK_ROOT(mini)) == state;
+    /* As libadwaita's dialogs give it back, which don't look whether it shows. */
+    gtk_window_set_focus(GTK_WINDOW(mini), device);
+    up = up && gtk_root_get_focus(GTK_ROOT(mini)) == state;
     snapshot->status.have_self = TRUE;
     ts_mini_window_update(mini, snapshot);
     return up;
@@ -1446,6 +1507,11 @@ static void draw_page(Screenshots *s)
             (s->target = picker_gives_focus_back(s->window, s->target)) == NULL) {
             fail(s, "the mini window's picker, closed after what it lists changed, didn't give the focus "
                     "back to its row");
+            return;
+        }
+        if (page->saved == SAVE_MINI_EXIT_NODES &&
+            (s->target = lone_item_keeps_focus(s->window, s->target)) == NULL) {
+            fail(s, "the mini window's picker, offering Off alone, let the keyboard's focus off it");
             return;
         }
         if (page->saved == SAVE_MINI_ACCOUNTS &&
