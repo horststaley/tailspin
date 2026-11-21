@@ -564,6 +564,9 @@ static void check_status_text(const TsSnapshot *snapshot, ts_tray_icon icon, con
 
     CHECK(ts_tray_status_icon(snapshot) == icon);
     CHECK_STR(text, want);
+    /* The state alone is the same, but for the tailnet and the exit node once connected. */
+    if (!g_str_has_prefix(want, "Connected "))
+        CHECK_STR(ts_tray_state_text(snapshot), want);
     g_free(text);
 }
 
@@ -607,6 +610,7 @@ static void test_status(void)
     s.prefs.exit_node_id = "";
     s.prefs.exit_node_prior = "";
     check_status_text(&s, TS_TRAY_ICON_ON, "Connected to example.com");
+    CHECK_STR(ts_tray_state_text(&s), "Connected");
     /* The IPv4 address, though listed second; underscores doubled, as for a mnemonic. */
     check_device(&s, "100.64.0.1", "This _Device: laptop__1 (100.64.0.1)");
     s.prefs.exit_node_id = "nExit2";
@@ -615,6 +619,7 @@ static void test_status(void)
     check_status_text(&s, TS_TRAY_ICON_EXIT_NODE, "Connected to example.com through exit_box");
     s.status.tailnet = "";
     check_status_text(&s, TS_TRAY_ICON_EXIT_NODE, "Connected through exit_box");
+    CHECK_STR(ts_tray_state_text(&s), "Connected");
     s.status.self.n_ips = 1; /* IPv6 alone */
     check_device(&s, "fd7a:115c:a1e0::1", "This _Device: laptop__1 (fd7a:115c:a1e0::1)");
     s.status.self.n_ips = 0;

@@ -9,6 +9,7 @@
 #include "core/services.h"
 #include "core/taildrop.h"
 #include "ui/accounts.h"
+#include "ui/exit-node-menu.h"
 #include "ui/files.h"
 
 /* Rows of one group that are rebuilt together when their contents change. */

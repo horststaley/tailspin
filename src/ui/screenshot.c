@@ -8,6 +8,8 @@
 #include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/dbusmenu.h"
+#include "ui/exit-node-menu.h"
+#include "ui/mini-window.h"
 #include "ui/preferences.h"
 #include "ui/tray-icon.h"
 #include "ui/tray-status.h"
@@ -23,6 +25,9 @@ typedef enum {
     SAVE_WINDOW,
     SAVE_MAIN_MENU, /* the main menu, open over the window */
     SAVE_TRAY_MENU, /* the tray icon's menu, as GTK draws it */
+    SAVE_MINI,      /* the mini window, in the full window's place */
+    SAVE_MINI_EXIT_NODES, /* the mini window's exit node picker, open over it */
+    SAVE_MINI_ACCOUNTS,   /* the mini window's account switcher, open over it */
 } Saved;
 
 typedef struct {
@@ -62,7 +67,11 @@ typedef struct {
     gulong updated_handler;
     gulong network_handler;
     gulong ping_handler;
+    gulong menus_handler;  /* while an account switch is under way: see on_menus_enabled_changed */
+    guint menus_disabled;  /* the mini window's menus whose rows said, as it started, they can't open */
+    gboolean menus_wrong;  /* a row that didn't */
     guint network_checks; /* the network page's checks done: two, so its list is rebuilt once */
+    gboolean mini_shown;   /* the mini window shows, in the full window's place */
     GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
     GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
     guint frames_to_wait;   /* frames to let pass before saving: see draw_page */
@@ -103,6 +112,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_clear_signal_handler(&s->updated_handler, s->window);
     g_clear_signal_handler(&s->network_handler, s->window);
     g_clear_signal_handler(&s->ping_handler, s->window);
+    g_clear_signal_handler(&s->menus_handler, s->window);
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
     g_clear_object(&s->clock);
@@ -268,8 +278,8 @@ static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const c
 }
 
 /*
- * Whether the main menu shows what the window read: first Use Exit Node and
- * Show Offline Devices; then an "Accounts" section with an item for each saved
+ * Whether the main menu shows what the window read: first Use Exit Node, Show
+ * Offline Devices and Mini Window; then an "Accounts" section with an item for each saved
  * profile, the current one checked by the account action's state, then the
  * offer to add one while a saved one is current; or no such section while
  * there's nothing to list; then the admin console and Log Out. What the
@@ -277,9 +287,12 @@ static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const c
  */
 static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
 {
-    static const char *const view_labels[] = {"Use _Exit Node", "Show _Offline Devices"};
-    static const char *const view_actions[] = {"win.use-exit-node", "win.show-offline"};
-    static const ts_policy_item view_items[] = {TS_POLICY_EXIT_NODES, TS_POLICY_N_ITEMS};
+    static const char *const view_labels[] = {"Use _Exit Node", "Show _Offline Devices",
+                                              "_Mini Window"};
+    static const char *const view_actions[] = {"win.use-exit-node", "win.show-offline",
+                                               "win.mini-window"};
+    static const ts_policy_item view_items[] = {TS_POLICY_EXIT_NODES, TS_POLICY_N_ITEMS,
+                                                TS_POLICY_N_ITEMS};
     static const char *const tailnet_labels[] = {"Open the _Admin Console", "_Log Out…"};
     static const char *const tailnet_actions[] = {"win.admin-console", "win.logout"};
     static const ts_policy_item tailnet_items[] = {TS_POLICY_ADMIN_CONSOLE, TS_POLICY_LOG_OUT};
@@ -291,7 +304,7 @@ static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
 
     if (menu == NULL || g_menu_model_get_n_items(menu) < 3 || snapshot == NULL)
         return FALSE;
-    if (!section_shows(window, menu, 0, view_labels, view_actions, view_items, 2))
+    if (!section_shows(window, menu, 0, view_labels, view_actions, view_items, 3))
         return FALSE;
     listed = item_is(menu, 1, "Accounts", NULL, NULL);
     if (!section_shows(window, menu, listed ? 2 : 1, tailnet_labels, tailnet_actions, tailnet_items,
@@ -404,7 +417,7 @@ static gboolean tray_accounts_listed(GVariant *submenu, const TsSnapshot *snapsh
 
 /*
  * Whether the tray's menu, as it goes to the tray over D-Bus, shows what the
- * window read: Open Tailspin; Connected, on while tailscaled wants to run; Use
+ * window read: Open Tailspin and Mini Window; Connected, on while tailscaled wants to run; Use
  * Exit Node, on while an exit node is in use, and offered while there's one to
  * turn on or off; This Device, with its name and address; the accounts in a
  * submenu, as the main menu lists them; Quit. What the policies hide isn't
@@ -416,7 +429,7 @@ static gboolean tray_menu_matches(TsWindow *window)
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(window));
     ts_item_state exit_node = ts_window_get_item_state(window, TS_POLICY_EXIT_NODES);
     const char *exit_why = ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES);
-    GVariant *layout, *items[10] = {NULL};
+    GVariant *layout, *items[11] = {NULL};
     gboolean accounts, add, ok;
     TsDbusMenu *menu;
     char *device, *printed;
@@ -434,12 +447,13 @@ static gboolean tray_menu_matches(TsWindow *window)
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
     accounts = snapshot->have_profiles && (snapshot->n_profiles > 0 || add) &&
                shown(window, TS_POLICY_ACCOUNTS);
-    n = (accounts ? 9 : 7) - (exit_node == TS_ITEM_HIDDEN ? 1 : 0) + (exit_why != NULL ? 1 : 0);
+    n = (accounts ? 10 : 8) - (exit_node == TS_ITEM_HIDDEN ? 1 : 0) + (exit_why != NULL ? 1 : 0);
     for (gsize j = 0; j < n; j++)
         items[j] = layout_child(layout, j);
     device = ts_tray_device_label(snapshot);
     ok = layout_n_children(layout) == n &&
          layout_item_is(items[i++], "_Open Tailspin", TRUE, "", FALSE) &&
+         layout_item_is(items[i++], "_Mini Window", TRUE, "", FALSE) &&
          layout_item_is(items[i++], NULL, TRUE, "", FALSE) &&
          layout_item_is(items[i++], "_Connected", TRUE, "checkmark", snapshot->prefs.want_running);
     if (ok && exit_node != TS_ITEM_HIDDEN)
@@ -467,6 +481,296 @@ static gboolean tray_menu_matches(TsWindow *window)
             g_variant_unref(items[j]);
     }
     g_variant_unref(layout);
+    return ok;
+}
+
+/* ---- The mini window ---- */
+
+static GtkWidget *find_action_button(GtkWidget *widget, const char *action);
+
+/* The rows the window draws, in order. */
+static void collect_rows(GtkWidget *widget, GPtrArray *rows)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return;
+    if (ADW_IS_ACTION_ROW(widget)) {
+        g_ptr_array_add(rows, widget);
+        return;
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        collect_rows(child, rows);
+}
+
+/* The first widget of this type in widget, itself included, or NULL. */
+static GtkWidget *find_of_type(GtkWidget *widget, GType type)
+{
+    if (G_TYPE_CHECK_INSTANCE_TYPE(widget, type))
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_of_type(child, type);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* Whether the i-th row reads title, then subtitle, and has name, or else title, and subtitle as its
+ * name and description for screen readers, as GTK_A11Y=test keeps them; prints it for CI's log. */
+static gboolean row_reads(GPtrArray *rows, guint i, const char *name, const char *title,
+                          const char *subtitle)
+{
+    const char *got_title, *got_subtitle;
+    char *wrong_name, *wrong_description;
+    gboolean reads;
+
+    if (i >= rows->len)
+        return FALSE;
+    got_title = adw_preferences_row_get_title(ADW_PREFERENCES_ROW(rows->pdata[i]));
+    got_subtitle = adw_action_row_get_subtitle(ADW_ACTION_ROW(rows->pdata[i]));
+    wrong_name = gtk_test_accessible_check_property(rows->pdata[i], GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                                    name != NULL ? name : title);
+    wrong_description = gtk_test_accessible_check_property(
+        rows->pdata[i], GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, subtitle);
+    g_print("mini window: row %u: \"%s\", \"%s\"%s%s\n", i, got_title, got_subtitle,
+            wrong_name != NULL ? ", name: " : "", wrong_name != NULL ? wrong_name : "");
+    reads = g_strcmp0(got_title, title) == 0 && g_strcmp0(got_subtitle, subtitle) == 0 &&
+            wrong_name == NULL && wrong_description == NULL;
+    g_free(wrong_name);
+    g_free(wrong_description);
+    return reads;
+}
+
+/* Whether the mini window is as tall as its rows, which come after it first shows, as Tailspin starts:
+ * it grew to show them all. */
+static gboolean mini_fits(GtkWidget *mini)
+{
+    GtkWidget *content = adw_window_get_content(ADW_WINDOW(mini));
+    int natural = 0;
+
+    gtk_widget_measure(content, GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(content), NULL, &natural,
+                       NULL, NULL);
+    return gtk_widget_get_height(content) >= natural;
+}
+
+/* Whether a row opens its menu with a menu button, and a screen reader reads it as opening a menu,
+ * and not as disabled. */
+static gboolean row_opens(GPtrArray *rows, guint i)
+{
+    AdwActionRow *row = i < rows->len ? rows->pdata[i] : NULL;
+    GtkWidget *button = row != NULL ? adw_action_row_get_activatable_widget(row) : NULL;
+    char *wrong_popup, *wrong_state;
+    gboolean opens;
+
+    if (button == NULL)
+        return FALSE;
+    wrong_popup = gtk_test_accessible_check_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_HAS_POPUP,
+                                                     TRUE);
+    wrong_state = gtk_test_accessible_check_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_DISABLED, FALSE);
+    opens = GTK_IS_MENU_BUTTON(button) && gtk_widget_is_sensitive(button) &&
+            gtk_list_box_row_get_activatable(GTK_LIST_BOX_ROW(row)) && wrong_popup == NULL &&
+            wrong_state == NULL;
+    g_free(wrong_popup);
+    g_free(wrong_state);
+    return opens;
+}
+
+/*
+ * Whether the keyboard reaches each of targets in the window, moving the focus with Tab, Shift+Tab
+ * and the arrow keys, as GTK moves it for them, from wherever it got to, and round again past the
+ * end, as a window does; and stops at nothing in a menu button, whose inner button has no name for
+ * screen readers, as the rows that open the menus are the stops.
+ */
+static gboolean keyboard_reaches(GtkWidget *window, GtkWidget *const *targets, guint n)
+{
+    static const GtkDirectionType moves[] = {GTK_DIR_TAB_FORWARD, GTK_DIR_TAB_BACKWARD, GTK_DIR_UP,
+                                             GTK_DIR_DOWN, GTK_DIR_LEFT, GTK_DIR_RIGHT};
+    GtkRoot *root = GTK_ROOT(window);
+    GPtrArray *reached = g_ptr_array_new();
+    gboolean all = TRUE;
+
+    g_ptr_array_add(reached, NULL); /* nothing focused yet */
+    for (guint i = 0; i < reached->len; i++) {
+        for (size_t m = 0; m < G_N_ELEMENTS(moves); m++) {
+            GtkWidget *focus;
+
+            gtk_root_set_focus(root, reached->pdata[i]);
+            if (!gtk_widget_child_focus(window, moves[m])) {
+                gtk_root_set_focus(root, NULL);
+                gtk_widget_child_focus(window, moves[m]);
+            }
+            focus = gtk_root_get_focus(root);
+            if (focus != NULL && !g_ptr_array_find(reached, focus, NULL))
+                g_ptr_array_add(reached, focus);
+        }
+    }
+    gtk_root_set_focus(root, NULL);
+    for (guint j = 1; j < reached->len; j++) {
+        if (gtk_widget_get_ancestor(reached->pdata[j], GTK_TYPE_MENU_BUTTON) != NULL) {
+            g_print("mini window: the keyboard stops in a menu button\n");
+            all = FALSE;
+        }
+    }
+    for (guint i = 0; i < n; i++) {
+        gboolean found = FALSE;
+
+        for (guint j = 1; j < reached->len && !found; j++)
+            found = reached->pdata[j] == targets[i];
+        if (!found)
+            g_print("mini window: the keyboard doesn't reach a %s\n", G_OBJECT_TYPE_NAME(targets[i]));
+        all = all && found;
+    }
+    g_ptr_array_unref(reached);
+    return all;
+}
+
+/*
+ * Whether the mini window shows what the window read, as the tray does: the connection's state
+ * over the tailnet's name, connected, as its switch shows, while tailscaled wants to run; this
+ * device's name over its address; the exit node in use, as this device's page names it; the
+ * account in use, while the main menu lists the accounts. Each of its controls is a stop for the
+ * keyboard, and has a name for screen readers, as GTK_A11Y=test keeps them: the switch, the copy
+ * button and the full window's button, and the rows, whose names and descriptions say what they
+ * show.
+ */
+static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    const char *address = ts_tray_device_address(snapshot);
+    gboolean accounts = ts_window_get_accounts_menu(window) != NULL;
+    GtkWidget *sw, *copy, *full, *targets[5];
+    GPtrArray *rows;
+    char *device, *title;
+    gboolean ok;
+    guint i = 0, n_targets = 0;
+
+    if (snapshot == NULL)
+        return FALSE;
+    rows = g_ptr_array_new();
+    collect_rows(mini, rows);
+    device = g_strdup_printf("This device, %s", snapshot->status.self.name);
+    /* A new profile, before its login finishes, is no account yet: see the mini window's update_account. */
+    title = !snapshot->have_profiles          ? NULL
+            : snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile)
+                                              : g_strdup("None");
+    sw = find_of_type(mini, GTK_TYPE_SWITCH);
+    copy = find_action_button(mini, "win.copy-address");
+    full = find_action_button(mini, "win.present");
+    /* Connected or not, it's in the tailnet: the state's details are its name. */
+    ok = row_reads(rows, i++, NULL, ts_tray_state_text(snapshot), snapshot->status.tailnet) && sw != NULL &&
+         gtk_widget_is_ancestor(sw, rows->pdata[0]) &&
+         !gtk_switch_get_active(GTK_SWITCH(sw)) == !snapshot->prefs.want_running &&
+         gtk_widget_is_sensitive(sw);
+    if (address != NULL)
+        ok = row_reads(rows, i++, device, snapshot->status.self.name, address) && ok && copy != NULL &&
+             gtk_widget_is_ancestor(copy, rows->pdata[i - 1]) && gtk_widget_is_sensitive(copy);
+    ok = row_reads(rows, i, NULL, "Exit Node", ts_exit_node_label(&snapshot->status, &snapshot->prefs)) &&
+         row_opens(rows, i) && ok;
+    i++;
+    if (accounts) {
+        ok = row_reads(rows, i, NULL, "Account", title) && row_opens(rows, i) && ok;
+        i++;
+    }
+    ok = ok && i == rows->len && full != NULL;
+    if (ok) {
+        targets[n_targets++] = sw;
+        targets[n_targets++] = rows->pdata[address != NULL ? 2 : 1];
+        targets[n_targets++] = full;
+        if (copy != NULL && address != NULL)
+            targets[n_targets++] = copy;
+        if (accounts)
+            targets[n_targets++] = rows->pdata[rows->len - 1];
+        ok = keyboard_reaches(mini, targets, n_targets);
+    }
+    if (ok && (!gtk_test_accessible_has_relation(GTK_ACCESSIBLE(sw), GTK_ACCESSIBLE_RELATION_LABELLED_BY) ||
+               !gtk_test_accessible_has_property(GTK_ACCESSIBLE(full), GTK_ACCESSIBLE_PROPERTY_LABEL) ||
+               (address != NULL &&
+                !gtk_test_accessible_has_property(GTK_ACCESSIBLE(copy), GTK_ACCESSIBLE_PROPERTY_LABEL)))) {
+        g_print("mini window: a control has no name for screen readers\n");
+        ok = FALSE;
+    }
+    g_free(title);
+    g_free(device);
+    g_ptr_array_unref(rows);
+    return ok;
+}
+
+/* Whether the focus is in an open menu, a popover, as the keyboard picks its items there. */
+static gboolean menu_has_focus(GtkWidget *popover)
+{
+    GtkWidget *focus = gtk_root_get_focus(gtk_widget_get_root(popover));
+
+    return focus != NULL && gtk_widget_is_ancestor(focus, popover);
+}
+
+/* Whether a menu, its sections and submenus, has an item with this string target. */
+static gboolean menu_has_target(GMenuModel *menu, const char *target)
+{
+    gboolean found = FALSE;
+
+    for (int i = 0; i < g_menu_model_get_n_items(menu) && !found; i++) {
+        GVariant *value = g_menu_model_get_item_attribute_value(menu, i, G_MENU_ATTRIBUTE_TARGET,
+                                                                G_VARIANT_TYPE_STRING);
+        GMenuLinkIter *links = g_menu_model_iterate_item_links(menu, i);
+        GMenuModel *link;
+
+        found = value != NULL && strcmp(g_variant_get_string(value, NULL), target) == 0;
+        while (!found && g_menu_link_iter_get_next(links, NULL, &link)) {
+            found = menu_has_target(link, target);
+            g_object_unref(link);
+        }
+        g_object_unref(links);
+        if (value != NULL)
+            g_variant_unref(value);
+    }
+    return found;
+}
+
+/* Whether the mini window's exit node picker lists what tailscaled showed, the exit node the prefs
+ * choose picked: an item has it as target; prints its items for CI's log. */
+static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GMenuModel *shown = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
+    GMenu *want;
+    GVariant *state;
+    ts_pins pins;
+    char *shown_shape, *want_shape;
+    gboolean ok;
+
+    if (snapshot == NULL || shown == NULL)
+        return FALSE;
+    pins = ts_window_get_pins(window);
+    want = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
+    shown_shape = ts_menu_shape(shown);
+    want_shape = ts_menu_shape(G_MENU_MODEL(want));
+    g_print("exit node picker: %s\n", shown_shape);
+    state = g_action_group_get_action_state(G_ACTION_GROUP(window), "exit-node");
+    ok = strcmp(shown_shape, want_shape) == 0 &&
+         g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") && state != NULL &&
+         strcmp(g_variant_get_string(state, NULL), ts_exit_node_choice(snapshot)) == 0 &&
+         menu_has_target(shown, ts_exit_node_choice(snapshot));
+    if (state != NULL)
+        g_variant_unref(state);
+    g_free(want_shape);
+    g_free(shown_shape);
+    g_object_unref(want);
+    return ok;
+}
+
+/* Whether the mini window's account switcher is the main menu's accounts, the one in use picked. */
+static gboolean accounts_match(TsWindow *window, GtkWidget *popover)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GVariant *state = g_action_group_get_action_state(G_ACTION_GROUP(window), "account");
+    gboolean ok = snapshot != NULL && snapshot->have_profiles && state != NULL &&
+                  gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover)) ==
+                      ts_window_get_accounts_menu(window) &&
+                  strcmp(g_variant_get_string(state, NULL), snapshot->profile.id) == 0;
+
+    if (state != NULL)
+        g_variant_unref(state);
     return ok;
 }
 
@@ -573,13 +877,16 @@ static gboolean save_tray_icons(const char *path, GError **error)
 /*
  * Whether the window's last frame drew its page in full. A dialog the window
  * presents opens a frame or two after it's mapped, in libadwaita 1.5 on the
- * second tick, as it takes the focus.
+ * second tick, as it takes the focus; the mini window grows to its rows once
+ * they come.
  */
 static gboolean page_drawn(Screenshots *s)
 {
     AdwDialog *dialog;
     GtkWidget *focus;
 
+    if (s->target != NULL && s->target == GTK_WIDGET(ts_window_get_mini(s->window)))
+        return mini_fits(s->target);
     if (s->target != GTK_WIDGET(s->window))
         return TRUE;
     dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
@@ -855,6 +1162,33 @@ static void draw_page(Screenshots *s)
         /* A new menu sets its separators apart after it first lays out its items. */
         s->frames_to_wait = 2;
         break;
+    case SAVE_MINI:
+        s->target = GTK_WIDGET(ts_window_get_mini(s->window));
+        if (s->target == NULL || !mini_matches(s->window, s->target)) {
+            fail(s, "the mini window doesn't show what tailscaled showed");
+            return;
+        }
+        /* A window just shown lays out its page, then fits its height to it. */
+        s->frames_to_wait = 2;
+        break;
+    case SAVE_MINI_EXIT_NODES:
+    case SAVE_MINI_ACCOUNTS:
+        s->target = page->saved == SAVE_MINI_EXIT_NODES
+                        ? ts_mini_window_popup_exit_nodes(ts_window_get_mini(s->window))
+                        : ts_mini_window_popup_accounts(ts_window_get_mini(s->window));
+        if (s->target == NULL ||
+            !(page->saved == SAVE_MINI_EXIT_NODES ? exit_nodes_match(s->window, s->target)
+                                                  : accounts_match(s->window, s->target))) {
+            fail(s, "the mini window's menu doesn't show what tailscaled showed");
+            return;
+        }
+        /* Opened, the menu has the focus, for the keyboard to pick an item. */
+        if (!menu_has_focus(s->target)) {
+            fail(s, "the mini window's menu doesn't take the keyboard's focus");
+            return;
+        }
+        s->frames_to_wait = 2;
+        break;
     case SAVE_WINDOW:
     default:
         s->target = GTK_WIDGET(s->window);
@@ -868,7 +1202,8 @@ static void draw_page(Screenshots *s)
      * window's frame clock, but the target's is the one to wait on anyway. */
     clock = gtk_widget_get_frame_clock(s->target);
     if (clock == NULL) {
-        fail(s, page->saved != SAVE_WINDOW ? "the menu didn't open" : "the window isn't shown");
+        fail(s, page->saved != SAVE_WINDOW && page->saved != SAVE_MINI ? "the menu didn't open"
+                                                                        : "the window isn't shown");
         return;
     }
     if (clock != s->clock) {
@@ -892,6 +1227,55 @@ static gboolean dialog_shown(TsWindow *window, const char *heading)
            g_strcmp0(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)), heading) == 0;
 }
 
+/* The row of widget titled title, shown or not, unlike find_row, or NULL. */
+static GtkWidget *find_any_row(GtkWidget *widget, const char *title)
+{
+    if (ADW_IS_ACTION_ROW(widget))
+        return g_strcmp0(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(widget)), title) == 0 ? widget
+                                                                                                 : NULL;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_any_row(child, title);
+
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/*
+ * As an account switch starts, the actions the mini window's menus run are disabled till it's
+ * done: whether each menu's row, behind the full window, then says so to screen readers and opens
+ * nothing, while it stays the keyboard's stop.
+ */
+static void on_menus_enabled_changed(GActionGroup *group, const char *name, gboolean enabled,
+                                     gpointer data)
+{
+    Screenshots *s = data;
+    guint menu = strcmp(name, "exit-node") == 0 ? 1 : strcmp(name, "account") == 0 ? 2 : 0;
+    TsMiniWindow *mini = ts_window_get_mini(s->window);
+    GtkWidget *row, *button;
+    char *wrong;
+
+    (void)group;
+    if (menu == 0 || enabled)
+        return;
+    row = mini != NULL ? find_any_row(GTK_WIDGET(mini), menu == 1 ? "Exit Node" : "Account") : NULL;
+    button = row != NULL ? adw_action_row_get_activatable_widget(ADW_ACTION_ROW(row)) : NULL;
+    if (button == NULL) {
+        s->menus_wrong = TRUE;
+        return;
+    }
+    wrong = gtk_test_accessible_check_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_DISABLED, TRUE);
+    if (wrong != NULL || gtk_widget_is_sensitive(button) ||
+        gtk_list_box_row_get_activatable(GTK_LIST_BOX_ROW(row)) || !gtk_widget_is_sensitive(row) ||
+        !gtk_widget_get_focusable(row))
+        s->menus_wrong = TRUE;
+    else
+        s->menus_disabled |= menu;
+    g_free(wrong);
+}
+
 /*
  * After a switch, the first fetch the window shows: the other account is
  * current, or tailscaled refused this user the accounts, as their settings
@@ -904,6 +1288,7 @@ static void on_switched(TsWindow *window, gpointer data)
     gboolean shown;
 
     g_clear_signal_handler(&s->updated_handler, window);
+    g_clear_signal_handler(&s->menus_handler, window);
     if (snapshot == NULL)
         shown = FALSE;
     else if (snapshot->have_profiles)
@@ -918,6 +1303,10 @@ static void on_switched(TsWindow *window, gpointer data)
      * may not be. */
     if (ts_window_has_network_check(window)) {
         fail(s, "the window kept the network check of the account it switched from");
+        return;
+    }
+    if (s->menus_wrong || s->menus_disabled != 3) {
+        fail(s, "the mini window's menus didn't say they can't open while the switch was under way");
         return;
     }
     draw_page(s);
@@ -1305,8 +1694,15 @@ static gboolean pin_devices(Screenshots *s, const Page *page)
 static void show_next(Screenshots *s)
 {
     const Page *page = &s->pages[s->next];
+    gboolean mini = page->saved == SAVE_MINI || page->saved == SAVE_MINI_EXIT_NODES ||
+                    page->saved == SAVE_MINI_ACCOUNTS;
 
     close_menus(s);
+    if (mini && !s->mini_shown)
+        ts_window_present_mini(s->window);
+    else if (!mini && s->mini_shown)
+        ts_window_present_full(s->window);
+    s->mini_shown = mini;
     if (page->pin[0] != NULL && !pin_devices(s, page))
         return;
     if (page->peer_id != NULL)
@@ -1375,8 +1771,10 @@ static void show_next(Screenshots *s)
     if (page->switch_to != NULL) {
         /* Switches as picking the account in the menu does; the window drops
          * fetches until the switch's answer, so the next it shows comes after
-         * the switch. */
+         * the switch. Meanwhile the mini window's menus can't open. */
         s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_switched), s);
+        s->menus_handler = g_signal_connect(s->window, "action-enabled-changed",
+                                            G_CALLBACK(on_menus_enabled_changed), s);
         g_action_group_activate_action(G_ACTION_GROUP(s->window), "account",
                                        g_variant_new_string(page->switch_to));
         return;
@@ -1489,33 +1887,40 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
 }
 
 /*
- * The pages tailscaled's state lets the window show: the login page; or this
- * device, the exit node in use or else the first one listed, with the exit
- * node recommended offered under Automatic in the sidebar, if it's another,
- * when asked the last device listed online with its replies to a ping,
- * Mullvad's exit nodes while the tailnet has them (mullvad-in-use while one of
- * them is the exit node in use), the Automatic choice while there are exit
- * nodes (automatic-in-use while tailscaled chooses the exit node itself,
- * automatic-unsupported from a tailscaled that can't), the first service
- * listed, the first device listed online or else offline, then, with exit
- * nodes and devices online, the last exit node and device online listed
- * pinned with their pages' Pin buttons, the device's page shown, and a search
- * for the tailnet's domain, which lists them as Pinned, then the search for
- * the first device's name, the main menu open over it, while the menu offers
- * it the dialog that says how to add an account, the preferences window, the
- * tray icon's menu, and then, if asked to switch accounts and another is
- * saved, the window switched to it.
+ * The pages tailscaled's state lets the window show: the login page; the mini
+ * window, disconnected; or this device, the exit node in use or else the first
+ * one listed, with the exit node recommended offered under Automatic in the
+ * sidebar, if it's another, when asked the last device listed online with its
+ * replies to a ping, Mullvad's exit nodes while the tailnet has them
+ * (mullvad-in-use while one of them is the exit node in use), the Automatic
+ * choice while there are exit nodes (automatic-in-use while tailscaled chooses
+ * the exit node itself, automatic-unsupported from a tailscaled that can't),
+ * the first service listed, the first device listed online or else offline,
+ * then, with exit nodes and devices online, the last exit node and device
+ * online listed pinned with their pages' Pin buttons, the device's page shown,
+ * and a search for the tailnet's domain, which lists them as Pinned, then the
+ * search for the first device's name, the main menu open over it, while the
+ * menu offers it the dialog that says how to add an account, the preferences
+ * window, the tray icon's menu, the mini window (mini-mullvad while one of
+ * Mullvad's exit nodes is in use), its exit node picker and, while the main
+ * menu lists accounts, its account switcher, and then, if asked to switch
+ * accounts and another is saved, the window switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
     const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, status);
     const ts_peer *exit_node = NULL, *peer, *pinged, *pinned_exit, *pinned;
+    gboolean mullvad_in_use = FALSE;
     ts_sidebar_entry *rows;
     size_t n;
 
     if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
         add_page(s, (Page){.name = status->auth_url[0] != '\0' ? "needs-login" : "logged-out"});
+        return;
+    }
+    if (status->backend_state == TS_BACKEND_STOPPED) {
+        add_page(s, (Page){.name = "mini-disconnected", .saved = SAVE_MINI});
         return;
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
@@ -1548,13 +1953,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     pinged = s->ping ? last_in_section(status, rows, n, TS_SECTION_ONLINE) : NULL;
     if (pinged != NULL)
         add_page(s, (Page){.name = "ping", .peer_id = g_strdup(pinged->id), .ping = TRUE});
-    if (status->n_mullvad > 0) {
-        gboolean in_use = FALSE;
-
-        for (size_t i = 0; i < status->n_mullvad; i++)
-            in_use = in_use || status->mullvad[i].exit_node;
-        add_page(s, (Page){.name = in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
-    }
+    for (size_t i = 0; i < status->n_mullvad; i++)
+        mullvad_in_use = mullvad_in_use || status->mullvad[i].exit_node;
+    if (status->n_mullvad > 0)
+        add_page(s, (Page){.name = mullvad_in_use ? "mullvad-in-use" : "mullvad", .mullvad = TRUE});
     if (lists_automatic(status))
         add_page(s, (Page){.name = !ts_auto_exit_node_supported(status->version) ? "automatic-unsupported"
                                    : ts_prefs_uses_auto_exit_node(&snapshot->prefs) ? "automatic-in-use"
@@ -1600,6 +2002,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     }
     /* Late, as its window takes the focus for a while. */
     add_page(s, (Page){.name = "tray-menu", .saved = SAVE_TRAY_MENU});
+    add_page(s, (Page){.name = mullvad_in_use ? "mini-mullvad" : "mini", .saved = SAVE_MINI});
+    add_page(s, (Page){.name = "mini-exit-node", .saved = SAVE_MINI_EXIT_NODES});
+    if (ts_window_get_accounts_menu(s->window) != NULL)
+        add_page(s, (Page){.name = "mini-account", .saved = SAVE_MINI_ACCOUNTS});
     for (size_t i = 0; s->switch_account && snapshot->have_profiles && i < snapshot->n_profiles;
          i++) {
         if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0) {
@@ -1672,4 +2078,8 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     g_object_set(gtk_widget_get_settings(GTK_WIDGET(window)), "gtk-enable-animations", FALSE, NULL);
     s->updated_handler = g_signal_connect(window, "updated", G_CALLBACK(on_updated), s);
     s->timeout = g_timeout_add_seconds(TIMEOUT_SECONDS, on_timeout, s);
+    /* As Tailspin starts when the mini window was open last: it shows before tailscaled's state is
+     * read, and its rows come after; its pages wait for it to fit them. */
+    ts_window_present_mini(window);
+    s->mini_shown = TRUE;
 }

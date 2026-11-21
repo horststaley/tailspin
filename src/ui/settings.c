@@ -13,6 +13,7 @@
 /* An account's pins are in a group of its own: this, then the account. */
 #define PINS_PREFIX "Pins "
 #define PINNED "Pinned"
+#define MINI_WINDOW "MiniWindow"
 
 struct _TsSettings {
     char *path; /* NULL: in memory alone */
@@ -21,6 +22,7 @@ struct _TsSettings {
     guint refresh_seconds;
     gboolean show_offline;
     GHashTable *pins; /* group name to its pins, NULL-terminated */
+    gboolean mini_window;
 };
 
 char *ts_settings_default_path(void)
@@ -63,6 +65,7 @@ static void read_general(TsSettings *settings, GKeyFile *keys)
     g_free(value);
     settings->tray_icon = read_boolean(keys, GENERAL, TRAY_ICON, TRUE);
     settings->show_offline = read_boolean(keys, GENERAL, SHOW_OFFLINE, TRUE);
+    settings->mini_window = read_boolean(keys, GENERAL, MINI_WINDOW, FALSE);
 }
 
 /* The group an account's pins are kept in: the account's, escaped as %XX where it has a character
@@ -475,4 +478,17 @@ gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinL
         g_hash_table_replace(settings->pins, group, change_pins(group_pins(settings, group), &edit));
     }
     return gone;
+}
+
+gboolean ts_settings_get_mini_window(TsSettings *settings)
+{
+    return settings->mini_window;
+}
+
+gboolean ts_settings_set_mini_window(TsSettings *settings, gboolean mini, GError **error)
+{
+    if (!write_key(settings, GENERAL, MINI_WINDOW, mini ? "true" : "false", error))
+        return FALSE;
+    settings->mini_window = mini;
+    return TRUE;
 }

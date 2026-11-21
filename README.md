@@ -46,9 +46,15 @@ Tailspin is not made by or affiliated with Tailscale.
   control server.
 - Shows the warnings `tailscaled` reports.
 - Puts an icon in the desktop's tray, which shows whether Tailscale is connected, and through
-  an exit node; its menu shows the window, connects or disconnects, turns the exit node on or
-  off, shows this device and copies its address, switches accounts and quits. While a tray
-  shows the icon, closing the window leaves Tailspin running there.
+  an exit node; its menu shows the window or the mini window, connects or disconnects, turns the
+  exit node on or off, shows this device and copies its address, switches accounts and quits.
+  While a tray shows the icon, closing the window leaves Tailspin running there.
+- A mini window, a compact one in place of the full window, from the main menu, the tray's
+  menu or `tailspin --mini-window`: the connection switch, this device's name and address, the
+  exit node in use with a menu that picks another, Mullvad's among them, and the account in use
+  with a menu that switches to another. It opens the full window again, and Tailspin remembers
+  which of the two was open last. All of it works from the keyboard and reads to screen
+  readers.
 - Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
   naming them on Tailspin's command line. Files sent to this device wait on its page to be
   saved or deleted, or are saved as they come into a folder you choose.
@@ -95,8 +101,9 @@ make check
 
 This first reads every source without `_FORTIFY_SOURCE`, which an optimizing compiler may define,
 refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
-everything, then runs unit tests of the core, of the search, and of the
-accounts' menu labels and the commands the dialogs give, and tests that drive the core, its
+everything, then runs unit tests of the core, of the search, of the accounts' menu labels and
+the commands the dialogs give, and of the mini window's menu of exit nodes, and tests that
+drive the core, its
 GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as
@@ -110,14 +117,15 @@ of its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's
 skips that part if `dbus-daemon` isn't installed. The actions' test runs each action against the
 fake, failures too; then, on a bus of its own started the same way, where it stands in for the
 Tailspin running, it runs them as `gapplication` and the command line do, runs
-`build/test/tailspin` with each action, without a display, handed over or done alone, and runs
-the desktop file's actions; with an administrator's policy, it checks each action it locks or
-hides is refused, asking `tailscaled` nothing, each way. On that bus, it also checks that an
-application runs on till the fake has answered the actions it was asked for, though its last
-window closes meanwhile. It too skips the bus without `dbus-daemon`. `build/test/tailspin` is
-Tailspin built to read the administrator's policy from `build/test/policy.ini`, not `/etc`,
-which the tests never touch; the policy's own test reads missing, unreadable and malformed
-policies among valid ones in a folder of its own. The core's test makes a folder's archive, as
+`build/test/tailspin` with each action, without a display, handed over or done alone, hands
+`--mini-window` over too, and runs the desktop file's actions; with an administrator's policy, it
+checks each action it locks or hides is refused, asking `tailscaled` nothing, each way. On that
+bus, it also checks that an application runs on till the fake has answered the actions it was
+asked for, though its last window closes meanwhile. It too skips the bus without `dbus-daemon`.
+`build/test/tailspin` is Tailspin built to read the administrator's policy from
+`build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
+missing, unreadable and malformed policies among valid ones in a folder of its own. The core's
+test makes a folder's archive, as
 Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
@@ -141,17 +149,23 @@ and with one in use, the Automatic choice, off, on, and with a `tailscaled` too 
 service, a peer, an exit node and a device pinned, a search that finds them, listing them as
 Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the question
 of which device to send a file named on the command line to, the tray icon's menu as GTK draws
-it, the switch to another account, logged out and needs login; then, with an administrator's
-policy that locks what they show, but the exit node, one that hides it all, one that's
-malformed, which locks it all, and with `tailscaled`'s own policy, the pages that show what each
-locks or hides. It also checks the tray's menu, as it goes to the tray, in each state, and the
-main menu and the pages against the policies, and tries, through the window, what Tailspin's
-policy locks or hides, which mustn't ask `tailscaled` anything. It needs an X display, but no
-tray. It runs `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages
-the window can show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps
-Tailspin's own settings in memory, where it pins the exit node and the device online listed
-last, with their pages' pin buttons. `--screenshot` needs `--socket`, so that it never saves your
-own tailnet's pages by mistake. With
+it, the mini window, with its exit node menu and its account menu open, and with one of Mullvad's
+exit nodes in use, the switch to another account, the mini window disconnected, logged out and
+needs login; then, with an administrator's policy that locks what they show, but the exit node,
+one that hides it all, one that's malformed, which locks it all, and with `tailscaled`'s own
+policy, the pages that show what each locks or hides. It shows the mini window first, before
+`tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
+menu, as it goes to the tray, in each state, and the main menu and the pages against the
+policies, and tries, through the window, what Tailspin's policy locks or hides, which mustn't ask
+`tailscaled` anything; and it checks that the mini window grows to fit its rows as they come, and
+shows what `tailscaled` showed; that the keyboard reaches each of its controls; that they have
+names for screen readers, as GTK's test accessibility backend keeps them; and that its menus'
+rows say they're disabled while the switch to another account is under way. It needs an X
+display, but no tray. It runs `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which
+saves the pages the window can show in `FOLDER`, then quits; it only reads `tailscaled`'s state,
+and keeps Tailspin's own settings in memory, where it pins the exit node and the device online
+listed last, with their pages' pin buttons. `--screenshot` needs `--socket`, so that it never
+saves your own tailnet's pages by mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
 UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
@@ -215,8 +229,9 @@ add `--login-server=URL`; the menu's Add an Account dialog does so when the acco
 on one.
 
 With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
-the icon, with a click in KDE's tray or a double click in GNOME's, or Open Tailspin in its
-menu, shows the window again, and Quit, in the main menu or the icon's menu, ends Tailspin.
+the icon, with a click in KDE's tray or a double click in GNOME's, shows the window again, the
+mini window if it was the one open last; Open Tailspin, in its menu, shows the full window, and
+Mini Window the mini one. Quit, in the main menu or the icon's menu, ends Tailspin.
 `./tailspin --hidden` starts it with the window hidden; if no tray shows the icon within 10
 seconds, the window shows. Show the Icon in the Tray, in Preferences, takes the icon out of the
 tray, or puts it back: without it, closing the window ends Tailspin, and `--hidden` shows the
@@ -224,9 +239,28 @@ window at once. A tray that goes away, as GNOME's does while the screen is locke
 leaves a hidden window hidden: starting Tailspin again shows it. The icon is a
 StatusNotifierItem, which KDE's tray shows, and GNOME's with the AppIndicator extension, which
 Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on this device's page
-while connected, and copies this device's address once the window has the focus, as a Wayland
-desktop lets only the window with the focus set the clipboard; if it doesn't get the focus
-within a few seconds, the page's copy buttons are there instead.
+while connected, or the mini window while it's the one in use, and copies this device's address
+once the window has the focus, as a Wayland desktop lets only the window with the focus set the
+clipboard; if it doesn't get the focus within a few seconds, the copy buttons are there instead.
+
+Mini Window, in the main menu and the tray icon's menu, shows the mini window in place of the
+full one: the connection's state, with its switch, this device's name and address, with a button
+that copies it, the exit node in use, and the account in use, while the main menu lists the
+accounts. Its menus pick another exit node, or none, among the tailnet's, in the list's order,
+the pinned first, and Mullvad's, by country and city as the Mullvad page lists them, and switch
+accounts, as the main menu does: the same actions the full window, the tray's menu and the
+command line run. The button at its top opens the full window again. Tailspin keeps which of the
+two was open last, and shows that one as it starts, when it's started again and when the icon is
+activated. Closing the mini window does what closing the full window does. Searching and
+Preferences, from their shortcuts, and Taildrop's questions, such as which device to send files
+named on the command line to, show the full window in the mini window's place; it alone logs in
+and out. `./tailspin --mini-window` shows the mini window, in the Tailspin running for the same
+`tailscaled` if there's one, through the application's `mini-window` action, which
+`gapplication action io.github.horststaley.Tailspin mini-window` runs too. From the keyboard, the
+arrow keys go from row to row, Tab goes to the switch, the copy button and the full window's
+button, and Enter opens a row's menu, whose arrow keys pick; screen readers read each row by its
+name and what it shows, the switch by the connection's state, and a menu's row as disabled while
+an account switch or a logout is under way, when its menu can't open.
 
 Taildrop sends files to your own devices, and to others' when your tailnet's access controls
 let you; a device's page says when it can't take files, and why. Each device gets one file at a
@@ -259,19 +293,20 @@ nor one it saved but whose copy `tailscaled` kept; turning it off drops the save
 started. Preferences has the same switch, Save Received Files as They Come.
 
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
-change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false, and
-`RefreshSeconds`, from 1 to 60, 5 unless set; in its `Taildrop` group, `ReceiveFolder`; and in a
-`Pins ACCOUNT` group for each account, `Pinned`, a list of the pinned devices' stable IDs and
-services' names, in the order pinned. `ACCOUNT` is the account's user ID and its tailnet's name,
-as `tailscaled`'s status gives them, then, for a control server other than Tailscale's, the
-server's URL without a slash at its end, each after a space, with `[`, `]`, `%`, control
-characters and characters past ASCII written as `%XX`. It reads the file as it starts, and a value
-it can't read is as if unset. Each change reads the file again and writes that setting alone, a
-pin its account's list with that one change, so two Tailspins, or your own edits to the file,
-don't undo each other's; a file that's a symbolic link, as dotfiles kept elsewhere are, stays one,
-and its target is written, keeping its mode. A change that can't be written, as to a file Tailspin
-can't read, which it leaves as it is, doesn't happen, and a message says why; Show Offline Devices
-still shows or hides them, till Tailspin ends.
+change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false,
+`MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless set; in its
+`Taildrop` group, `ReceiveFolder`; and in a `Pins ACCOUNT` group for each account, `Pinned`, a list
+of the pinned devices' stable IDs and services' names, in the order pinned. `ACCOUNT` is the
+account's user ID and its tailnet's name, as `tailscaled`'s status gives them, then, for a control
+server other than Tailscale's, the server's URL without a slash at its end, each after a space,
+with `[`, `]`, `%`, control characters and characters past ASCII written as `%XX`. It reads the
+file as it starts, and a value it can't read is as if unset. Each change reads the file again and
+writes that setting alone, a pin its account's list with that one change, so two Tailspins, or your
+own edits to the file, don't undo each other's; a file that's a symbolic link, as dotfiles kept
+elsewhere are, stays one, and its target is written, keeping its mode. A change that can't be
+written, as to a file Tailspin can't read, which it leaves as it is, doesn't happen, and a message
+says why; Show Offline Devices still shows or hides them, and Mini Window still shows the mini
+window, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
