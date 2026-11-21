@@ -697,6 +697,9 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     const char *address = ts_tray_device_address(snapshot);
     gboolean accounts = ts_window_get_accounts_menu(window) != NULL;
     ts_item_state exit_node = ts_window_get_item_state(window, TS_POLICY_EXIT_NODES);
+    ts_item_state account = ts_window_get_item_state(window, TS_POLICY_ACCOUNTS);
+    const char *exit_why = ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES);
+    const char *account_why = ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS);
     GtkWidget *sw, *copy, *full, *targets[5];
     GPtrArray *rows;
     char *device, *title, *exit_label;
@@ -725,22 +728,17 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     if (address != NULL)
         ok = row_reads(rows, i++, device, snapshot->status.self.name, address, NULL) && ok && copy != NULL &&
              gtk_widget_is_ancestor(copy, rows->pdata[i - 1]) && gtk_widget_is_sensitive(copy);
-    ok = row_reads(rows, i, NULL, "Exit Node", exit_label, ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES)) &&
+    ok = row_reads(rows, i, NULL, "Exit Node", exit_label, exit_why) &&
          (exit_node == TS_ITEM_HIDDEN  ? row_names_only(rows, i)
           : exit_node == TS_ITEM_SHOWN ? row_opens(rows, i)
-                                       : row_locked(rows, i, ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES))) &&
-         g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") ==
-             (exit_node == TS_ITEM_SHOWN) &&
+                                       : row_locked(rows, i, exit_why)) &&
+         g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") == (exit_node == TS_ITEM_SHOWN) &&
          ok;
     i++;
     if (accounts) {
-        ok = row_reads(rows, i, NULL, "Account", title,
-                       ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS)) &&
-             (ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) == TS_ITEM_SHOWN
-                  ? row_opens(rows, i)
-                  : row_locked(rows, i, ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS))) &&
-             g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account") ==
-                 (ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) == TS_ITEM_SHOWN) &&
+        ok = row_reads(rows, i, NULL, "Account", title, account_why) &&
+             (account == TS_ITEM_SHOWN ? row_opens(rows, i) : row_locked(rows, i, account_why)) &&
+             g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account") == (account == TS_ITEM_SHOWN) &&
              ok;
         i++;
     }
