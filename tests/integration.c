@@ -775,6 +775,79 @@ static void test_login(const fake_daemon *fake)
     CHECK(backend_state(fake) == TS_BACKEND_RUNNING);
 }
 
+/* The login link tailscaled has once asked for one, as Log In asks: "" if it has none. */
+static char *login_link(const fake_daemon *fake)
+{
+    ts_status s;
+    char *link = NULL;
+
+    CHECK(fake_control(fake, "POST", "/localapi/v0/login-interactive", NULL) == 204);
+    if (fetch_status(fake, &s)) {
+        link = strdup(s.auth_url);
+        ts_status_clear(&s);
+    }
+    return link;
+}
+
+/* Restarts tailscaled's login, as Tailspin does once it has changed the control server. */
+static int start(const fake_daemon *fake)
+{
+    return fake_control(fake, "POST", "/localapi/v0/start", "{}");
+}
+
+/* The control server, changed while logged out: the edit alone leaves the login on the server
+ * tailscaled started with; restarting it moves it to the new one. */
+static void test_control_server(const fake_daemon *fake)
+{
+    char *url = NULL;
+    char *link;
+    ts_prefs p;
+
+    scenario(fake, "{\"state\": \"needs-login\"}");
+    CHECK(ts_prefs_check_control_url(" https://Headscale.example.com/ ", &url) == TS_CONTROL_URL_OK);
+    CHECK(edit(fake, ts_prefs_edit_control_url(url), &p));
+    CHECK_STR(p.control_url, "https://headscale.example.com");
+    CHECK(!ts_prefs_tailscale_control(&p) && ts_prefs_admin_console_url(&p) == NULL);
+    ts_prefs_clear(&p);
+    free(url);
+    link = login_link(fake);
+    CHECK_STR(link, "https://login.example.invalid/a/0123456789abcdef"); /* the old server's */
+    free(link);
+    CHECK(start(fake) == 204);
+    link = login_link(fake);
+    CHECK_STR(link, "https://headscale.example.com/a/0123456789abcdef");
+    free(link);
+
+    /* Back to Tailscale's. */
+    CHECK(ts_prefs_check_control_url("https://login.tailscale.com", &url) == TS_CONTROL_URL_TAILSCALE);
+    CHECK(edit(fake, ts_prefs_edit_control_url(url), &p));
+    CHECK(ts_prefs_tailscale_control(&p));
+    ts_prefs_clear(&p);
+    free(url);
+    CHECK(start(fake) == 204);
+    link = login_link(fake);
+    CHECK_STR(link, "https://login.example.invalid/a/0123456789abcdef");
+    free(link);
+
+    /* Logged out, the profile names no operator: neither is allowed. */
+    scenario(fake, "{\"state\": \"needs-login\", \"deny_writes\": true}");
+    CHECK(!edit(fake, ts_prefs_edit_control_url("https://headscale.example.com"), NULL));
+    CHECK(start(fake) == 403);
+    CHECK(fetch_prefs(fake, &p));
+    CHECK_STR(p.control_url, "https://controlplane.tailscale.com");
+    ts_prefs_clear(&p);
+
+    /* tailscaled's own policy names the server: an edit leaves it as the policy has it. */
+    scenario(fake, "{\"state\": \"needs-login\", \"syspolicy\": {\"LoginURL\": \"https://hs.policy.example\"}}");
+    CHECK(edit(fake, ts_prefs_edit_control_url("https://headscale.example.com"), &p));
+    CHECK_STR(p.control_url, "https://hs.policy.example");
+    ts_prefs_clear(&p);
+    CHECK(start(fake) == 204);
+    link = login_link(fake);
+    CHECK_STR(link, "https://hs.policy.example/a/0123456789abcdef");
+    free(link);
+}
+
 static void test_logout(const fake_daemon *fake)
 {
     ts_localapi_response r;
@@ -2491,6 +2564,7 @@ int main(int argc, char **argv)
     test_permission_denied(&fake);
     test_login(&fake);
     test_logout(&fake);
+    test_control_server(&fake);
     test_profiles(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);

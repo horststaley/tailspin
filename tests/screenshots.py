@@ -16,19 +16,21 @@ a device's replies to a ping, Mullvad's exit nodes, the Automatic choice, a
 service, a peer, a device and an exit node pinned, a search that finds them,
 listed as Pinned, a search, the main menu, the Add an Account dialog, the
 preferences window, the dialog that offers a subnet route, the tray icon's
-menu, and the mini window, with its exit
-node picker and its account switcher open; connected again with
---screenshot-switch, which also switches to another account; disconnected, the
-mini window; logged out; needs login. Then, with --screenshot-policy, the pages
-that show what the administrator's policy locks, hides, or locks all of as it's
-malformed, and what tailscaled's own policy sets, the mini window's too;
-Tailspin checks they show it, this device's page listing the subnet route it
-offers, with the buttons that offer a route and stop offering it hidden or
-locked as the policy has them, and tries what's locked, offering a route and
-stopping offering one among it. It fails if Tailspin
-fails, logs a GLib warning or critical, leaves out a page, or asks tailscaled
-for anything but reads, the pings --screenshot-ping sends and the switch
---screenshot-switch makes.
+menu, and the mini window, with its exit node picker and its account switcher
+open; connected again with --screenshot-switch, which also switches to another
+account; disconnected, the mini window; logged out, and the dialog that
+changes the control server; holding a login whose key expired; needs login.
+Then, with --screenshot-policy, the pages that show what the administrator's
+policy locks, hides, or locks all of as it's malformed, and what tailscaled's
+own policy sets, the mini window's and the login page's among them; Tailspin
+checks they show it, this device's page listing the subnet route it offers,
+with the buttons that offer a route and stop offering it hidden or locked as
+the policy has them, and tries what's locked, offering a route and stopping
+offering one among it. It fails if Tailspin fails, logs a GLib warning or
+critical, leaves out a page, or asks tailscaled for anything but reads, the
+pings --screenshot-ping sends, the switch --screenshot-switch makes, and the
+changes --screenshot-control-server makes, which it checks are those Use This
+Server makes.
 """
 
 import hashlib
@@ -49,6 +51,16 @@ LOGGED_OUT = [
     ("POST", "/fake/scenario", '{"state": "needs-login"}'),
     ("PATCH", "/localapi/v0/prefs", '{"WantRunning": false, "WantRunningSet": true}'),
 ]
+# Waiting for a login, holding the one whose node key expired, which keeps its control server.
+KEY_EXPIRED = [("POST", "/fake/scenario", '{"state": "needs-login", "key_expired": true}')]
+# Logged out, a login finishing as an edit sets the control server, as one another client began.
+LOGGED_OUT_LOGIN_MEANWHILE = [
+    ("POST", "/fake/scenario", '{"state": "needs-login", "login_on_server_change": true}'),
+] + LOGGED_OUT[1:]
+# Logged out, with tailscaled's own system policy naming the control server.
+LOGGED_OUT_LOGIN_URL = [
+    ("POST", "/fake/scenario", '{"state": "needs-login", "syspolicy": {"LoginURL": "https://headscale.example.com"}}'),
+] + LOGGED_OUT[1:]
 
 # Connected, with a second account saved, whose settings don't name the client
 # its operator, and two files received for this device; the laptop, the last
@@ -84,7 +96,7 @@ DAEMON_POLICY = [
 # show, but the exit node, which another locks; one that hides it all; and one with a typo, which
 # locks it all, the exit node too.
 POLICY_KEYS = ["ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop", "RunExitNode",
-               "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS"]
+               "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS", "ControlServer"]
 POLICY_LOCKED = "[Policy]\nExitNodesPicker = show\n" + "".join("%s=lock\n" % k for k in POLICY_KEYS[1:])
 POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k in POLICY_KEYS)
 POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
@@ -119,9 +131,48 @@ OLD_TAILSCALED = [("POST", "/fake/scenario", '{"version": "1.64.2-t1a2b3c4d5-g6e
 # Disconnected, as after `tailscale down`: logged in, not wanting to run.
 DISCONNECTED = [("POST", "/fake/scenario", '{"state": "stopped"}')]
 
+# What --screenshot-control-server asks tailscaled for, besides reads: the edit to its server, then
+# the login started again, or, with a login come meanwhile, the server put back, Tailscale's, as the
+# logged-out state's prefs name it.
+CHANGE_SERVER = ("PATCH", "/localapi/v0/prefs", '{"ControlURL":"https://headscale.example.com","ControlURLSet":true}')
+START_AGAIN = ("POST", "/localapi/v0/start", "{}")
+PUT_BACK = ("PATCH", "/localapi/v0/prefs", '{"ControlURL":"https://controlplane.tailscale.com","ControlURLSet":true}')
+
+
+def changes(made):
+    """The requests made that aren't reads, as (method, path, body)."""
+    return [(m["method"], m["path"], m["body"]) for m in made if m["method"] != "GET"]
+
+
+def server_changed(address, made):
+    """The server set, then the login started again, so that Log In's next link is on it."""
+    problems = []
+    if changes(made) != [CHANGE_SERVER, START_AGAIN]:
+        problems.append("changing the control server asked %r, not its edit, then the start" % changes(made))
+    if fake_json(address, "/localapi/v0/prefs")["ControlURL"] != "https://headscale.example.com":
+        problems.append("the control server didn't change")
+    status, _ = request(address, "POST", "/localapi/v0/login-interactive")
+    link = fake_json(address, "/localapi/v0/status")["AuthURL"]
+    if status != 204 or not link.startswith("https://headscale.example.com/"):
+        problems.append("Log In's link isn't on the new control server: %r" % link)
+    return problems
+
+
+def server_kept(address, made):
+    """A login came as the server was set: its account's server put back, and no login started."""
+    problems = []
+    if changes(made) != [CHANGE_SERVER, PUT_BACK]:
+        problems.append("changing the control server as a login came asked %r, not its edit, then the "
+                        "server put back" % changes(made))
+    if fake_json(address, "/localapi/v0/prefs")["ControlURL"] != "https://controlplane.tailscale.com":
+        problems.append("the control server wasn't put back for the login that came")
+    return problems
+
+
 # The requests that put the fake in a state, Tailspin's arguments besides
-# --socket and --screenshot, the pages it then saves, and the changes it may ask
-# tailscaled for meanwhile.
+# --socket and --screenshot, the pages it then saves, the changes it may ask
+# tailscaled for meanwhile, then, if any, the administrator's policy, and what
+# checks the fake and the requests made once Tailspin is done.
 STATES = [
     # With tailscaled choosing the exit node itself, the Automatic choice's
     # switch is on, and the mini window names the exit node after Automatic.
@@ -176,7 +227,14 @@ STATES = [
         {("POST", "/localapi/v0/profiles/c3d4")},
     ),
     (DISCONNECTED, [], ["mini-disconnected"], set()),
-    (LOGGED_OUT, [], ["logged-out"], set()),
+    (LOGGED_OUT, [], ["logged-out", "control-server"], set()),
+    (KEY_EXPIRED, [], ["login-expired"], set()),
+    # Changing the control server through Change…'s dialog, typing the address and pressing Use
+    # This Server, and with a login coming as the edit lands, which keeps its account's server.
+    (LOGGED_OUT, ["--screenshot-control-server=control-server-changed"], ["control-server-changed"],
+     {CHANGE_SERVER[:2], START_AGAIN[:2]}, None, server_changed),
+    (LOGGED_OUT_LOGIN_MEANWHILE, ["--screenshot-control-server=control-server-kept"],
+     ["control-server-kept"], {CHANGE_SERVER[:2]}, None, server_kept),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
     # The administrator's policy, and tailscaled's: what they lock or hide asks tailscaled nothing.
@@ -188,6 +246,16 @@ STATES = [
      POLICY_MALFORMED),
     (DAEMON_POLICY, ["--screenshot-policy=policy-tailscaled"],
      policy_pages("policy-tailscaled", preferences=False, tray_menu=False), set(), None),
+    # The login page: the administrator's policy locks Change…, hides it, or, malformed, locks it,
+    # and tailscaled's names the server.
+    (LOGGED_OUT, ["--screenshot-policy=policy-locked-login"], ["policy-locked-login"], set(),
+     POLICY_LOCKED),
+    (LOGGED_OUT, ["--screenshot-policy=policy-hidden-login"], ["policy-hidden-login"], set(),
+     POLICY_HIDDEN),
+    (LOGGED_OUT, ["--screenshot-policy=policy-malformed-login"], ["policy-malformed-login"], set(),
+     POLICY_MALFORMED),
+    (LOGGED_OUT_LOGIN_URL, ["--screenshot-policy=policy-tailscaled-login"], ["policy-tailscaled-login"],
+     set(), None),
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
@@ -318,8 +386,9 @@ def main():
         address = line[len("LISTENING ") :]
         ports = fake_json(address, "/fake/netcheck")
         netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
-        for setup, arguments, pages, allowed, *policy_text in STATES:
-            set_policy(policy, policy_text[0] if policy_text else None)
+        for setup, arguments, pages, allowed, *rest in STATES:
+            policy_text, after = (rest + [None, None])[:2]
+            set_policy(policy, policy_text)
             arguments = [netcheck if a is NETCHECK else a for a in arguments]
             for method, path, body in setup:
                 status, _ = request(address, method, path, body)
@@ -327,9 +396,12 @@ def main():
                     sys.exit("the fake tailscaled answered %s %s with status %d" % (method, path, status))
             setup_requests = len(requests_made(address))
             problems += screenshot(tailspin, address, folder, arguments, pages)
-            for made in requests_made(address)[setup_requests:]:
-                if made["method"] != "GET" and (made["method"], made["path"]) not in allowed:
-                    problems.append("Tailspin sent tailscaled %s %s" % (made["method"], made["path"]))
+            made = requests_made(address)[setup_requests:]
+            for method, path, _ in changes(made):
+                if (method, path) not in allowed:
+                    problems.append("Tailspin sent tailscaled %s %s" % (method, path))
+            if after is not None:
+                problems += after(address, made)
     finally:
         set_policy(policy, None)
         fake.stdin.close()

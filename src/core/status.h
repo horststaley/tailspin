@@ -102,6 +102,14 @@ ts_backend_state ts_backend_state_from_string(const char *s);
 bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs);
 
 /*
+ * Whether tailscaled waits for a login without holding one: logged out, as after a logout,
+ * which deletes the account's profile. One whose node key expired, or whose logout failed once
+ * begun, waits for a login too, but still holds its account's (ts_logged_in), whose prefs, the
+ * control server among them, a change would rewrite.
+ */
+bool ts_logged_out(ts_backend_state state, const ts_prefs *prefs);
+
+/*
  * Whether a logout can begin now: tailscaled has a login (ts_logged_in), and
  * no logout has begun on it. A logout sets LoggedOut in the prefs as it
  * begins, whichever client sends it, and a failed one leaves it set. A

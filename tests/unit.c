@@ -1015,6 +1015,24 @@ static void test_logged_in(void)
     p.node_id = NULL;
     CHECK(!ts_logged_in(TS_BACKEND_NEEDS_LOGIN, &p));
 
+    /* Logged out: waiting for a login without one, as an expired key's login isn't. */
+    CHECK(ts_logged_out(TS_BACKEND_NEEDS_LOGIN, &p));
+    p.node_id = "";
+    CHECK(ts_logged_out(TS_BACKEND_NEEDS_LOGIN, &p));
+    for (size_t i = 0; i < sizeof states / sizeof states[0]; i++) {
+        if (states[i] != TS_BACKEND_NEEDS_LOGIN)
+            CHECK(!ts_logged_out(states[i], &p));
+    }
+    p.node_id = "nSelf1CNTRL";
+    CHECK(!ts_logged_out(TS_BACKEND_NEEDS_LOGIN, &p));
+
+    /* A login the prefs hold: its node's ID, not an empty one, nor none. */
+    CHECK(ts_prefs_hold_login(&p));
+    p.node_id = "";
+    CHECK(!ts_prefs_hold_login(&p));
+    p.node_id = NULL;
+    CHECK(!ts_prefs_hold_login(&p));
+
     p.node_id = "nSelf1CNTRL";
     CHECK(ts_can_log_out(TS_BACKEND_RUNNING, &p));
     CHECK(ts_can_log_out(TS_BACKEND_STOPPED, &p));
@@ -1738,6 +1756,133 @@ static void test_routes(void)
     check_edit(ts_prefs_edit_remove_route(&p, "10.1.0.0/16"),
                "{\"AdvertiseRoutes\":[],\"AdvertiseRoutesSet\":true}");
     check_route(&p, "192.168.50.0/24", TS_ROUTE_OK, "192.168.50.0/24");
+}
+
+/* ts_prefs_check_control_url's verdict on text, and the address it writes, or NULL. */
+static void check_control_url(const char *text, ts_control_url_check want, const char *want_url)
+{
+    char *url = (char *)"unset";
+
+    CHECK(ts_prefs_check_control_url(text, &url) == want);
+    if (want_url == NULL)
+        CHECK(url == NULL);
+    else
+        CHECK_STR(url, want_url);
+    free(url == NULL || strcmp(url, "unset") == 0 ? NULL : url);
+}
+
+static void test_control_url(void)
+{
+    char long_url[TS_CONTROL_URL_MAX + 2];
+
+    check_control_url("https://headscale.example.com", TS_CONTROL_URL_OK, "https://headscale.example.com");
+    check_control_url(" \thttps://headscale.example.com/ \t", TS_CONTROL_URL_OK,
+                      "https://headscale.example.com");
+    /* Copied with its line: a line break around it, as a terminal or a page's text has it. */
+    check_control_url("https://headscale.example.com\n", TS_CONTROL_URL_OK,
+                      "https://headscale.example.com");
+    check_control_url("\r\nhttps://headscale.example.com/\r\n", TS_CONTROL_URL_OK,
+                      "https://headscale.example.com");
+    check_control_url("\v\fhttps://headscale.example.com\f\v", TS_CONTROL_URL_OK,
+                      "https://headscale.example.com");
+    /* One inside isn't taken. */
+    check_control_url("https://headscale.example.com/a\nb", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://head\nscale.example.com", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("HTTPS://HeadScale.Example.COM//", TS_CONTROL_URL_OK,
+                      "https://headscale.example.com");
+    check_control_url("https://hs.example.com:8443/Head%20Scale/", TS_CONTROL_URL_OK,
+                      "https://hs.example.com:8443/Head%20Scale");
+    check_control_url("https://hs.example.com:65535", TS_CONTROL_URL_OK, "https://hs.example.com:65535");
+    check_control_url("https://192.0.2.10:443", TS_CONTROL_URL_OK, "https://192.0.2.10:443");
+    check_control_url("https://[FD00::1]:8080/a", TS_CONTROL_URL_OK, "https://[fd00::1]:8080/a");
+    check_control_url("https://[fd00::1]", TS_CONTROL_URL_OK, "https://[fd00::1]");
+    check_control_url("https://[::ffff:192.0.2.1]", TS_CONTROL_URL_OK, "https://[::ffff:192.0.2.1]");
+    check_control_url("https://hs.example.com/a@b/%2F%c3%a9", TS_CONTROL_URL_OK,
+                      "https://hs.example.com/a@b/%2F%c3%a9");
+    /* Tailscale's own, at either address it has had: its default, as the CLI writes it. */
+    check_control_url("https://controlplane.tailscale.com", TS_CONTROL_URL_TAILSCALE,
+                      TS_TAILSCALE_CONTROL_URL);
+    check_control_url("https://Login.Tailscale.com/", TS_CONTROL_URL_TAILSCALE, TS_TAILSCALE_CONTROL_URL);
+    check_control_url("https://controlplane.tailscale.com.example.com", TS_CONTROL_URL_OK,
+                      "https://controlplane.tailscale.com.example.com");
+    check_control_url("https://controlplane.tailscale.com/x", TS_CONTROL_URL_OK,
+                      "https://controlplane.tailscale.com/x");
+
+    check_control_url("", TS_CONTROL_URL_BLANK, NULL);
+    check_control_url(" \t ", TS_CONTROL_URL_BLANK, NULL);
+    check_control_url("\r\n \t\v\f\n", TS_CONTROL_URL_BLANK, NULL);
+    check_control_url("http://headscale.example.com", TS_CONTROL_URL_NOT_HTTPS, NULL);
+    check_control_url("headscale.example.com", TS_CONTROL_URL_NOT_HTTPS, NULL);
+    check_control_url("https:/headscale.example.com", TS_CONTROL_URL_NOT_HTTPS, NULL);
+    check_control_url("ftp://headscale.example.com", TS_CONTROL_URL_NOT_HTTPS, NULL);
+    check_control_url("https://", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https:///path", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://user:pass@hs.example.com", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://user@hs.example.com", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com?key=1", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/a?key=1", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/#top", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs example.com", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/a b", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com:", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com:0", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com:0443", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com:65536", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com:123456", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com:44a", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://fd00::1", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[fd00::1", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[fd00::g]", TS_CONTROL_URL_BAD, NULL);
+    /* In brackets, an IPv6 address alone, as Go's net/url takes it, without the zone it takes too. */
+    check_control_url("https://[192.0.2.1]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[1]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[:]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[::1::2]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[1:2:3:4:5:6:7:8:9]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[fe80::1%25eth0]", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://[ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255:1]", TS_CONTROL_URL_BAD, NULL);
+    /* A percent sign, with two hex digits after it alone. */
+    check_control_url("https://hs.example.com/50%", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/%2", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/%2zx", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/%zz", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/%%41", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://hs.example.com/\x7f", TS_CONTROL_URL_BAD, NULL);
+    check_control_url("https://h\xc3\xa9.example.com", TS_CONTROL_URL_BAD, NULL);
+    /* As long as it may be, and one longer. */
+    memset(long_url, 'a', sizeof long_url - 1);
+    long_url[sizeof long_url - 1] = '\0';
+    memcpy(long_url, "https://", 8);
+    long_url[TS_CONTROL_URL_MAX] = '\0';
+    check_control_url(long_url, TS_CONTROL_URL_OK, long_url);
+    long_url[TS_CONTROL_URL_MAX] = 'a';
+    check_control_url(long_url, TS_CONTROL_URL_BAD, NULL);
+
+    /* The server in use, however the prefs have it. */
+    {
+        ts_prefs p;
+
+        memset(&p, 0, sizeof p);
+        CHECK(!ts_prefs_uses_control_url(&p, TS_TAILSCALE_CONTROL_URL));
+        p.control_url = "https://HS.example.com/";
+        CHECK(ts_prefs_uses_control_url(&p, "https://hs.example.com"));
+        CHECK(!ts_prefs_uses_control_url(&p, "https://hs.example.com/x"));
+        CHECK(!ts_prefs_uses_control_url(&p, TS_TAILSCALE_CONTROL_URL));
+        p.control_url = "";
+        CHECK(ts_prefs_uses_control_url(&p, TS_TAILSCALE_CONTROL_URL));
+        CHECK(!ts_prefs_uses_control_url(&p, "https://hs.example.com"));
+        p.control_url = "https://login.tailscale.com/";
+        CHECK(ts_prefs_uses_control_url(&p, TS_TAILSCALE_CONTROL_URL));
+        p.control_url = "http://hs.example.com";
+        CHECK(!ts_prefs_uses_control_url(&p, "https://hs.example.com"));
+        CHECK(ts_prefs_uses_control_url(&p, "http://hs.example.com"));
+    }
+
+    check_edit(ts_prefs_edit_control_url("https://headscale.example.com"),
+               "{\"ControlURL\":\"https://headscale.example.com\",\"ControlURLSet\":true}");
+    check_edit(ts_prefs_edit_control_url(TS_TAILSCALE_CONTROL_URL),
+               "{\"ControlURL\":\"https://controlplane.tailscale.com\",\"ControlURLSet\":true}");
 }
 
 static void test_admin_console(void)
@@ -4323,6 +4468,7 @@ static void test_policy_names(void)
     static const char *const keys[TS_POLICY_N_ITEMS] = {
         "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
         "RunExitNode", "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
+        "ControlServer",
     };
     ts_policy_value value = TS_POLICY_LOCK;
     ts_policy_item item;
@@ -4429,6 +4575,22 @@ static void test_daemon_policy(void)
     /* Nor has it one for the routes this device offers. */
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_OFFER_ROUTES, &running) == NULL);
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_N_ITEMS, &running) == NULL);
+    CHECK(!p.login_url && ts_daemon_policy_sets(&p, TS_POLICY_CONTROL_SERVER, &stopped) == NULL);
+
+    /* The control server tailscaled logs in to: any text, an empty one too, which names its
+     * default; a value of another kind, or with an error, is unset. */
+    CHECK(daemon_policy("{\"Settings\": {\"LoginURL\": {\"Value\": \"https://hs.example.com\"}}}", &p));
+    CHECK(p.login_url);
+    CHECK_STR(ts_daemon_policy_sets(&p, TS_POLICY_CONTROL_SERVER, &stopped), "LoginURL");
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_EXIT_NODES, &stopped) == NULL);
+    CHECK(daemon_policy("{\"Settings\": {\"LoginURL\": {\"Value\": \"\"}}}", &p) && p.login_url);
+    CHECK(daemon_policy("{\"Settings\": {\"LoginURL\": {\"Value\": true}}}", &p) && !p.login_url);
+    CHECK(daemon_policy("{\"Settings\": {\"LoginURL\": {\"Value\": \"https://hs.example.com\","
+                        "\"Error\": \"no\"}}}",
+                        &p) &&
+          !p.login_url);
+    CHECK(daemon_policy("{\"Settings\": {\"LoginURL\": \"https://hs.example.com\"}}", &p) &&
+          !p.login_url);
 
     /* tailscaled choosing the exit node itself, as auto:any has it do. */
     CHECK(daemon_policy("{\"Settings\": {\"ExitNodeID\": {\"Value\": \"auto:any\"}}}", &p));
@@ -4561,6 +4723,7 @@ int main(int argc, char **argv)
     test_prefixes();
     test_routes();
     test_admin_console();
+    test_control_url();
     test_logged_in();
     test_profiles();
     test_is_mullvad();

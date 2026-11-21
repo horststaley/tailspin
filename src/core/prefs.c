@@ -1,7 +1,10 @@
 #include "prefs.h"
 
+#include <arpa/inet.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
 
 #include "fields.h"
 #include "json.h"
@@ -60,7 +63,7 @@ void ts_prefs_clear(ts_prefs *prefs)
 static bool is_tailscale_control(const char *url)
 {
     static const char *const known[] = {
-        "https://controlplane.tailscale.com",
+        TS_TAILSCALE_CONTROL_URL,
         "https://login.tailscale.com",
     };
     size_t n = strlen(url);
@@ -79,6 +82,180 @@ static bool is_tailscale_control(const char *url)
 bool ts_prefs_tailscale_control(const ts_prefs *prefs)
 {
     return prefs->control_url != NULL && is_tailscale_control(prefs->control_url);
+}
+
+bool ts_prefs_hold_login(const ts_prefs *prefs)
+{
+    return prefs->node_id != NULL && prefs->node_id[0] != '\0';
+}
+
+/* Whether c may be in a host name, or an address, as an URL's host has it. */
+static bool is_host_char(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
+           c == '.';
+}
+
+/* Whether host, n long, is a host name or an IPv4 address, or an IPv6 one in brackets, as
+ * inet_pton reads it: Go's net/url, which tailscaled's control client parses the address with,
+ * takes nothing else in brackets but such an address with a zone (%25 and an interface's name),
+ * which Tailspin doesn't take. */
+static bool is_host(const char *host, size_t n)
+{
+    char inner[INET6_ADDRSTRLEN];
+    unsigned char addr[16];
+
+    if (n == 0)
+        return false;
+    if (host[0] == '[') {
+        if (n < 3 || host[n - 1] != ']' || n - 2 >= sizeof inner)
+            return false;
+        memcpy(inner, host + 1, n - 2);
+        inner[n - 2] = '\0';
+        return inet_pton(AF_INET6, inner, addr) == 1;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (!is_host_char(host[i]))
+            return false;
+    }
+    return true;
+}
+
+/* Whether port, n long, is a port number, 1 to 65535, without a leading zero. */
+static bool is_port(const char *port, size_t n)
+{
+    unsigned long value = 0;
+
+    if (n == 0 || n > 5 || port[0] == '0')
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        if (port[i] < '0' || port[i] > '9')
+            return false;
+        value = value * 10 + (unsigned long)(port[i] - '0');
+    }
+    return value <= 65535;
+}
+
+/* Whether c may be in a path as it is: RFC 3986's pchar, and the slash, but for a percent sign,
+ * which starts an escape (see is_path). */
+static bool is_path_char(char c)
+{
+    return is_host_char(c) || c == '/' || c == '_' || c == '~' || c == '!' || c == '$' || c == '&' ||
+           c == '\'' || c == '(' || c == ')' || c == '*' || c == '+' || c == ',' || c == ';' ||
+           c == '=' || c == ':' || c == '@';
+}
+
+static bool is_hex(char c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+/* Whether path, n long, is a path of those, each percent sign followed by two hex digits, as Go's
+ * net/url wants. */
+static bool is_path(const char *path, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (path[i] == '%') {
+            if (n - i < 3 || !is_hex(path[i + 1]) || !is_hex(path[i + 2]))
+                return false;
+            i += 2;
+        } else if (!is_path_char(path[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Whether c is ASCII whitespace, as an address copied with its line has around it. */
+static bool is_blank(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+}
+
+ts_control_url_check ts_prefs_check_control_url(const char *text, char **url)
+{
+    static const char scheme[] = "https://";
+    const size_t scheme_len = sizeof scheme - 1;
+    size_t start = 0, end = strlen(text), authority, path, colon, n;
+    char *out;
+
+    *url = NULL;
+    while (start < end && is_blank(text[start]))
+        start++;
+    while (end > start && is_blank(text[end - 1]))
+        end--;
+    if (start == end)
+        return TS_CONTROL_URL_BLANK;
+    if (end - start < scheme_len || strncasecmp(text + start, scheme, scheme_len) != 0)
+        return TS_CONTROL_URL_NOT_HTTPS;
+    if (end - start > TS_CONTROL_URL_MAX)
+        return TS_CONTROL_URL_BAD;
+    authority = start + scheme_len;
+    path = authority;
+    while (path < end && text[path] != '/')
+        path++;
+    /* The host, then a port after its last colon, but in an IPv6 address's brackets. */
+    colon = path;
+    for (size_t i = authority; i < path; i++) {
+        if (text[i] == ':')
+            colon = i;
+        else if (text[i] == ']')
+            colon = path;
+    }
+    if (!is_host(text + authority, colon - authority) ||
+        (colon < path && !is_port(text + colon + 1, path - colon - 1)))
+        return TS_CONTROL_URL_BAD;
+    if (!is_path(text + path, end - path))
+        return TS_CONTROL_URL_BAD;
+    while (end > path && text[end - 1] == '/')
+        end--;
+    n = end - start;
+    out = malloc(n + 1);
+    if (out == NULL)
+        return TS_CONTROL_URL_BAD;
+    memcpy(out, scheme, scheme_len);
+    for (size_t i = scheme_len; i < n; i++) {
+        char c = text[start + i];
+        /* The host's letters in lowercase, as DNS doesn't tell them apart; the path's as they are. */
+        out[i] = start + i < path && c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+    }
+    out[n] = '\0';
+    if (is_tailscale_control(out)) {
+        free(out);
+        *url = strdup(TS_TAILSCALE_CONTROL_URL);
+        return *url != NULL ? TS_CONTROL_URL_TAILSCALE : TS_CONTROL_URL_BAD;
+    }
+    *url = out;
+    return TS_CONTROL_URL_OK;
+}
+
+bool ts_prefs_uses_control_url(const ts_prefs *prefs, const char *url)
+{
+    char *in_use;
+    bool same;
+
+    if (prefs->control_url == NULL)
+        return false;
+    ts_prefs_check_control_url(prefs->control_url, &in_use);
+    if (in_use != NULL) /* as the check writes it */
+        same = strcmp(in_use, url) == 0;
+    else if (ts_prefs_tailscale_control(prefs)) /* "", tailscaled's default */
+        same = strcmp(url, TS_TAILSCALE_CONTROL_URL) == 0;
+    else /* a server the check wouldn't take, as typed */
+        same = strcmp(prefs->control_url, url) == 0;
+    free(in_use);
+    return same;
+}
+
+char *ts_prefs_edit_control_url(const char *url)
+{
+    ts_strbuf b;
+
+    ts_strbuf_init(&b);
+    ts_strbuf_append_str(&b, "{\"ControlURL\":");
+    ts_strbuf_append_json_string(&b, url);
+    ts_strbuf_append_str(&b, ",\"ControlURLSet\":true}");
+    return ts_strbuf_finish(&b, NULL);
 }
 
 const char *ts_prefs_admin_console_url(const ts_prefs *prefs)

@@ -16,6 +16,7 @@ static const char *const keys[TS_POLICY_N_ITEMS] = {
     [TS_POLICY_LAN_ACCESS] = "LocalNetworkAccess",
     [TS_POLICY_SUBNET_ROUTES] = "SubnetRoutes",
     [TS_POLICY_TAILSCALE_DNS] = "TailscaleDNS",
+    [TS_POLICY_CONTROL_SERVER] = "ControlServer",
 };
 
 const char *ts_policy_key(ts_policy_item item)
@@ -130,6 +131,10 @@ bool ts_daemon_policy_parse(const char *json, size_t len, ts_daemon_policy *out)
         out->lan_access = setting_choice(&doc, settings, "ExitNodeAllowLANAccess");
         out->subnet_routes = setting_choice(&doc, settings, "UseTailscaleSubnets");
         out->tailscale_dns = setting_choice(&doc, settings, "UseTailscaleDNSSettings");
+        /* A string, as tailscaled reads it, puts its server in place of the user's: an empty one,
+         * tailscaled's default. */
+        out->login_url = ts_json_type_at(&doc, setting_value(&doc, settings, "LoginURL")) ==
+                         TS_JSON_STRING;
     }
     ts_json_free(&doc);
     return ok;
@@ -154,6 +159,8 @@ const char *ts_daemon_policy_sets(const ts_daemon_policy *daemon, ts_policy_item
         return daemon->subnet_routes != TS_DAEMON_USER_DECIDES ? "UseTailscaleSubnets" : NULL;
     case TS_POLICY_TAILSCALE_DNS:
         return daemon->tailscale_dns != TS_DAEMON_USER_DECIDES ? "UseTailscaleDNSSettings" : NULL;
+    case TS_POLICY_CONTROL_SERVER:
+        return daemon->login_url ? "LoginURL" : NULL;
     case TS_POLICY_ACCOUNTS:
     case TS_POLICY_ADMIN_CONSOLE:
     case TS_POLICY_TAILDROP:

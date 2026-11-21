@@ -24,6 +24,7 @@ typedef enum {
     TS_POLICY_LAN_ACCESS,    /* this device's page: reaching the local network through an exit node */
     TS_POLICY_SUBNET_ROUTES, /* this device's page: using the subnet routes other devices offer */
     TS_POLICY_TAILSCALE_DNS, /* this device's page: using the tailnet's DNS settings */
+    TS_POLICY_CONTROL_SERVER, /* the login page: changing the control server Log In uses */
     TS_POLICY_N_ITEMS,
 } ts_policy_item;
 
@@ -88,6 +89,7 @@ typedef struct {
     ts_daemon_choice lan_access;    /* ExitNodeAllowLANAccess */
     ts_daemon_choice subnet_routes; /* UseTailscaleSubnets */
     ts_daemon_choice tailscale_dns; /* UseTailscaleDNSSettings */
+    bool login_url;                 /* LoginURL: tailscaled logs in to the control server it names */
 } ts_daemon_policy;
 
 /* tailscaled's effective system policy, as it applies to the user asking; on Linux, the
@@ -105,7 +107,8 @@ bool ts_daemon_policy_parse(const char *json, size_t len, ts_daemon_policy *out)
  * The key of tailscaled's policy that sets the item, as tailscaled enforces
  * it while its prefs are prefs: the exit node, unless the user may override
  * it; logging out while connected; the four switches of this device's page,
- * "always" or "never". NULL if it sets none, as it never sets the others.
+ * "always" or "never"; the control server. NULL if it sets none, as it never
+ * sets the others.
  */
 const char *ts_daemon_policy_sets(const ts_daemon_policy *daemon, ts_policy_item item,
                                   const ts_prefs *prefs);
