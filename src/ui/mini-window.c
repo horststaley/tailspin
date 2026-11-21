@@ -108,27 +108,50 @@ static gboolean on_exit_nodes_idle(gpointer data)
 }
 
 /*
- * The picker opened or closed. Closed, it shows what changed while it was open, from an idle, as
- * its popover is still on its way out; and, closed with the keyboard's focus in it, it gives the
- * focus back to its row at once. GTK would only at its next frame, and would then move the focus on
- * to the next control if the popover had been replaced meanwhile: by that idle, or at once, by the
- * update that follows a close as the picker's action is disabled (see update_exit_nodes).
+ * A row's menu closed: with the keyboard's focus in it, it gives the focus back to the row at once,
+ * if the row shows. GTK would only at the window's next frame, walking up from the menu's popover;
+ * but if by then the popover, or the item that had the focus, had left the window, it would move
+ * the focus on instead, to the next control, or to nothing past the last row. The picker's popover
+ * is replaced once what it lists changed (see on_exit_nodes_active), and the menu of accounts, which
+ * the full window updates in place as the accounts change, loses its items then.
+ */
+static void give_focus_back(TsMiniWindow *self, GtkWidget *button, GtkWidget *row)
+{
+    GtkWidget *popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(self));
+
+    if (popover != NULL && focus != NULL && gtk_widget_is_ancestor(focus, popover) &&
+        gtk_widget_get_visible(row))
+        gtk_widget_grab_focus(row);
+}
+
+/*
+ * The picker opened or closed. Closed, it gives the focus back to its row (see give_focus_back),
+ * and shows what changed while it was open, from an idle, as its popover is still on its way out;
+ * after a close as the picker's action is disabled, the update that follows shows it at once (see
+ * update_exit_nodes).
  */
 static void on_exit_nodes_active(GObject *button, GParamSpec *pspec, gpointer data)
 {
     TsMiniWindow *self = data;
-    GtkWidget *popover, *focus;
 
     (void)pspec;
     if (self->disposed || gtk_menu_button_get_active(GTK_MENU_BUTTON(button)))
         return;
-    popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
-    focus = gtk_root_get_focus(GTK_ROOT(self));
-    if (popover != NULL && focus != NULL && gtk_widget_is_ancestor(focus, popover) &&
-        gtk_widget_get_visible(self->exit_node_row))
-        gtk_widget_grab_focus(self->exit_node_row);
+    give_focus_back(self, GTK_WIDGET(button), self->exit_node_row);
     if (self->exit_nodes_idle == 0)
         self->exit_nodes_idle = g_idle_add(on_exit_nodes_idle, self);
+}
+
+/* The menu of accounts opened or closed: closed, it gives the focus back to its row (see
+ * give_focus_back). */
+static void on_accounts_active(GObject *button, GParamSpec *pspec, gpointer data)
+{
+    TsMiniWindow *self = data;
+
+    (void)pspec;
+    if (!self->disposed && !gtk_menu_button_get_active(GTK_MENU_BUTTON(button)))
+        give_focus_back(self, GTK_WIDGET(button), self->account_row);
 }
 
 /* The current account and the window's menu of accounts, while the window lists them. */
@@ -384,11 +407,11 @@ static void ts_mini_window_finalize(GObject *object)
 }
 
 /*
- * Shown again, the window keeps the keyboard's focus where it was, on a control it shows. The
- * picker, closing as the window hid, gave it back to its row, but GTK gives the focus of a widget
- * that hid while it had it back at the window's next frame, which comes only now, and would move
- * it on to the next control if the picker's popover was replaced while the window was hidden (see
- * on_exit_nodes_active). The focus, taken again where it's shown, drops that move.
+ * Shown again, the window keeps the keyboard's focus where it was, on a control it shows. A menu,
+ * closing as the window hid, gave it back to its row, but GTK gives the focus of a widget that hid
+ * while it had it back at the window's next frame, which comes only now, and would move it on if
+ * the menu's popover left the window while the window was hidden (see give_focus_back). The focus,
+ * taken again where it's shown, drops that move.
  */
 static void ts_mini_window_map(GtkWidget *widget)
 {
@@ -429,6 +452,7 @@ TsMiniWindow *ts_mini_window_new(TsWindow *window)
                             self, 0);
     gtk_widget_insert_action_group(GTK_WIDGET(self), "win", G_ACTION_GROUP(window));
     g_signal_connect(self->exit_node_button, "notify::active", G_CALLBACK(on_exit_nodes_active), self);
+    g_signal_connect(self->account_button, "notify::active", G_CALLBACK(on_accounts_active), self);
     ts_mini_window_update(self, ts_window_get_snapshot(window));
     return self;
 }

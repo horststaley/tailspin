@@ -936,6 +936,36 @@ static GtkWidget *picker_gives_focus_back(TsWindow *window, GtkWidget *popover)
                                                                                                  : NULL;
 }
 
+/*
+ * Whether the account switcher, closing, gives the keyboard's focus back to its row at once, while
+ * the menu of accounts is rebuilt in place at once, as the full window rebuilds it when the accounts
+ * change, which removes the item that had the focus: GTK, which gives the focus back at its next
+ * frame, would then move it on from that item, to nothing past the last row. The same items go back
+ * in; then opens the switcher again, as it was. Returns it, open, with the focus in it, else NULL.
+ */
+static GtkWidget *accounts_give_focus_back(TsWindow *window, GtkWidget *popover)
+{
+    GMenuModel *accounts = ts_window_get_accounts_menu(window);
+    GtkWidget *row = gtk_widget_get_ancestor(popover, ADW_TYPE_ACTION_ROW);
+    GPtrArray *items;
+    gboolean back;
+
+    if (!G_IS_MENU(accounts))
+        return NULL;
+    gtk_popover_popdown(GTK_POPOVER(popover));
+    items = g_ptr_array_new_with_free_func(g_object_unref);
+    for (int i = 0; i < g_menu_model_get_n_items(accounts); i++)
+        g_ptr_array_add(items, g_menu_item_new_from_model(accounts, i));
+    g_menu_remove_all(G_MENU(accounts));
+    for (guint i = 0; i < items->len; i++)
+        g_menu_append_item(G_MENU(accounts), items->pdata[i]);
+    g_ptr_array_unref(items);
+    back = row != NULL && gtk_root_get_focus(gtk_widget_get_root(row)) == row;
+    popover = ts_mini_window_popup_accounts(ts_window_get_mini(window));
+    return back && popover != NULL && gtk_widget_get_visible(popover) && menu_has_focus(popover) ? popover
+                                                                                                 : NULL;
+}
+
 /* Whether the mini window's account switcher is the main menu's accounts, the one in use picked. */
 static gboolean accounts_match(TsWindow *window, GtkWidget *popover)
 {
@@ -1381,6 +1411,12 @@ static void draw_page(Screenshots *s)
             (s->target = picker_gives_focus_back(s->window, s->target)) == NULL) {
             fail(s, "the mini window's picker, closed after what it lists changed, didn't give the focus "
                     "back to its row");
+            return;
+        }
+        if (page->saved == SAVE_MINI_ACCOUNTS &&
+            (s->target = accounts_give_focus_back(s->window, s->target)) == NULL) {
+            fail(s, "the mini window's account switcher, closed as the accounts changed, didn't give the "
+                    "focus back to its row");
             return;
         }
         s->frames_to_wait = 2;
