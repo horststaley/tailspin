@@ -1310,8 +1310,8 @@ static gboolean file_has(const char *path, const char *text)
     return found;
 }
 
-/* The tray icon, the refresh interval and the Offline Devices section: their defaults, the file's
- * values, and settings that couldn't be written leaving the file as it was. */
+/* The tray icon, the refresh interval, the Offline Devices section and the mini window: their
+ * defaults, the file's values, and settings that couldn't be written leaving the file as it was. */
 static void test_general_settings(void)
 {
     char *dir = g_dir_make_tmp("tailspin-general-XXXXXX", NULL);
@@ -1327,15 +1327,21 @@ static void test_general_settings(void)
     s = ts_settings_new(path);
     CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_show_offline(s));
     CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+    CHECK(!ts_settings_get_mini_window(s)); /* the full window, unless the mini one was open */
     CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && !ts_settings_get_tray_icon(s));
     CHECK(ts_settings_set_show_offline(s, FALSE, NULL) && !ts_settings_get_show_offline(s));
     CHECK(ts_settings_set_refresh_seconds(s, 30, NULL) && ts_settings_get_refresh_seconds(s) == 30);
+    CHECK(ts_settings_set_mini_window(s, TRUE, NULL) && ts_settings_get_mini_window(s));
     ts_settings_free(s);
     CHECK(file_has(path, "[General]") && file_has(path, "TrayIcon=false") &&
-          file_has(path, "ShowOfflineDevices=false") && file_has(path, "RefreshSeconds=30"));
+          file_has(path, "ShowOfflineDevices=false") && file_has(path, "RefreshSeconds=30") &&
+          file_has(path, "MiniWindow=true"));
     s = ts_settings_new(path);
     CHECK(!ts_settings_get_tray_icon(s) && !ts_settings_get_show_offline(s));
     CHECK(ts_settings_get_refresh_seconds(s) == 30);
+    CHECK(ts_settings_get_mini_window(s));
+    CHECK(ts_settings_set_mini_window(s, FALSE, NULL) && !ts_settings_get_mini_window(s) &&
+          file_has(path, "MiniWindow=false"));
     /* Brought into the range as they're set. */
     CHECK(ts_settings_set_refresh_seconds(s, 0, NULL) && ts_settings_get_refresh_seconds(s) == 1);
     CHECK(file_has(path, "RefreshSeconds=1\n"));
@@ -1344,11 +1350,14 @@ static void test_general_settings(void)
     ts_settings_free(s);
 
     /* Values of another kind are as if unset; seconds out of the range are brought into it. */
-    CHECK(g_file_set_contents(path, "[General]\nTrayIcon=maybe\nShowOfflineDevices=7\nRefreshSeconds=fast\n",
+    CHECK(g_file_set_contents(path,
+                              "[General]\nTrayIcon=maybe\nShowOfflineDevices=7\nRefreshSeconds=fast\n"
+                              "MiniWindow=yes\n",
                               -1, NULL));
     s = ts_settings_new(path);
     CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_show_offline(s));
     CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+    CHECK(!ts_settings_get_mini_window(s));
     ts_settings_free(s);
     CHECK(g_file_set_contents(path, "[General]\nRefreshSeconds=-3\n", -1, NULL));
     s = ts_settings_new(path);
@@ -1370,8 +1379,11 @@ static void test_general_settings(void)
         g_clear_error(&error);
         CHECK(!ts_settings_set_refresh_seconds(s, 20, &error) && error != NULL);
         g_clear_error(&error);
+        CHECK(!ts_settings_set_mini_window(s, TRUE, &error) && error != NULL);
+        g_clear_error(&error);
         CHECK(ts_settings_get_tray_icon(s) &&
-              ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
+              ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT &&
+              !ts_settings_get_mini_window(s));
         CHECK(g_chmod(sub, 0700) == 0);
         CHECK(ts_settings_set_receive_folder(s, "/srv/other", NULL));
         CHECK(file_has(path, "ReceiveFolder=/srv/other") && !file_has(path, "[General]"));

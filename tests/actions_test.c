@@ -1275,16 +1275,25 @@ static void test_command_line(const fake_daemon *fake, const char *tailspin)
                          "--use-exit-node", "--screenshot", "shots");
     CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --connect doesn't go with files to send\n", "--connect",
                          "notes.txt");
+    CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --connect doesn't go with --mini-window\n", "--connect",
+                         "--mini-window");
+    CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --mini-window doesn't go with --hidden\n",
+                         "--mini-window", "--hidden");
+    CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --mini-window doesn't go with --screenshot\n",
+                         "--mini-window", "--screenshot", "shots");
+    CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --mini-window doesn't go with files to send\n",
+                         "--mini-window", "notes.txt");
     CHECK_TAILSPIN_FAILS(&cmd, "tailspin: --notify goes with an action, such as --connect\n",
                          "--notify");
     CHECK(count_requests(fake, NULL, NULL) == 0);
 
-    /* --help lists the actions. */
+    /* --help lists the actions, and the mini window. */
     CHECK(run_tailspin(&cmd, (const char *const[]){"--help", NULL}, NULL, &out, NULL) == 0);
     CHECK(out != NULL && strstr(out, "--connect") != NULL && strstr(out, "--disconnect") != NULL &&
           strstr(out, "--use-exit-node") != NULL && strstr(out, "--exit-node=DEVICE") != NULL &&
           strstr(out, "--stop-using-exit-node") != NULL &&
-          strstr(out, "--switch-account=ACCOUNT") != NULL && strstr(out, "--notify") != NULL);
+          strstr(out, "--switch-account=ACCOUNT") != NULL && strstr(out, "--notify") != NULL &&
+          strstr(out, "--mini-window") != NULL);
     g_free(out);
     g_free(cmd.socket);
     g_free(cmd.bus);
@@ -1563,6 +1572,7 @@ typedef struct {
     Watch watch;
     guint activations;
     GPtrArray *opened; /* the files it was asked to send, as paths */
+    guint mini_windows; /* the times it was asked to show the mini window */
 } Primary;
 
 static void on_activate(GApplication *app, gpointer data)
@@ -1581,8 +1591,16 @@ static void on_open(GApplication *app, GFile **files, int n, const char *hint, g
         g_ptr_array_add(p->opened, g_file_get_path(files[i]));
 }
 
+static void on_mini_window(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    (void)action;
+    (void)parameter;
+    ((Primary *)data)->mini_windows++;
+}
+
 static gboolean primary_start(Primary *p, const char *app_id, const fake_daemon *fake)
 {
+    const GActionEntry entries[] = {{"mini-window", on_mini_window, NULL, NULL, NULL, {0}}};
     GError *error = NULL;
 
     memset(p, 0, sizeof *p);
@@ -1593,6 +1611,7 @@ static gboolean primary_start(Primary *p, const char *app_id, const fake_daemon 
     p->actions = ts_actions_new(&fake->addr);
     watch(&p->watch, p->actions);
     ts_actions_add_to(p->actions, G_ACTION_MAP(p->app));
+    g_action_map_add_action_entries(G_ACTION_MAP(p->app), entries, G_N_ELEMENTS(entries), p);
     if (!g_application_register(p->app, NULL, &error)) {
         fprintf(stderr, "actions: can't register on the test's bus: %s\n", error->message);
         g_error_free(error);
@@ -1915,6 +1934,10 @@ static void test_handed_over(const fake_daemon *fake, Primary *p, const Command 
     path = g_build_filename(dir, "notes.txt", NULL);
     CHECK(p->opened->len == 1 && strcmp(g_ptr_array_index(p->opened, 0), path) == 0);
     CHECK(p->activations == 1 && p->watch.done == done);
+    /* --mini-window shows its mini window, through the application's action. */
+    CHECK(run_tailspin(cmd, (const char *const[]){"--mini-window", NULL}, dir, NULL, NULL) == 0);
+    CHECK(wait_count(&p->mini_windows, 1));
+    CHECK(p->activations == 1 && p->opened->len == 1 && p->watch.done == done);
     g_free(path);
     g_free(dir);
 }

@@ -9,6 +9,7 @@
 #include "ui/actions.h"
 #include "ui/client.h"
 #include "ui/command-line.h"
+#include "ui/mini-window.h"
 #include "ui/screenshot.h"
 #include "ui/settings.h"
 #include "ui/window.h"
@@ -34,7 +35,7 @@ static TsCommandLineService *command_line_service; /* while it answers the comma
  */
 static int run_action(GVariantDict *options)
 {
-    static const char *const alone[] = {"hidden", "screenshot", "screenshot-switch",
+    static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
                                         "screenshot-policy"};
     gboolean found, notify;
@@ -71,6 +72,23 @@ static int run_action(GVariantDict *options)
 }
 
 /*
+ * Shows the mini window, through the application's action: here, or in the
+ * Tailspin already running for the same tailscaled. Returns the exit status.
+ */
+static int show_mini_window(GApplication *app)
+{
+    GError *error = NULL;
+
+    if (!g_application_register(app, NULL, &error)) {
+        g_printerr("tailspin: %s\n", error->message);
+        g_error_free(error);
+        return EXIT_FAILURE;
+    }
+    g_action_group_activate_action(G_ACTION_GROUP(app), "mini-window", NULL);
+    return EXIT_SUCCESS;
+}
+
+/*
  * Sends the files named on the command line, as GApplication would if the
  * options hadn't taken them: opened here, or in the Tailspin already running.
  * Returns the exit status.
@@ -99,7 +117,7 @@ static int open_files(GApplication *app, char **paths)
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
     const char *spec = NULL;
-    gboolean socket_given;
+    gboolean socket_given, mini_window;
     char **files;
     int status;
 
@@ -116,6 +134,19 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         return status;
     g_variant_dict_lookup(options, "screenshot-switch", "b", &screenshot_switch);
     g_variant_dict_lookup(options, "hidden", "b", &start_hidden);
+    mini_window = g_variant_dict_contains(options, "mini-window");
+    if (mini_window && start_hidden) {
+        g_printerr("tailspin: --mini-window doesn't go with --hidden\n");
+        return EXIT_FAILURE;
+    }
+    if (mini_window && g_variant_dict_contains(options, "screenshot")) {
+        g_printerr("tailspin: --mini-window doesn't go with --screenshot\n");
+        return EXIT_FAILURE;
+    }
+    if (mini_window && g_variant_dict_contains(options, G_OPTION_REMAINING)) {
+        g_printerr("tailspin: --mini-window doesn't go with files to send\n");
+        return EXIT_FAILURE;
+    }
     if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
         g_printerr("tailspin: --screenshot-switch goes with --screenshot\n");
         return EXIT_FAILURE;
@@ -176,6 +207,8 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         g_application_set_application_id(app, id);
         g_free(id);
     }
+    if (mini_window)
+        return show_mini_window(app);
     if (g_variant_dict_lookup(options, G_OPTION_REMAINING, "^aay", &files)) {
         status = open_files(app, files);
         g_strfreev(files);
@@ -184,20 +217,32 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     return -1;
 }
 
-/* Shows Tailspin's window, made now if there's none yet, unless starting
- * hidden: the window, or NULL if it's another kind. */
-static TsWindow *show_window(GApplication *app, gboolean hidden)
+/* Which window to show: the one in use (see ts_window_present), the full one
+ * or the mini one, or none, starting hidden. */
+typedef enum { SHOW_IN_USE, SHOW_FULL, SHOW_MINI, SHOW_HIDDEN } Show;
+
+static void present(TsWindow *window, Show how)
 {
-    GtkWindow *window = gtk_application_get_active_window(GTK_APPLICATION(app));
+    if (how == SHOW_FULL)
+        ts_window_present_full(window);
+    else if (how == SHOW_MINI)
+        ts_window_present_mini(window);
+    else
+        ts_window_present(window);
+}
+
+/* Shows Tailspin's window as asked, made now if there's none yet, unless
+ * starting hidden: the window. */
+static TsWindow *show_window(GApplication *app, Show how)
+{
     GDBusConnection *connection = g_application_get_dbus_connection(app);
     TsWindow *created;
 
-    if (window != NULL) { /* started again, or the window hidden in the tray */
-        if (TS_IS_WINDOW(window))
-            ts_window_present(TS_WINDOW(window));
-        else
-            gtk_window_present(window);
-        return TS_IS_WINDOW(window) ? TS_WINDOW(window) : NULL;
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(app)); l != NULL; l = l->next) {
+        if (TS_IS_WINDOW(l->data)) { /* started again, or the window hidden in the tray */
+            present(l->data, how);
+            return l->data;
+        }
     }
     if (settings == NULL) {
         /* --screenshot only reads: its settings stay in memory. */
@@ -221,10 +266,10 @@ static TsWindow *show_window(GApplication *app, gboolean hidden)
             ts_window_add_tray(created, bus, APP_ID);
         g_free(bus);
     }
-    if (hidden)
+    if (how == SHOW_HIDDEN)
         ts_window_start_hidden(created);
     else
-        ts_window_present(created);
+        present(created, how);
     return created;
 }
 
@@ -279,18 +324,27 @@ static void on_shutdown(GApplication *app, gpointer data)
 static void on_activate(GApplication *app, gpointer data)
 {
     (void)data;
-    show_window(app, start_hidden);
+    show_window(app, start_hidden ? SHOW_HIDDEN : SHOW_IN_USE);
 }
 
-/* Files named on the command line, here or by a Tailspin started again: to send. */
+/* Files named on the command line, here or by a Tailspin started again: to send, from the full
+ * window. */
 static void on_open(GApplication *app, GFile **files, int n, const char *hint, gpointer data)
 {
-    TsWindow *window = show_window(app, FALSE);
+    TsWindow *window = show_window(app, SHOW_FULL);
 
     (void)hint;
     (void)data;
-    if (window != NULL && screenshot_folder == NULL && n > 0)
+    if (screenshot_folder == NULL && n > 0)
         ts_window_send_opened(window, files, (guint)n);
+}
+
+/* --mini-window, here or from a Tailspin started with it. */
+static void on_mini_window(GSimpleAction *action, GVariant *parameter, gpointer app)
+{
+    (void)action;
+    (void)parameter;
+    show_window(app, SHOW_MINI);
 }
 
 /* Closes the windows for good, which quits once the last is gone: unlike
@@ -305,7 +359,7 @@ static void quit_windows(gpointer app)
     for (GList *l = windows; l != NULL; l = l->next) {
         if (TS_IS_WINDOW(l->data))
             ts_window_quit(TS_WINDOW(l->data));
-        else
+        else if (!TS_IS_MINI_WINDOW(l->data)) /* which goes with its window */
             gtk_window_close(GTK_WINDOW(l->data));
     }
     g_list_free_full(windows, g_object_unref);
@@ -324,6 +378,7 @@ int main(int argc, char **argv)
 {
     static const GActionEntry entries[] = {
         {"quit", on_quit, NULL, NULL, NULL, {0}},
+        {"mini-window", on_mini_window, NULL, NULL, NULL, {0}},
     };
     static const char *const quit_accels[] = {"<Control>q", NULL};
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};
@@ -378,6 +433,13 @@ int main(int argc, char **argv)
                                   "Tailspin's icon, which shows the window; if no tray shows the "
                                   "icon within 10 seconds, or the icon is turned off in "
                                   "Preferences, the window shows",
+                                  NULL);
+    g_application_add_main_option(G_APPLICATION(app), "mini-window", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_NONE,
+                                  "Show the mini window, a compact one, in place of the full "
+                                  "window, in the Tailspin running for the same tailscaled, or in "
+                                  "a new one; Tailspin then starts with it till the full window "
+                                  "shows again",
                                   NULL);
     ts_command_line_add_options(G_APPLICATION(app));
     /* Files to send: the options take them, so that an action can refuse them. */

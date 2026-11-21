@@ -6,6 +6,7 @@
 #include <adwaita.h>
 
 #include "core/localapi.h"
+#include "core/pins.h"
 #include "core/policy.h"
 #include "core/prefs.h"
 #include "ui/client.h"
@@ -17,6 +18,7 @@ G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
 
 typedef struct _TsActions TsActions;   /* ui/actions.h */
 typedef struct _TsFiles TsFiles;       /* ui/files.h */
+typedef struct _TsMiniWindow TsMiniWindow; /* ui/mini-window.h */
 typedef struct _TsSettings TsSettings; /* ui/settings.h */
 
 /* A window talking to tailscaled at addr; settings outlive it. Its switches
@@ -46,8 +48,12 @@ TsFiles *ts_window_get_files(TsWindow *self);
 /* Shows what Taildrop's transfers or settings changed to. */
 void ts_window_files_changed(TsWindow *self);
 
-/* Files named on the command line, to send: asks which device to. */
+/* Files named on the command line, to send: asks which device to, in the full window. */
 void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n);
+
+/* Presents a dialog only the full window shows, such as Taildrop's: the full window shows first,
+ * in the mini window's place, or out of the tray, so that the dialog opens. */
+void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog);
 
 /*
  * Checks the network as tailscale's netcheck does, unless a check is under
@@ -98,10 +104,36 @@ void ts_window_add_tray(TsWindow *self, const char *bus, const char *id);
  */
 void ts_window_start_hidden(TsWindow *self);
 
+/*
+ * Shows the window in use: the mini window, while it's the one open last
+ * (see ts_settings_get_mini_window), else the full window, which holds the
+ * models and actions that both show and run. Failures, dialogs and toasts
+ * show in the window in use too, but for what only the full window does.
+ */
 void ts_window_present(TsWindow *self);
 
-/* Closes the window for good, as quitting does, tray or not; a logout under
- * way still keeps it until its answer. A dialog open in it only closes. */
+/* Shows the mini window in place of the full one, or the full one in place of the mini window,
+ * and keeps which for Tailspin's next start, as the main menu's and the tray's Mini Window, and the
+ * mini window's button, do. */
+void ts_window_present_mini(TsWindow *self);
+void ts_window_present_full(TsWindow *self);
+
+/* For --screenshot: the mini window, or NULL until it's first needed, which may be while it's
+ * hidden. */
+TsMiniWindow *ts_window_get_mini(TsWindow *self);
+
+/* The menu of the accounts the main menu lists, items running "win.account" and
+ * "win.add-account"; NULL while it lists none. */
+GMenuModel *ts_window_get_accounts_menu(TsWindow *self);
+
+/* The devices and services pinned on the account of what the window read last, connected or not,
+ * as the sidebar and the mini window's picker order them; none until a read names an account (see
+ * ts_pins_account). */
+ts_pins ts_window_get_pins(TsWindow *self);
+
+/* Closes the window for good, the mini window with it, as quitting does, tray
+ * or not; a logout under way still keeps it until its answer. A dialog open in
+ * the window in use only closes. */
 void ts_window_quit(TsWindow *self);
 
 /* The tray icon's menu, whose actions are the window's ("win.") and the

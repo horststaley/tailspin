@@ -41,28 +41,35 @@ static char *connected_text(const TsSnapshot *snapshot)
     return g_string_free(text, FALSE);
 }
 
-char *ts_tray_status_text(const TsSnapshot *snapshot)
+const char *ts_tray_state_text(const TsSnapshot *snapshot)
 {
     if (snapshot == NULL)
-        return g_strdup("Starting");
+        return "Starting";
     if (!snapshot->ok)
-        return g_strdup("Can't reach Tailscale");
+        return "Can't reach Tailscale";
     switch (snapshot->status.backend_state) {
     case TS_BACKEND_RUNNING:
-        return snapshot->status.have_self ? connected_text(snapshot) : g_strdup("Connecting");
+        return snapshot->status.have_self ? "Connected" : "Connecting";
     case TS_BACKEND_STARTING:
-        return g_strdup("Connecting");
+        return "Connecting";
     case TS_BACKEND_STOPPED:
-        return g_strdup("Disconnected");
+        return "Disconnected";
     case TS_BACKEND_NEEDS_LOGIN:
-        return g_strdup("Not logged in");
+        return "Not logged in";
     case TS_BACKEND_NEEDS_MACHINE_AUTH:
-        return g_strdup("Waiting for approval");
+        return "Waiting for approval";
     case TS_BACKEND_NO_STATE:
     case TS_BACKEND_UNKNOWN:
     default:
-        return g_strdup("Starting");
+        return "Starting";
     }
+}
+
+char *ts_tray_status_text(const TsSnapshot *snapshot)
+{
+    if (running(snapshot) && snapshot->status.have_self)
+        return connected_text(snapshot);
+    return g_strdup(ts_tray_state_text(snapshot));
 }
 
 const char *ts_tray_device_address(const TsSnapshot *snapshot)

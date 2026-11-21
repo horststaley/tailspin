@@ -15,6 +15,10 @@ ts_tray_icon ts_tray_status_icon(const TsSnapshot *snapshot);
 /* The tooltip's text: "Connected to TAILNET", "Disconnected", and so on. */
 char *ts_tray_status_text(const TsSnapshot *snapshot);
 
+/* The state alone, as the tooltip says it but for "Connected", without the tailnet and the exit
+ * node: "Connected", "Disconnected", "Not logged in", and so on. */
+const char *ts_tray_state_text(const TsSnapshot *snapshot);
+
 /* The address of this device the menu's This Device item copies: its first
  * IPv4 address, else its first; NULL while there's none. */
 const char *ts_tray_device_address(const TsSnapshot *snapshot);

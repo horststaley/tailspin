@@ -28,10 +28,11 @@ const char *ts_settings_get_receive_folder(TsSettings *settings);
 gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder, GError **error);
 
 /*
- * The settings below are TRUE, or TS_SETTINGS_REFRESH_DEFAULT, unless the file
- * holds another value of their kind, which a number of seconds outside the
- * range is brought into. Each setter writes the settings as setting the
- * folder does: on failure, FALSE, with error set, and the setting as it was.
+ * The settings below are TRUE, or TS_SETTINGS_REFRESH_DEFAULT, or FALSE for the
+ * mini window, unless the file holds another value of their kind, which a
+ * number of seconds outside the range is brought into. Each setter writes the
+ * settings as setting the folder does: on failure, FALSE, with error set, and
+ * the setting as it was.
  */
 
 /* Whether Tailspin's icon goes in the desktop's tray. */
@@ -76,5 +77,9 @@ gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const
 typedef gboolean (*TsPinListed)(const char *id, gconstpointer data);
 gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinListed listed,
                                gconstpointer data);
+
+/* Whether the mini window, not the full one, is the window Tailspin shows: the one open last. */
+gboolean ts_settings_get_mini_window(TsSettings *settings);
+gboolean ts_settings_set_mini_window(TsSettings *settings, gboolean mini, GError **error);
 
 #endif

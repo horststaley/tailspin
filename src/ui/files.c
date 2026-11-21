@@ -837,7 +837,7 @@ void ts_files_delete(TsFiles *files, const char *name)
     ask->profile_id = current_profile(files); /* deleted only on that account */
     g_signal_connect_data(dialog, "response", G_CALLBACK(on_delete_response), ask,
                           ask_closure_free, 0);
-    adw_dialog_present(dialog, GTK_WIDGET(files->window));
+    ts_window_present_dialog(files->window, dialog);
     g_free(heading);
 }
 
@@ -1029,7 +1029,7 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
             : status->backend_state != TS_BACKEND_RUNNING ? "Tailscale isn't connected."
                                                           : "None of the devices in your tailnet can be sent files now.");
         adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
-        adw_dialog_present(dialog, GTK_WIDGET(files->window));
+        ts_window_present_dialog(files->window, dialog);
         g_ptr_array_set_size(files->opened, 0);
         g_ptr_array_unref(targets);
         return;
@@ -1080,7 +1080,7 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     g_signal_connect(dialog, "response", G_CALLBACK(on_chooser_response), files->window);
     g_signal_connect(dialog, "closed", G_CALLBACK(on_chooser_closed), files->window);
     files->asking = TRUE;
-    adw_dialog_present(dialog, GTK_WIDGET(files->window));
+    ts_window_present_dialog(files->window, dialog);
     g_ptr_array_unref(targets);
     g_free(heading);
 }

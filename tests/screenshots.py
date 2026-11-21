@@ -4,24 +4,27 @@
 Run as `screenshots.py TAILSPIN FOLDER POLICY` with an X display, as CI does
 under Xvfb, TAILSPIN being the tests' build, which reads the administrator's
 policy at POLICY. It puts tests/fake_tailscaled.py in each state in turn and
-runs `TAILSPIN --screenshot FOLDER` against it, which saves the pages that
-state shows: connected with tailscaled choosing the exit node itself, the page
-of the Automatic choice; with one of Mullvad's exit nodes in use, the page of
-Mullvad's exit nodes; with a tailscaled too old to recommend an exit node or
-choose one itself, the page of the Automatic choice; the tray icon;
-connected, a network check against the fake's DERP, router and HTTP servers,
-exit nodes, with the one recommended under Automatic, a device's replies to a
-ping, Mullvad's exit nodes, the Automatic choice, a service, a peer, a device
-and an exit node pinned, a search that finds them, listed as Pinned, a search,
-the main menu, the Add an Account dialog, the preferences window and the tray
-icon's menu; connected again with --screenshot-switch, which also switches to
-another account; logged out; needs login. Then, with --screenshot-policy, the
-pages that show what the administrator's policy locks, hides, or locks all of
-as it's malformed, and what tailscaled's own policy sets; Tailspin checks they
-show it, and tries what's locked. It fails if Tailspin fails, logs a GLib
-warning or critical, leaves out a page, or asks tailscaled for anything but
-reads, the pings --screenshot-ping sends and the switch --screenshot-switch
-makes.
+runs `TAILSPIN --screenshot FOLDER` against it, which shows the mini window
+first, before it reads tailscaled's state, and saves the pages that state
+shows: connected with tailscaled choosing the exit node itself, the page of the
+Automatic choice and the mini window; with one of Mullvad's exit nodes in use,
+the page of Mullvad's exit nodes and the mini window; with a tailscaled too old
+to recommend an exit node or choose one itself, the page of the Automatic
+choice; the tray icon; connected, a network check against the fake's DERP,
+router and HTTP servers, exit nodes, with the one recommended under Automatic,
+a device's replies to a ping, Mullvad's exit nodes, the Automatic choice, a
+service, a peer, a device and an exit node pinned, a search that finds them,
+listed as Pinned, a search, the main menu, the Add an Account dialog, the
+preferences window, the tray icon's menu, and the mini window, with its exit
+node picker and its account switcher open; connected again with
+--screenshot-switch, which also switches to another account; disconnected, the
+mini window; logged out; needs login. Then, with --screenshot-policy, the pages
+that show what the administrator's policy locks, hides, or locks all of as it's
+malformed, and what tailscaled's own policy sets, the mini window's too;
+Tailspin checks they show it, and tries what's locked. It fails if Tailspin
+fails, logs a GLib warning or critical, leaves out a page, or asks tailscaled
+for anything but reads, the pings --screenshot-ping sends and the switch
+--screenshot-switch makes.
 """
 
 import hashlib
@@ -85,10 +88,11 @@ POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
 
 def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True):
     """The pages --screenshot-policy=NAME saves: Mullvad's and the Automatic choice's while the
-    policies lock the exit node."""
+    policies lock the exit node; and the mini window's last, with its menus as they lock or hide
+    them, as each of these policies does one or the other."""
     return [name, name + "-peer"] + ([name + "-mullvad", name + "-automatic"] if exit_node_locked else []) + \
         [name + "-menu"] + ([name + "-preferences"] if preferences else []) + \
-        ([name + "-tray-menu"] if tray_menu else [])
+        ([name + "-tray-menu"] if tray_menu else []) + [name + "-mini"]
 
 
 # The laptop's ping, which --screenshot-ping sends with its page's button.
@@ -108,16 +112,21 @@ AUTOMATIC = CONNECTED + [
 # Connected to a tailscaled that recommends no exit node, nor chooses one itself.
 OLD_TAILSCALED = [("POST", "/fake/scenario", '{"version": "1.64.2-t1a2b3c4d5-g6e7f8a9b0"}')]
 
+# Disconnected, as after `tailscale down`: logged in, not wanting to run.
+DISCONNECTED = [("POST", "/fake/scenario", '{"state": "stopped"}')]
+
 # The requests that put the fake in a state, Tailspin's arguments besides
 # --socket and --screenshot, the pages it then saves, and the changes it may ask
 # tailscaled for meanwhile.
 STATES = [
     # With tailscaled choosing the exit node itself, the Automatic choice's
-    # switch is on. This run, and the two after it, save the other pages too,
-    # which the fourth saves again, with the tailnet's own exit node in use.
-    (AUTOMATIC, [], ["automatic-in-use"], set()),
-    # With one of Mullvad's exit nodes in use, its city's switch is on.
-    (MULLVAD_IN_USE, [], ["mullvad-in-use"], set()),
+    # switch is on, and the mini window names the exit node after Automatic.
+    # This run, and the two after it, save the other pages too, which the
+    # fourth saves again, with the tailnet's own exit node in use.
+    (AUTOMATIC, [], ["automatic-in-use", "mini-automatic"], set()),
+    # With one of Mullvad's exit nodes in use, its city's switch is on, and the
+    # mini window names its server.
+    (MULLVAD_IN_USE, [], ["mullvad-in-use", "mini-mullvad"], set()),
     # With a tailscaled before 1.66, nothing is recommended, and the
     # Automatic choice's page says why it has no switch.
     (OLD_TAILSCALED, [], ["automatic-unsupported"], set()),
@@ -145,6 +154,9 @@ STATES = [
             "preferences",
             "send-to",
             "tray-menu",
+            "mini",
+            "mini-exit-node",
+            "mini-account",
         ],
         {PING},
     ),
@@ -158,6 +170,7 @@ STATES = [
         ["switched"],
         {("POST", "/localapi/v0/profiles/c3d4")},
     ),
+    (DISCONNECTED, [], ["mini-disconnected"], set()),
     (LOGGED_OUT, [], ["logged-out"], set()),
     # Then logging in, as Tailspin's Log In button asks.
     (LOGGED_OUT + [("POST", "/localapi/v0/login-interactive", None)], [], ["needs-login"], set()),
@@ -173,12 +186,13 @@ STATES = [
 ]
 
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
-# critical stops Tailspin.
+# critical stops Tailspin. The accessibility backend keeps what screen readers
+# would read, for the mini window's checks, and talks to no bus.
 ENVIRONMENT = {
     "GDK_BACKEND": "x11",
     "GDK_DEBUG": "gl-disable",
     "GSK_RENDERER": "cairo",
-    "GTK_A11Y": "none",
+    "GTK_A11Y": "test",
     "GSETTINGS_BACKEND": "memory",
     "G_DEBUG": "fatal-warnings",
     "LC_ALL": "C.UTF-8",

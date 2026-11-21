@@ -124,6 +124,13 @@ void ts_window_changed(TsWindow *self)
     changed = TRUE;
 }
 
+/* The tests ask nothing a dialog asks, which needs GTK started. */
+void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog)
+{
+    (void)self;
+    (void)dialog;
+}
+
 /* ---- Helpers ---- */
 
 typedef struct {
