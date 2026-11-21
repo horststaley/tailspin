@@ -23,6 +23,10 @@ struct _TsMiniWindow {
 
 G_DEFINE_FINAL_TYPE(TsMiniWindow, ts_mini_window, ADW_TYPE_WINDOW)
 
+/* What the menu buttons say they do, while they open their menus. */
+#define EXIT_NODE_TOOLTIP "Choose an Exit Node"
+#define ACCOUNT_TOOLTIP "Switch Accounts"
+
 static void update_menus(TsMiniWindow *self);
 
 /*
@@ -71,13 +75,8 @@ static const char *state_detail(const TsSnapshot *snapshot)
 static void update_exit_nodes(TsMiniWindow *self, const TsSnapshot *snapshot)
 {
     ts_pins pins = ts_window_get_pins(self->window);
-    const char *why = ts_window_get_item_reason(self->window, TS_POLICY_EXIT_NODES);
     GMenu *menu = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
-    char *shape;
-
-    if (why != NULL)
-        ts_exit_node_menu_add_why_locked(menu, why, "win." TS_WINDOW_WHY_LOCKED);
-    shape = ts_menu_shape(G_MENU_MODEL(menu));
+    char *shape = ts_menu_shape(G_MENU_MODEL(menu));
 
     if (g_strcmp0(shape, self->exit_node_shape) != 0) {
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(self->exit_node_button), G_MENU_MODEL(menu));
@@ -157,17 +156,20 @@ GtkWidget *ts_mini_window_popup_accounts(TsMiniWindow *self)
 /* What a row's menu button does. */
 typedef enum {
     MENU_OPENS,    /* opens its menu */
-    MENU_DISABLED, /* nothing, for now */
+    MENU_DISABLED, /* nothing, for now: an account switch or a logout is under way */
+    MENU_LOCKED,   /* nothing: the policies lock what its menu does */
     MENU_HIDDEN,   /* nothing: the policies hide what its menu does */
 } MenuState;
 
 /*
- * A menu opens while the action its items run is enabled, and while the policies lock it, as the
- * main menu shows what they lock: its items greyed, and why. It doesn't while an account switch or
- * a logout is under way: its row, which libadwaita makes as activatable as the button, tells screen
- * readers so, and stays the keyboard's stop, as GTK would take the focus from a row made
- * insensitive, as when a switch picked from its own menu starts. The policies hide it as the full
- * window hides what they hide.
+ * A menu opens while the action its items run is enabled. It doesn't while an account switch or a
+ * logout is under way, nor while the policies lock what it does, as the full window's switches and
+ * buttons don't, as nothing in it could take the keyboard's focus then. Its row, which libadwaita
+ * makes as activatable as the button, tells screen readers so, and stays the keyboard's stop, as
+ * GTK would take the focus from a row made insensitive, as when a switch picked from its own menu
+ * starts. Locked, the row and its button say why in their tooltips, as the full window's Use
+ * buttons do, and the row's description says it too (see set_row). The policies hide it as the
+ * full window hides what they hide.
  */
 static MenuState menu_state(TsMiniWindow *self, const char *action, ts_policy_item item)
 {
@@ -175,26 +177,42 @@ static MenuState menu_state(TsMiniWindow *self, const char *action, ts_policy_it
 
     if (state == TS_ITEM_HIDDEN)
         return MENU_HIDDEN;
-    if (state != TS_ITEM_SHOWN || g_action_group_get_action_enabled(G_ACTION_GROUP(self->window), action))
-        return MENU_OPENS;
-    return MENU_DISABLED;
+    if (state != TS_ITEM_SHOWN)
+        return MENU_LOCKED;
+    return g_action_group_get_action_enabled(G_ACTION_GROUP(self->window), action) ? MENU_OPENS
+                                                                                   : MENU_DISABLED;
 }
 
-static void set_menu(GtkWidget *row, GtkWidget *button, MenuState state)
+/* Sets a widget's tooltip, only when it changes. */
+static void set_tooltip(GtkWidget *widget, const char *text)
 {
+    if (g_strcmp0(gtk_widget_get_tooltip_text(widget), text) != 0)
+        gtk_widget_set_tooltip_text(widget, text);
+}
+
+/* tooltip: what the button does while it opens its menu; why: why the policies lock it, or NULL. */
+static void set_menu(GtkWidget *row, GtkWidget *button, MenuState state, const char *tooltip,
+                     const char *why)
+{
+    gboolean locked = state == MENU_LOCKED;
+
     gtk_widget_set_visible(button, state != MENU_HIDDEN);
     gtk_widget_set_sensitive(button, state == MENU_OPENS);
+    set_tooltip(button, locked ? why : tooltip);
+    set_tooltip(row, locked ? why : NULL);
     gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_HAS_POPUP,
-                                   state != MENU_HIDDEN, -1);
+                                   state == MENU_OPENS || state == MENU_DISABLED, -1);
     gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_DISABLED,
-                                state == MENU_DISABLED, -1);
+                                state == MENU_DISABLED || locked, -1);
 }
 
 static void update_menus(TsMiniWindow *self)
 {
     set_menu(self->exit_node_row, self->exit_node_button,
-             menu_state(self, "exit-node", TS_POLICY_EXIT_NODES));
-    set_menu(self->account_row, self->account_button, menu_state(self, "account", TS_POLICY_ACCOUNTS));
+             menu_state(self, "exit-node", TS_POLICY_EXIT_NODES), EXIT_NODE_TOOLTIP,
+             ts_window_get_item_reason(self->window, TS_POLICY_EXIT_NODES));
+    set_menu(self->account_row, self->account_button, menu_state(self, "account", TS_POLICY_ACCOUNTS),
+             ACCOUNT_TOOLTIP, ts_window_get_item_reason(self->window, TS_POLICY_ACCOUNTS));
 }
 
 static void on_action_enabled_changed(GActionGroup *group, const char *name, gboolean enabled,
@@ -288,10 +306,10 @@ static void build(TsMiniWindow *self)
                               row_button(copy, "Copy", "Copy this device's address"));
 
     self->exit_node_row = row_new(ADW_PREFERENCES_GROUP(group));
-    self->exit_node_button = menu_row_button(self->exit_node_row, "Choose an Exit Node");
+    self->exit_node_button = menu_row_button(self->exit_node_row, EXIT_NODE_TOOLTIP);
 
     self->account_row = row_new(ADW_PREFERENCES_GROUP(group));
-    self->account_button = menu_row_button(self->account_row, "Switch Accounts");
+    self->account_button = menu_row_button(self->account_row, ACCOUNT_TOOLTIP);
 
     /* As a preferences page lays them out, but not in a scrolled window, so that the rows set the
      * window's height: it grows to show them all as they come, after it first shows. */

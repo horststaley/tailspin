@@ -604,6 +604,33 @@ static gboolean row_names_only(GPtrArray *rows, guint i)
     return names;
 }
 
+/* Whether a row whose menu the policies lock opens nothing and says why: its menu button shown,
+ * greyed, it and the row with why as their tooltips, as the full window's Use buttons say it; the row
+ * still the keyboard's stop, read as disabled and as opening no menu; its description says why too
+ * (see row_reads). */
+static gboolean row_locked(GPtrArray *rows, guint i, const char *why)
+{
+    AdwActionRow *row = i < rows->len ? rows->pdata[i] : NULL;
+    GtkWidget *button = row != NULL ? adw_action_row_get_activatable_widget(row) : NULL;
+    char *wrong_popup, *wrong_state;
+    gboolean locked;
+
+    if (button == NULL || why == NULL)
+        return FALSE;
+    wrong_popup = gtk_test_accessible_check_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_HAS_POPUP,
+                                                     FALSE);
+    wrong_state = gtk_test_accessible_check_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_DISABLED, TRUE);
+    locked = gtk_widget_get_visible(button) && !gtk_widget_is_sensitive(button) &&
+             !gtk_list_box_row_get_activatable(GTK_LIST_BOX_ROW(row)) && gtk_widget_is_sensitive(GTK_WIDGET(row)) &&
+             gtk_widget_get_focusable(GTK_WIDGET(row)) &&
+             g_strcmp0(gtk_widget_get_tooltip_text(button), why) == 0 &&
+             g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), why) == 0 && wrong_popup == NULL &&
+             wrong_state == NULL;
+    g_free(wrong_popup);
+    g_free(wrong_state);
+    return locked;
+}
+
 /*
  * Whether the keyboard reaches each of targets in the window, moving the focus with Tab, Shift+Tab
  * and the arrow keys, as GTK moves it for them, from wherever it got to, and round again past the
@@ -699,7 +726,9 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
         ok = row_reads(rows, i++, device, snapshot->status.self.name, address, NULL) && ok && copy != NULL &&
              gtk_widget_is_ancestor(copy, rows->pdata[i - 1]) && gtk_widget_is_sensitive(copy);
     ok = row_reads(rows, i, NULL, "Exit Node", exit_label, ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES)) &&
-         (exit_node == TS_ITEM_HIDDEN ? row_names_only(rows, i) : row_opens(rows, i)) &&
+         (exit_node == TS_ITEM_HIDDEN  ? row_names_only(rows, i)
+          : exit_node == TS_ITEM_SHOWN ? row_opens(rows, i)
+                                       : row_locked(rows, i, ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES))) &&
          g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") ==
              (exit_node == TS_ITEM_SHOWN) &&
          ok;
@@ -707,7 +736,9 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     if (accounts) {
         ok = row_reads(rows, i, NULL, "Account", title,
                        ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS)) &&
-             row_opens(rows, i) &&
+             (ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) == TS_ITEM_SHOWN
+                  ? row_opens(rows, i)
+                  : row_locked(rows, i, ts_window_get_item_reason(window, TS_POLICY_ACCOUNTS))) &&
              g_action_group_get_action_enabled(G_ACTION_GROUP(window), "account") ==
                  (ts_window_get_item_state(window, TS_POLICY_ACCOUNTS) == TS_ITEM_SHOWN) &&
              ok;
@@ -806,13 +837,12 @@ static gboolean recommended_offered(const TsSnapshot *snapshot, GMenuModel *show
 }
 
 /* Whether the mini window's exit node picker lists what tailscaled showed, the exit node the prefs
- * choose picked: an item has it as target; the one recommended under Off; then why, while the
- * policies lock it, when its action isn't enabled; prints its items for CI's log. */
+ * choose picked: an item has it as target; the one recommended under Off; prints its items for CI's
+ * log. */
 static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GMenuModel *shown = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
-    const char *why = ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES);
     GMenu *want;
     GVariant *state;
     ts_pins pins;
@@ -823,16 +853,12 @@ static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
         return FALSE;
     pins = ts_window_get_pins(window);
     want = ts_exit_node_menu_new(snapshot, &pins, "win.exit-node");
-    if (why != NULL)
-        ts_exit_node_menu_add_why_locked(want, why, "win." TS_WINDOW_WHY_LOCKED);
     shown_shape = ts_menu_shape(shown);
     want_shape = ts_menu_shape(G_MENU_MODEL(want));
     g_print("exit node picker: %s\n", shown_shape);
     state = g_action_group_get_action_state(G_ACTION_GROUP(window), "exit-node");
     ok = strcmp(shown_shape, want_shape) == 0 &&
-         g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") ==
-             (ts_window_get_item_state(window, TS_POLICY_EXIT_NODES) == TS_ITEM_SHOWN) &&
-         state != NULL &&
+         g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") && state != NULL &&
          strcmp(g_variant_get_string(state, NULL), ts_exit_node_choice(snapshot)) == 0 &&
          menu_has_target(shown, ts_exit_node_choice(snapshot)) && recommended_offered(snapshot, shown);
     if (state != NULL)
@@ -1275,12 +1301,8 @@ static void draw_page(Screenshots *s)
             fail(s, "the mini window's menu doesn't show what tailscaled showed");
             return;
         }
-        /* Opened, the menu has the focus, for the keyboard to pick an item; locked, its items are
-         * greyed, and may take none, but the row says why to screen readers: see mini_matches. */
-        if (ts_window_get_item_reason(s->window, page->saved == SAVE_MINI_EXIT_NODES
-                                                     ? TS_POLICY_EXIT_NODES
-                                                     : TS_POLICY_ACCOUNTS) == NULL &&
-            !menu_has_focus(s->target)) {
+        /* Opened, the menu has the focus, for the keyboard to pick an item. */
+        if (!menu_has_focus(s->target)) {
             fail(s, "the mini window's menu doesn't take the keyboard's focus");
             return;
         }
@@ -1954,8 +1976,8 @@ static const char *policy_page(Screenshots *s, const char *suffix)
  * that can choose it; the main menu; the preferences, unless Taildrop is shown
  * as without a policy; the tray's menu, while Tailspin's policy locks or hides
  * what it shows at its top, as the accounts' items show only in their submenu;
- * the mini window, while they hide its menus; and its exit node picker, and its
- * account switcher, opened while they lock them. Else they'd show nothing new.
+ * and the mini window, while they lock or hide its menus. Else they'd show
+ * nothing new.
  */
 static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
 {
@@ -1982,13 +2004,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
     if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_EXIT_NODES) ||
         !shown(s->window, TS_POLICY_ACCOUNTS))
         add_page(s, (Page){.name = policy_page(s, "-tray-menu"), .saved = SAVE_TRAY_MENU});
-    if (exit_state == TS_ITEM_HIDDEN || !shown(s->window, TS_POLICY_ACCOUNTS))
+    if (exit_state != TS_ITEM_SHOWN || ts_window_get_item_state(s->window, TS_POLICY_ACCOUNTS) != TS_ITEM_SHOWN)
         add_page(s, (Page){.name = policy_page(s, "-mini"), .saved = SAVE_MINI});
-    if (locked)
-        add_page(s, (Page){.name = policy_page(s, "-mini-exit-node"), .saved = SAVE_MINI_EXIT_NODES});
-    if (ts_window_get_item_state(s->window, TS_POLICY_ACCOUNTS) != TS_ITEM_SHOWN &&
-        ts_window_get_accounts_menu(s->window) != NULL)
-        add_page(s, (Page){.name = policy_page(s, "-mini-account"), .saved = SAVE_MINI_ACCOUNTS});
 }
 
 /*

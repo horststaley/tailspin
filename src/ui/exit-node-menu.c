@@ -178,16 +178,6 @@ GMenu *ts_exit_node_menu_new(const TsSnapshot *snapshot, const ts_pins *pins, co
     return menu;
 }
 
-void ts_exit_node_menu_add_why_locked(GMenu *menu, const char *why, const char *action)
-{
-    GMenu *section = g_menu_new();
-    char *label = ts_menu_escape(why);
-
-    g_menu_append(section, label, action);
-    g_free(label);
-    append_section(menu, section);
-}
-
 static int compare_texts(gconstpointer a, gconstpointer b)
 {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
