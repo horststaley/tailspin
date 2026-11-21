@@ -7,7 +7,7 @@ policy at POLICY. It puts tests/fake_tailscaled.py in each state in turn and
 runs `TAILSPIN --screenshot FOLDER` against it, which shows the mini window
 first, before it reads tailscaled's state, and saves the pages that state
 shows: connected with tailscaled choosing the exit node itself, the page of the
-Automatic choice; with one of Mullvad's exit nodes in use, the page of Mullvad's
+Automatic choice and the mini window; with one of Mullvad's exit nodes in use, the page of Mullvad's
 exit nodes and the mini window; with a tailscaled too old to recommend an exit
 node or choose one itself, the page of the Automatic choice; the tray icon;
 connected, a network check against the fake's DERP, router and HTTP servers,
@@ -123,9 +123,10 @@ DISCONNECTED = [("POST", "/fake/scenario", '{"state": "stopped"}')]
 # tailscaled for meanwhile.
 STATES = [
     # With tailscaled choosing the exit node itself, the Automatic choice's
-    # switch is on. This run, and the two after it, save the other pages too,
-    # which the fourth saves again, with the tailnet's own exit node in use.
-    (AUTOMATIC, [], ["automatic-in-use"], set()),
+    # switch is on, and the mini window names the exit node after Automatic.
+    # This run, and the two after it, save the other pages too, which the
+    # fourth saves again, with the tailnet's own exit node in use.
+    (AUTOMATIC, [], ["automatic-in-use", "mini-automatic"], set()),
     # With one of Mullvad's exit nodes in use, its city's switch is on, and the
     # mini window names its server.
     (MULLVAD_IN_USE, [], ["mullvad-in-use", "mini-mullvad"], set()),

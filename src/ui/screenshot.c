@@ -16,7 +16,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 20
+#define MAX_PAGES 24
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
 
@@ -672,7 +672,7 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     ts_item_state exit_node = ts_window_get_item_state(window, TS_POLICY_EXIT_NODES);
     GtkWidget *sw, *copy, *full, *targets[5];
     GPtrArray *rows;
-    char *device, *title;
+    char *device, *title, *exit_label;
     gboolean ok;
     guint i = 0, n_targets = 0;
 
@@ -685,6 +685,7 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     title = !snapshot->have_profiles          ? NULL
             : snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile)
                                               : g_strdup("None");
+    exit_label = ts_exit_node_label(&snapshot->status, &snapshot->prefs);
     sw = find_of_type(mini, GTK_TYPE_SWITCH);
     copy = find_action_button(mini, "win.copy-address");
     full = find_action_button(mini, "win.present");
@@ -697,8 +698,7 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
     if (address != NULL)
         ok = row_reads(rows, i++, device, snapshot->status.self.name, address, NULL) && ok && copy != NULL &&
              gtk_widget_is_ancestor(copy, rows->pdata[i - 1]) && gtk_widget_is_sensitive(copy);
-    ok = row_reads(rows, i, NULL, "Exit Node", ts_exit_node_label(&snapshot->status, &snapshot->prefs),
-                   ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES)) &&
+    ok = row_reads(rows, i, NULL, "Exit Node", exit_label, ts_window_get_item_reason(window, TS_POLICY_EXIT_NODES)) &&
          (exit_node == TS_ITEM_HIDDEN ? row_names_only(rows, i) : row_opens(rows, i)) &&
          g_action_group_get_action_enabled(G_ACTION_GROUP(window), "exit-node") ==
              (exit_node == TS_ITEM_SHOWN) &&
@@ -731,6 +731,7 @@ static gboolean mini_matches(TsWindow *window, GtkWidget *mini)
         g_print("mini window: a control has no name for screen readers\n");
         ok = FALSE;
     }
+    g_free(exit_label);
     g_free(title);
     g_free(device);
     g_ptr_array_unref(rows);
@@ -768,9 +769,45 @@ static gboolean menu_has_target(GMenuModel *menu, const char *target)
     return found;
 }
 
+/* Whether the picker offers the exit node tailscaled recommends, if it's online, under Off, alone in
+ * a section, saying so; prints it for CI's log. */
+static gboolean recommended_offered(const TsSnapshot *snapshot, GMenuModel *shown)
+{
+    const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, &snapshot->status);
+    GMenuModel *section;
+    GVariant *target;
+    char *label = NULL, *escaped, *want;
+    gboolean offered;
+
+    if (recommended == NULL) {
+        g_print("exit node picker: none recommended\n");
+        return TRUE;
+    }
+    g_print("exit node picker: %s recommended\n", recommended->name);
+    section = g_menu_model_get_n_items(shown) > 1 ? g_menu_model_get_item_link(shown, 1, G_MENU_LINK_SECTION)
+                                                   : NULL;
+    if (section == NULL || g_menu_model_get_n_items(section) != 1) {
+        g_clear_object(&section);
+        return FALSE;
+    }
+    g_menu_model_get_item_attribute(section, 0, G_MENU_ATTRIBUTE_LABEL, "s", &label);
+    target = g_menu_model_get_item_attribute_value(section, 0, G_MENU_ATTRIBUTE_TARGET, G_VARIANT_TYPE_STRING);
+    escaped = ts_menu_escape(recommended->name);
+    want = g_strdup_printf("%s (recommended)", escaped);
+    offered = g_strcmp0(label, want) == 0 && target != NULL &&
+              strcmp(g_variant_get_string(target, NULL), recommended->id) == 0;
+    if (target != NULL)
+        g_variant_unref(target);
+    g_free(want);
+    g_free(escaped);
+    g_free(label);
+    g_object_unref(section);
+    return offered;
+}
+
 /* Whether the mini window's exit node picker lists what tailscaled showed, the exit node the prefs
- * choose picked: an item has it as target; then why, while the policies lock it, when its action
- * isn't enabled; prints its items for CI's log. */
+ * choose picked: an item has it as target; the one recommended under Off; then why, while the
+ * policies lock it, when its action isn't enabled; prints its items for CI's log. */
 static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
@@ -797,7 +834,7 @@ static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
              (ts_window_get_item_state(window, TS_POLICY_EXIT_NODES) == TS_ITEM_SHOWN) &&
          state != NULL &&
          strcmp(g_variant_get_string(state, NULL), ts_exit_node_choice(snapshot)) == 0 &&
-         menu_has_target(shown, ts_exit_node_choice(snapshot));
+         menu_has_target(shown, ts_exit_node_choice(snapshot)) && recommended_offered(snapshot, shown);
     if (state != NULL)
         g_variant_unref(state);
     g_free(want_shape);
@@ -1969,7 +2006,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * and a search for the tailnet's domain, which lists them as Pinned, then the
  * search for the first device's name, the main menu open over it, while the
  * menu offers it the dialog that says how to add an account, the preferences
- * window, the tray icon's menu, the mini window (mini-mullvad while one of
+ * window, the tray icon's menu, the mini window (mini-automatic while
+ * tailscaled chooses the exit node itself, else mini-mullvad while one of
  * Mullvad's exit nodes is in use), its exit node picker and, while the main
  * menu lists accounts, its account switcher, and then, if asked to switch
  * accounts and another is saved, the window switched to it.
@@ -2070,7 +2108,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     }
     /* Late, as its window takes the focus for a while. */
     add_page(s, (Page){.name = "tray-menu", .saved = SAVE_TRAY_MENU});
-    add_page(s, (Page){.name = mullvad_in_use ? "mini-mullvad" : "mini", .saved = SAVE_MINI});
+    add_page(s, (Page){.name = ts_prefs_uses_auto_exit_node(&snapshot->prefs) ? "mini-automatic"
+                               : mullvad_in_use                                 ? "mini-mullvad"
+                                                                                : "mini",
+                       .saved = SAVE_MINI});
     add_page(s, (Page){.name = "mini-exit-node", .saved = SAVE_MINI_EXIT_NODES});
     if (ts_window_get_accounts_menu(s->window) != NULL)
         add_page(s, (Page){.name = "mini-account", .saved = SAVE_MINI_ACCOUNTS});

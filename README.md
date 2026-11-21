@@ -51,8 +51,8 @@ Tailspin is not made by or affiliated with Tailscale.
   While a tray shows the icon, closing the window leaves Tailspin running there.
 - A mini window, a compact one in place of the full window, from the main menu, the tray's
   menu or `tailspin --mini-window`: the connection switch, this device's name and address, the
-  exit node in use with a menu that picks another, Mullvad's among them, and the account in use
-  with a menu that switches to another. It opens the full window again, and Tailspin remembers
+  exit node in use with a menu that picks another, the one Tailscale recommends and Mullvad's
+  among them, and the account in use with a menu that switches to another. It opens the full window again, and Tailspin remembers
   which of the two was open last. All of it works from the keyboard and reads to screen
   readers.
 - Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
@@ -149,23 +149,24 @@ and with one in use, the Automatic choice, off, on, and with a `tailscaled` too 
 service, a peer, an exit node and a device pinned, a search that finds them, listing them as
 Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the question
 of which device to send a file named on the command line to, the tray icon's menu as GTK draws
-it, the mini window, with its exit node menu and its account menu open, and with one of Mullvad's
-exit nodes in use, the switch to another account, the mini window disconnected, logged out and
-needs login; then, with an administrator's policy that locks what they show, but the exit node,
-one that hides it all, one that's malformed, which locks it all, and with `tailscaled`'s own
-policy, the pages that show what each locks or hides. It shows the mini window first, before
-`tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
-menu, as it goes to the tray, in each state, and the main menu and the pages against the
-policies, and tries, through the window, what Tailspin's policy locks or hides, which mustn't ask
-`tailscaled` anything; and it checks that the mini window grows to fit its rows as they come, and
-shows what `tailscaled` showed; that the keyboard reaches each of its controls; that they have
-names for screen readers, as GTK's test accessibility backend keeps them; and that its menus'
-rows say they're disabled while the switch to another account is under way. It needs an X
-display, but no tray. It runs `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which
-saves the pages the window can show in `FOLDER`, then quits; it only reads `tailscaled`'s state,
-and keeps Tailspin's own settings in memory, where it pins the exit node and the device online
-listed last, with their pages' pin buttons. `--screenshot` needs `--socket`, so that it never
-saves your own tailnet's pages by mistake. With
+it, the mini window, with its exit node menu and its account menu open, with one of Mullvad's exit
+nodes in use, and with Tailscale choosing the exit node itself, the switch to another account, the
+mini window disconnected, logged out and needs login; then, with an administrator's policy that
+locks what they show, but the exit node, one that hides it all, one that's malformed, which locks
+it all, and with `tailscaled`'s own policy, the pages that show what each locks or hides. It shows
+the mini window first, before `tailscaled`'s state is read, as Tailspin does when it was open
+last. It also checks the tray's menu, as it goes to the tray, in each state, and the main menu and
+the pages against the policies, and tries, through the window, what Tailspin's policy locks or
+hides, which mustn't ask `tailscaled` anything; and it checks that the mini window grows to fit
+its rows as they come, and shows what `tailscaled` showed; that the keyboard reaches each of its
+controls; that they have names for screen readers, as GTK's test accessibility backend keeps them;
+and that its menus' rows say they're disabled while the switch to another account is under way. It
+needs an X display, but no tray. It runs
+`build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
+show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own
+settings in memory, where it pins the exit node and the device online listed last, with their
+pages' pin buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's
+pages by mistake. With
 `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
 UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
@@ -243,24 +244,26 @@ while connected, or the mini window while it's the one in use, and copies this d
 once the window has the focus, as a Wayland desktop lets only the window with the focus set the
 clipboard; if it doesn't get the focus within a few seconds, the copy buttons are there instead.
 
-Mini Window, in the main menu and the tray icon's menu, shows the mini window in place of the
-full one: the connection's state, with its switch, this device's name and address, with a button
-that copies it, the exit node in use, and the account in use, while the main menu lists the
-accounts. Its menus pick another exit node, or none, among the tailnet's, in the list's order,
-the pinned first, and Mullvad's, by country and city as the Mullvad page lists them, and switch
-accounts, as the main menu does: the same actions the full window, the tray's menu and the
-command line run. The button at its top opens the full window again. Tailspin keeps which of the
-two was open last, and shows that one as it starts, when it's started again and when the icon is
-activated. Closing the mini window does what closing the full window does. Searching and
-Preferences, from their shortcuts, and Taildrop's questions, such as which device to send files
-named on the command line to, show the full window in the mini window's place; it alone logs in
-and out. `./tailspin --mini-window` shows the mini window, in the Tailspin running for the same
-`tailscaled` if there's one, through the application's `mini-window` action, which
-`gapplication action io.github.horststaley.Tailspin mini-window` runs too. From the keyboard, the
-arrow keys go from row to row, Tab goes to the switch, the copy button and the full window's
-button, and Enter opens a row's menu, whose arrow keys pick; screen readers read each row by its
-name and what it shows, the switch by the connection's state, and a menu's row as disabled while
-an account switch or a logout is under way, when its menu can't open. An [administrator's
+Mini Window, in the main menu and the tray icon's menu, shows the mini window in place of the full
+one: the connection's state, with its switch, this device's name and address, with a button that
+copies it, the exit node in use, and the account in use, while the main menu lists the accounts.
+Its menus pick another exit node, or none: the one Tailscale recommends, under Off, while it's
+online, then the tailnet's others, in the list's order, the pinned first, and Mullvad's, by
+country and city as the Mullvad page lists them; and they switch accounts, as the main menu does:
+the same actions the full window, the tray's menu and the command line run. While Tailscale
+chooses the exit node itself, the mini window names it after Automatic, as this device's page
+does; turning Automatic on is the full window's. The button at its top opens the full window
+again. Tailspin keeps which of the two was open last, and shows that one as it starts, when it's
+started again and when the icon is activated. Closing the mini window does what closing the full
+window does. Searching and Preferences, from their shortcuts, and Taildrop's questions, such as
+which device to send files named on the command line to, show the full window in the mini window's
+place; it alone logs in and out. `./tailspin --mini-window` shows the mini window, in the Tailspin
+running for the same `tailscaled` if there's one, through the application's `mini-window` action,
+which `gapplication action io.github.horststaley.Tailspin mini-window` runs too. From the
+keyboard, the arrow keys go from row to row, Tab goes to the switch, the copy button and the full
+window's button, and Enter opens a row's menu, whose arrow keys pick; screen readers read each row
+by its name and what it shows, the switch by the connection's state, and a menu's row as disabled
+while an account switch or a logout is under way, when its menu can't open. An [administrator's
 policy](#an-administrators-policy) locks or hides its menus as it does the main menu's: locked,
 they open with their items greyed, and a line that says why, which screen readers hear on the
 row too; hidden, the exit node's row only names the exit node in use, and the account's goes.

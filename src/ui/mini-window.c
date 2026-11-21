@@ -118,10 +118,13 @@ void ts_mini_window_update(TsMiniWindow *self, const TsSnapshot *snapshot)
         set_row(self->device_row, "This device, %s", snapshot->status.self.name, address, NULL);
     /* Shown while the policies hide the picker too, as this device's page names the exit node. */
     gtk_widget_set_visible(self->exit_node_row, pick);
-    if (pick)
-        set_row(self->exit_node_row, NULL, "Exit Node",
-                ts_exit_node_label(&snapshot->status, &snapshot->prefs),
+    if (pick) {
+        char *label = ts_exit_node_label(&snapshot->status, &snapshot->prefs);
+
+        set_row(self->exit_node_row, NULL, "Exit Node", label,
                 ts_window_get_item_reason(self->window, TS_POLICY_EXIT_NODES));
+        g_free(label);
+    }
     update_exit_nodes(self, snapshot);
     update_account(self, snapshot);
     update_menus(self);

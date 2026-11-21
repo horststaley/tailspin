@@ -1029,23 +1029,10 @@ static void show_item(TsPeerPage *page, GtkWidget *row, ts_policy_item item)
 static void update_settings(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs)
 {
     const ts_peer *exit = ts_status_find_peer(status, prefs->exit_node_id);
-    char *automatic = NULL;
-    const char *value;
+    char *value = ts_exit_node_label(status, prefs);
 
-    if (exit != NULL && ts_prefs_uses_auto_exit_node(prefs))
-        value = automatic = g_strdup_printf("Automatic: %s", exit->name);
-    else if (exit != NULL)
-        value = exit->name;
-    else if (prefs->exit_node_ip[0] != '\0')
-        value = prefs->exit_node_ip;
-    else if (g_str_has_prefix(prefs->exit_node_id, "auto:"))
-        value = "Automatic"; /* tailscaled picks the node, and hasn't found one yet */
-    else if (prefs->exit_node_id[0] != '\0')
-        value = "Not in your tailnet";
-    else
-        value = "Off";
     gtk_label_set_text(GTK_LABEL(page->exit_node_value), value);
-    g_free(automatic);
+    g_free(value);
     gtk_widget_set_visible(page->exit_node_arrow, exit != NULL);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(page->exit_node_row), exit != NULL);
     g_free(page->exit_node_id);

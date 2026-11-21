@@ -37,7 +37,27 @@ static void clear_snapshot(TsSnapshot *s)
 {
     ts_status_clear(&s->status);
     ts_prefs_clear(&s->prefs);
+    ts_suggestion_clear(&s->suggestion);
 }
+
+/* Has tailscaled recommend the exit node with this stable ID, "" for none. */
+static void recommend(TsSnapshot *s, const char *id)
+{
+    ts_suggestion_clear(&s->suggestion);
+    s->suggestion.id = strdup(id);
+    s->suggestion.name = strdup("");
+}
+
+/* The picker's shape, with the exit node tailscaled recommends as it is now. */
+static char *picker_shape(const TsSnapshot *s, const ts_pins *pins)
+{
+    GMenu *menu = ts_exit_node_menu_new(s, pins, ACTION);
+    char *shape = ts_menu_shape(G_MENU_MODEL(menu));
+
+    g_object_unref(menu);
+    return shape;
+}
+
 
 /* Replaces a string the prefs or the status own. */
 static void set_text(char **field, const char *text)
@@ -194,8 +214,11 @@ static void check_fixture_menu(GMenu *menu, const char *frankfurt)
 /* What the prefs choose, and what this device's page and the mini window call it. */
 static void check_choice(const TsSnapshot *s, const char *choice, const char *label)
 {
+    char *got = ts_exit_node_label(&s->status, &s->prefs);
+
     CHECK_STR(ts_exit_node_choice(s), choice);
-    CHECK_STR(ts_exit_node_label(&s->status, &s->prefs), label);
+    CHECK_STR(got, label);
+    g_free(got);
 }
 
 /* Connected through one of the tailnet's exit nodes, then through one of Mullvad's. */
@@ -367,6 +390,107 @@ static void test_shape(void)
     clear_snapshot(&s);
 }
 
+/* Whether the menu's section at i holds n items, the first reading label and picking id. */
+static gboolean section_starts(GMenu *menu, int i, int n, const char *label, const char *id)
+{
+    GMenuModel *section = link_of(G_MENU_MODEL(menu), i, G_MENU_LINK_SECTION);
+    gboolean starts = section != NULL && g_menu_model_get_n_items(section) == n &&
+                      item_picks(section, 0, label, id);
+
+    g_clear_object(&section);
+    return starts;
+}
+
+/*
+ * The exit node tailscaled recommends, if it's online (card 119), in a section of its own under Off,
+ * and nowhere else, as the sidebar lists it first, pinned or not (card 85); one of Mullvad's too,
+ * though the status lists it apart. And what this device's page and the mini window call the exit
+ * node tailscaled chose itself.
+ */
+static void test_recommended(void)
+{
+    static const char *const pinned[] = {"nBackup4CNTRL"};
+    ts_pins pins = {pinned, G_N_ELEMENTS(pinned)};
+    TsSnapshot s;
+    GMenu *menu;
+    ts_peer *backup;
+    char *none, *shape;
+
+    CHECK(read_snapshot(&s));
+    backup = find_peer(&s.status, "nBackup4CNTRL");
+    CHECK(backup != NULL && !backup->online && backup->exit_node_option);
+    if (backup == NULL) {
+        clear_snapshot(&s);
+        return;
+    }
+
+    /* Offline, as tailscaled before 1.86 may recommend: as if none were. */
+    none = picker_shape(&s, NULL);
+    recommend(&s, "nBackup4CNTRL");
+    shape = picker_shape(&s, NULL);
+    CHECK_STR(shape, none);
+    g_free(shape);
+    g_free(none);
+
+    /* Online: under Off, alone, saying so, and no more in the tailnet's section; pinned too. */
+    backup->online = true;
+    recommend(&s, "");
+    none = picker_shape(&s, NULL);
+    recommend(&s, "nBackup4CNTRL");
+    shape = picker_shape(&s, NULL);
+    CHECK(strcmp(shape, none) != 0); /* so the window shows it as it comes */
+    g_free(shape);
+    menu = ts_exit_node_menu_new(&s, NULL, ACTION);
+    CHECK(section_starts(menu, 0, 1, "_Off", ""));
+    CHECK(section_starts(menu, 1, 1, "backup-exit (recommended)", "nBackup4CNTRL"));
+    CHECK(section_starts(menu, 2, 1, "exit-amsterdam", "nExit3CNTRL"));
+    g_object_unref(menu);
+    menu = ts_exit_node_menu_new(&s, &pins, ACTION);
+    CHECK(section_starts(menu, 1, 1, "backup-exit (recommended)", "nBackup4CNTRL"));
+    CHECK(section_starts(menu, 2, 1, "exit-amsterdam", "nExit3CNTRL"));
+    g_object_unref(menu);
+
+    /* One of Mullvad's, which the status lists apart: under Off as well, while its city stays in
+     * Mullvad's submenu. */
+    recommend(&s, "nMullvad14CNTRL");
+    menu = ts_exit_node_menu_new(&s, NULL, ACTION);
+    CHECK(g_menu_model_get_n_items(G_MENU_MODEL(menu)) == 4);
+    CHECK(section_starts(menu, 1, 1, "de-ber-wg-001 (recommended)", "nMullvad14CNTRL"));
+    CHECK(section_starts(menu, 2, 2, "backup-exit", "nBackup4CNTRL")); /* by name, now it's online */
+    {
+        GMenuModel *mullvad = link_of(G_MENU_MODEL(menu), 3, G_MENU_LINK_SECTION);
+        GMenuModel *countries = mullvad != NULL ? submenu_of(mullvad, 0, "_Mullvad", 5) : NULL;
+        static const char *const germany[] = {"Berlin", "Frankfurt"};
+        static const char *const germany_ids[] = {"nMullvad14CNTRL", "nMullvad13CNTRL"};
+
+        CHECK(countries != NULL);
+        if (countries != NULL)
+            check_country(countries, 0, "Germany", 2, germany, germany_ids);
+        g_clear_object(&countries);
+        g_clear_object(&mullvad);
+    }
+    g_object_unref(menu);
+
+    /* Offline, or not listed: none. */
+    recommend(&s, "nMullvad15CNTRL");
+    shape = picker_shape(&s, NULL);
+    CHECK_STR(shape, none);
+    g_free(shape);
+    recommend(&s, "nGone1CNTRL");
+    shape = picker_shape(&s, NULL);
+    CHECK_STR(shape, none);
+    g_free(shape);
+    g_free(none);
+
+    /* tailscaled chose the exit node itself, as its prefs say: its name, after Automatic; before
+     * it has, Automatic alone. */
+    set_text(&s.prefs.auto_exit_node, "any");
+    check_choice(&s, "nExit3CNTRL", "Automatic: exit-amsterdam");
+    set_text(&s.prefs.exit_node_id, "auto:any");
+    check_choice(&s, "auto:any", "Automatic");
+    clear_snapshot(&s);
+}
+
 /* While a policy locks picking an exit node: the picker lists them as before, then, last, why, in a
  * line of its own, whose action is never enabled, so that it shows greyed. */
 static void test_why_locked(void)
@@ -417,6 +541,7 @@ int main(int argc, char **argv)
     test_connected();
     test_other_states();
     test_shape();
+    test_recommended();
     test_why_locked();
     return check_report("exit-node-menu");
 }

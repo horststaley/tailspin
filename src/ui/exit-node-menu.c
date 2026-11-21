@@ -34,27 +34,30 @@ const char *ts_exit_node_choice(const TsSnapshot *snapshot)
                                                    : snapshot->prefs.exit_node_ip;
 }
 
-const char *ts_exit_node_label(const ts_status *status, const ts_prefs *prefs)
+char *ts_exit_node_label(const ts_status *status, const ts_prefs *prefs)
 {
     const ts_peer *exit = ts_status_find_peer(status, prefs->exit_node_id);
 
+    if (exit != NULL && ts_prefs_uses_auto_exit_node(prefs))
+        return g_strdup_printf("Automatic: %s", exit->name); /* the one tailscaled chose */
     if (exit != NULL)
-        return exit->name;
+        return g_strdup(exit->name);
     if (prefs->exit_node_ip[0] != '\0')
-        return prefs->exit_node_ip;
+        return g_strdup(prefs->exit_node_ip);
     if (g_str_has_prefix(prefs->exit_node_id, "auto:"))
-        return "Automatic"; /* tailscaled picks the node, and hasn't found one yet */
+        return g_strdup("Automatic"); /* tailscaled picks the node, and hasn't found one yet */
     if (prefs->exit_node_id[0] != '\0')
-        return "Not in your tailnet";
-    return "Off";
+        return g_strdup("Not in your tailnet");
+    return g_strdup("Off");
 }
 
-/* Appends an item that picks the exit node with this stable ID, "" for none, named name. */
-static void append_choice(GMenu *menu, const char *name, gboolean online, const char *action,
+/* Appends an item that picks the exit node with this stable ID, "" for none, named name, then
+ * note in parentheses, unless it's NULL. */
+static void append_choice(GMenu *menu, const char *name, const char *note, const char *action,
                           const char *id)
 {
     char *escaped = ts_menu_escape(name);
-    char *label = online ? g_strdup(escaped) : g_strdup_printf("%s (offline)", escaped);
+    char *label = note != NULL ? g_strdup_printf("%s (%s)", escaped, note) : g_strdup(escaped);
     GMenuItem *item = g_menu_item_new(label, NULL);
 
     g_menu_item_set_action_and_target_value(item, action, g_variant_new_string(id));
@@ -64,26 +67,45 @@ static void append_choice(GMenu *menu, const char *name, gboolean online, const 
     g_free(escaped);
 }
 
-/* The tailnet's exit nodes, in the sidebar's order, without Mullvad's. */
-static GMenu *tailnet_menu(const ts_status *status, const ts_pins *pins, const char *action)
+/* The exit node a sidebar row lists: a peer, or one of Mullvad's the status lists apart, as the
+ * one tailscaled recommends; NULL for the rows of this device, of Mullvad's exit nodes, of the
+ * Automatic choice, and of services. */
+static const ts_peer *row_node(const ts_status *status, const ts_sidebar_entry *row)
 {
+    if (row->section != TS_SECTION_EXIT_NODES)
+        return NULL;
+    if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
+        return &status->mullvad[row->node];
+    return row->peer < status->n_peers ? &status->peers[row->peer] : NULL;
+}
+
+/*
+ * The exit nodes the sidebar lists, in its order (see ts_sidebar_build): the one tailscaled
+ * recommends, if it's online (see ts_suggestion_find), into recommended, marked so, as the sidebar
+ * lists it first, and only there; the tailnet's others into tailnet, but Mullvad's, which their
+ * own submenu lists.
+ */
+static void exit_node_menus(const TsSnapshot *snapshot, const ts_pins *pins, const char *action,
+                            GMenu *recommended, GMenu *tailnet)
+{
+    const ts_status *status = &snapshot->status;
+    const ts_peer *suggested = ts_suggestion_find(&snapshot->suggestion, status);
     size_t cap = status->n_peers + TS_SIDEBAR_EXTRA_ROWS;
     ts_sidebar_entry *rows = g_new(ts_sidebar_entry, cap);
-    size_t n = ts_sidebar_build(status, NULL, pins, NULL, FALSE, rows, cap);
-    GMenu *menu = g_menu_new();
+    size_t n = ts_sidebar_build(status, NULL, pins, suggested != NULL ? suggested->id : NULL, FALSE,
+                                rows, cap);
 
     for (size_t i = 0; i < n; i++) {
-        const ts_peer *peer;
+        const ts_peer *node = row_node(status, &rows[i]);
 
-        /* Neither this device's row nor Mullvad's, which index no peer. */
-        if (rows[i].section != TS_SECTION_EXIT_NODES || rows[i].peer >= status->n_peers)
+        if (node == NULL)
             continue;
-        peer = &status->peers[rows[i].peer];
-        if (!ts_peer_is_mullvad(peer))
-            append_choice(menu, peer->name, peer->online, action, peer->id);
+        if (rows[i].recommended)
+            append_choice(recommended, node->name, "recommended", action, node->id);
+        else if (!ts_peer_is_mullvad(node))
+            append_choice(tailnet, node->name, node->online ? NULL : "offline", action, node->id);
     }
     g_free(rows);
-    return menu;
 }
 
 /* Mullvad's exit nodes, a submenu of cities for each country; NULL while the status lists none,
@@ -111,7 +133,7 @@ static GMenu *mullvad_menu(const TsSnapshot *snapshot, const char *action)
             const ts_peer *node =
                 &status->mullvad[city->in_use_node != TS_MULLVAD_NONE ? city->in_use_node : city->node];
 
-            append_choice(cities, city->name, node->online, action, node->id);
+            append_choice(cities, city->name, node->online ? NULL : "offline", action, node->id);
         }
         g_menu_append_submenu(countries, name, G_MENU_MODEL(cities));
         g_object_unref(cities);
@@ -138,11 +160,13 @@ GMenu *ts_exit_node_menu_new(const TsSnapshot *snapshot, const ts_pins *pins, co
     g_menu_append_item(off, item);
     g_object_unref(item);
     append_section(menu, off);
-    /* The exit node tailscaled recommends goes here, in a section of its own, once Tailspin reads it. */
     if (snapshot != NULL && snapshot->ok) {
+        GMenu *recommended = g_menu_new(), *tailnet = g_menu_new();
         GMenu *countries = mullvad_menu(snapshot, action);
 
-        append_section(menu, tailnet_menu(&snapshot->status, pins, action));
+        exit_node_menus(snapshot, pins, action, recommended, tailnet);
+        append_section(menu, recommended);
+        append_section(menu, tailnet);
         if (countries != NULL) {
             GMenu *mullvad = g_menu_new();
 
