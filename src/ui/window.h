@@ -197,6 +197,10 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
  * policy locks offering routes, as ts_window_set_flag. */
 void ts_window_stop_offering_route(TsWindow *self, const char *route);
 
+/* Whether the window shows tailscaled's state as it is after every change it sent, or counted,
+ * was answered: the routes' edits go only then. */
+gboolean ts_window_shows_last_change(TsWindow *self);
+
 /* Has tailscaled choose the exit node itself, the one it recommends; FALSE stops using an exit
  * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */
 void ts_window_set_auto_exit_node(TsWindow *self, gboolean on);

@@ -553,7 +553,7 @@ static void send_routes_edit(TsWindow *self, char *body, const char *doing)
 {
     char *text;
 
-    if (self->edits_pending == 0 && self->shown_changes == self->edit_changes) {
+    if (ts_window_shows_last_change(self)) {
         text = g_strdup_printf("Couldn't %s", doing);
         send_edit(self, body, text);
     } else {
@@ -633,7 +633,7 @@ static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gp
         self->offer_route = ts_offer_route_dialog_new(self);
         g_object_add_weak_pointer(G_OBJECT(self->offer_route), (gpointer *)&self->offer_route);
     }
-    adw_dialog_present(self->offer_route, GTK_WIDGET(self));
+    ts_window_present_dialog(self, self->offer_route);
 }
 
 static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data)
@@ -2691,6 +2691,11 @@ static void switch_window(TsWindow *self, gboolean mini)
         gtk_widget_set_visible(GTK_WIDGET(from), FALSE);
     if (!kept)
         toast_error(self, "Couldn't keep the setting", error);
+}
+
+gboolean ts_window_shows_last_change(TsWindow *self)
+{
+    return self->edits_pending == 0 && self->shown_changes == self->edit_changes;
 }
 
 void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog)

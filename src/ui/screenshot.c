@@ -1395,6 +1395,29 @@ static const char *refusals_fail(TsWindow *window)
 
     if (open != NULL)
         adw_dialog_force_close(open);
+    /*
+     * The routes' edits first, as they go only while the window shows every change it counted
+     * answered, and an action tried below, such as the switch of accounts, counts one that no
+     * fetch shows before this returns: tried after it, they'd be held back whatever the policy.
+     */
+    if ((!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE) ||
+         !ts_policy_allows(policy, TS_POLICY_OFFER_ROUTES)) &&
+        !ts_window_shows_last_change(window))
+        return "the window held back the routes' edits, so their refusals couldn't be tried";
+    if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE))
+        ts_window_advertise_exit_node(window, !ts_prefs_advertises_exit_node(prefs));
+    if (!ts_policy_allows(policy, TS_POLICY_OFFER_ROUTES)) {
+        const char *route = offered_route(prefs);
+
+        g_action_group_activate_action(win, "offer-route", NULL);
+        if (dialog_shown(window, TS_OFFER_ROUTE_HEADING))
+            return "the window offered to offer a route, which the policy locks";
+        /* As the dialog's Offer would, on the account it showed, and a route's Stop Offering. */
+        ts_window_offer_route(window, "10.40.0.0/16",
+                              snapshot->have_profiles ? snapshot->profile.id : NULL);
+        if (route != NULL)
+            ts_window_stop_offering_route(window, route);
+    }
     if (!ts_policy_allows(policy, TS_POLICY_LOG_OUT)) {
         g_action_group_activate_action(win, "logout", NULL);
         if (dialog_shown(window, "Log Out?"))
@@ -1428,20 +1451,6 @@ static const char *refusals_fail(TsWindow *window)
             }
         }
         ts_window_set_auto_exit_node(window, TRUE); /* as the Automatic choice's switch */
-    }
-    if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE))
-        ts_window_advertise_exit_node(window, !ts_prefs_advertises_exit_node(prefs));
-    if (!ts_policy_allows(policy, TS_POLICY_OFFER_ROUTES)) {
-        const char *route = offered_route(prefs);
-
-        g_action_group_activate_action(win, "offer-route", NULL);
-        if (dialog_shown(window, TS_OFFER_ROUTE_HEADING))
-            return "the window offered to offer a route, which the policy locks";
-        /* As the dialog's Offer would, on the account it showed, and a route's Stop Offering. */
-        ts_window_offer_route(window, "10.40.0.0/16",
-                              snapshot->have_profiles ? snapshot->profile.id : NULL);
-        if (route != NULL)
-            ts_window_stop_offering_route(window, route);
     }
     if (!ts_policy_allows(policy, TS_POLICY_LAN_ACCESS))
         ts_window_set_flag(window, TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS, !prefs->exit_node_allow_lan_access);
