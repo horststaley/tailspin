@@ -207,4 +207,8 @@ TsPinged *ts_client_ping_finish(GAsyncResult *result);
  */
 char *ts_client_app_id(const char *base_id, const ts_localapi_addr *addr);
 
+/* Tailspin's application ID, the base ts_client_app_id makes one for each tailscaled from, which
+ * its icon and the tray's are named by. */
+#define TS_APP_ID "io.github.horststaley.Tailspin"
+
 #endif

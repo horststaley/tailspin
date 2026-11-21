@@ -7,6 +7,7 @@
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/taildrop.h"
+#include "ui/about.h"
 #include "ui/accounts.h"
 #include "ui/actions.h"
 #include "ui/automatic-page.h"
@@ -84,6 +85,7 @@ struct _TsWindow {
     char *item_reasons[TS_POLICY_N_ITEMS];        /* why each locked one is, or NULL */
     char *menus_shown;    /* what the menus' sections the policies change show, or NULL before */
     char *banner;         /* why everything is locked, when the policy can't be used, or NULL */
+    char *fetch_error;    /* why the last fetch shown failed, or NULL after one that didn't */
     GtkWidget *message_banner; /* says it over the messages */
     GtkWidget *content_banner; /* over the page shown */
     GtkWidget *sidebar_banner; /* and over the list, while the window is too narrow for both */
@@ -2097,6 +2099,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
      * what a logout or an account switch did. */
     self->logout_pending = FALSE;
     self->switch_pending = FALSE;
+    g_clear_pointer(&self->fetch_error, g_free);
     if (!snapshot->ok) {
         show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
                      FALSE);
@@ -2109,6 +2112,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
             ts_mini_window_update(self->mini, snapshot);
         if (self->files != NULL)
             ts_files_update(self->files, snapshot);
+        /* Kept for the About window's troubleshooting text. */
+        self->fetch_error = g_steal_pointer(&snapshot->error);
         ts_snapshot_free(snapshot);
         return;
     }
@@ -3045,6 +3050,16 @@ static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gp
     ts_window_present_dialog(self, self->preferences);
 }
 
+/* About Tailspin, its troubleshooting text from what the window read last, or why it couldn't. */
+static void on_about_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)action;
+    (void)parameter;
+    adw_dialog_present(ts_about_dialog_new(self->snapshot, self->fetch_error), GTK_WIDGET(self));
+}
+
 void ts_window_start_hidden(TsWindow *self)
 {
     if (self->tray == NULL) {
@@ -3073,6 +3088,8 @@ static void build_menu(TsWindow *self)
     self->accounts = g_menu_new();
     g_menu_append(app, "_Preferences", "win.preferences");
     g_menu_append(app, "_Refresh", "win.refresh");
+    /* B, as Open the Admin Console has A. */
+    g_menu_append(app, "A_bout Tailspin", "win.about");
     g_menu_append(app, "_Quit", "app.quit");
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_view));
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_tailnet));
@@ -3401,6 +3418,7 @@ static void ts_window_finalize(GObject *object)
         g_free(self->item_reasons[i]);
     g_free(self->menus_shown);
     g_free(self->banner);
+    g_free(self->fetch_error);
     g_clear_object(&self->accounts);
     g_clear_object(&self->menu_view);
     g_clear_object(&self->menu_tailnet);
@@ -3435,6 +3453,7 @@ static void ts_window_init(TsWindow *self)
         {"preferences", on_preferences_action, NULL, NULL, NULL, {0}},
         /* The login page's Change… */
         {"control-server", on_control_server_action, NULL, NULL, NULL, {0}},
+        {"about", on_about_action, NULL, NULL, NULL, {0}},
         {"search", on_search_action, NULL, NULL, NULL, {0}},
         {"show-offline", NULL, NULL, "true", on_show_offline_changed, {0}},
         /* Its state is whether the device or service shown is pinned. */

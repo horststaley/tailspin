@@ -5,6 +5,7 @@
 
 #include "core/mullvad.h"
 #include "core/sidebar.h"
+#include "ui/about.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
 #include "ui/control-server.h"
@@ -54,6 +55,7 @@ typedef struct {
     gboolean login;             /* checks the login page's Change… is offered as it should be */
     gboolean try_addresses;     /* types addresses into the control server dialog it shows */
     gboolean change_control_server; /* then types the address, and presses Use This Server */
+    gboolean about;             /* checks the About window's troubleshooting text: about_follows */
 } Page;
 
 typedef struct {
@@ -292,8 +294,9 @@ static gboolean section_shows(TsWindow *window, GMenuModel *menu, int i, const c
  * Offline Devices and Mini Window; then an "Accounts" section with an item for each saved
  * profile, the current one checked by the account action's state, then the
  * offer to add one while a saved one is current; or no such section while
- * there's nothing to list; then the admin console and Log Out. What the
- * policies hide isn't there, and what they lock can't be done.
+ * there's nothing to list; then the admin console and Log Out; then
+ * Preferences, Refresh, About Tailspin and Quit. What the policies hide isn't
+ * there, and what they lock can't be done.
  */
 static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
 {
@@ -306,6 +309,12 @@ static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
     static const char *const tailnet_labels[] = {"Open the _Admin Console", "_Log Out…"};
     static const char *const tailnet_actions[] = {"win.admin-console", "win.logout"};
     static const ts_policy_item tailnet_items[] = {TS_POLICY_ADMIN_CONSOLE, TS_POLICY_LOG_OUT};
+    static const char *const app_labels[] = {"_Preferences", "_Refresh", "A_bout Tailspin",
+                                             "_Quit"};
+    static const char *const app_actions[] = {"win.preferences", "win.refresh", "win.about",
+                                              "app.quit"};
+    static const ts_policy_item app_items[] = {TS_POLICY_N_ITEMS, TS_POLICY_N_ITEMS,
+                                               TS_POLICY_N_ITEMS, TS_POLICY_N_ITEMS};
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GMenuModel *menu = gtk_popover_menu_get_menu_model(GTK_POPOVER_MENU(popover));
     gboolean add, listed, ok;
@@ -317,8 +326,12 @@ static gboolean main_menu_matches(TsWindow *window, GtkWidget *popover)
     if (!section_shows(window, menu, 0, view_labels, view_actions, view_items, 3))
         return FALSE;
     listed = item_is(menu, 1, "Accounts", NULL, NULL);
-    if (!section_shows(window, menu, listed ? 2 : 1, tailnet_labels, tailnet_actions, tailnet_items,
+    if (g_menu_model_get_n_items(menu) < (listed ? 4 : 3) ||
+        !section_shows(window, menu, listed ? 2 : 1, tailnet_labels, tailnet_actions, tailnet_items,
                        2))
+        return FALSE;
+    if (!section_shows(window, menu, listed ? 3 : 2, app_labels, app_actions, app_items, 4) ||
+        !g_action_group_get_action_enabled(G_ACTION_GROUP(window), "about"))
         return FALSE;
     add = snapshot->have_profiles && ts_accounts_offer_add(&snapshot->profile);
     if (!snapshot->have_profiles || (snapshot->n_profiles == 0 && !add) ||
@@ -1686,14 +1699,17 @@ static void draw_page(Screenshots *s)
     gtk_widget_queue_draw(s->target);
 }
 
-/* Whether the dialog on top in the window is the alert with this heading, or the preferences
- * dialog with this title. */
+/* Whether the dialog on top in the window is the alert with this heading, the preferences
+ * dialog with this title, or the About window of the application so named. */
 static gboolean dialog_shown(TsWindow *window, const char *heading)
 {
     AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
 
     if (ADW_IS_PREFERENCES_DIALOG(dialog))
         return g_strcmp0(adw_dialog_get_title(dialog), heading) == 0;
+    if (ADW_IS_ABOUT_DIALOG(dialog))
+        return g_strcmp0(adw_about_dialog_get_application_name(ADW_ABOUT_DIALOG(dialog)),
+                         heading) == 0;
     return ADW_IS_ALERT_DIALOG(dialog) &&
            g_strcmp0(adw_alert_dialog_get_heading(ADW_ALERT_DIALOG(dialog)), heading) == 0;
 }
@@ -1812,6 +1828,30 @@ static gboolean use_control_server(TsWindow *window, const char *url)
     /* As a click does, at once: the dialog closes, and answers "use". */
     g_signal_emit_by_name(use, "clicked");
     return TRUE;
+}
+
+/* Whether the About window on top offers to copy the troubleshooting text of what the window read
+ * last, while connected: the GTK, libadwaita and GLib versions Tailspin runs with, then
+ * tailscaled's version and state. */
+static gboolean about_follows(TsWindow *window)
+{
+    AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    char *expected;
+    gboolean follows;
+
+    if (!ADW_IS_ABOUT_DIALOG(dialog) || snapshot == NULL)
+        return FALSE;
+    expected = g_strdup_printf("GTK %u.%u.%u\nlibadwaita %u.%u.%u\nGLib %u.%u.%u\n"
+                               "tailscaled %s, %s\n",
+                               gtk_get_major_version(), gtk_get_minor_version(),
+                               gtk_get_micro_version(), adw_get_major_version(),
+                               adw_get_minor_version(), adw_get_micro_version(), glib_major_version,
+                               glib_minor_version, glib_micro_version, snapshot->status.version,
+                               snapshot->status.backend_state_text);
+    follows = g_strcmp0(adw_about_dialog_get_debug_info(ADW_ABOUT_DIALOG(dialog)), expected) == 0;
+    g_free(expected);
+    return follows;
 }
 
 /*
@@ -2366,6 +2406,11 @@ static void show_next(Screenshots *s)
             fail(s, "the window didn't show the dialog its action presents");
             return;
         }
+        if (page->about && !about_follows(s->window)) {
+            fail(s, "the About window's troubleshooting text doesn't name tailscaled's version and "
+                    "state");
+            return;
+        }
         if (page->try_addresses && !control_server_dialog_follows(s->window)) {
             fail(s, "the control server dialog doesn't enable Use This Server as the address it's "
                     "given allows");
@@ -2497,7 +2542,7 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * search for the first device's name, the main menu open over it, while the
  * menu offers it the dialog that says how to add an account, the preferences
  * window, this device's page with the dialog that offers a subnet route from
- * it, the tray icon's menu, the mini window (mini-automatic while
+ * it, the About window, the tray icon's menu, the mini window (mini-automatic while
  * tailscaled chooses the exit node itself, else mini-mullvad while one of
  * Mullvad's exit nodes is in use), its exit node picker and, while the main
  * menu lists accounts, its account switcher, and then, if asked to switch
@@ -2621,6 +2666,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
                        .peer_id = g_strdup(""),
                        .dialog_action = "offer-route",
                        .dialog_heading = TS_OFFER_ROUTE_HEADING});
+    add_page(s, (Page){.name = "about",
+                       .dialog_action = "about",
+                       .dialog_heading = TS_ABOUT_NAME,
+                       .about = TRUE});
     for (size_t i = 0; i < status->n_peers; i++) {
         if (ts_taildrop_can_send(status->peers[i].taildrop_target)) {
             add_page(s, (Page){.name = "send-to", .send_opened = TRUE});
