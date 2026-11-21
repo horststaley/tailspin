@@ -1227,11 +1227,86 @@ static gboolean row_follows(TsWindow *window, const char *title, ts_policy_item 
     return row != NULL && gtk_widget_is_sensitive(row) == (state == TS_ITEM_SHOWN && usable);
 }
 
+static GtkWidget *find_button(GtkWidget *widget, const char *label);
+
+/* The icon button the window draws with this tooltip, or NULL. */
+static GtkWidget *find_icon_button(GtkWidget *widget, const char *tooltip)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return NULL;
+    if (GTK_IS_BUTTON(widget) && g_strcmp0(gtk_widget_get_tooltip_text(widget), tooltip) == 0)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_icon_button(child, tooltip);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* The group with this title the window draws, or NULL. */
+static GtkWidget *find_group(GtkWidget *widget, const char *title)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return NULL;
+    if (ADW_IS_PREFERENCES_GROUP(widget) &&
+        g_strcmp0(adw_preferences_group_get_title(ADW_PREFERENCES_GROUP(widget)), title) == 0)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_group(child, title);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* A subnet route this device offers, not an exit node's default route, or NULL. */
+static const char *offered_route(const ts_prefs *prefs)
+{
+    for (size_t i = 0; i < prefs->n_advertise_routes; i++) {
+        if (!ts_route_is_exit(prefs->advertise_routes[i]))
+            return prefs->advertise_routes[i];
+    }
+    return NULL;
+}
+
+/*
+ * Whether this device's page shows the routes it offers, one at least, as the policies show
+ * offering them: every route still listed; Offer… and each route's Stop Offering hidden, or
+ * drawn, and usable while the policies let them be, the group saying why they're locked.
+ */
+static gboolean routes_follow(TsWindow *window, const ts_prefs *prefs)
+{
+    ts_item_state state = ts_window_get_item_state(window, TS_POLICY_OFFER_ROUTES);
+    const char *why = ts_window_get_item_reason(window, TS_POLICY_OFFER_ROUTES);
+    GtkWidget *group = find_group(GTK_WIDGET(window), "Offered Subnet Routes");
+    GtkWidget *offer, *stop;
+
+    if (offered_route(prefs) == NULL || group == NULL)
+        return FALSE;
+    offer = find_button(group, "Offer…");
+    stop = find_icon_button(group, "Stop Offering");
+    for (size_t i = 0; i < prefs->n_advertise_routes; i++) {
+        if (!ts_route_is_exit(prefs->advertise_routes[i]) &&
+            find_row(group, prefs->advertise_routes[i]) == NULL)
+            return FALSE;
+    }
+    if (state == TS_ITEM_HIDDEN)
+        return offer == NULL && stop == NULL;
+    return offer != NULL && stop != NULL &&
+           gtk_widget_is_sensitive(offer) == (state == TS_ITEM_SHOWN) &&
+           gtk_widget_is_sensitive(stop) == (state == TS_ITEM_SHOWN) &&
+           (why == NULL ||
+            g_strcmp0(adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(group)), why) == 0);
+}
+
 static gboolean sidebar_follows(TsWindow *window);
 
-/* Whether the page's rows show what the policies lock or hide: this device's settings, and the
- * sidebar's Automatic choice and Use button; another device's exit node and Taildrop; the
- * Automatic choice's switch; or the preferences' Taildrop. */
+/* Whether the page's rows show what the policies lock or hide: this device's settings, its
+ * routes' buttons, and the sidebar's Automatic choice and Use button; another device's exit node
+ * and Taildrop; the Automatic choice's switch; or the preferences' Taildrop. */
 static gboolean policy_rows_match(Screenshots *s)
 {
     static const struct {
@@ -1252,7 +1327,7 @@ static gboolean policy_rows_match(Screenshots *s)
             if (!row_follows(s->window, settings[i].title, settings[i].item, TRUE))
                 return FALSE;
         }
-        return sidebar_follows(s->window);
+        return routes_follow(s->window, &snapshot->prefs) && sidebar_follows(s->window);
     }
     if (page->peer_id != NULL) {
         peer = ts_status_find_peer(&snapshot->status, page->peer_id);
@@ -1356,6 +1431,18 @@ static const char *refusals_fail(TsWindow *window)
     }
     if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE))
         ts_window_advertise_exit_node(window, !ts_prefs_advertises_exit_node(prefs));
+    if (!ts_policy_allows(policy, TS_POLICY_OFFER_ROUTES)) {
+        const char *route = offered_route(prefs);
+
+        g_action_group_activate_action(win, "offer-route", NULL);
+        if (dialog_shown(window, TS_OFFER_ROUTE_HEADING))
+            return "the window offered to offer a route, which the policy locks";
+        /* As the dialog's Offer would, on the account it showed, and a route's Stop Offering. */
+        ts_window_offer_route(window, "10.40.0.0/16",
+                              snapshot->have_profiles ? snapshot->profile.id : NULL);
+        if (route != NULL)
+            ts_window_stop_offering_route(window, route);
+    }
     if (!ts_policy_allows(policy, TS_POLICY_LAN_ACCESS))
         ts_window_set_flag(window, TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS, !prefs->exit_node_allow_lan_access);
     if (!ts_policy_allows(policy, TS_POLICY_SUBNET_ROUTES))
@@ -2186,13 +2273,13 @@ static const char *policy_page(Screenshots *s, const char *suffix)
 
 /*
  * The pages that show what the policies lock or hide, named after the run:
- * this device's, with the sidebar; the exit node's; while the exit node is
- * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
- * that can choose it; the main menu; the preferences, unless Taildrop is shown
- * as without a policy; the tray's menu, while Tailspin's policy locks or hides
- * what it shows at its top, as the accounts' items show only in their submenu;
- * and the mini window, while they lock or hide its menus. Else they'd show
- * nothing new.
+ * this device's, with the routes it offers, and the sidebar; the exit node's;
+ * while the exit node is locked, Mullvad's exit nodes, and the Automatic
+ * choice from a tailscaled that can choose it; the main menu; the
+ * preferences, unless Taildrop is shown as without a policy; the tray's
+ * menu, while Tailspin's policy locks or hides what it shows at its top, as
+ * the accounts' items show only in their submenu; and the mini window, while
+ * they lock or hide its menus. Else they'd show nothing new.
  */
 static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
 {

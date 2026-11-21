@@ -22,7 +22,10 @@ node picker and its account switcher open; connected again with
 mini window; logged out; needs login. Then, with --screenshot-policy, the pages
 that show what the administrator's policy locks, hides, or locks all of as it's
 malformed, and what tailscaled's own policy sets, the mini window's too;
-Tailspin checks they show it, and tries what's locked. It fails if Tailspin
+Tailspin checks they show it, this device's page listing the subnet route it
+offers, with the buttons that offer a route and stop offering it hidden or
+locked as the policy has them, and tries what's locked, offering a route and
+stopping offering one among it. It fails if Tailspin
 fails, logs a GLib warning or critical, leaves out a page, or asks tailscaled
 for anything but reads, the pings --screenshot-ping sends and the switch
 --screenshot-switch makes.
@@ -81,7 +84,7 @@ DAEMON_POLICY = [
 # show, but the exit node, which another locks; one that hides it all; and one with a typo, which
 # locks it all, the exit node too.
 POLICY_KEYS = ["ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop", "RunExitNode",
-               "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS"]
+               "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS"]
 POLICY_LOCKED = "[Policy]\nExitNodesPicker = show\n" + "".join("%s=lock\n" % k for k in POLICY_KEYS[1:])
 POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k in POLICY_KEYS)
 POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"

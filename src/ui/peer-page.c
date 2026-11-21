@@ -55,6 +55,7 @@ struct _TsPeerPage {
 
     RowList routes;
     GtkWidget *offer_route; /* the routes' Offer…, on this device's page */
+    GPtrArray *route_stops; /* the routes' Stop Offering buttons, which their rows own */
     RowList health;
 
     /* Taildrop: sending to another device, and this device's received files. */
@@ -925,6 +926,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     gtk_widget_add_css_class(page->offer_route, "flat");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(page->offer_route), "win.offer-route");
     adw_preferences_group_set_header_suffix(page->routes.group, page->offer_route);
+    page->route_stops = g_ptr_array_new();
     row_list_init(&page->health, add_group(box, "Warnings"));
 
     adw_clamp_set_child(ADW_CLAMP(clamp), box);
@@ -949,6 +951,7 @@ void ts_peer_page_free(TsPeerPage *page)
     g_object_unref(page->scroller);
     row_list_finalize(&page->addresses);
     row_list_finalize(&page->routes);
+    g_ptr_array_unref(page->route_stops);
     row_list_finalize(&page->health);
     g_hash_table_unref(page->send_rows);
     g_hash_table_unref(page->file_rows);
@@ -986,11 +989,16 @@ static void on_stop_offering_clicked(GtkButton *button, gpointer data)
  * Subnet routes, leaving out the default routes an exit node advertises: the
  * routes a peer serves, but for the addresses of the services it hosts, or the
  * routes this device offers, whether the control server approved them, and a
- * button that stops offering each.
+ * button that stops offering each. The policies may hide that button and
+ * Offer…, or lock them, saying why under the group's title, as Taildrop's
+ * groups do; the routes still show, as they're the device's state.
  */
 static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *routes, size_t n,
                           gboolean is_self)
 {
+    ts_item_state state = ts_window_get_item_state(page->window, TS_POLICY_OFFER_ROUTES);
+    const char *locked = is_self ? ts_window_get_item_reason(page->window, TS_POLICY_OFFER_ROUTES)
+                                 : NULL;
     GPtrArray *shown = g_ptr_array_new();
     GPtrArray *key = g_ptr_array_new_with_free_func(g_free);
 
@@ -1005,7 +1013,7 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
     if (row_list_needs_rebuild(&page->routes, (char *const *)key->pdata, key->len)) {
         adw_preferences_group_set_title(page->routes.group,
                                         is_self ? "Offered Subnet Routes" : "Subnet Routes");
-        gtk_widget_set_visible(page->offer_route, is_self);
+        g_ptr_array_set_size(page->route_stops, 0); /* gone with their rows */
         for (guint i = 0; i < shown->len; i++) {
             const char *route = g_ptr_array_index(shown, i);
             GtkWidget *row = text_row(route, TRUE);
@@ -1020,16 +1028,25 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
                 g_object_set_data_full(G_OBJECT(stop), "route", g_strdup(route), g_free);
                 g_signal_connect(stop, "clicked", G_CALLBACK(on_stop_offering_clicked), page);
                 adw_action_row_add_suffix(ADW_ACTION_ROW(row), stop);
+                g_ptr_array_add(page->route_stops, stop);
                 g_free(label);
             }
             row_list_add(&page->routes, row);
         }
-        adw_preferences_group_set_description(
-            page->routes.group,
-            shown->len > 0 ? NULL
-            : is_self      ? "This device offers no subnet routes."
-                           : "No subnet routes.");
     }
+    /* As the policies have it now, which may change while the routes stay as they were. */
+    gtk_widget_set_visible(page->offer_route, is_self && state != TS_ITEM_HIDDEN);
+    for (guint i = 0; i < page->route_stops->len; i++) {
+        GtkWidget *stop = g_ptr_array_index(page->route_stops, i);
+
+        gtk_widget_set_visible(stop, state != TS_ITEM_HIDDEN);
+        gtk_widget_set_sensitive(stop, state == TS_ITEM_SHOWN);
+    }
+    adw_preferences_group_set_description(page->routes.group,
+                                          locked != NULL ? locked
+                                          : shown->len > 0 ? NULL
+                                          : is_self        ? "This device offers no subnet routes."
+                                                           : "No subnet routes.");
     g_ptr_array_unref(key);
     g_ptr_array_unref(shown);
 }

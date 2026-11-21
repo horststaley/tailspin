@@ -4322,7 +4322,7 @@ static void test_policy_names(void)
 {
     static const char *const keys[TS_POLICY_N_ITEMS] = {
         "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
-        "RunExitNode", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
+        "RunExitNode", "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
     };
     ts_policy_value value = TS_POLICY_LOCK;
     ts_policy_item item;
@@ -4341,6 +4341,8 @@ static void test_policy_names(void)
     CHECK(!ts_policy_item_from_key("", &item));
     CHECK(!ts_policy_item_from_key("UseTailscaleDNSSettings", &item));
     CHECK(!ts_policy_item_from_key("ExitNodesPicker[de]", &item));
+    CHECK(!ts_policy_item_from_key("offerroutes", &item));
+    CHECK(!ts_policy_item_from_key("AdvertiseRoutes", &item));
     CHECK(item == TS_POLICY_N_ITEMS);
 
     CHECK(ts_policy_value_parse("show", &value) && value == TS_POLICY_SHOW);
@@ -4424,6 +4426,8 @@ static void test_daemon_policy(void)
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_ADMIN_CONSOLE, &running) == NULL);
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_ACCOUNTS, &running) == NULL);
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_TAILDROP, &running) == NULL);
+    /* Nor has it one for the routes this device offers. */
+    CHECK(ts_daemon_policy_sets(&p, TS_POLICY_OFFER_ROUTES, &running) == NULL);
     CHECK(ts_daemon_policy_sets(&p, TS_POLICY_N_ITEMS, &running) == NULL);
 
     /* tailscaled choosing the exit node itself, as auto:any has it do. */
@@ -4520,6 +4524,8 @@ static void test_policy_item_state(void)
     CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_LAN_ACCESS, &prefs) == TS_ITEM_HIDDEN);
     CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_RUN_EXIT_NODE, &prefs) == TS_ITEM_ENFORCED);
     CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_ACCOUNTS, &prefs) == TS_ITEM_SHOWN);
+    CHECK(ts_policy_item_state(&read, &daemon, TS_POLICY_OFFER_ROUTES, &prefs) == TS_ITEM_SHOWN);
+    CHECK(ts_policy_item_state(&failed, &daemon, TS_POLICY_OFFER_ROUTES, &prefs) == TS_ITEM_LOCKED);
 }
 
 int main(int argc, char **argv)

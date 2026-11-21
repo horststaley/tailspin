@@ -156,12 +156,13 @@ locks what they show, but the exit node, one that hides it all, one that's malfo
 it all, and with `tailscaled`'s own policy, the pages that show what each locks or hides. It shows
 the mini window first, before `tailscaled`'s state is read, as Tailspin does when it was open
 last. It also checks the tray's menu, as it goes to the tray, in each state, and the main menu and
-the pages against the policies, and tries, through the window, what Tailspin's policy locks or
-hides, which mustn't ask `tailscaled` anything; and it checks that the mini window grows to fit
-its rows as they come, and shows what `tailscaled` showed; that the keyboard reaches each of its
-controls; that they have names for screen readers, as GTK's test accessibility backend keeps them;
-and that its menus' rows say they're disabled while the switch to another account is under way. It
-needs an X display, but no tray. It runs
+the pages against the policies, this device's page with the subnet route it offers too, and
+tries, through the window, what Tailspin's policy locks or hides, offering and stopping offering a
+route among it, which mustn't ask `tailscaled` anything; and it checks that the mini window grows
+to fit its rows as they come, and shows what `tailscaled` showed; that the keyboard reaches each of
+its controls; that they have names for screen readers, as GTK's test accessibility backend keeps
+them; and that its menus' rows say they're disabled while the switch to another account is under
+way. It needs an X display, but no tray. It runs
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own
 settings in memory, where it pins the exit node and the device online listed last, with their
@@ -557,13 +558,15 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 | `AdminConsole` | Open the Admin Console, in the main menu |
 | `Taildrop` | Sending files, from a device's page, by dropping them on it, or by naming them on the command line, and saving or deleting the files received, by hand or as they come |
 | `RunExitNode` | Run as Exit Node, on this device's page |
+| `OfferRoutes` | Offer… and Stop Offering for subnet routes, on this device's page, which still lists the routes it offers |
 | `LocalNetworkAccess` | Allow Local Network Access, on this device's page |
 | `SubnetRoutes` | Use Subnet Routes, on this device's page |
 | `TailscaleDNS` | Use Tailscale DNS, on this device's page |
 
 `ExitNodesPicker`, `AdminConsole` and `RunExitNode` are the names of Tailscale's own system
 policies for the same parts of its apps, and `show` and `hide` mean what they mean there; `lock`
-is Tailspin's. Tailscale has none for accounts, logging out or Taildrop. For local network
+is Tailspin's. Tailscale has none for accounts, logging out, Taildrop or offering subnet routes:
+their keys, `OfferRoutes` too, are Tailspin's own. For local network
 access, subnet routes and DNS, its policies (`ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
 `UseTailscaleDNSSettings`) set the setting itself, which `tailscaled` enforces, as below, rather
 than show or hide a switch; so the keys for those switches are Tailspin's. A locked switch shows

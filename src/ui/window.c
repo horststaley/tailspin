@@ -591,6 +591,8 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
         ts_window_toast(self, "Didn't offer the route: Tailscale's state changed meanwhile.");
         return;
     }
+    if (!allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't offer the route"))
+        return;
     verdict = ts_prefs_check_route(&snapshot->prefs, text, route);
     if (verdict == TS_ROUTE_OFFERED) {
         what = g_strdup_printf("Didn't offer %s: this device offers it already.", route);
@@ -609,7 +611,8 @@ void ts_window_stop_offering_route(TsWindow *self, const char *route)
 {
     char *doing;
 
-    if (self->snapshot == NULL)
+    if (self->snapshot == NULL ||
+        !allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't stop offering the route"))
         return;
     doing = g_strdup_printf("stop offering %s", route);
     send_routes_edit(self, ts_prefs_edit_remove_route(&self->snapshot->prefs, route), doing);
@@ -622,6 +625,9 @@ static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gp
 
     (void)action;
     (void)parameter;
+    /* The policy may lock it since the action was last enabled: see allowed. */
+    if (!allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't offer a route"))
+        return;
     /* One at a time: asked again while it's open, it stays as it is. */
     if (self->offer_route == NULL) {
         self->offer_route = ts_offer_route_dialog_new(self);
@@ -1689,7 +1695,8 @@ static void update_actions(TsWindow *self)
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "exit-node")),
         g_variant_new_string(ts_exit_node_choice(snapshot)));
-    set_action_enabled(self, "offer-route", snapshot != NULL && !changing);
+    set_action_enabled(self, "offer-route", snapshot != NULL && !changing &&
+                                                states[TS_POLICY_OFFER_ROUTES] == TS_ITEM_SHOWN);
 }
 
 /* Shows in the tray's icon and menu what the window shows; snapshot is NULL

@@ -20,6 +20,7 @@ typedef enum {
     TS_POLICY_ADMIN_CONSOLE, /* opening the admin console */
     TS_POLICY_TAILDROP,      /* sending files, and saving or deleting those received */
     TS_POLICY_RUN_EXIT_NODE, /* this device's page: offering it as an exit node */
+    TS_POLICY_OFFER_ROUTES,  /* this device's page: offering subnet routes, and stopping */
     TS_POLICY_LAN_ACCESS,    /* this device's page: reaching the local network through an exit node */
     TS_POLICY_SUBNET_ROUTES, /* this device's page: using the subnet routes other devices offer */
     TS_POLICY_TAILSCALE_DNS, /* this device's page: using the tailnet's DNS settings */
