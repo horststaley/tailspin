@@ -4,12 +4,17 @@
 
 #include "ui/window.h"
 
+/* The control server --screenshot-control-server changes to, which the screenshot run also types
+ * into the dialog, and tries while a policy locks the change. */
+#define CHANGED_CONTROL_URL "https://headscale.example.com"
+
 /*
  * Once the window shows what it first reads from tailscaled, saves the pages
  * it can show as PNG files in folder, then closes the window. *status becomes
  * EXIT_SUCCESS only if every page was saved. It only reads tailscaled's state,
- * unless switch_account: then, with another account saved, it also switches
- * tailscaled to it, as the menu does, and leaves it there. With netcheck, it
+ * but for switch_account and control_server: with switch_account and another
+ * account saved, it also switches tailscaled to it, as the menu does, and
+ * leaves it there. With netcheck, it
  * also checks the network from this device's page, with those options, which
  * point the probes at a test's servers, and saves that page; with NULL, it
  * checks nothing. With ping, it also pings the last device listed online
@@ -17,10 +22,15 @@
  * replies. With policy, it saves instead the pages that show what the
  * administrator's policy and tailscaled's lock or hide, their names starting
  * with policy, checks each shows that, and that what Tailspin's policy locks
- * or hides is refused, asking tailscaled nothing.
+ * or hides is refused, asking tailscaled nothing. With control_server, while
+ * this device is logged out, it saves instead one page, so named: the window
+ * once it changed the control server to CHANGED_CONTROL_URL through Change…'s
+ * dialog, typing it and pressing Use This Server, which leaves tailscaled on
+ * that server unless a login came meanwhile; it checks the server stayed
+ * changed only if none did.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
-                         int *status);
+                         const char *control_server, int *status);
 
 #endif

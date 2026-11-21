@@ -11,6 +11,7 @@
 #include "ui/actions.h"
 #include "ui/automatic-page.h"
 #include "ui/client.h"
+#include "ui/control-server.h"
 #include "ui/exit-node-menu.h"
 #include "ui/files.h"
 #include "ui/mini-window.h"
@@ -92,6 +93,7 @@ struct _TsWindow {
     char *tray_id;        /* the icon's ID */
     AdwDialog *preferences; /* the preferences window, while it's open */
     AdwDialog *offer_route; /* the dialog that offers a subnet route, while it's open */
+    AdwDialog *control_server_dialog; /* the dialog that changes the control server, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
     TsNetcheck *netcheck; /* the last network check's result, or NULL */
     gboolean netchecking; /* a network check is under way */
@@ -114,6 +116,9 @@ struct _TsWindow {
     GtkWidget *login_box;
     GtkWidget *login_button;
     GtkWidget *auth_url; /* the login page's address, for copying into a browser */
+    GtkWidget *control_server;        /* the login page's control server, which Log In uses */
+    GtkWidget *control_server_change; /* its Change… */
+    GtkWidget *control_server_why;    /* why Change… is locked, if it is */
 
     AdwNavigationSplitView *split;
     GtkWidget *peers_menu_button;
@@ -457,16 +462,23 @@ static void send_change(TsWindow *self, const char *method, const char *path, co
                          callback, data);
 }
 
-/* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
-static void send_edit(TsWindow *self, char *body, const char *what)
+/* Sends a prefs edit made by ts_prefs_edit_*, NULL meaning memory ran out, its answer going to
+ * callback with data, which is g_free'd if the edit isn't sent. */
+static void send_edit_to(TsWindow *self, char *body, GAsyncReadyCallback callback, char *data)
 {
     if (body == NULL) {
         ts_window_toast(self, "Out of memory.");
+        g_free(data);
         return;
     }
-    send_change(self, "PATCH", "/localapi/v0/prefs", body, TS_LOCALAPI_TIMEOUT_MS, on_change_sent,
-                g_strdup(what));
+    send_change(self, "PATCH", "/localapi/v0/prefs", body, TS_LOCALAPI_TIMEOUT_MS, callback, data);
     free(body);
+}
+
+/* Sends a prefs edit made by ts_prefs_edit_*; NULL means memory ran out. */
+static void send_edit(TsWindow *self, char *body, const char *what)
+{
+    send_edit_to(self, body, on_change_sent, g_strdup(what));
 }
 
 static void update_content(TsWindow *self);
@@ -698,6 +710,59 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
     g_free(markup);
 }
 
+/* What the window says as it doesn't change the control server. */
+#define SERVER_NOT_CHANGED "Didn't change the control server: Tailscale's state changed meanwhile."
+#define SERVER_CHANGE_FAILED "Couldn't change the control server"
+
+/* Whether this device is logged out (ts_logged_out), and the window awaits no login link, logout
+ * or switch: as the control server may be changed, the policies aside. */
+static gboolean logged_out_idle(TsWindow *self)
+{
+    return self->snapshot != NULL &&
+           ts_logged_out(self->snapshot->status.backend_state, &self->snapshot->prefs) &&
+           !self->login_pending && !self->logout_pending && !self->switch_pending;
+}
+
+/* Whether the snapshot shows this device holding a login (ts_logged_in), as one waiting for a
+ * login does when its key expired: its account keeps its server. */
+static gboolean holds_login(const TsSnapshot *snapshot)
+{
+    return snapshot != NULL && ts_logged_in(snapshot->status.backend_state, &snapshot->prefs);
+}
+
+/*
+ * Whether the login page's Change… may change the control server now: while this device is
+ * logged out, as tailscale up won't change a running device's server without logging it in again,
+ * waiting for no login link, logout or switch, and as the policies let it.
+ */
+static gboolean can_change_control_server(TsWindow *self)
+{
+    return logged_out_idle(self) && self->item_states[TS_POLICY_CONTROL_SERVER] == TS_ITEM_SHOWN;
+}
+
+/* The login page's control server: which Log In uses, and Change… as the policies have it. */
+static void show_control_server(TsWindow *self)
+{
+    const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : NULL;
+    ts_item_state state = self->item_states[TS_POLICY_CONTROL_SERVER];
+    /* Why either policy locks it, if one does; else why a login held keeps its server. */
+    const char *why = self->item_reasons[TS_POLICY_CONTROL_SERVER];
+    char *uses;
+
+    if (prefs == NULL || ts_prefs_tailscale_control(prefs))
+        uses = g_strdup("Log In uses Tailscale's control server.");
+    else
+        uses = g_strdup_printf("Log In uses the control server at %s.", prefs->control_url);
+    gtk_label_set_text(GTK_LABEL(self->control_server), uses);
+    gtk_widget_set_visible(self->control_server_change, state != TS_ITEM_HIDDEN);
+    if (why == NULL && state == TS_ITEM_SHOWN && holds_login(self->snapshot))
+        why = TS_CONTROL_SERVER_HELD;
+    gtk_label_set_text(GTK_LABEL(self->control_server_why), why != NULL ? why : "");
+    gtk_widget_set_visible(self->control_server_why, why != NULL);
+    set_action_enabled(self, "control-server", can_change_control_server(self));
+    g_free(uses);
+}
+
 static void show_login(TsWindow *self)
 {
     const char *url = self->snapshot != NULL ? self->snapshot->status.auth_url : "";
@@ -709,6 +774,8 @@ static void show_login(TsWindow *self)
         description = "Waiting for tailscaled to provide a login link…";
     else if (url[0] != '\0')
         description = "Finish logging in in your web browser. If none opened, open this address in one:";
+    else if (holds_login(self->snapshot))
+        description = "This device needs to log in to its tailnet again.";
     else
         description = "This device isn't logged in to a tailnet.";
     show_message(self, "avatar-default-symbolic", "Log In to Tailscale", description, FALSE, TRUE);
@@ -717,6 +784,7 @@ static void show_login(TsWindow *self)
                          url[0] != '\0' ? "_Open the Login Page" : "_Log In…");
     gtk_label_set_text(GTK_LABEL(self->auth_url), url);
     gtk_widget_set_visible(self->auth_url, url[0] != '\0');
+    show_control_server(self);
 }
 
 static void on_login_sent(GObject *source, GAsyncResult *result, gpointer data)
@@ -748,6 +816,100 @@ static void on_login_clicked(GtkButton *button, gpointer data)
     ts_client_send_async(&self->addr, "POST", "/localapi/v0/login-interactive", NULL,
                          TS_LOCALAPI_TIMEOUT_MS, self, self->cancellable, on_login_sent, NULL);
     show_login(self);
+}
+
+/*
+ * The new control server is set: tailscaled's login still goes to the server it started with, so
+ * it's started again, on the new one, if tailscaled still holds no login, as the prefs it answers
+ * with show. One it got meanwhile keeps its server: previous, which data is, the server the prefs
+ * named as the change began, goes back.
+ */
+static void on_control_url_set(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ts_localapi_response *resp = ts_client_send_finish(result);
+    char *previous = data;
+    TsWindow *self;
+    ts_prefs after;
+    gboolean parsed;
+
+    if (resp == NULL) { /* cancelled, as the window is closing */
+        g_free(previous);
+        return;
+    }
+    self = TS_WINDOW(source);
+    if (!ts_localapi_succeeded(resp)) {
+        report_failure(self, resp, SERVER_CHANGE_FAILED);
+    } else {
+        parsed = ts_prefs_parse(resp->body, resp->body_len, &after);
+        /* Sent before this change counts as answered, so no fetch shows the server half changed. */
+        if (parsed && !ts_prefs_hold_login(&after)) {
+            send_change(self, "POST", "/localapi/v0/start", "{}", TS_LOCALAPI_TIMEOUT_MS,
+                        on_change_sent, g_strdup("Couldn't start logging in to the new control server"));
+        } else {
+            ts_window_toast(self, SERVER_NOT_CHANGED);
+            send_edit(self, ts_prefs_edit_control_url(previous),
+                      "Couldn't put the control server back");
+        }
+        if (parsed)
+            ts_prefs_clear(&after);
+    }
+    ts_client_response_free(resp);
+    change_answered(self);
+    g_free(previous);
+}
+
+/*
+ * The prefs tailscaled has as the change begins, read again, as an account switched to since the
+ * window last read them, by another client, may hold a login: the server is set only while they
+ * hold none, and the one they name is the one put back if a login comes meanwhile. url, which data
+ * is, is the new server's address, malloc'd.
+ */
+static void on_control_server_read(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ts_localapi_response *resp = ts_client_send_finish(result);
+    char *url = data;
+    TsWindow *self;
+    ts_prefs before;
+
+    if (resp == NULL) { /* cancelled, as the window is closing */
+        free(url);
+        return;
+    }
+    self = TS_WINDOW(source);
+    if (!ts_localapi_succeeded(resp)) {
+        report_failure(self, resp, SERVER_CHANGE_FAILED);
+    } else if (!ts_prefs_parse(resp->body, resp->body_len, &before)) {
+        ts_window_toast(self, SERVER_CHANGE_FAILED ": Tailscale's answer couldn't be read.");
+    } else {
+        if (ts_prefs_hold_login(&before))
+            ts_window_toast(self, SERVER_NOT_CHANGED);
+        else /* sent before the read counts as answered, so no fetch shows the change half made */
+            send_edit_to(self, ts_prefs_edit_control_url(url), on_control_url_set,
+                         g_strdup(before.control_url));
+        ts_prefs_clear(&before);
+    }
+    ts_client_response_free(resp);
+    change_answered(self);
+    free(url);
+}
+
+void ts_window_change_control_server(TsWindow *self, const char *text)
+{
+    char *url;
+
+    /* tailscaled may have logged in, or begun to, since the dialog opened. */
+    if (!logged_out_idle(self)) {
+        ts_window_toast(self, SERVER_NOT_CHANGED);
+        return;
+    }
+    if (!allowed(self, TS_POLICY_CONTROL_SERVER, SERVER_CHANGE_FAILED))
+        return;
+    ts_prefs_check_control_url(text, &url);
+    if (url == NULL) /* not a server's address, which the dialog lets none of through */
+        return;
+    /* Counted as a change, so no fetch is shown until the change it begins is answered. */
+    send_change(self, "GET", "/localapi/v0/prefs", NULL, TS_LOCALAPI_TIMEOUT_MS,
+                on_control_server_read, url);
 }
 
 /*
@@ -1697,6 +1859,7 @@ static void update_actions(TsWindow *self)
         g_variant_new_string(ts_exit_node_choice(snapshot)));
     set_action_enabled(self, "offer-route", snapshot != NULL && !changing &&
                                                 states[TS_POLICY_OFFER_ROUTES] == TS_ITEM_SHOWN);
+    set_action_enabled(self, "control-server", can_change_control_server(self));
 }
 
 /* Shows in the tray's icon and menu what the window shows; snapshot is NULL
@@ -2851,6 +3014,24 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
         schedule_poll(self);
 }
 
+static void on_control_server_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)action;
+    (void)parameter;
+    /* The policy, read again, may lock it since the window last read it. */
+    if (!allowed(self, TS_POLICY_CONTROL_SERVER, SERVER_CHANGE_FAILED))
+        return;
+    /* One at a time: asked again while it's open, it stays as it is. */
+    if (self->control_server_dialog == NULL) {
+        self->control_server_dialog = ts_control_server_dialog_new(self);
+        g_object_add_weak_pointer(G_OBJECT(self->control_server_dialog),
+                                  (gpointer *)&self->control_server_dialog);
+    }
+    ts_window_present_dialog(self, self->control_server_dialog);
+}
+
 static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
     TsWindow *self = data;
@@ -2984,9 +3165,27 @@ static GtkWidget *build_message_view(TsWindow *self)
     gtk_label_set_wrap(GTK_LABEL(self->auth_url), TRUE);
     gtk_label_set_wrap_mode(GTK_LABEL(self->auth_url), PANGO_WRAP_CHAR);
     gtk_label_set_justify(GTK_LABEL(self->auth_url), GTK_JUSTIFY_CENTER);
+    self->control_server = gtk_label_new(NULL);
+    gtk_label_set_wrap(GTK_LABEL(self->control_server), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(self->control_server), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_justify(GTK_LABEL(self->control_server), GTK_JUSTIFY_CENTER);
+    gtk_widget_add_css_class(self->control_server, "dim-label");
+    /* No mnemonic, as its dialog's Cancel and Use take Alt+C and Alt+U over it. */
+    self->control_server_change = gtk_button_new_with_label("Change…");
+    gtk_widget_set_halign(self->control_server_change, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class(self->control_server_change, "flat");
+    gtk_actionable_set_action_name(GTK_ACTIONABLE(self->control_server_change), "win.control-server");
+    self->control_server_why = gtk_label_new(NULL);
+    gtk_label_set_wrap(GTK_LABEL(self->control_server_why), TRUE);
+    gtk_label_set_justify(GTK_LABEL(self->control_server_why), GTK_JUSTIFY_CENTER);
+    gtk_widget_add_css_class(self->control_server_why, "dim-label");
+    gtk_widget_add_css_class(self->control_server_why, "caption");
     self->login_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     gtk_box_append(GTK_BOX(self->login_box), self->auth_url);
     gtk_box_append(GTK_BOX(self->login_box), self->login_button);
+    gtk_box_append(GTK_BOX(self->login_box), self->control_server);
+    gtk_box_append(GTK_BOX(self->login_box), self->control_server_change);
+    gtk_box_append(GTK_BOX(self->login_box), self->control_server_why);
 
     gtk_box_append(GTK_BOX(box), self->spinner);
     gtk_box_append(GTK_BOX(box), self->login_box);
@@ -3234,6 +3433,8 @@ static void ts_window_init(TsWindow *self)
     static const GActionEntry actions[] = {
         {"refresh", on_refresh_action, NULL, NULL, NULL, {0}},
         {"preferences", on_preferences_action, NULL, NULL, NULL, {0}},
+        /* The login page's Change… */
+        {"control-server", on_control_server_action, NULL, NULL, NULL, {0}},
         {"search", on_search_action, NULL, NULL, NULL, {0}},
         {"show-offline", NULL, NULL, "true", on_show_offline_changed, {0}},
         /* Its state is whether the device or service shown is pinned. */

@@ -705,6 +705,8 @@ class Daemon:
         self.get_delay = float(options.get("get_delay", 0))
         # How long each read waits for its answer, as a busy tailscaled's does.
         self.read_delay = float(options.get("read_delay", 0))
+        # A login that finishes as an edit sets the control server: see log_in_meanwhile.
+        self.login_on_server_change = bool(options.get("login_on_server_change", False))
         self.requests = []
         # An address's scripted answers to pings: see ping_answer.
         self.pings = {ip: [dict(a) for a in answers] for ip, answers in options.get("pings", {}).items()}
@@ -731,7 +733,10 @@ class Daemon:
             peer["HostName"] = host_names.get(peer["ID"], peer["HostName"])
         if state == "stopped":
             self.prefs["WantRunning"] = False
-        if state == "needs-login":  # never logged in: no login kept
+        # A node key that expired: tailscaled waits for a login, but keeps the one it had, its
+        # account and prefs, which a login renews.
+        key_expired = bool(options.get("key_expired", False))
+        if state == "needs-login" and not key_expired:  # never logged in: no login kept
             self.prefs["LoggedOut"] = True
             self.prefs["Config"] = None
             self.status["Self"]["TailscaleIPs"] = None
@@ -755,6 +760,9 @@ class Daemon:
             self.saved[profile["ID"]] = self.saved_work_profile()
         self.status["BackendState"] = BACKEND_STATES[state]
         self.prefs = self.enforce(self.prefs)
+        # The control server tailscaled's control client was started with, which a login goes
+        # to: the one the prefs name then, "" for tailscaled's default (see start).
+        self.login_server = self.prefs.get("ControlURL", "")
         self.sync()
 
     def policy(self, key):
@@ -800,7 +808,28 @@ class Daemon:
                 prefs["ExitNodeID"] = node
         if self.policy("AlwaysOn.Enabled") is True and prefs.get("Config"):
             prefs["WantRunning"] = True
+        if isinstance(self.policy("LoginURL"), str):
+            prefs["ControlURL"] = self.policy("LoginURL")
         return prefs
+
+    def start(self):
+        """Starts tailscaled's login again, as its LocalAPI's start does with no options: a new
+        control client, for the control server the prefs name, or its policy's in its place, and
+        no login link from the one before."""
+        self.prefs = self.enforce(self.prefs)
+        self.login_server = self.prefs.get("ControlURL", "")
+        if self.state == "needs-login":
+            self.status["AuthURL"] = ""
+        self.sync()
+
+    def auth_url(self):
+        """The login link the control server the login was started with sends: the fake's for
+        Tailscale's, at either address it has had, or tailscaled's default; else one on that
+        server."""
+        server = self.login_server.rstrip("/")
+        if server in ("", "https://controlplane.tailscale.com", "https://login.tailscale.com"):
+            return AUTH_URL
+        return server + "/a/0123456789abcdef"
 
     def refuse_disconnect(self):
         """Refuses to disconnect, or log out, while tailscaled's policy keeps this device
@@ -874,6 +903,7 @@ class Daemon:
         self.state = loaded["state"]
         self.status = loaded["status"]
         self.prefs = loaded["prefs"]
+        self.login_server = self.prefs.get("ControlURL", "")
         self.deny_writes = loaded["deny_writes"]
         self.services = loaded["services"]
         self.profile = target
@@ -888,6 +918,7 @@ class Daemon:
         profiles, saved, requests = self.profiles, self.saved, self.requests
         self.reset(self.lasting({"state": "needs-login", "deny_writes": True}))
         self.prefs = new_profile_prefs(self.base_prefs)
+        self.login_server = self.prefs["ControlURL"]
         self.profiles, self.saved, self.requests = profiles, saved, requests
 
     def sync(self):
@@ -1111,6 +1142,14 @@ class Daemon:
             prefs.pop("AutoExitNode", None)
         self.apply_prefs(self.enforce(prefs))
 
+    def log_in_meanwhile(self):
+        """A login finishing as the prefs are edited, as one begun before, by another client,
+        may: the profile holds it ("Config"), tailscaled still waiting for the control server's
+        network map."""
+        self.prefs["Config"] = copy.deepcopy(self.base_prefs["Config"])
+        self.prefs["LoggedOut"] = False
+        self.sync()
+
     def apply_prefs(self, prefs):
         """Takes edited prefs, as tailscaled does once it allows the edit. Like tailscaled, it
         checks the exit node the prefs name before choosing one for AutoExitNode."""
@@ -1160,6 +1199,7 @@ class Daemon:
         saved, requests = self.saved, self.requests
         self.reset(self.lasting({"state": "needs-login", "deny_writes": True}))
         self.prefs = new_profile_prefs(self.base_prefs)
+        self.login_server = self.prefs["ControlURL"]
         self.profiles, self.saved, self.requests = profiles, saved, requests
 
     def log_out_halfway(self):
@@ -1184,8 +1224,9 @@ class Daemon:
         """Restarts as tailscaled does when it kept no network map on disk:
         without one until the control server sends one, so when its prefs say
         it logged out, it waits for a login instead, even if it still holds
-        one. Its new control client has the login its prefs hold."""
+        one. Its new control client has the login its prefs hold, and their control server."""
         self.control_client_keyless = False
+        self.login_server = self.prefs.get("ControlURL", "")
         if self.prefs.get("LoggedOut"):
             self.state = "needs-login"
             self.status["BackendState"] = BACKEND_STATES[self.state]
@@ -1373,6 +1414,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(masked, dict):
                     raise Refused("not an object")
                 d.edit_prefs(masked)
+                if d.login_on_server_change and masked.get("ControlURLSet") is True:
+                    d.log_in_meanwhile()
             except Refused as e:
                 # tailscaled answers a refused edit with {"Error": ...}, a body it can't decode with text.
                 self.send_json(400, {"Error": str(e)})
@@ -1383,7 +1426,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(403, "login access denied\n")
                 return
             if d.state == "needs-login":
-                d.status["AuthURL"] = AUTH_URL
+                d.status["AuthURL"] = d.auth_url()
+            self.send_no_content()
+        elif method == "POST" and path == "/localapi/v0/start":
+            if d.denied():
+                self.send_text(403, "access denied\n")
+                return
+            try:
+                options = json.loads(body)
+            except ValueError as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            # ipn.Options: the fake starts with the prefs it has, as tailscaled does without
+            # UpdatePrefs, which Tailspin never sends.
+            if not isinstance(options, dict) or options.get("UpdatePrefs") is not None:
+                self.send_text(400, "the fake starts with no options but its prefs\n")
+                return
+            d.start()
             self.send_no_content()
         elif method == "POST" and path == "/localapi/v0/logout":
             if d.denied():

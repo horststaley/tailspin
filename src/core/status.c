@@ -31,7 +31,7 @@ ts_backend_state ts_backend_state_from_string(const char *s)
 
 bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs)
 {
-    if (prefs->node_id != NULL && prefs->node_id[0] != '\0')
+    if (ts_prefs_hold_login(prefs))
         return true;
     switch (state) {
     case TS_BACKEND_NEEDS_MACHINE_AUTH:
@@ -45,6 +45,11 @@ bool ts_logged_in(ts_backend_state state, const ts_prefs *prefs)
     default:
         return false;
     }
+}
+
+bool ts_logged_out(ts_backend_state state, const ts_prefs *prefs)
+{
+    return state == TS_BACKEND_NEEDS_LOGIN && !ts_logged_in(state, prefs);
 }
 
 bool ts_can_log_out(ts_backend_state state, const ts_prefs *prefs)

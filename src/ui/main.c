@@ -22,6 +22,7 @@ static gboolean screenshot_switch; /* --screenshot-switch */
 static gboolean screenshot_ping;   /* --screenshot-ping */
 static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
 static char *screenshot_policy;    /* --screenshot-policy, or NULL */
+static char *screenshot_control_server; /* --screenshot-control-server, or NULL */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
@@ -37,7 +38,7 @@ static int run_action(GVariantDict *options)
 {
     static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
-                                        "screenshot-policy"};
+                                        "screenshot-policy", "screenshot-control-server"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -163,6 +164,14 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
                    "the pages\n");
         return EXIT_FAILURE;
     }
+    if (g_variant_dict_lookup(options, "screenshot-control-server", "s",
+                              &screenshot_control_server) &&
+        (!g_variant_dict_contains(options, "screenshot") || screenshot_policy != NULL ||
+         screenshot_control_server[0] == '\0' || strchr(screenshot_control_server, '/') != NULL)) {
+        g_printerr("tailspin: --screenshot-control-server goes with --screenshot, not with "
+                   "--screenshot-policy, and takes a name for its page\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-netcheck", "s", &screenshot_netcheck)) {
         unsigned pxp, upnp, http;
         char end;
@@ -255,7 +264,7 @@ static TsWindow *show_window(GApplication *app, Show how)
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
-                            screenshot_policy, &screenshot_status);
+                            screenshot_policy, screenshot_control_server, &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -427,6 +436,13 @@ int main(int argc, char **argv)
                                   "and NAME-..., and check that the window refuses what Tailspin's "
                                   "policy locks or hides",
                                   "NAME");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-control-server", 0,
+                                  G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
+                                  "With --screenshot, while logged out, change the control server "
+                                  "to " CHANGED_CONTROL_URL " as Change… does, and save instead "
+                                  "that page, as NAME; tailscaled stays on that server. For tests "
+                                  "against a fake tailscaled",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
                                   "Start with the window hidden, as the desktop's tray shows "
@@ -463,5 +479,6 @@ int main(int argc, char **argv)
     g_free(screenshot_folder);
     g_free(screenshot_netcheck);
     g_free(screenshot_policy);
+    g_free(screenshot_control_server);
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }

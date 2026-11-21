@@ -39,7 +39,8 @@ Tailspin is not made by or affiliated with Tailscale.
 - Turns local network access while using an exit node, subnet routes and the tailnet's DNS
   settings on or off for this device.
 - Opens the login page in your browser when this device needs to log in, and logs this
-  device out after asking.
+  device out after asking. While it's logged out, changes the control server it logs in to, such
+  as a Headscale server, or back to Tailscale's.
 - Switches between the Tailscale accounts this device is logged in to, and says how to add
   one.
 - Opens Tailscale's admin console in your browser, when the tailnet uses Tailscale's own
@@ -142,21 +143,23 @@ Never point them at the `tailscaled` your computer uses.
 make screenshots
 ```
 
-This saves the window's pages as PNG files in `build/screenshots`, against the fake
-`tailscaled`: the tray icon, connected, with two files received, a network check, exit nodes,
-the one recommended under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use
-and with one in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a
-service, a peer, an exit node and a device pinned, a search that finds them, listing them as
-Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the dialog
-that offers a subnet route from this device, the question of which device to send a file named
-on the command line to, the tray icon's menu as GTK draws it, the mini window, with its exit node menu and its account menu open, with one of Mullvad's exit
-nodes in use, and with Tailscale choosing the exit node itself, the switch to another account, the
-mini window disconnected, logged out and needs login; then, with an administrator's policy that
-locks what they show, but the exit node, one that hides it all, one that's malformed, which locks
-it all, and with `tailscaled`'s own policy, the pages that show what each locks or hides. It shows
-the mini window first, before `tailscaled`'s state is read, as Tailspin does when it was open
-last. It also checks the tray's menu, as it goes to the tray, in each state, and the main menu and
-the pages against the policies, this device's page with the subnet route it offers too, and
+This saves the window's pages as PNG files in `build/screenshots`, against the fake `tailscaled`:
+the tray icon, connected, with two files received, a network check, exit nodes, the one recommended
+under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use and with one
+in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a service, a peer,
+an exit node and a device pinned, a search that finds them, listing them as Pinned, a search, the
+main menu, the Add an Account dialog, the preferences window, the dialog that offers a subnet route
+from this device, the question of which device to send a file named on the command line to, the
+tray icon's menu as GTK draws it, the mini window, with its exit node menu and its account menu
+open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the exit node itself,
+the switch to another account, the mini window disconnected, logged out, the dialog that changes
+the control server, holding a login whose key expired, the control server changed, and put back as
+a login came meanwhile, and needs login; then, with an administrator's policy that locks what they
+show, but the exit node, one that hides it all, one that's malformed, which locks it all, and with
+`tailscaled`'s own policy, the pages that show what each locks or hides, the login page among them.
+It shows the mini window first, before `tailscaled`'s state is read, as Tailspin does when it was
+open last. It also checks the tray's menu, as it goes to the tray, in each state, and the main menu
+and the pages against the policies, this device's page with the subnet route it offers too, and
 tries, through the window, what Tailspin's policy locks or hides, offering and stopping offering a
 route among it, which mustn't ask `tailscaled` anything; and it checks that the mini window grows
 to fit its rows as they come, and shows what `tailscaled` showed; that the keyboard reaches each of
@@ -167,16 +170,18 @@ way. It needs an X display, but no tray. It runs
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own
 settings in memory, where it pins the exit node and the device online listed last, with their
 pages' pin buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's
-pages by mistake. With
-`--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
-127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and PCP, its
-UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping button
-on the page of the last device listed online, and saves that page with the replies. Connected,
-the tests run it again with
-`--screenshot-switch`, which also switches `tailscaled` to another saved account, as the main
-menu does, saves that page, and leaves `tailscaled` on that account: don't use it on your own.
-With `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or
-hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides.
+pages by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves
+that page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's
+NAT-PMP and PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also
+presses the Ping button on the page of the last device listed online, and saves that page with the
+replies. Connected, the tests run it again with `--screenshot-switch`, which also switches
+`tailscaled` to another saved account, as the main menu does, saves that page, and leaves
+`tailscaled` on that account: don't use it on your own. With `--screenshot-control-server=NAME`,
+logged out, it saves instead one page, named `NAME`, once it changed the control server to
+`https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
+on that server unless a login came meanwhile: don't use it on your own either. With
+`--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
+named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides.
 
 ```sh
 make check-window
@@ -229,6 +234,15 @@ sudo tailscale login --operator=$USER
 That logs in to Tailscale's control server. For an account on another one, such as Headscale,
 add `--login-server=URL`; the menu's Add an Account dialog does so when the account in use is
 on one.
+
+While this device is logged out, the login page names the control server Log In uses, and its
+Change… takes another server's `https://` address, or Tailscale's again. Tailspin sets it, then
+starts `tailscaled`'s login again, which until then still goes to the server it started with. It
+needs no command, as long as you're root or the operator, as above, which after logging out takes
+running that command once. A device that holds a login keeps its server, as `tailscale up` won't
+change it without logging the device in again: one logged in, and one that waits for a login while
+it still holds one, as when its key expired or a logout failed partway. Log it out first, or add
+an account on the other server.
 
 With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
 the icon, with a click in KDE's tray or a double click in GNOME's, shows the window again, the
@@ -562,11 +576,13 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 | `LocalNetworkAccess` | Allow Local Network Access, on this device's page |
 | `SubnetRoutes` | Use Subnet Routes, on this device's page |
 | `TailscaleDNS` | Use Tailscale DNS, on this device's page |
+| `ControlServer` | Change…, on the login page, which changes the control server Log In uses |
 
 `ExitNodesPicker`, `AdminConsole` and `RunExitNode` are the names of Tailscale's own system
 policies for the same parts of its apps, and `show` and `hide` mean what they mean there; `lock`
-is Tailspin's. Tailscale has none for accounts, logging out, Taildrop or offering subnet routes:
-their keys, `OfferRoutes` too, are Tailspin's own. For local network
+is Tailspin's. Tailscale has none for accounts, logging out, Taildrop, offering subnet routes or
+changing the control server: their keys, `OfferRoutes` and `ControlServer` too, are Tailspin's
+own. For local network
 access, subnet routes and DNS, its policies (`ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
 `UseTailscaleDNSSettings`) set the setting itself, which `tailscaled` enforces, as below, rather
 than show or hide a switch; so the keys for those switches are Tailspin's. A locked switch shows
@@ -591,8 +607,9 @@ those, Tailspin shows what sets what its own policy could lock, rather than lock
 locked, saying which setting does, and leaves refusing changes to `tailscaled`: the exit node,
 `ExitNodeID`, a device's or `auto:any` for `tailscaled` to choose it, or `ExitNodeIP`, unless
 `ExitNode.AllowOverride` lets users choose another; `AlwaysOn.Enabled`, which keeps the device
-connected, so that it can't log out; and `AdvertiseExitNode`, `ExitNodeAllowLANAccess`,
-`UseTailscaleSubnets` and `UseTailscaleDNSSettings`, set to `always` or `never`. It reads them
+connected, so that it can't log out; `AdvertiseExitNode`, `ExitNodeAllowLANAccess`,
+`UseTailscaleSubnets` and `UseTailscaleDNSSettings`, set to `always` or `never`; and `LoginURL`,
+which names the control server, in place of the one the user sets. It reads them
 through the local API (`/localapi/v0/policy/`). `tailscaled` doesn't enforce its settings for
 Tailscale's apps, such as `ExitNodesPicker` or `AdminConsole`, so Tailspin doesn't read those
 there: set them in its own file.

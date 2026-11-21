@@ -7,6 +7,7 @@
 #include "core/sidebar.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
+#include "ui/control-server.h"
 #include "ui/dbusmenu.h"
 #include "ui/exit-node-menu.h"
 #include "ui/mini-window.h"
@@ -50,6 +51,9 @@ typedef struct {
     char *pin[2]; /* devices to pin first, in order, with their pages' Pin button, or NULL */
     char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
     gboolean policy_rows;       /* checks its rows show what the policies lock or hide */
+    gboolean login;             /* checks the login page's Change… is offered as it should be */
+    gboolean try_addresses;     /* types addresses into the control server dialog it shows */
+    gboolean change_control_server; /* then types the address, and presses Use This Server */
 } Page;
 
 typedef struct {
@@ -59,6 +63,7 @@ typedef struct {
     gboolean check_network;  /* also check the network: see ts_screenshot_start */
     gboolean ping;           /* also ping a device: see ts_screenshot_start */
     char *policy;            /* the pages show the policies, named after this: see ts_screenshot_start */
+    char *control_server;    /* the one page, after changing the control server: see ts_screenshot_start */
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     int *status;
@@ -79,6 +84,7 @@ typedef struct {
     GdkFrameClock *clock;  /* the target's */
     gint64 shown_in_frame; /* the frame counter when the page was shown */
     gulong paint_handler;
+    guint dialog_tick;     /* waits for a dialog to open: see on_dialog_tick */
     guint timeout;
 } Screenshots;
 
@@ -109,6 +115,8 @@ static void close_menus(Screenshots *s)
 static void finish(Screenshots *s, gboolean saved_all)
 {
     g_clear_handle_id(&s->timeout, g_source_remove);
+    if (s->dialog_tick != 0)
+        gtk_widget_remove_tick_callback(GTK_WIDGET(s->window), s->dialog_tick);
     close_menus(s);
     g_clear_signal_handler(&s->updated_handler, s->window);
     g_clear_signal_handler(&s->network_handler, s->window);
@@ -131,6 +139,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     }
     g_free(s->pinged_peer);
     g_free(s->policy);
+    g_free(s->control_server);
     g_ptr_array_unref(s->names);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
@@ -1214,17 +1223,23 @@ static GtkWidget *find_row(GtkWidget *widget, const char *title)
     return NULL;
 }
 
-/* Whether the row with this title is drawn as the policies show its item, and can be changed
- * while they let it be, and usable says it could be without them. */
-static gboolean row_follows(TsWindow *window, const char *title, ts_policy_item item,
-                            gboolean usable)
+/* Whether widget, the one found for an item or NULL, is drawn as the policies show the item, and
+ * can be changed while they let it be, and usable says it could be without them. */
+static gboolean widget_follows(TsWindow *window, GtkWidget *widget, ts_policy_item item,
+                               gboolean usable)
 {
-    GtkWidget *row = find_row(GTK_WIDGET(window), title);
     ts_item_state state = ts_window_get_item_state(window, item);
 
     if (state == TS_ITEM_HIDDEN)
-        return row == NULL;
-    return row != NULL && gtk_widget_is_sensitive(row) == (state == TS_ITEM_SHOWN && usable);
+        return widget == NULL;
+    return widget != NULL && gtk_widget_is_sensitive(widget) == (state == TS_ITEM_SHOWN && usable);
+}
+
+/* Whether the row with this title follows the policies: see widget_follows. */
+static gboolean row_follows(TsWindow *window, const char *title, ts_policy_item item,
+                            gboolean usable)
+{
+    return widget_follows(window, find_row(GTK_WIDGET(window), title), item, usable);
 }
 
 static GtkWidget *find_button(GtkWidget *widget, const char *label);
@@ -1302,11 +1317,25 @@ static gboolean routes_follow(TsWindow *window, const ts_prefs *prefs)
             g_strcmp0(adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(group)), why) == 0);
 }
 
+/* Whether the login page's Change… shows as the policies have the control server: not at all
+ * while they hide it, and usable only while they let it be changed, and this device is logged
+ * out, holding no login. */
+static gboolean login_follows(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+
+    return widget_follows(window, find_button(GTK_WIDGET(window), "Change…"),
+                          TS_POLICY_CONTROL_SERVER,
+                          snapshot != NULL &&
+                              ts_logged_out(snapshot->status.backend_state, &snapshot->prefs));
+}
+
 static gboolean sidebar_follows(TsWindow *window);
 
-/* Whether the page's rows show what the policies lock or hide: this device's settings, its
- * routes' buttons, and the sidebar's Automatic choice and Use button; another device's exit node
- * and Taildrop; the Automatic choice's switch; or the preferences' Taildrop. */
+/* Whether the page's rows show what the policies lock or hide: the login page's control
+ * server; this device's settings, its routes' buttons, and the sidebar's Automatic choice and
+ * Use button; another device's exit node and Taildrop; the Automatic choice's switch; or the
+ * preferences' Taildrop. */
 static gboolean policy_rows_match(Screenshots *s)
 {
     static const struct {
@@ -1322,6 +1351,8 @@ static gboolean policy_rows_match(Screenshots *s)
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
     const ts_peer *peer;
 
+    if (snapshot->status.backend_state == TS_BACKEND_NEEDS_LOGIN)
+        return login_follows(s->window);
     if (page->peer_id != NULL && page->peer_id[0] == '\0') {
         for (size_t i = 0; i < G_N_ELEMENTS(settings); i++) {
             if (!row_follows(s->window, settings[i].title, settings[i].item, TRUE))
@@ -1458,6 +1489,12 @@ static const char *refusals_fail(TsWindow *window)
         ts_window_set_flag(window, TS_PREF_ROUTE_ALL, !prefs->route_all);
     if (!ts_policy_allows(policy, TS_POLICY_TAILSCALE_DNS))
         ts_window_set_flag(window, TS_PREF_CORP_DNS, !prefs->corp_dns);
+    if (!ts_policy_allows(policy, TS_POLICY_CONTROL_SERVER)) {
+        g_action_group_activate_action(win, "control-server", NULL);
+        if (dialog_shown(window, TS_CONTROL_SERVER_HEADING))
+            return "the window offered to change the control server, which the policy locks";
+        ts_window_change_control_server(window, CHANGED_CONTROL_URL); /* as its dialog would */
+    }
     if (!ts_policy_allows(policy, TS_POLICY_TAILDROP)) {
         GFile *file = g_file_new_for_path("report.pdf");
 
@@ -1500,6 +1537,10 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
         return;
     }
     g_clear_signal_handler(&s->paint_handler, clock);
+    if (s->pages[s->next].login && !login_follows(s->window)) {
+        fail(s, "the login page doesn't offer to change the control server as it should");
+        return;
+    }
     if (s->pages[s->next].policy_rows && !policy_rows_match(s)) {
         fail(s, "the page doesn't show what the policies lock or hide");
         return;
@@ -1706,6 +1747,73 @@ static void on_menus_enabled_changed(GActionGroup *group, const char *name, gboo
     g_free(wrong);
 }
 
+/* The control server dialog on top, its address entry and the label under it, through its extra
+ * child: a box of a list holding the entry, then the label; FALSE if it isn't so. */
+static gboolean control_server_rows(TsWindow *window, AdwDialog **dialog, GtkWidget **entry,
+                                    GtkWidget **problem)
+{
+    GtkWidget *box, *list;
+
+    *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
+    box = ADW_IS_ALERT_DIALOG(*dialog) ? adw_alert_dialog_get_extra_child(ADW_ALERT_DIALOG(*dialog))
+                                       : NULL;
+    list = box != NULL ? gtk_widget_get_first_child(box) : NULL;
+    if (!GTK_IS_LIST_BOX(list))
+        return FALSE;
+    *entry = GTK_WIDGET(gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), 0));
+    *problem = gtk_widget_get_next_sibling(list);
+    return ADW_IS_ENTRY_ROW(*entry) && GTK_IS_LABEL(*problem);
+}
+
+/*
+ * Whether the control server dialog on top, opened while logged out on Tailscale's server, enables
+ * Use This Server for another server's address alone, with nothing said under the entry, and says
+ * why not for Tailscale's, in use, and for an http:// address; its entry is left empty, as it
+ * opened, and as its page is drawn.
+ */
+static gboolean control_server_dialog_follows(TsWindow *window)
+{
+    static const struct {
+        const char *text;
+        gboolean use;
+    } tries[] = {
+        {CHANGED_CONTROL_URL, TRUE},
+        {TS_TAILSCALE_CONTROL_URL, FALSE},
+        {"http://headscale.example.com", FALSE},
+        {"", FALSE},
+    };
+    AdwDialog *dialog;
+    GtkWidget *entry, *problem;
+
+    if (!control_server_rows(window, &dialog, &entry, &problem))
+        return FALSE;
+    for (size_t i = 0; i < G_N_ELEMENTS(tries); i++) {
+        gtk_editable_set_text(GTK_EDITABLE(entry), tries[i].text);
+        if (adw_alert_dialog_get_response_enabled(ADW_ALERT_DIALOG(dialog), "use") != tries[i].use ||
+            gtk_widget_get_visible(problem) != (!tries[i].use && tries[i].text[0] != '\0'))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* Types url into the control server dialog on top and presses Use This Server, as the user would
+ * once the dialog shows: FALSE, pressing nothing, unless that button is drawn and enabled. */
+static gboolean use_control_server(TsWindow *window, const char *url)
+{
+    AdwDialog *dialog;
+    GtkWidget *entry, *problem, *use;
+
+    if (!control_server_rows(window, &dialog, &entry, &problem))
+        return FALSE;
+    gtk_editable_set_text(GTK_EDITABLE(entry), url);
+    use = find_button(GTK_WIDGET(dialog), "_Use This Server");
+    if (use == NULL || !gtk_widget_is_sensitive(use))
+        return FALSE;
+    /* As a click does, at once: the dialog closes, and answers "use". */
+    g_signal_emit_by_name(use, "clicked");
+    return TRUE;
+}
+
 /*
  * After a switch, the first fetch the window shows: the other account is
  * current, or tailscaled refused this user the accounts, as their settings
@@ -1740,6 +1848,49 @@ static void on_switched(TsWindow *window, gpointer data)
         return;
     }
     draw_page(s);
+}
+
+/* After changing the control server, the first fetch the window shows, which comes after the
+ * login started again or the server put back: the server stays changed only while no login came
+ * meanwhile, which kept its own. */
+static void on_control_server_changed(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+
+    g_clear_signal_handler(&s->updated_handler, window);
+    if (snapshot == NULL ||
+        ts_prefs_uses_control_url(&snapshot->prefs, CHANGED_CONTROL_URL) ==
+            ts_prefs_hold_login(&snapshot->prefs)) {
+        fail(s, "the window changed the control server though a login came meanwhile, or didn't "
+                "though none did");
+        return;
+    }
+    draw_page(s);
+}
+
+/* Each frame, till the control server dialog shows, which it does a frame or two after it's
+ * presented, its buttons drawn then: uses it, as the user would once they see it. */
+static gboolean on_dialog_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
+{
+    Screenshots *s = data;
+    AdwDialog *dialog =
+        adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
+
+    (void)widget;
+    (void)clock;
+    if (dialog == NULL || find_button(GTK_WIDGET(dialog), "_Use This Server") == NULL)
+        return G_SOURCE_CONTINUE;
+    s->dialog_tick = 0;
+    /* The window drops fetches until the change Use This Server makes is answered, so the next
+     * it shows comes after it. */
+    s->updated_handler =
+        g_signal_connect(s->window, "updated", G_CALLBACK(on_control_server_changed), s);
+    if (!use_control_server(s->window, CHANGED_CONTROL_URL)) {
+        g_clear_signal_handler(&s->updated_handler, s->window);
+        fail(s, "the control server dialog couldn't be used to change the server");
+    }
+    return G_SOURCE_REMOVE;
 }
 
 /* The network check has ended, and the page shows its result: checked again once, as Check pressed
@@ -2215,6 +2366,17 @@ static void show_next(Screenshots *s)
             fail(s, "the window didn't show the dialog its action presents");
             return;
         }
+        if (page->try_addresses && !control_server_dialog_follows(s->window)) {
+            fail(s, "the control server dialog doesn't enable Use This Server as the address it's "
+                    "given allows");
+            return;
+        }
+    }
+    if (page->change_control_server) {
+        /* The dialog opens a frame or two after it's presented, and only then can be used. */
+        s->dialog_tick =
+            gtk_widget_add_tick_callback(GTK_WIDGET(s->window), on_dialog_tick, s, NULL);
+        return;
     }
     if (page->check_network) {
         s->network_handler =
@@ -2350,8 +2512,34 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     ts_sidebar_entry *rows;
     size_t n;
 
+    /* The one page after changing the control server, which Change… asks for while logged out. */
+    if (s->control_server != NULL) {
+        if (ts_logged_out(status->backend_state, &snapshot->prefs))
+            add_page(s, (Page){.name = s->control_server,
+                               .dialog_action = "control-server",
+                               .dialog_heading = TS_CONTROL_SERVER_HEADING,
+                               .change_control_server = TRUE,
+                               .login = TRUE});
+        return;
+    }
     if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
-        add_page(s, (Page){.name = status->auth_url[0] != '\0' ? "needs-login" : "logged-out"});
+        /* The login page, with its control server as the policies have it. */
+        if (s->policy != NULL) {
+            add_page(s, (Page){.name = policy_page(s, ""), .policy_rows = TRUE});
+            return;
+        }
+        /* Logged out, needing to finish a login, or holding a login whose key expired. */
+        if (status->auth_url[0] != '\0') {
+            add_page(s, (Page){.name = "needs-login", .login = TRUE});
+        } else if (!ts_logged_out(status->backend_state, &snapshot->prefs)) {
+            add_page(s, (Page){.name = "login-expired", .login = TRUE});
+        } else {
+            add_page(s, (Page){.name = "logged-out", .login = TRUE});
+            add_page(s, (Page){.name = "control-server",
+                               .dialog_action = "control-server",
+                               .dialog_heading = TS_CONTROL_SERVER_HEADING,
+                               .try_addresses = TRUE});
+        }
         return;
     }
     if (status->backend_state == TS_BACKEND_STOPPED) {
@@ -2498,7 +2686,7 @@ static void on_updated(TsWindow *window, gpointer data)
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
-                         int *status)
+                         const char *control_server, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -2512,6 +2700,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
         ts_window_set_netcheck_options(window, netcheck);
     s->ping = ping;
     s->policy = g_strdup(policy);
+    s->control_server = g_strdup(control_server);
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);

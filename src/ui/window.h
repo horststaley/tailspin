@@ -205,6 +205,18 @@ gboolean ts_window_shows_last_change(TsWindow *self);
  * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */
 void ts_window_set_auto_exit_node(TsWindow *self, gboolean on);
 
+/*
+ * Has tailscaled log in to the control server text names, as the dialog from the login page's
+ * Change… asks: reads tailscaled's prefs again, and while they hold no login, sets it, then starts
+ * tailscaled's login again, as it still goes to the server it started with, once the prefs
+ * tailscaled answers the edit with hold no login either; a login it got meanwhile keeps its server,
+ * the one the prefs read named, which is set back. Unless this device isn't logged out by then
+ * (ts_logged_out), or waits for a login link, a logout or a switch, or the administrator's policy,
+ * read again, locks it, as a toast says. Text that isn't a server's address, which the dialog lets
+ * none of through, changes nothing.
+ */
+void ts_window_change_control_server(TsWindow *self, const char *text);
+
 /* Puts Tailspin's icon in the tray or takes it out, as the preferences window does, and keeps
  * the setting; a setting that couldn't be kept is told with a toast, and changes nothing. */
 void ts_window_set_tray_icon(TsWindow *self, gboolean shown);

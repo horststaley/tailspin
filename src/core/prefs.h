@@ -39,6 +39,10 @@ void ts_prefs_clear(ts_prefs *prefs);
  * it has had. */
 bool ts_prefs_tailscale_control(const ts_prefs *prefs);
 
+/* Whether the prefs hold a login: its node's ID in "Config", which a logout clears, and which an
+ * expired key, or a logout that failed partway, keeps. */
+bool ts_prefs_hold_login(const ts_prefs *prefs);
+
 /*
  * The web address of the admin console for the node's control server, when
  * that is Tailscale's own; NULL for other control servers, such as Headscale,
@@ -127,5 +131,40 @@ char *ts_prefs_edit_add_route(const ts_prefs *current, const char *route);
 
 /* Stops offering route, as prefs list it, keeping the others. */
 char *ts_prefs_edit_remove_route(const ts_prefs *current, const char *route);
+
+/* Tailscale's control server, as tailscale login names it without --login-server. */
+#define TS_TAILSCALE_CONTROL_URL "https://controlplane.tailscale.com"
+
+/* Whether text names a control server Log In could use, by ts_prefs_check_control_url. */
+typedef enum {
+    TS_CONTROL_URL_OK,        /* another server's https address */
+    TS_CONTROL_URL_TAILSCALE, /* one of Tailscale's own addresses */
+    TS_CONTROL_URL_BLANK,     /* nothing, or spaces alone */
+    TS_CONTROL_URL_NOT_HTTPS, /* not an https:// address */
+    /* https://, but not a host, with a port, and a path, at most: as with credentials, a query,
+     * a fragment, a space, or longer than TS_CONTROL_URL_MAX */
+    TS_CONTROL_URL_BAD,
+} ts_control_url_check;
+
+/* The longest control server address ts_prefs_check_control_url takes. */
+#define TS_CONTROL_URL_MAX 1024
+
+/*
+ * Checks text, without the ASCII whitespace around it, a line break pasted with it too, as a
+ * control server's address: "https://", then a host name, an IPv4 address or an IPv6 one in
+ * brackets, without a zone, then a port and a path, if any, each percent sign in it followed by
+ * two hex digits.
+ * For TS_CONTROL_URL_OK, *url is the address with the scheme and host in lowercase and no
+ * trailing slash; for TS_CONTROL_URL_TAILSCALE, TS_TAILSCALE_CONTROL_URL; else NULL. malloc'd.
+ */
+ts_control_url_check ts_prefs_check_control_url(const char *text, char **url);
+
+/* Has tailscaled log in to the control server at url, as ts_prefs_check_control_url wrote it. */
+char *ts_prefs_edit_control_url(const char *url);
+
+/* Whether the prefs' control server is url, as ts_prefs_check_control_url wrote it, however the
+ * prefs have it: "" for tailscaled's default, Tailspin's, or as typed, which tailscale up keeps,
+ * in another case, or with a trailing slash. */
+bool ts_prefs_uses_control_url(const ts_prefs *prefs, const char *url);
 
 #endif
