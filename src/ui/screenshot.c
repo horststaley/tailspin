@@ -867,6 +867,19 @@ static gboolean exit_nodes_match(TsWindow *window, GtkWidget *popover)
     return ok;
 }
 
+/* One of the tailnet's exit nodes, not the one in use, whose going online or offline changes what
+ * the picker lists; NULL if there's none. */
+static ts_peer *exit_node_to_change(TsSnapshot *snapshot)
+{
+    for (size_t i = 0; snapshot != NULL && i < snapshot->status.n_peers; i++) {
+        ts_peer *peer = &snapshot->status.peers[i];
+
+        if (peer->exit_node_option && !peer->exit_node && !ts_peer_is_mullvad(peer))
+            return peer;
+    }
+    return NULL;
+}
+
 /*
  * Whether a change to what the open picker lists leaves it as it is, open, with the focus in it, as
  * replacing its model would close it under the user: one of the tailnet's exit nodes going online
@@ -876,15 +889,9 @@ static gboolean picker_stays_open(TsWindow *window, GtkWidget *popover)
 {
     TsSnapshot *snapshot = (TsSnapshot *)ts_window_get_snapshot(window);
     TsMiniWindow *mini = ts_window_get_mini(window);
-    ts_peer *node = NULL;
+    ts_peer *node = exit_node_to_change(snapshot);
     gboolean stays;
 
-    for (size_t i = 0; snapshot != NULL && node == NULL && i < snapshot->status.n_peers; i++) {
-        ts_peer *peer = &snapshot->status.peers[i];
-
-        if (peer->exit_node_option && !peer->exit_node && !ts_peer_is_mullvad(peer))
-            node = peer;
-    }
     if (node == NULL)
         return TRUE; /* nothing to change it with */
     node->online = !node->online;
@@ -894,6 +901,39 @@ static gboolean picker_stays_open(TsWindow *window, GtkWidget *popover)
     node->online = !node->online;
     ts_mini_window_update(mini, snapshot);
     return stays;
+}
+
+/*
+ * Whether the picker, closing after what it lists changed while it was open, gives the keyboard's
+ * focus back to its row at once, while its popover is replaced at once, as when it closes as its
+ * action is disabled: GTK, which gives the focus back at its next frame, would then move it on to
+ * the next control. The same change as picker_stays_open's, put back after; then opens the picker
+ * again, as it was. Returns it, open, with the focus in it, else NULL.
+ */
+static GtkWidget *picker_gives_focus_back(TsWindow *window, GtkWidget *popover)
+{
+    TsSnapshot *snapshot = (TsSnapshot *)ts_window_get_snapshot(window);
+    TsMiniWindow *mini = ts_window_get_mini(window);
+    ts_peer *node = exit_node_to_change(snapshot);
+    GtkWidget *row = gtk_widget_get_ancestor(popover, ADW_TYPE_ACTION_ROW);
+    gboolean back;
+
+    if (node == NULL)
+        return popover; /* nothing to change it with */
+    g_object_ref(popover);
+    node->online = !node->online;
+    ts_mini_window_update(mini, snapshot);
+    gtk_popover_popdown(GTK_POPOVER(popover));
+    ts_mini_window_update(mini, snapshot);
+    /* Replaced, the closed popover has no parent. */
+    back = gtk_widget_get_parent(popover) == NULL && row != NULL &&
+           gtk_root_get_focus(gtk_widget_get_root(row)) == row;
+    g_object_unref(popover);
+    node->online = !node->online;
+    ts_mini_window_update(mini, snapshot);
+    popover = ts_mini_window_popup_exit_nodes(mini);
+    return back && popover != NULL && gtk_widget_get_visible(popover) && menu_has_focus(popover) ? popover
+                                                                                                 : NULL;
 }
 
 /* Whether the mini window's account switcher is the main menu's accounts, the one in use picked. */
@@ -1335,6 +1375,12 @@ static void draw_page(Screenshots *s)
         }
         if (page->saved == SAVE_MINI_EXIT_NODES && !picker_stays_open(s->window, s->target)) {
             fail(s, "the mini window's picker closed as what it lists changed");
+            return;
+        }
+        if (page->saved == SAVE_MINI_EXIT_NODES &&
+            (s->target = picker_gives_focus_back(s->window, s->target)) == NULL) {
+            fail(s, "the mini window's picker, closed after what it lists changed, didn't give the focus "
+                    "back to its row");
             return;
         }
         s->frames_to_wait = 2;

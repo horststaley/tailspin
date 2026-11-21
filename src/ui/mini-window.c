@@ -107,15 +107,27 @@ static gboolean on_exit_nodes_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/* The picker opened or closed: closed, it shows what changed while it was open, from an idle, as its
- * popover is still on its way out. */
+/*
+ * The picker opened or closed. Closed, it shows what changed while it was open, from an idle, as
+ * its popover is still on its way out; and, closed with the keyboard's focus in it, it gives the
+ * focus back to its row at once. GTK would only at its next frame, and would then move the focus on
+ * to the next control if the popover had been replaced meanwhile: by that idle, or at once, by the
+ * update that follows a close as the picker's action is disabled (see update_exit_nodes).
+ */
 static void on_exit_nodes_active(GObject *button, GParamSpec *pspec, gpointer data)
 {
     TsMiniWindow *self = data;
+    GtkWidget *popover, *focus;
 
     (void)pspec;
-    if (!self->disposed && !gtk_menu_button_get_active(GTK_MENU_BUTTON(button)) &&
-        self->exit_nodes_idle == 0)
+    if (self->disposed || gtk_menu_button_get_active(GTK_MENU_BUTTON(button)))
+        return;
+    popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
+    focus = gtk_root_get_focus(GTK_ROOT(self));
+    if (popover != NULL && focus != NULL && gtk_widget_is_ancestor(focus, popover) &&
+        gtk_widget_get_visible(self->exit_node_row))
+        gtk_widget_grab_focus(self->exit_node_row);
+    if (self->exit_nodes_idle == 0)
         self->exit_nodes_idle = g_idle_add(on_exit_nodes_idle, self);
 }
 
@@ -371,10 +383,28 @@ static void ts_mini_window_finalize(GObject *object)
     G_OBJECT_CLASS(ts_mini_window_parent_class)->finalize(object);
 }
 
+/*
+ * Shown again, the window keeps the keyboard's focus where it was, on a control it shows. The
+ * picker, closing as the window hid, gave it back to its row, but GTK gives the focus of a widget
+ * that hid while it had it back at the window's next frame, which comes only now, and would move
+ * it on to the next control if the picker's popover was replaced while the window was hidden (see
+ * on_exit_nodes_active). The focus, taken again where it's shown, drops that move.
+ */
+static void ts_mini_window_map(GtkWidget *widget)
+{
+    GtkWidget *focus;
+
+    GTK_WIDGET_CLASS(ts_mini_window_parent_class)->map(widget);
+    focus = gtk_root_get_focus(GTK_ROOT(widget));
+    if (focus != NULL && gtk_widget_is_visible(focus))
+        gtk_widget_grab_focus(focus);
+}
+
 static void ts_mini_window_class_init(TsMiniWindowClass *klass)
 {
     G_OBJECT_CLASS(klass)->dispose = ts_mini_window_dispose;
     G_OBJECT_CLASS(klass)->finalize = ts_mini_window_finalize;
+    GTK_WIDGET_CLASS(klass)->map = ts_mini_window_map;
 }
 
 static void ts_mini_window_init(TsMiniWindow *self)

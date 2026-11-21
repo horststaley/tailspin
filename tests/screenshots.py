@@ -7,24 +7,24 @@ policy at POLICY. It puts tests/fake_tailscaled.py in each state in turn and
 runs `TAILSPIN --screenshot FOLDER` against it, which shows the mini window
 first, before it reads tailscaled's state, and saves the pages that state
 shows: connected with tailscaled choosing the exit node itself, the page of the
-Automatic choice and the mini window; with one of Mullvad's exit nodes in use, the page of Mullvad's
-exit nodes and the mini window; with a tailscaled too old to recommend an exit
-node or choose one itself, the page of the Automatic choice; the tray icon;
-connected, a network check against the fake's DERP, router and HTTP servers,
-exit nodes, with the one recommended under Automatic, a device's replies to a
-ping, Mullvad's exit nodes, the Automatic choice, a service, a peer, a device
-and an exit node pinned, a search that finds them, listed as Pinned, a search,
-the main menu, the Add an Account dialog, the preferences window, the tray
-icon's menu, and the mini window, with its exit node picker and its account
-switcher open; connected again with --screenshot-switch, which also switches to
-another account; disconnected, the mini window; logged out; needs login. Then,
-with --screenshot-policy, the pages that show what the administrator's policy
-locks, hides, or locks all of as it's malformed, and what tailscaled's own
-policy sets, the mini window's too; Tailspin checks they show it, and tries
-what's locked. It fails if
-Tailspin fails, logs a GLib warning or critical, leaves out a page, or asks
-tailscaled for anything but reads, the pings --screenshot-ping sends and the
-switch --screenshot-switch makes.
+Automatic choice and the mini window; with one of Mullvad's exit nodes in use,
+the page of Mullvad's exit nodes and the mini window; with a tailscaled too old
+to recommend an exit node or choose one itself, the page of the Automatic
+choice; the tray icon; connected, a network check against the fake's DERP,
+router and HTTP servers, exit nodes, with the one recommended under Automatic,
+a device's replies to a ping, Mullvad's exit nodes, the Automatic choice, a
+service, a peer, a device and an exit node pinned, a search that finds them,
+listed as Pinned, a search, the main menu, the Add an Account dialog, the
+preferences window, the tray icon's menu, and the mini window, with its exit
+node picker and its account switcher open; connected again with
+--screenshot-switch, which also switches to another account; disconnected, the
+mini window; logged out; needs login. Then, with --screenshot-policy, the pages
+that show what the administrator's policy locks, hides, or locks all of as it's
+malformed, and what tailscaled's own policy sets, the mini window's too;
+Tailspin checks they show it, and tries what's locked. It fails if Tailspin
+fails, logs a GLib warning or critical, leaves out a page, or asks tailscaled
+for anything but reads, the pings --screenshot-ping sends and the switch
+--screenshot-switch makes.
 """
 
 import hashlib
