@@ -1326,18 +1326,21 @@ static void test_general_settings(void)
         return;
     s = ts_settings_new(path);
     CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_show_offline(s));
+    CHECK(ts_settings_get_notifications(s));
     CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
     CHECK(!ts_settings_get_mini_window(s)); /* the full window, unless the mini one was open */
     CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && !ts_settings_get_tray_icon(s));
+    CHECK(ts_settings_set_notifications(s, FALSE, NULL) && !ts_settings_get_notifications(s));
     CHECK(ts_settings_set_show_offline(s, FALSE, NULL) && !ts_settings_get_show_offline(s));
     CHECK(ts_settings_set_refresh_seconds(s, 30, NULL) && ts_settings_get_refresh_seconds(s) == 30);
     CHECK(ts_settings_set_mini_window(s, TRUE, NULL) && ts_settings_get_mini_window(s));
     ts_settings_free(s);
     CHECK(file_has(path, "[General]") && file_has(path, "TrayIcon=false") &&
           file_has(path, "ShowOfflineDevices=false") && file_has(path, "RefreshSeconds=30") &&
-          file_has(path, "MiniWindow=true"));
+          file_has(path, "MiniWindow=true") && file_has(path, "Notifications=false"));
     s = ts_settings_new(path);
     CHECK(!ts_settings_get_tray_icon(s) && !ts_settings_get_show_offline(s));
+    CHECK(!ts_settings_get_notifications(s));
     CHECK(ts_settings_get_refresh_seconds(s) == 30);
     CHECK(ts_settings_get_mini_window(s));
     CHECK(ts_settings_set_mini_window(s, FALSE, NULL) && !ts_settings_get_mini_window(s) &&
@@ -1347,15 +1350,17 @@ static void test_general_settings(void)
     CHECK(file_has(path, "RefreshSeconds=1\n"));
     CHECK(ts_settings_set_refresh_seconds(s, 61, NULL) && ts_settings_get_refresh_seconds(s) == 60);
     CHECK(ts_settings_set_tray_icon(s, TRUE, NULL) && file_has(path, "TrayIcon=true"));
+    CHECK(ts_settings_set_notifications(s, TRUE, NULL) && file_has(path, "Notifications=true"));
     ts_settings_free(s);
 
     /* Values of another kind are as if unset; seconds out of the range are brought into it. */
     CHECK(g_file_set_contents(path,
                               "[General]\nTrayIcon=maybe\nShowOfflineDevices=7\nRefreshSeconds=fast\n"
-                              "MiniWindow=yes\n",
+                              "MiniWindow=yes\nNotifications=no\n",
                               -1, NULL));
     s = ts_settings_new(path);
     CHECK(ts_settings_get_tray_icon(s) && ts_settings_get_show_offline(s));
+    CHECK(ts_settings_get_notifications(s));
     CHECK(ts_settings_get_refresh_seconds(s) == TS_SETTINGS_REFRESH_DEFAULT);
     CHECK(!ts_settings_get_mini_window(s));
     ts_settings_free(s);

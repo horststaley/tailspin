@@ -39,6 +39,11 @@ gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder
 gboolean ts_settings_get_tray_icon(TsSettings *settings);
 gboolean ts_settings_set_tray_icon(TsSettings *settings, gboolean shown, GError **error);
 
+/* Whether the desktop's notifications tell what changed while no Tailspin window is active, and
+ * files received while the mini window is the active one too. */
+gboolean ts_settings_get_notifications(TsSettings *settings);
+gboolean ts_settings_set_notifications(TsSettings *settings, gboolean shown, GError **error);
+
 /* How many seconds apart the window reads tailscaled's state. */
 #define TS_SETTINGS_REFRESH_MIN 1
 #define TS_SETTINGS_REFRESH_MAX 60

@@ -8,6 +8,7 @@ typedef struct {
     TsSettings *settings;
     GtkWidget *tray_icon;
     GtkWidget *refresh;
+    GtkWidget *notifications;
     GtkWidget *taildrop; /* its group, which the administrator's policy may hide */
     GtkWidget *auto_save;
 } Preferences;
@@ -33,6 +34,19 @@ static void on_tray_icon_toggled(GObject *row, GParamSpec *pspec, gpointer data)
     if (shown == ts_settings_get_tray_icon(p->settings))
         return;
     ts_window_set_tray_icon(p->window, shown);
+    ts_preferences_update(dialog);
+}
+
+static void on_notifications_toggled(GObject *row, GParamSpec *pspec, gpointer data)
+{
+    AdwDialog *dialog = data;
+    Preferences *p = preferences_of(dialog);
+    gboolean shown = adw_switch_row_get_active(ADW_SWITCH_ROW(row));
+
+    (void)pspec;
+    if (shown == ts_settings_get_notifications(p->settings))
+        return;
+    ts_window_set_notifications(p->window, shown);
     ts_preferences_update(dialog);
 }
 
@@ -102,6 +116,10 @@ AdwDialog *ts_preferences_new(TsWindow *window, TsSettings *settings)
     g_signal_connect(p->refresh, "notify::value", G_CALLBACK(on_refresh_changed), dialog);
     adw_preferences_group_add(group, p->refresh);
 
+    group = add_group(ADW_PREFERENCES_PAGE(page), "Notifications");
+    p->notifications = switch_row(group, "Show Notifications", "",
+                                  G_CALLBACK(on_notifications_toggled), dialog);
+
     group = add_group(ADW_PREFERENCES_PAGE(page), "Taildrop");
     p->taildrop = GTK_WIDGET(group);
     p->auto_save = switch_row(group, "Save Received Files as They Come", "",
@@ -124,6 +142,16 @@ void ts_preferences_update(AdwDialog *dialog)
     const char *locked = ts_window_get_item_reason(p->window, TS_POLICY_TAILDROP);
 
     adw_switch_row_set_active(ADW_SWITCH_ROW(p->tray_icon), ts_settings_get_tray_icon(p->settings));
+    adw_switch_row_set_active(ADW_SWITCH_ROW(p->notifications),
+                              ts_settings_get_notifications(p->settings));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(p->notifications),
+                                ts_window_tells_of_files(p->window)
+                                    ? "When another app or tailscaled connects or disconnects, or "
+                                      "a login is needed again, while no Tailspin window is "
+                                      "active; and when files come, while the full window isn't"
+                                    : "When another app or tailscaled connects or disconnects, or "
+                                      "a login is needed again, while no Tailspin window is "
+                                      "active");
     /* Set only when it changed, as setting it rewrites what the user may be typing in it. */
     if (adw_spin_row_get_value(ADW_SPIN_ROW(p->refresh)) != ts_settings_get_refresh_seconds(p->settings))
         adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));

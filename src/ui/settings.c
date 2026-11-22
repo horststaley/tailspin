@@ -10,6 +10,7 @@
 #define TRAY_ICON "TrayIcon"
 #define REFRESH_SECONDS "RefreshSeconds"
 #define SHOW_OFFLINE "ShowOfflineDevices"
+#define NOTIFICATIONS "Notifications"
 /* An account's pins are in a group of its own: this, then the account. */
 #define PINS_PREFIX "Pins "
 #define PINNED "Pinned"
@@ -21,6 +22,7 @@ struct _TsSettings {
     gboolean tray_icon;
     guint refresh_seconds;
     gboolean show_offline;
+    gboolean notifications;
     GHashTable *pins; /* group name to its pins, NULL-terminated */
     gboolean mini_window;
 };
@@ -66,6 +68,7 @@ static void read_general(TsSettings *settings, GKeyFile *keys)
     settings->tray_icon = read_boolean(keys, GENERAL, TRAY_ICON, TRUE);
     settings->show_offline = read_boolean(keys, GENERAL, SHOW_OFFLINE, TRUE);
     settings->mini_window = read_boolean(keys, GENERAL, MINI_WINDOW, FALSE);
+    settings->notifications = read_boolean(keys, GENERAL, NOTIFICATIONS, TRUE);
 }
 
 /* The group an account's pins are kept in: the account's, escaped as %XX where it has a character
@@ -132,6 +135,7 @@ TsSettings *ts_settings_new(const char *path)
     settings->tray_icon = TRUE;
     settings->refresh_seconds = TS_SETTINGS_REFRESH_DEFAULT;
     settings->show_offline = TRUE;
+    settings->notifications = TRUE;
     /* Missing: the defaults. There but unreadable, as with a line that isn't a
      * key's: the defaults too, and the file isn't written over while it can't be
      * read (see write_edit), so what it holds isn't lost. */
@@ -342,6 +346,19 @@ gboolean ts_settings_set_tray_icon(TsSettings *settings, gboolean shown, GError 
     if (!write_key(settings, GENERAL, TRAY_ICON, shown ? "true" : "false", error))
         return FALSE;
     settings->tray_icon = shown;
+    return TRUE;
+}
+
+gboolean ts_settings_get_notifications(TsSettings *settings)
+{
+    return settings->notifications;
+}
+
+gboolean ts_settings_set_notifications(TsSettings *settings, gboolean shown, GError **error)
+{
+    if (!write_key(settings, GENERAL, NOTIFICATIONS, shown ? "true" : "false", error))
+        return FALSE;
+    settings->notifications = shown;
     return TRUE;
 }
 

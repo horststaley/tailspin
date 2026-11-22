@@ -10,8 +10,10 @@
 #                     such as Xvfb's. Like the actions' test, it runs build/test/tailspin, which
 #                     reads the administrator's policy from build/test/policy.ini, not /etc
 #   make check-window closes the window while an action is under way, and checks the
-#                     notification that says why one failed then, against the fake tailscaled,
-#                     with build/test/tailspin too; it needs an X display, such as Xvfb's, and
+#                     notification that says why one failed then, and those that tell of
+#                     changes while no window is active, or files while the mini one is,
+#                     against the fake tailscaled, with
+#                     build/test/tailspin too; it needs an X display, such as Xvfb's, and
 #                     dbus-daemon
 #   make clean        removes what the build made
 
@@ -60,13 +62,21 @@ all: tailspin
 tailspin: $(APP_OBJ)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
 
-# Tailspin again, for the tests: reading its policy from TEST_POLICY is all that differs.
+# Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its window, while shown,
+# takes itself for active or not as TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs
+# for notifications.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-$(BUILD)/test/tailspin: $(filter-out $(BUILD)/app/ui/policy-file.o,$(APP_OBJ)) \
-		$(BUILD)/test-app/ui/policy-file.o
+$(BUILD)/test-app/ui/window.o: src/ui/window.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_ACTIVE_ENV='"TAILSPIN_TEST_ACTIVE"' \
+		$(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+TEST_APP_OBJ := $(BUILD)/test-app/ui/policy-file.o $(BUILD)/test-app/ui/window.o
+$(BUILD)/test/tailspin: $(filter-out $(TEST_APP_OBJ:$(BUILD)/test-app/%=$(BUILD)/app/%),$(APP_OBJ)) \
+		$(TEST_APP_OBJ)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
 
@@ -93,7 +103,7 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
 	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
-	$(BUILD)/test/tests/exit_node_menu_test.o
+	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -176,7 +186,10 @@ $(BUILD)/test/exit-node-menu: $(BUILD)/test/tests/exit_node_menu_test.o \
 $(BUILD)/test/actions: $(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/actions.o $(BUILD)/test/ui/command-line.o $(BUILD)/test/ui/client.o \
 		$(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/notifier.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+$(BUILD)/test/notifier: $(BUILD)/test/tests/notifier_test.o $(BUILD)/test/ui/notifier.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-file.o \
@@ -209,7 +222,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
 		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
-		$(BUILD)/test/ping $(BUILD)/test/notifications
+		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -220,6 +233,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/search
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf
+	$(BUILD)/test/notifier tests/dbus.conf
 	$(BUILD)/test/policy
 	$(BUILD)/test/exit-node-menu tests/fixtures
 	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf $(BUILD)/test/tailspin \

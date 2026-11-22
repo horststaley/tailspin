@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/notices.h"
 #include "core/pins.h"
 #include "core/sidebar.h"
 #include "core/status.h"
@@ -17,6 +18,7 @@
 #include "ui/files.h"
 #include "ui/mini-window.h"
 #include "ui/mullvad-page.h"
+#include "ui/notifier.h"
 #include "ui/offer-route.h"
 #include "ui/peer-page.h"
 #include "ui/preferences.h"
@@ -58,6 +60,12 @@ struct _TsWindow {
     guint edit_changes;  /* bumped as each change is sent and answered */
     guint shown_changes; /* edit_changes as the fetch the window shows began */
     gboolean action_running; /* one of the actions started, counted among the changes */
+    /* Tailspin connected, disconnected, logged out or switched accounts since the last fetch
+     * shown, which the notifications then don't tell of: see notify_changes. */
+    gboolean tailspin_changed;
+    gboolean login_told;  /* the connection's notification shown last tells of a login needed */
+    TsNotifier *notifier; /* once one is to be shown, while the application has a bus */
+    GPtrArray *files_told; /* the names the notification of files tells of */
     gboolean updating;
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
@@ -2089,12 +2097,188 @@ ts_pins ts_window_get_pins(TsWindow *self)
     return pins;
 }
 
+/* A notification was clicked: the window in use shows, raised with the click's activation token,
+ * which a Wayland desktop needs, else as from the tray; for files received, the full window, at
+ * them, in the mini window's place, and for a login needed, the full window, which logs in. */
+static void on_notification_clicked(const char *kind, const char *token, gpointer data)
+{
+    TsWindow *self = data;
+    gboolean files = strcmp(kind, "files") == 0;
+    /* What the mini window doesn't show: the files, and logging in. */
+    gboolean full = files || (strcmp(kind, "connection") == 0 && self->login_told);
+
+    if (full && self->mini_in_use && !self->quitting)
+        switch_window(self, FALSE);
+    if (token != NULL)
+        present(self, token);
+    else
+        present_from_tray(self);
+    if (files) {
+        ts_window_show_peer(self, "");
+        if (self->page != NULL)
+            ts_peer_page_show_received(self->page);
+    }
+}
+
+static void reading_of(const TsSnapshot *snapshot, ts_reading *r)
+{
+    r->account =
+        ts_notices_account(snapshot->have_profiles ? snapshot->profile.id : NULL, &snapshot->prefs);
+    r->status = &snapshot->status;
+    r->prefs = &snapshot->prefs;
+    r->have_files = snapshot->have_files;
+    r->files = snapshot->files;
+    r->n_files = snapshot->n_files;
+}
+
+/* Whether the desktop says the window's surface is focused. */
+static gboolean surface_focused(GdkSurface *surface)
+{
+    return surface != NULL &&
+           (gdk_toplevel_get_state(GDK_TOPLEVEL(surface)) & GDK_TOPLEVEL_STATE_FOCUSED) != 0;
+}
+
+/* Set on a window, the full or the mini one, once the desktop has said it's focused, which some
+ * never say. */
+#define FOCUS_TOLD "tailspin-focus-told"
+
+static void on_surface_state(GdkSurface *surface, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    if (surface_focused(surface))
+        g_object_set_data(G_OBJECT(data), FOCUS_TOLD, GINT_TO_POINTER(TRUE));
+}
+
+/* Follows what the desktop says of a window's focus, the full or the mini one, on each surface it
+ * has. */
+static void on_realize(GtkWidget *widget, gpointer data)
+{
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(widget));
+
+    (void)data;
+    g_signal_connect_object(surface, "notify::state", G_CALLBACK(on_surface_state), widget, 0);
+    on_surface_state(surface, NULL, widget);
+}
+
+/*
+ * Whether the window in use, the full or the mini one, is active, as it then shows what changes
+ * itself: shown, as one hidden in the tray isn't, nor a mini window not made yet, and active, and
+ * focused, as the desktop says, once it has said so. GTK before 4.18 keeps a window that hides
+ * while it has the focus active (GTK issue 6755), shown again or not, till it has the focus again;
+ * the desktop's focused state is read anew as the window's surface changes, but some never say it
+ * (X11 with no window manager, or dwm or xmonad, which don't give _NET_WM_STATE_FOCUSED), which
+ * leaves it to GTK's. The tests' build can be told whether a shown window is active, "0" or "1",
+ * as a test can't take the focus from it, nor give it: "1" as GTK before 4.18 has it.
+ */
+static gboolean window_active(TsWindow *self)
+{
+    /* Not front, which makes the mini window if it isn't yet. */
+    GtkWindow *window = !self->mini_in_use ? GTK_WINDOW(self)
+                        : self->mini != NULL ? GTK_WINDOW(self->mini)
+                                             : NULL;
+
+    if (window == NULL || !gtk_widget_get_visible(GTK_WIDGET(window)))
+        return FALSE;
+#ifdef TS_TEST_ACTIVE_ENV
+    const char *active = g_getenv(TS_TEST_ACTIVE_ENV);
+
+    if (active != NULL)
+        return strcmp(active, "1") == 0;
+#endif
+    if (g_object_get_data(G_OBJECT(window), FOCUS_TOLD) != NULL &&
+        !surface_focused(gtk_native_get_surface(GTK_NATIVE(window))))
+        return FALSE;
+    return gtk_window_is_active(window);
+}
+
+/*
+ * Tells in the desktop's notifications what changed from before to after, the fetches shown, that
+ * Tailspin didn't change itself (ts_notices_find), while the settings let it and no Tailspin window
+ * is active, as one shows it: files received too, but while they're saved as they come, or the
+ * administrator's policy hides Taildrop, and they're told while the mini window is the active one
+ * too, as it doesn't show them. Only while the application has a bus.
+ */
+static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSnapshot *after)
+{
+    GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
+    GDBusConnection *bus =
+        app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
+    ts_reading b, a;
+    ts_notices n;
+    gboolean active = window_active(self);
+
+    /* The full window, active, shows it all; the mini window, the connection and a login needed,
+     * but not the files. */
+    if (before == NULL || bus == NULL || !ts_settings_get_notifications(self->settings) ||
+        (active && !self->mini_in_use))
+        return;
+    reading_of(before, &b);
+    reading_of(after, &a);
+    ts_notices_find(&b, &a, self->tailspin_changed, &n);
+    if (active)
+        n.connected = n.disconnected = n.login_needed = false;
+    if (!ts_window_tells_of_files(self))
+        n.n_received = 0;
+    if (!n.connected && !n.disconnected && !n.login_needed && n.n_received == 0)
+        return;
+    if (self->notifier == NULL)
+        self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+    if (n.connected || n.disconnected || n.login_needed)
+        self->login_told = !n.connected && !n.disconnected;
+    if (n.connected)
+        ts_notifier_show(self->notifier, "connection", "Tailscale Connected",
+                         "Another app, or tailscaled itself, connected this device to its "
+                         "tailnet.");
+    else if (n.disconnected)
+        ts_notifier_show(self->notifier, "connection", "Tailscale Disconnected",
+                         "Another app, or tailscaled itself, disconnected this device from its "
+                         "tailnet.");
+    else if (n.login_needed)
+        ts_notifier_show(self->notifier, "connection", "Tailscale Needs a Login",
+                         "This device needs to log in to its tailnet again.");
+    if (n.n_received > 0) {
+        size_t *told = g_new(size_t, a.n_files);
+        size_t n_told;
+        const ts_waiting_file *first;
+        char *summary, *body;
+
+        /* While one shows already, it tells of these too, with those it told of that still wait. */
+        if (!ts_notifier_is_shown(self->notifier, "files"))
+            g_ptr_array_set_size(self->files_told, 0);
+        n_told = ts_notices_told((const char *const *)self->files_told->pdata,
+                                 self->files_told->len, &b, &a, told);
+        g_ptr_array_set_size(self->files_told, 0);
+        for (size_t i = 0; i < n_told; i++)
+            g_ptr_array_add(self->files_told, g_strdup(a.files[told[i]].name));
+        first = &a.files[told[0]];
+        if (n_told == 1) {
+            char *size = g_format_size((guint64)MAX(first->size, 0));
+
+            summary = g_strdup("File Received");
+            body = g_strdup_printf("“%s” (%s) waits on this device's page.", first->name, size);
+            g_free(size);
+        } else {
+            summary = g_strdup_printf("%zu Files Received", n_told);
+            body = g_strdup_printf("“%s” and %zu more wait on this device's page.", first->name,
+                                   n_told - 1);
+        }
+
+        ts_notifier_show(self->notifier, "files", summary, body);
+        g_free(told);
+        g_free(body);
+        g_free(summary);
+    }
+}
+
 /* Shows what a fetch found; takes the snapshot. */
 static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 {
     const ts_status *status;
     gboolean switched;
 
+    if (snapshot->ok)
+        notify_changes(self, self->snapshot, snapshot);
+    self->tailspin_changed = FALSE;
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     /* Fetches are only shown once every change is answered, so this one shows
      * what a logout or an account switch did. */
@@ -2377,6 +2561,7 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
      * same address shows this window again; one given another address for this
      * tailscaled runs apart, and ts_can_log_out keeps it from logging out too. */
     self->logout_sent = TRUE;
+    self->tailspin_changed = TRUE;
     send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }
 
@@ -2503,6 +2688,9 @@ static void on_action_sent(TsActions *actions, int action, gpointer data)
         self->action_running = TRUE;
         change_sent(self);
     }
+    if (action == TS_ACTION_CONNECT || action == TS_ACTION_DISCONNECT ||
+        action == TS_ACTION_SWITCH_ACCOUNT)
+        self->tailspin_changed = TRUE;
     if (action != TS_ACTION_SWITCH_ACCOUNT)
         return;
     self->switch_pending = TRUE;
@@ -2809,6 +2997,7 @@ static TsMiniWindow *get_mini(TsWindow *self)
     g_object_add_weak_pointer(G_OBJECT(self->mini), (gpointer *)&self->mini);
     g_signal_connect_object(self->mini, "close-request", G_CALLBACK(on_mini_close_request), self, 0);
     g_signal_connect_object(self->mini, "notify::is-active", G_CALLBACK(on_active_changed), self, 0);
+    g_signal_connect(self->mini, "realize", G_CALLBACK(on_realize), NULL);
     /* What the window read last may have failed, which it doesn't keep: a read now shows why. */
     if (self->snapshot == NULL && !self->fetching)
         ts_window_refresh(self);
@@ -2945,6 +3134,7 @@ static void stop_work(TsWindow *self)
     g_clear_handle_id(&self->start_timeout, g_source_remove);
     g_clear_pointer(&self->tray, ts_tray_free);
     g_clear_pointer(&self->tray_bus, g_free); /* not made again */
+    g_clear_pointer(&self->notifier, ts_notifier_free);
 }
 
 /*
@@ -3006,6 +3196,20 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
     } else {
         g_clear_pointer(&self->tray, ts_tray_free);
     }
+}
+
+gboolean ts_window_tells_of_files(TsWindow *self)
+{
+    return self->files != NULL && !ts_files_get_auto_save(self->files) &&
+           self->item_states[TS_POLICY_TAILDROP] != TS_ITEM_HIDDEN;
+}
+
+void ts_window_set_notifications(TsWindow *self, gboolean shown)
+{
+    GError *error = NULL;
+
+    if (!ts_settings_set_notifications(self->settings, shown, &error))
+        toast_error(self, "Couldn't keep the setting", error);
 }
 
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
@@ -3451,6 +3655,7 @@ static void ts_window_finalize(GObject *object)
     for (int i = 0; i < TS_POLICY_N_ITEMS; i++)
         g_free(self->item_reasons[i]);
     g_free(self->menus_shown);
+    g_ptr_array_unref(self->files_told);
     g_free(self->banner);
     g_free(self->fetch_error);
     g_clear_object(&self->accounts);
@@ -3522,6 +3727,7 @@ static void ts_window_init(TsWindow *self)
     self->show_offline = TRUE;
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    self->files_told = g_ptr_array_new_with_free_func(g_free);
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);
@@ -3530,6 +3736,7 @@ static void ts_window_init(TsWindow *self)
     build_menu(self);
     build_tray_menu(self);
     g_signal_connect(self, "close-request", G_CALLBACK(on_close_request), NULL);
+    g_signal_connect(self, "realize", G_CALLBACK(on_realize), NULL);
     g_signal_connect(self, "hide", G_CALLBACK(on_hidden), NULL);
     g_signal_connect(self, "notify::is-active", G_CALLBACK(on_active_changed), self);
 

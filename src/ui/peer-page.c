@@ -729,6 +729,11 @@ void ts_peer_page_show_network(TsPeerPage *page)
     scroll_to(page, page->network_group);
 }
 
+void ts_peer_page_show_received(TsPeerPage *page)
+{
+    scroll_to(page, page->received_group);
+}
+
 /* ---- Pings ---- */
 
 static void on_ping_clicked(GtkButton *button, gpointer data)

@@ -1189,6 +1189,12 @@ class Daemon:
     def complete_login(self):
         self.reset(self.lasting({"state": "running", "deny_writes": self.deny_writes}))
 
+    def expire_key(self):
+        """What tailscaled shows when the node's key expires: waiting for a login again, the
+        account, its profile and its login ("Config") kept."""
+        self.state = "needs-login"
+        self.status["BackendState"] = BACKEND_STATES[self.state]
+
     def log_out(self):
         """Logs out as tailscaled does: it deletes the profile and switches to a
         new one, not to another account, so every pref, the operator too, goes
@@ -1718,6 +1724,21 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "GET" and url.path == "/fake/waiting":
             with d.lock:
                 self.send_json(200, sorted(d.waiting))
+        elif method == "POST" and url.path == "/fake/waiting":
+            # A file comes for this device's user: {"name": NAME, "size": BYTES}.
+            try:
+                file = json.loads(body or b"{}")
+                name, size = file["name"], int(file["size"])
+            except (ValueError, TypeError, KeyError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            with d.lock:
+                d.waiting[name] = bytes(i % 251 for i in range(size))
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/expire-key":
+            with d.lock:
+                d.expire_key()
+            self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/complete-login":
             with d.lock:
                 d.complete_login()

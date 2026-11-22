@@ -18,6 +18,7 @@
 #include "core/localapi.h"
 #include "core/mullvad.h"
 #include "core/netcheck.h"
+#include "core/notices.h"
 #include "core/ping.h"
 #include "core/pins.h"
 #include "core/policy.h"
@@ -1054,6 +1055,190 @@ static void test_status_debug_line(void)
     CHECK_STR(line, "tailscaled 1.86.2, InUseOtherUser (a state Tailspin doesn't know)\n");
     free(line);
     ts_status_clear(&s);
+}
+
+/* What notifications tell of between two reads: connection changes Tailspin didn't make, a login
+ * held needed again, and files received; nothing between two accounts. */
+static void test_notices(void)
+{
+    ts_waiting_file one[] = {{"a.txt", 10}};
+    ts_waiting_file two[] = {{"a.txt", 10}, {"b.pdf", 2048}, {"c.zip", 7}};
+    ts_status bs, as;
+    ts_prefs bp, ap;
+    ts_reading before, after;
+    ts_notices n;
+
+    memset(&bs, 0, sizeof bs);
+    memset(&as, 0, sizeof as);
+    memset(&bp, 0, sizeof bp);
+    memset(&ap, 0, sizeof ap);
+    before = (ts_reading){"a1b2", &bs, &bp, true, one, 1};
+    after = (ts_reading){"a1b2", &as, &ap, true, one, 1};
+
+    /* Disconnected and connected, by someone else, Tailspin's own aside. */
+    bs.backend_state = TS_BACKEND_RUNNING;
+    bp.want_running = true;
+    as.backend_state = TS_BACKEND_STOPPED;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.disconnected && !n.connected && !n.login_needed && n.n_received == 0);
+    ts_notices_find(&before, &after, true, &n);
+    CHECK(!n.disconnected && !n.connected);
+    ts_notices_find(&after, &before, false, &n);
+    CHECK(n.connected && !n.disconnected);
+    /* Starting counts as connected; nothing changed, nothing to say. */
+    as.backend_state = TS_BACKEND_STARTING;
+    ap.want_running = true;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.connected && !n.disconnected && !n.login_needed);
+    /* Connected by another app, read while still starting. */
+    bs.backend_state = TS_BACKEND_STOPPED;
+    bp.want_running = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.connected && !n.disconnected);
+    bs.backend_state = TS_BACKEND_RUNNING;
+    bp.want_running = true;
+    /* Not while tailscaled holds no login in either read, as a login or logout changes it. */
+    as.backend_state = TS_BACKEND_NEEDS_LOGIN;
+    ap.want_running = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.connected && !n.disconnected);
+    bs.backend_state = TS_BACKEND_NO_STATE;
+    as.backend_state = TS_BACKEND_RUNNING;
+    bp.want_running = false;
+    ap.want_running = true;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.connected && !n.disconnected);
+    /* But NoState with a login held, as a connect through tailscaled's Start shows till its first
+     * network map comes, counts: from Stopped, and then nothing more as it runs. */
+    bp.node_id = "nSelf1CNTRL";
+    ap.node_id = "nSelf1CNTRL";
+    bs.backend_state = TS_BACKEND_STOPPED;
+    as.backend_state = TS_BACKEND_NO_STATE;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.connected && !n.disconnected);
+    bs.backend_state = TS_BACKEND_NO_STATE;
+    bp.want_running = true;
+    as.backend_state = TS_BACKEND_RUNNING;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.connected && !n.disconnected);
+
+    /* A login needed again: waiting for one in after, holding one in before, from any state. */
+    bs.backend_state = TS_BACKEND_RUNNING;
+    as.backend_state = TS_BACKEND_NEEDS_LOGIN;
+    ap.want_running = true;
+    bp.want_running = true;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.login_needed && !n.connected && !n.disconnected);
+    /* Whoever made it show, as a connect from Tailspin may, for a key that expired while stopped. */
+    ts_notices_find(&before, &after, true, &n);
+    CHECK(n.login_needed);
+    bs.backend_state = TS_BACKEND_NO_STATE;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.login_needed);
+    /* Not for a logout that can't reach the control server, the prefs logged out, the account the
+     * same: from NoState, or after a restart. */
+    ap.logged_out = true;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed);
+    bp.logged_out = true;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed);
+    ap.logged_out = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed);
+    bp.logged_out = false;
+    /* Not when it held none, or waited for one already. */
+    bp.node_id = NULL;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed);
+    bs.backend_state = TS_BACKEND_NEEDS_LOGIN;
+    bp.node_id = "nSelf1CNTRL";
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed);
+    bs.backend_state = TS_BACKEND_STOPPED;
+    as.backend_state = TS_BACKEND_STOPPED;
+    ap.want_running = false;
+    bp.want_running = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed && !n.connected && !n.disconnected);
+
+    /* Files received: those after lists and before didn't, Tailspin's changes or not. */
+    after.files = two;
+    after.n_files = 3;
+    ts_notices_find(&before, &after, true, &n);
+    CHECK(n.n_received == 2);
+    ts_notices_find(&after, &before, false, &n);
+    CHECK(n.n_received == 0);
+    /* Only while both read them. */
+    before.have_files = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.n_received == 0);
+    before.have_files = true;
+    after.have_files = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.n_received == 0);
+    after.have_files = true;
+
+    /* What the notification of them tells of: those received, in after's order... */
+    {
+        const char *told[] = {"c.zip", "a.txt", "gone.txt", "c.zip"};
+        ts_waiting_file three[] = {{"c.zip", 7}, {"d.png", 5}, {"b.pdf", 2048}};
+        ts_reading later = {"a1b2", &as, &ap, true, three, 3};
+        size_t out[3];
+
+        CHECK(ts_notices_told(NULL, 0, &before, &after, out) == 2 && out[0] == 1 && out[1] == 2);
+        /* ...after those it told of till then that still wait, each once, in its order. */
+        CHECK(ts_notices_told(told, 4, &after, &later, out) == 2 && out[0] == 0 && out[1] == 1);
+        CHECK(ts_notices_told(told, 4, &before, &later, out) == 3 && out[0] == 0 && out[1] == 1 &&
+              out[2] == 2);
+        /* None without after's files; only those told of without before's. */
+        later.have_files = false;
+        CHECK(ts_notices_told(told, 4, &before, &later, out) == 0);
+        later.have_files = true;
+        before.have_files = false;
+        CHECK(ts_notices_told(told, 4, &before, &later, out) == 1 && out[0] == 0);
+        before.have_files = true;
+    }
+
+    /* Not while a logout leaves the prefs logged out, the account the same a moment. */
+    as.backend_state = TS_BACKEND_STOPPED;
+    ap.want_running = false;
+    ap.logged_out = true;
+    bs.backend_state = TS_BACKEND_RUNNING;
+    bp.want_running = true;
+    after.files = one;
+    after.n_files = 1;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.disconnected && !n.connected);
+    ap.logged_out = false;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.disconnected);
+    bp.logged_out = true;
+    ts_notices_find(&after, &before, false, &n);
+    CHECK(!n.connected);
+    bp.logged_out = false;
+
+    /* The account: the profile's while listed, else the node's, else none. */
+    CHECK(strcmp(ts_notices_account("a1b2", &bp), "a1b2") == 0);
+    CHECK(strcmp(ts_notices_account(NULL, &bp), "nSelf1CNTRL") == 0);
+    bp.node_id = NULL;
+    CHECK(strcmp(ts_notices_account(NULL, &bp), "") == 0);
+    bp.node_id = "nSelf1CNTRL";
+
+    /* Nothing between two accounts, as a switch from anywhere changes all of it. */
+    after.account = "c3d4";
+    bs.backend_state = TS_BACKEND_RUNNING;
+    bp.want_running = true;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.disconnected && !n.connected && !n.login_needed && n.n_received == 0);
+    /* Nor the files the other account's folder holds, nor its login needed. */
+    after.files = two;
+    after.n_files = 3;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(n.n_received == 0);
+    as.backend_state = TS_BACKEND_NEEDS_LOGIN;
+    ts_notices_find(&before, &after, false, &n);
+    CHECK(!n.login_needed);
 }
 
 static void test_logged_in(void)
@@ -4792,6 +4977,7 @@ int main(int argc, char **argv)
     test_control_url();
     test_logged_in();
     test_status_debug_line();
+    test_notices();
     test_profiles();
     test_is_mullvad();
     test_mullvad_fixture();

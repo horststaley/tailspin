@@ -34,6 +34,9 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
 /* Lists the network check's latencies, and scrolls the page to it once they're laid out. */
 void ts_peer_page_show_network(TsPeerPage *page);
 
+/* Scrolls the page to the files received, once laid out. */
+void ts_peer_page_show_received(TsPeerPage *page);
+
 /* Shows the ping of the device shown, on another device's page: the run, or NULL for none. */
 void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run);
 

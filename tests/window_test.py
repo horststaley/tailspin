@@ -6,10 +6,10 @@ Run as `window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS POLICY` with an X disp
 under Xvfb. It runs Tailspin with its window against tests/fake_tailscaled.py, never a real
 tailscaled, on a D-Bus daemon of its own started with DBUS_CONFIG, as the actions' test does, where
 NOTIFICATIONS, built from tests/notifications.c, stands in for the desktop's notification server;
-with settings of its own, in a temporary folder, that turn the tray icon off, so that closing the
-window ends Tailspin; and with no administrator's policy at POLICY, which TAILSPIN reads, as
-another test cut short may have left one there. Then it asks Tailspin for actions over D-Bus, as
-`gapplication action` does:
+with settings of its own, in a temporary folder, that turn the tray icon off, but for the sixth
+run, so that closing the window ends Tailspin; and with no administrator's policy at POLICY,
+which TAILSPIN reads, as another test cut short may have left one there. Then it asks Tailspin
+for actions over D-Bus, as `gapplication action` does:
 
 - with the window open: once tailscaled has answered a connect, Tailspin and its window run on;
   an exit node no device goes by fails, which the window says itself;
@@ -21,8 +21,30 @@ another test cut short may have left one there. Then it asks Tailspin for action
   failed in a notification, and exit without opening a window for it; the command line says why
   its own failed itself.
 
+- run a third time, refreshing every second, with TAILSPIN_TEST_ACTIVE=0, which the tests' build
+  reads as its window not being active: its own disconnect is told in no notification;
+  another app's connect, which the test makes, is told in one, and so is a file that comes; a
+  second, while that notification shows, is told with the first; a third, the others deleted, is
+  told alone; a fourth, that notification closed as the stand-in's dismissed one, is told alone
+  though the third still waits; and so is the node's key expiring, which the fake stands in for;
+- run a fourth time, the same, saving received files as they come: another app's disconnect is
+  told, but not its own connect, nor a file that comes, once saved;
+- run a fifth time, the same, with Show Notifications off: another app's disconnect and a file
+  that comes are told in no notification;
+- run a sixth time with the tray icon on, the stand-in standing in for a tray too, and --hidden,
+  so that its window stays hidden in the tray, with TAILSPIN_TEST_ACTIVE=1, as GTK before 4.18
+  keeps a window that hid with the focus active: another app's connect is told;
+- run a seventh time with the mini window in use, the full one hidden, the mini one taken for
+  active: another app's disconnect and the key expiring are told in no notification, as the mini
+  window shows them, but a file that comes is, as it doesn't;
+- run an eighth time, the same, the mini window not active: another app's disconnect is told;
+- run a ninth time with the full window shown and taken for active: another app's connect, and a
+  file that comes, are told in no notification, as the window shows them.
+
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
-any notification but the connect's.
+any notification but those: the connect's failure, then the connect, the files and the login
+needed, then the disconnect, then the connect, then the file the mini window doesn't show, then
+the disconnect beside the mini window.
 """
 
 import codecs
@@ -40,6 +62,30 @@ BASE_ID = "io.github.horststaley.Tailspin"
 # Tray icon off; the window reads tailscaled's state on its own once a minute, so that each read
 # the test sees after a change is one the change's answer made.
 SETTINGS = "[General]\nTrayIcon=false\nRefreshSeconds=60\n"
+# For the third run on: reading every second, so that another app's change shows soon.
+SETTINGS_NOTIFY = "[General]\nTrayIcon=false\nRefreshSeconds=1\n"
+# For the fourth, saving received files as they come into this folder, under the test's.
+SETTINGS_SAVE = SETTINGS_NOTIFY + "[Taildrop]\nReceiveFolder=%s\n"
+# For the fifth, with Show Notifications off.
+SETTINGS_QUIET = SETTINGS_NOTIFY + "Notifications=false\n"
+# For the sixth, with the tray icon on.
+SETTINGS_TRAY = "[General]\nTrayIcon=true\nRefreshSeconds=1\n"
+# For the seventh, with the mini window in use.
+SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
+# Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
+# window (START_HIDDEN_WAIT_SECONDS).
+HIDDEN_WAIT_READS = 12
+# What the third, fourth and sixth runs' notifications say.
+CONNECTED = ("Tailscale Connected",
+             "Another app, or tailscaled itself, connected this device to its tailnet.")
+DISCONNECTED = ("Tailscale Disconnected",
+                "Another app, or tailscaled itself, disconnected this device from its tailnet.")
+RECEIVED = ("File Received", "\u201cnotes.txt\u201d (18 bytes) waits on this device's page.")
+RECEIVED_MORE = ("2 Files Received", "\u201cnotes.txt\u201d and 1 more wait on this device's page.")
+RECEIVED_AFTER = ("File Received", "\u201creport.pdf\u201d (9 bytes) waits on this device's page.")
+RECEIVED_MINI = ("File Received", "\u201cmini.txt\u201d (6 bytes) waits on this device's page.")
+RECEIVED_ALONE = ("File Received", "\u201clate.txt\u201d (7 bytes) waits on this device's page.")
+LOGIN_NEEDED = ("Tailscale Needs a Login", "This device needs to log in to its tailnet again.")
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
 # state in five reads or more before it sends its change, which leaves the test seconds to close
 # the window.
@@ -243,6 +289,159 @@ def check_failures(bus, address, tailspin, command_line):
         raise Failed("Tailspin exited before the fake had refused both changes")
 
 
+def status_reads(address):
+    """How many status reads the fake has had since its state was last set."""
+    return [(r["method"], r["path"]) for r in requests_made(address)].count(STATUS)
+
+
+def wait_for_reads(address, what, more=2):
+    """Waits for the window to read tailscaled's state more times, as it does every second."""
+    reads = status_reads(address)
+    wait_until(what, lambda: status_reads(address) >= reads + more)
+
+
+def another_app(address, want_running):
+    """Connects or disconnects as another app does, and waits for the window to read it."""
+    status, _ = request(address, *EDIT, json.dumps({"WantRunning": want_running,
+                                                    "WantRunningSet": True}))
+    if status != 200:
+        raise Failed("the fake refused the test's change: status %d" % status)
+    wait_for_reads(address, "the reads after another app's change")
+
+
+def file_comes(address, name, size):
+    """Has a file of size bytes come to this device, named name."""
+    status, _ = request(address, "POST", "/fake/waiting", json.dumps({"name": name, "size": size}))
+    if status != 200:
+        raise Failed("the fake refused the file: status %d" % status)
+
+
+def waiting(address):
+    """The names of the files that wait on this device, as the fake keeps them."""
+    status, body = request(address, "GET", "/fake/waiting")
+    if status != 200:
+        raise Failed("the fake didn't list the files: status %d" % status)
+    return json.loads(body)
+
+
+def quit_tailspin(bus, app_id, tailspin):
+    """Quits Tailspin, which no action holds, as Quit in its menu does."""
+    activate(bus, app_id, "quit")
+    wait_for_exit(tailspin)
+
+
+def check_notifications(bus, address, tailspin, notifications):
+    """The test, Tailspin run a third time, its window taken for inactive: its own disconnect is
+    told of in no notification; another app's connect, the files that come, and the key expiring,
+    are."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    activate(bus, app_id, "disconnect")
+    wait_until("the disconnect", lambda: not wants_running(address))
+    wait_for_reads(address, "the reads after the disconnect")
+    another_app(address, True)
+    file_comes(address, "notes.txt", 18)
+    wait_for_reads(address, "the reads after the file came")
+    # Another, while the notification of the first is still shown, as the stand-in closes none
+    # till the test asks it to: it tells of both.
+    file_comes(address, "photo.jpg", 4)
+    wait_for_reads(address, "the reads after the second file came")
+    # Both deleted, as another app may, then another: it tells of that one alone.
+    for name in ("notes.txt", "photo.jpg"):
+        status, _ = request(address, "DELETE", "/localapi/v0/files/" + name)
+        if status not in (200, 204):
+            raise Failed("the fake didn't delete %s: status %d" % (name, status))
+    file_comes(address, "report.pdf", 9)
+    wait_for_reads(address, "the reads after the third file came")
+    # Its notification dismissed, then another: it tells of that one alone, though report.pdf waits.
+    notifications.stdin.write("close\n")
+    notifications.stdin.flush()
+    wait_for_reads(address, "the reads after the notification closed")
+    file_comes(address, "late.txt", 7)
+    wait_for_reads(address, "the reads after the fourth file came")
+    # The node's key expires.
+    status, _ = request(address, "POST", "/fake/expire-key")
+    if status != 200:
+        raise Failed("the fake didn't expire the key: status %d" % status)
+    wait_for_reads(address, "the reads after the key expired")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_saved(bus, address, tailspin, folder):
+    """The test, Tailspin run a fourth time, saving files as they come into folder: another app's
+    disconnect is told of; its own connect, and a file that comes, saved, aren't."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, False)
+    activate(bus, app_id, "connect")
+    wait_until("the connect", lambda: wants_running(address))
+    wait_for_reads(address, "the reads after the connect")
+    file_comes(address, "saved.txt", 5)
+    wait_until("the file saved", lambda: not waiting(address)
+               and os.path.exists(os.path.join(folder, "saved.txt")))
+    wait_for_reads(address, "the reads after the file was saved")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_quiet(bus, address, tailspin):
+    """The test, Tailspin run a fifth time, with Show Notifications off: another app's disconnect,
+    and a file that comes, are told of in no notification."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, False)
+    file_comes(address, "quiet.txt", 7)
+    wait_for_reads(address, "the reads after the file came")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_tray(bus, address, tailspin):
+    """The test, Tailspin run a sixth time, hidden in the tray, its window taken for active as GTK
+    before 4.18 has it: another app's connect is told of, as a hidden window isn't active. The
+    connect comes once a hidden start would have shown the window, had the tray not taken its
+    icon, so that the stand-in tray is tested too."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the reads past a hidden start's wait for a tray", HIDDEN_WAIT_READS)
+    another_app(address, True)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_mini(bus, address, tailspin):
+    """The test, Tailspin run a seventh time with the mini window in use, taken for active, the
+    full window hidden: another app's disconnect is told of in no notification, as the mini window
+    shows it, nor the key expiring; a file that comes is, as it doesn't."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, False)
+    file_comes(address, "mini.txt", 6)
+    wait_for_reads(address, "the reads after the file came")
+    # The node's key expires: the mini window shows the login it needs.
+    status, _ = request(address, "POST", "/fake/expire-key")
+    if status != 200:
+        raise Failed("the fake didn't expire the key: status %d" % status)
+    wait_for_reads(address, "the reads after the key expired")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_mini_inactive(bus, address, tailspin):
+    """The test, Tailspin run an eighth time with the mini window in use, shown but not active:
+    another app's disconnect is told of."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, False)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_active(bus, address, tailspin):
+    """The test, Tailspin run a ninth time, its full window shown and taken for active: another
+    app's connect, and a file that comes, are told of in no notification."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, True)
+    file_comes(address, "full.txt", 4)
+    wait_for_reads(address, "the reads after the file came")
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -283,8 +482,14 @@ def main():
     shown = None
     with tempfile.TemporaryDirectory(prefix="tailspin-window-test-") as folder:
         os.makedirs(os.path.join(folder, "config", "tailspin"))
-        with open(os.path.join(folder, "config", "tailspin", "settings.ini"), "w", encoding="utf-8") as f:
-            f.write(SETTINGS)
+
+        def write_settings(text):
+            """Gives the runs to come these settings."""
+            with open(os.path.join(folder, "config", "tailspin", "settings.ini"), "w",
+                      encoding="utf-8") as f:
+                f.write(text)
+
+        write_settings(SETTINGS)
         bus_daemon = subprocess.Popen(
             ["dbus-daemon", "--config-file=" + config, "--nofork", "--print-address=1"],
             stdout=subprocess.PIPE,
@@ -313,11 +518,12 @@ def main():
             for name in ("TAILSPIN_SOCKET", "WAYLAND_DISPLAY"):
                 env.pop(name, None)
 
-            def start():
-                """Runs Tailspin with its window, its stderr kept for the end."""
+            def start(*arguments, **extra):
+                """Runs Tailspin with its window, and these arguments, its stderr kept for the end."""
                 err_path = os.path.join(folder, "stderr-%d" % len(runs))
                 with open(err_path, "w", encoding="utf-8") as err:
-                    tailspin = subprocess.Popen([command, "--socket", address], env=env,
+                    tailspin = subprocess.Popen([command, "--socket", address, *arguments],
+                                                env=dict(env, **extra),
                                                 stdout=subprocess.DEVNULL, stderr=err)
                 runs.append((tailspin, err_path))
                 return tailspin
@@ -332,6 +538,24 @@ def main():
             check(bus, address, start())
             set_state(address, {"state": "stopped"})  # the reads quick again, for the window's first
             check_failures(bus, address, start(), command_line)
+            set_state(address, {"state": "running"})
+            write_settings(SETTINGS_NOTIFY)
+            check_notifications(bus, address, start(TAILSPIN_TEST_ACTIVE="0"), notifications)
+            set_state(address, {"state": "running"})  # logged in again, no file waiting
+            received = os.path.join(folder, "received")
+            os.mkdir(received)
+            write_settings(SETTINGS_SAVE % received)
+            check_saved(bus, address, start(TAILSPIN_TEST_ACTIVE="0"), received)
+            write_settings(SETTINGS_QUIET)
+            check_quiet(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
+            write_settings(SETTINGS_TRAY)
+            check_tray(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            write_settings(SETTINGS_MINI)
+            check_mini(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running"})  # logged in again
+            check_mini_inactive(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
+            write_settings(SETTINGS_NOTIFY)
+            check_active(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -355,20 +579,36 @@ def main():
                 sys.stderr.write(said)
                 problems += ["Tailspin logged: " + l for l in said.splitlines() if GLIB_PROBLEM.search(l)]
 
-    # One notification, the connect's, which failed once no window was left to say why.
+    # The connect's failure, once no window was left to say why; then, the window taken for
+    # inactive, another app's connect, the files and the login needed, but not Tailspin's own
+    # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
+    # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
+    # window active, the file alone; then, the mini window inactive, the disconnect; then nothing,
+    # the full window active.
     if not problems and (
-        len(shown) != 1
+        len(shown) != 11
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
+        or shown[1:] != [("Tailspin",) + told + (BASE_ID,)
+                         for told in (CONNECTED, RECEIVED, RECEIVED_MORE, RECEIVED_AFTER,
+                                      RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
+                                      RECEIVED_MINI, DISCONNECTED)]
     ):
-        problems.append("Tailspin sent %r, not one notification that the connect failed" % shown)
+        problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
+                        "and the login needed, then the disconnect, then the connect, then the "
+                        "file the mini window doesn't show, then the disconnect beside it" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
         return 1
     print("window_test: Tailspin ran on, its last window closed, till the fake had the change, and "
-          "said why an action failed then in a notification")
+          "said why an action failed then in a notification; its window inactive, it told another "
+          "app's connect, the files that came and the key expiring, not its own disconnect or "
+          "connect; nor a file saved as it came, nor anything with notifications off; and, hidden "
+          "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect "
+          "or a login needed; and, the mini window inactive, a disconnect; nor anything while the "
+          "full window is active")
     return 0
 
 
