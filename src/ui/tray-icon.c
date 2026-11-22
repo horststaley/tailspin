@@ -7,7 +7,49 @@
 /* The sizes trays draw icons at, up to twice the usual for high-density screens. */
 static const int pixmap_sizes[] = {16, 22, 24, 32, 44, 48, 64};
 
-/* Draws the icon in the square from (0, 0) to (size, size). */
+/* The swirl of Tailspin's app icon, in its units, where its disc's radius is 54: its centre line runs
+ * clockwise from SWIRL_START, out from SWIRL_R0 to SWIRL_R1 over SWIRL_TURNS turns, its distance
+ * growing as a power of the way along, from a little before its start, so that it has a slope
+ * there; its width grows from SWIRL_W0 to SWIRL_W1, and its ends are round. */
+#define SWIRL_DISC 54.0
+#define SWIRL_R0 2.0
+#define SWIRL_R1 38.0
+#define SWIRL_TURNS 1.85
+#define SWIRL_START (-0.9 * G_PI)
+#define SWIRL_GROWTH 1.25
+#define SWIRL_LEAD 0.05
+#define SWIRL_W0 5.0
+#define SWIRL_W1 14.0
+#define SWIRL_SAMPLES 96
+
+/* The swirl's centre line at t, from 0 to 1. */
+static void swirl_centre(double t, double *x, double *y)
+{
+    double lead = pow(SWIRL_LEAD, SWIRL_GROWTH);
+    double way = (pow(t + SWIRL_LEAD, SWIRL_GROWTH) - lead) / (pow(1 + SWIRL_LEAD, SWIRL_GROWTH) - lead);
+    double radius = SWIRL_R0 + (SWIRL_R1 - SWIRL_R0) * way;
+    double angle = SWIRL_START + t * SWIRL_TURNS * 2 * G_PI;
+
+    *x = radius * cos(angle);
+    *y = radius * sin(angle);
+}
+
+/* The swirl's edge at t: its left with side 1, its right with -1. */
+static void swirl_edge(double t, double side, double *x, double *y)
+{
+    const double h = 1e-4;
+    double x0, y0, x1, y1, length, half = (SWIRL_W0 + (SWIRL_W1 - SWIRL_W0) * t) / 2 * side;
+
+    swirl_centre(MAX(0, t - h), &x0, &y0);
+    swirl_centre(MIN(1, t + h), &x1, &y1);
+    length = hypot(x1 - x0, y1 - y0);
+    swirl_centre(t, x, y);
+    *x -= (y1 - y0) / length * half;
+    *y += (x1 - x0) / length * half;
+}
+
+/* Draws the icon in the square from (0, 0) to (size, size): the app icon's swirl, flat, on a disc
+ * of the icon's colour. */
 static void draw_icon(cairo_t *cr, ts_tray_icon icon, double size)
 {
     static const double discs[TS_TRAY_ICON_COUNT][3] = {
@@ -15,30 +57,47 @@ static void draw_icon(cairo_t *cr, ts_tray_icon icon, double size)
         [TS_TRAY_ICON_ON] = {0.11, 0.44, 0.85},
         [TS_TRAY_ICON_EXIT_NODE] = {0.15, 0.64, 0.41},
     };
-    const int segments = 96;
+    double left = G_MAXDOUBLE, right = -G_MAXDOUBLE, top = G_MAXDOUBLE, bottom = -G_MAXDOUBLE;
+    double x, y, cx, cy, angle;
 
     cairo_save(cr);
     cairo_scale(cr, size, size);
     cairo_arc(cr, 0.5, 0.5, 0.48, 0, 2 * G_PI);
     cairo_set_source_rgb(cr, discs[icon][0], discs[icon][1], discs[icon][2]);
     cairo_fill(cr);
-    /* A turn and a half outward from the centre, starting upward and turning
-     * clockwise, its turns far enough apart to stay apart at 16 pixels. */
-    for (int i = 0; i <= segments; i++) {
-        double t = (double)i / segments;
-        double radius = 0.05 + 0.29 * t;
-        double angle = -G_PI / 2 + t * 3 * G_PI;
-
-        if (i == 0)
-            cairo_move_to(cr, 0.5 + radius * cos(angle), 0.5 + radius * sin(angle));
-        else
-            cairo_line_to(cr, 0.5 + radius * cos(angle), 0.5 + radius * sin(angle));
+    /* The swirl's bounds' middle at the disc's centre, as in the app icon. */
+    for (int i = 0; i <= SWIRL_SAMPLES; i++) {
+        for (int side = -1; side <= 1; side += 2) {
+            swirl_edge((double)i / SWIRL_SAMPLES, side, &x, &y);
+            left = MIN(left, x);
+            right = MAX(right, x);
+            top = MIN(top, y);
+            bottom = MAX(bottom, y);
+        }
     }
-    cairo_set_line_width(cr, 0.095);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_translate(cr, 0.5, 0.5);
+    cairo_scale(cr, 0.48 / SWIRL_DISC, 0.48 / SWIRL_DISC);
+    cairo_translate(cr, -(left + right) / 2, -(top + bottom) / 2);
+    /* Out along its left edge, round its outer end, back along its right, round its inner end. */
+    swirl_edge(0, 1, &x, &y);
+    cairo_move_to(cr, x, y);
+    for (int i = 1; i <= SWIRL_SAMPLES; i++) {
+        swirl_edge((double)i / SWIRL_SAMPLES, 1, &x, &y);
+        cairo_line_to(cr, x, y);
+    }
+    swirl_centre(1, &cx, &cy);
+    angle = atan2(y - cy, x - cx);
+    cairo_arc_negative(cr, cx, cy, SWIRL_W1 / 2, angle, angle - G_PI);
+    for (int i = SWIRL_SAMPLES; i >= 0; i--) {
+        swirl_edge((double)i / SWIRL_SAMPLES, -1, &x, &y);
+        cairo_line_to(cr, x, y);
+    }
+    swirl_centre(0, &cx, &cy);
+    angle = atan2(y - cy, x - cx);
+    cairo_arc_negative(cr, cx, cy, SWIRL_W0 / 2, angle, angle - G_PI);
+    cairo_close_path(cr);
     cairo_set_source_rgba(cr, 1, 1, 1, icon == TS_TRAY_ICON_OFF ? 0.6 : 1);
-    cairo_stroke(cr);
+    cairo_fill(cr);
     cairo_restore(cr);
 }
 

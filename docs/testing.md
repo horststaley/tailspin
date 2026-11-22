@@ -92,8 +92,9 @@ the switch to another account is under way. It needs an X display, but no tray. 
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
 in memory, where it pins the exit node and the device online listed last, with their pages' pin
-buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
-mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+buttons; it finds Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About
+window and the notifications. `--screenshot` needs `--socket`, so that it never saves your own
+tailnet's pages by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
 button on the page of the last device listed online, and saves that page with the replies.
@@ -165,4 +166,4 @@ to prove about Tailspin's code, and the results.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
   config for the tray icon's, the actions' and the window's tests, and the window test's stand-in
   for the desktop's notification server.
-- `data/`: the desktop file.
+- `data/`: the desktop file, and Tailspin's icon and its symbolic icon, by the app's ID.

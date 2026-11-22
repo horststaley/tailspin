@@ -535,13 +535,13 @@ static void test_icons(void)
             pixel(pixmap, width - 1, height - 1, argb);
             CHECK(argb[0] == 0);
             if (width == 64) {
-                /* Near the disc's edge, below the spiral: the disc's own colour. */
+                /* Near the disc's edge, below the swirl: the disc's own colour. */
                 pixel(pixmap, 32, 60, argb);
                 CHECK(argb[0] == 255 && near(argb[1], discs[icon][0]) &&
                       near(argb[2], discs[icon][1]) && near(argb[3], discs[icon][2]));
-                /* The spiral's outer end, straight below the centre: white, or,
+                /* The swirl's outer arm, straight below the centre: white, or,
                  * off, white seen through over the grey. */
-                pixel(pixmap, 32, 53, argb);
+                pixel(pixmap, 32, 48, argb);
                 CHECK(argb[0] == 255);
                 if (icon == TS_TRAY_ICON_OFF)
                     CHECK(near(argb[1], 190) && near(argb[2], 190) && near(argb[3], 193));

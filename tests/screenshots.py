@@ -279,6 +279,10 @@ STATES = [
      set(), None),
 ]
 
+# Tailspin's icons, in data/icons, found as an installed Tailspin's are, for the
+# About window and the notifications.
+DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+
 # The same pictures wherever it runs, drawn without OpenGL; a GLib warning or
 # critical stops Tailspin. The accessibility backend keeps what screen readers
 # would read, for the mini window's checks, and talks to no bus.
@@ -291,6 +295,7 @@ ENVIRONMENT = {
     "G_DEBUG": "fatal-warnings",
     "LC_ALL": "C.UTF-8",
     "TZ": "UTC",
+    "XDG_DATA_DIRS": DATA + os.pathsep + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"),
 }
 
 TIMEOUT_SECONDS = 60
