@@ -60,8 +60,14 @@ Tailspin is not made by or affiliated with Tailscale.
   naming them on Tailspin's command line. Files sent to this device wait on its page to be
   saved or deleted, or are saved as they come into a folder you choose.
 - A preferences window, in the main menu, sets whether the icon goes in the desktop's tray,
-  how many seconds apart Tailspin reads `tailscaled`'s state, and saving received files as they
-  come. Tailspin remembers whether the Offline Devices section is hidden.
+  how many seconds apart Tailspin reads `tailscaled`'s state, whether changes are told in
+  notifications, and saving received files as they come. Tailspin remembers whether the Offline Devices section is
+  hidden.
+- Tells, in the desktop's notifications, while no Tailspin window is active: when another app,
+  or `tailscaled` itself, connects or disconnects this device; when it needs to log in to its
+  tailnet again, as when its key expires; and when files come for it with Taildrop, unless
+  they're saved as they come. Clicking one shows the window, at the files received for those.
+  Tailspin finds these as it reads `tailscaled`'s state, so one may come a few seconds late.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
   whether that address varies with the server, which port mapping protocols the router offers
@@ -105,32 +111,32 @@ make check
 
 This first reads every source without `_FORTIFY_SOURCE`, which an optimizing compiler may define,
 refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
-everything, then runs unit tests of the core, of the search, of the accounts' menu labels and
-the commands the dialogs give, and of the mini window's menu of exit nodes, and tests that
-drive the core, its
-GLib client (built three times: the second time saving files as on a file system without
+everything, then runs unit tests of the core, of the search, of the accounts' menu labels and the
+commands the dialogs give, and of the mini window's menu of exit nodes, and tests that drive the
+core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
-either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as
-its Ping and Stop buttons start and stop them, against `tests/fake_tailscaled.py`, a fake of
-`tailscaled`'s local API. The network check's tests run
-against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and
-::1), and look names up with a resolver of their own: they never probe your network's router or
-Tailscale's servers, nor ask DNS. The tests never talk to a real `tailscaled`. They are built
-with AddressSanitizer and UndefinedBehaviorSanitizer. The tray icon's test starts a D-Bus daemon
-of its own with `tests/dbus.conf`, on 127.0.0.1, and stands in for the desktop's tray there; it
-skips that part if `dbus-daemon` isn't installed. The actions' test runs each action against the
-fake, failures too; then, on a bus of its own started the same way, where it stands in for the
-Tailspin running, it runs them as `gapplication` and the command line do, runs
-`build/test/tailspin` with each action, without a display, handed over or done alone, hands
-`--mini-window` over too, and runs the desktop file's actions; with an administrator's policy, it
-checks each action it locks or hides is refused, asking `tailscaled` nothing, each way. On that
-bus, it also checks that an application runs on till the fake has answered the actions it was
-asked for, though its last window closes meanwhile. It too skips the bus without `dbus-daemon`.
-`build/test/tailspin` is Tailspin built to read the administrator's policy from
-`build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
-missing, unreadable and malformed policies among valid ones in a folder of its own. The core's
-test makes a folder's archive, as
-Taildrop sends one, and unpacks it with `tar`.
+either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
+Ping and Stop buttons start and stop them, against `tests/fake_tailscaled.py`, a fake of
+`tailscaled`'s local API. The network check's tests run against the fake's STUN servers, router and
+HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1), and look names up with a resolver of their
+own: they never probe your network's router or Tailscale's servers, nor ask DNS. The tests never
+talk to a real `tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer.
+The tray icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and
+stands in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
+actions' test runs each action against the fake, failures too; then, on a bus of its own started
+the same way, where it stands in for the Tailspin running, it runs them as `gapplication` and the
+command line do, runs `build/test/tailspin` with each action, without a display, handed over or
+done alone, hands `--mini-window` over too, and runs the desktop file's actions; with an
+administrator's policy, it checks each action it locks or hides is refused, asking `tailscaled`
+nothing, each way. On that bus, it also checks that an application runs on till the fake has
+answered the actions it was asked for, though its last window closes meanwhile. It too skips the
+bus without `dbus-daemon`. The notifier's test, on a bus of its own too, stands in for the
+desktop's notification server: it checks what each notification is sent as, each of a kind in place
+of the one before, its body as markup only for a server that reads it, and that a click on one
+hands its kind back. `build/test/tailspin` is Tailspin built to read the administrator's policy
+from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
+missing, unreadable and malformed policies among valid ones in a folder of its own. The core's test
+makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -190,14 +196,20 @@ named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks
 make check-window
 ```
 
-This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon
-of its own, where `tests/notifications.c` stands in for the desktop's notification server, with
-the tray icon off in settings of its own. It asks Tailspin to connect, as `gapplication` does, and
-closes the last window, as Quit does, while the action still reads `tailscaled`'s state, which the
-fake answers slowly: Tailspin must run on till the fake has had the change, and then exit. Run
-again, with the fake refusing the change, Tailspin must say why in a notification, then exit; it
-must send none for an action that succeeds, nor while its window is open, nor for the command
-line's actions, which say why themselves. It needs an X display and `dbus-daemon`.
+This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of
+its own, where `tests/notifications.c` stands in for the desktop's notification server, with the
+tray icon off, but for its last run, in settings of its own. It asks Tailspin to connect, as
+`gapplication` does, and closes the last window, as Quit does, while the action still reads
+`tailscaled`'s state, which the fake answers slowly: Tailspin must run on till the fake has had the
+change, and then exit. Run again, with the fake refusing the change, Tailspin must say why in a
+notification, then exit; it must send none for an action that succeeds, nor while its window is
+open, nor for the command line's actions, which say why themselves. Run three times more, its
+window taken for inactive and reading every second, Tailspin must tell of another app's connect and
+disconnect, of the files that come, those still waiting with each while its notification shows, and
+of the node's key expiring, but not of its own disconnect or connect, nor of a file saved as it
+comes, nor of anything with Show Notifications off; and once more, hidden in a tray the stand-in
+also stands in for, its window taken for active as GTK before 4.18 keeps one that hid with the
+focus, it must tell of another app's connect. It needs an X display and `dbus-daemon`.
 
 GitHub Actions runs all four on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
@@ -319,20 +331,20 @@ nor one it saved but whose copy `tailscaled` kept; turning it off drops the save
 started. Preferences has the same switch, Save Received Files as They Come.
 
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
-change: in its `General` group, `TrayIcon` and `ShowOfflineDevices`, true unless set to false,
-`MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless set; in its
-`Taildrop` group, `ReceiveFolder`; and in a `Pins ACCOUNT` group for each account, `Pinned`, a list
-of the pinned devices' stable IDs and services' names, in the order pinned. `ACCOUNT` is the
-account's user ID and its tailnet's name, as `tailscaled`'s status gives them, then, for a control
-server other than Tailscale's, the server's URL without a slash at its end, each after a space,
-with `[`, `]`, `%`, control characters and characters past ASCII written as `%XX`. It reads the
-file as it starts, and a value it can't read is as if unset. Each change reads the file again and
-writes that setting alone, a pin its account's list with that one change, so two Tailspins, or your
-own edits to the file, don't undo each other's; a file that's a symbolic link, as dotfiles kept
-elsewhere are, stays one, and its target is written, keeping its mode. A change that can't be
-written, as to a file Tailspin can't read, which it leaves as it is, doesn't happen, and a message
-says why; Show Offline Devices still shows or hides them, and Mini Window still shows the mini
-window, till Tailspin ends.
+change: in its `General` group, `TrayIcon`, `ShowOfflineDevices` and `Notifications`, true unless
+set to false, `MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless
+set; in its `Taildrop` group, `ReceiveFolder`; and in a `Pins ACCOUNT` group for each account,
+`Pinned`, a list of the pinned devices' stable IDs and services' names, in the order pinned.
+`ACCOUNT` is the account's user ID and its tailnet's name, as `tailscaled`'s status gives them,
+then, for a control server other than Tailscale's, the server's URL without a slash at its end,
+each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
+`%XX`. It reads the file as it starts, and a value it can't read is as if unset. Each change reads
+the file again and writes that setting alone, a pin its account's list with that one change, so two
+Tailspins, or your own edits to the file, don't undo each other's; a file that's a symbolic link,
+as dotfiles kept elsewhere are, stays one, and its target is written, keeping its mode. A change
+that can't be written, as to a file Tailspin can't read, which it leaves as it is, doesn't happen,
+and a message says why; Show Offline Devices still shows or hides them, and Mini Window still shows
+the mini window, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its

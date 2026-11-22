@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ui/accounts.h"
+#include "ui/notifier.h"
 
 /*
  * The command line's requests, at the application's object path: Run takes an
@@ -228,24 +229,6 @@ static int report(GError *error)
     return EXIT_FAILURE;
 }
 
-/* Text as markup for a notification's body: &, < and > escaped, all a body's text needs. */
-static char *body_markup(const char *text)
-{
-    GString *markup = g_string_new(NULL);
-
-    for (const char *p = text; *p != '\0'; p++) {
-        if (*p == '&')
-            g_string_append(markup, "&amp;");
-        else if (*p == '<')
-            g_string_append(markup, "&lt;");
-        else if (*p == '>')
-            g_string_append(markup, "&gt;");
-        else
-            g_string_append_c(markup, *p);
-    }
-    return g_string_free(markup, FALSE);
-}
-
 /*
  * Whether the desktop shows notifications, its server answering on bus, and
  * whether it reads markup in their bodies; a server that's D-Bus activated
@@ -290,7 +273,7 @@ static void notify_failure(GDBusConnection *bus, ts_action action, const GError 
     if (advice != NULL)
         g_string_append_printf(body, "\n%s", advice);
     g_free(advice);
-    text = markup ? body_markup(body->str) : g_strdup(body->str);
+    text = markup ? ts_notifier_body_markup(body->str) : g_strdup(body->str);
     g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&hints, "{sv}", "desktop-entry",
                           g_variant_new_string("io.github.horststaley.Tailspin"));
