@@ -198,17 +198,17 @@ on Linux x86-64, for calls that return. It says the run took `sidebar.c`, `pins.
 as one program, so `ts_pins_rank` and `ts_services_find`, which `ts_sidebar_build` calls, are
 verified from their own code, not assumed. It lists the 24 as Aristotle states them, all proved:
 
-- `ts_sidebar_build`, when `entries` doesn't overlap what it reads, has no undefined behaviour,
-  writes only `entries[0, cap)`, leaves its inputs unchanged and returns at most `cap` rows, whose
-  indexes are in bounds (1a); the rows' sections never go down (1b); with room for every row,
-  nothing is cut: one row for this device when known, one for each peer and each service, and the
-  Automatic, recommended Mullvad node and Mullvad rows exactly when they're due (1c); among the exit
-  nodes, the Automatic row comes first, then the recommended, then the pinned by place, then the
-  others by name ignoring ASCII case, stable ID and index, and Mullvad's row last (1d); only the row
-  of the node recommended, offering to be an exit node, is marked recommended, and with room for
-  every row, exactly one is when at most one peer has its ID and a node with it offers to be one
-  (1e); and no peer has two rows, the Automatic and Mullvad rows have no place among the pinned and
-  aren't marked recommended, nor is this device's (1f).
+- `ts_sidebar_build`, under 1a's conditions, among them that `entries` doesn't overlap what it
+  reads, has no undefined behaviour, writes only `entries[0, cap)`, leaves its inputs unchanged and
+  returns at most `cap` rows, whose indexes are in bounds (1a); the rows' sections never go down
+  (1b); with room for every row, nothing is cut: one row for this device when known, one for each
+  peer and each service, and the Automatic, recommended Mullvad node and Mullvad rows exactly when
+  they're due (1c); among the exit nodes, the Automatic row comes first, then the recommended, then
+  the pinned by place, then the others by name ignoring ASCII case, stable ID and index, and
+  Mullvad's row last (1d); only the row of the node recommended, offering to be an exit node, is
+  marked recommended, and with room for every row, exactly one is when at most one peer has its ID
+  and a node with it offers to be one (1e); and no peer has two rows, the Automatic and Mullvad rows
+  have no place among the pinned and aren't marked recommended, nor is this device's (1f).
 - `ts_version_at_least` is true exactly when the version starts with two numbers of 1 to 9 digits, a
   dot between them, that make at least `major.minor`, and false for `NULL` (2).
 - `ts_is_auto_exit_node` is true exactly for `auto:any`, in any ASCII case (3).
@@ -452,7 +452,7 @@ Makefile, which #16 changed, with `client.h`, `search.h` and `search.c`, and `st
 `ts_actions_run`, `ts_actions_run_for`, `start_next`, `finish`, `fail`, `on_sent`, `on_fetched`,
 `send_change`, `send_edit`, `mark_sent`, `use_exit_node`, `use_named_exit_node`, `switch_account`,
 `in_tailnet`, `response_error`, `what`, `ts_actions_error_quark` and `run_free` in
-`src/ui/actions.c`, the eighteen functions that run Tailspin's actions, at 4634e81 in
+`src/ui/actions.c`, eighteen of the functions that run Tailspin's actions, at 4634e81 in
 [#20](https://github.com/horststaley/tailspin/pull/20), a run for CDT-50: 21 of 21 properties
 proved, none refuted or unresolved. Since #20, an action holds the default `GApplication` from its
 start to its end, so that Tailspin runs on till tailscaled has answered, though its last window
@@ -492,13 +492,15 @@ x86-64, for calls that return, and lists the 21 as Aristotle states them, all pr
    none, pass GLib only arguments its documentation allows, under the caller obligations each
    states: one property each.
 
-It doesn't say what the run assumed of GLib, beyond what the properties say of its calls, nor of the
-functions of Tailspin's other files these call, such as the client's and `prefs.c`'s, whose sources
-the run didn't have; and its summary after the list stops partway. It links to the run's project on
-Aristotle's site, and lists the run's files as `actions.c`, `actions.h` and the Makefile, which #20
-changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.h`, `profiles.h`,
-`status.h`, `format.h`, `taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from
-`src/core`, as context.
+The comment states no property of `find_account`, `account_matches` and `several_accounts`, which
+`switch_account` calls, nor of `find_exit_node` and its helpers, which `use_named_exit_node` calls
+and the run in Exit nodes by name verified. It doesn't say what the run assumed of GLib, beyond what
+the properties say of its calls, nor of the functions of Tailspin's other files these call, such as
+the client's and `prefs.c`'s, whose sources the run didn't have; and its summary after the list
+stops partway. It links to the run's project on Aristotle's site, and lists the run's files as
+`actions.c`, `actions.h` and the Makefile, which #20 changed, with `client.h`, `accounts.h` and
+`search.h`, and `localapi.h`, `prefs.h`, `profiles.h`, `status.h`, `format.h`, `taildrop.h`,
+`derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from `src/core`, as context.
 
 ## The mini window's exit node picker
 
@@ -512,8 +514,8 @@ other files, [#28](https://github.com/horststaley/tailspin/pull/28) has since ch
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`,
 [#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, #28 giving its
 `ts_status`, which these functions read, a field, and #18 and #27 `prefs.h` and `policy.h`; the rest
-are as they were, and the Makefile's rules that build `exit-node-menu.c` are as they were at the
-run. The
+are as they were, and the Makefile, which the run didn't have, builds `exit-node-menu.c` as it did
+then. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/22#issuecomment-7062962021)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's run, and says properties 1 to 3 are
 verified for `exit-node-menu.c` and `exit-node-menu.h` as submitted, with GLib 2.84's headers and no
@@ -524,12 +526,13 @@ lists the 13 as Aristotle states them:
 
 - Proved: no undefined behaviour in `ts_exit_node_menu_new`, `exit_node_menus`, `row_node`,
   `mullvad_menu`, `append_choice`, `append_section`, `compare_texts` and `ts_exit_node_label`, those
-  that allocate freeing it or handing it back, under the caller obligations it states; the items of
-  the menu `ts_exit_node_menu_new` makes: "_Off" first, alone without a snapshot or with a failed
-  one, and otherwise, for a status whose stable IDs are unique, the exit node recommended, the
-  tailnet's other exit nodes in the sidebar's order, and Mullvad's countries and their cities, each
-  section left out when it has no items; the label `ts_exit_node_label` gives the exit node in use,
-  the choice `ts_exit_node_choice` gives, and when `ts_exit_node_can_pick` lets one pick.
+  that allocate freeing what they allocate or handing it back, under the caller obligations it
+  states; the items of the menu `ts_exit_node_menu_new` makes: "_Off" first, alone without a
+  snapshot or with a failed one, and otherwise, for a status whose stable IDs are unique, the exit
+  node recommended, the tailnet's other exit nodes in the sidebar's order, and Mullvad's countries
+  and their cities, each section left out when it has no items; the label `ts_exit_node_label` gives
+  the exit node in use; and, each without undefined behaviour too, the choice `ts_exit_node_choice`
+  gives and when `ts_exit_node_can_pick` lets one pick.
 - Unresolved: that `ts_menu_shape` is injective, so that two menus with the same shape have the same
   items, attributes and links. The comment says the reason is at the end of its summary, which it
   cuts, and it states no property of `ts_menu_shape`'s memory safety, nor of `append_shape` and
@@ -567,10 +570,11 @@ it, and compiled against GLib 2.84.4's headers, the only ones it had, taking GLi
 2.80's, as asked; and that the five pieces of GLib's headers the six functions expand,
 `g_string_free`, `g_string_append_c`, `g_string_append`, `g_str_has_prefix` and `g_strdup`, are
 token for token as GLib 2.80.0 has them, which the request gave it. It doesn't say what the run
-assumed of `ts_operator_command` and `ts_action_get_failure`, from `accounts.c` and `actions.c`,
-which `hint` and `notify_failure` call and whose sources the run didn't have; the properties state
-the notification's text by what they give. It lists the nine as Aristotle states them, all proved:
-no undefined behaviour in each of the six, under the caller conditions each states, among them, for
+assumed of `ts_operator_command`, `ts_action_get_failure` and `ts_actions_error_quark`, from
+`accounts.c` and `actions.c`, which `hint` and `notify_failure` call, the last through
+`TS_ACTIONS_ERROR`, and whose sources the run didn't have; the properties state the notification's
+text by what they give. It lists the nine as Aristotle states them, all proved: no undefined
+behaviour in each of the six, under the caller conditions each states, among them, for
 `notify_failure` and `ts_command_line_notify_failure`, an error whose message is valid UTF-8, each
 freeing what it allocates or handing it back, with what `failure_text`, `hint` and
 `shows_notifications` return; that `ts_command_line_notify_failure` asks the server's capabilities
