@@ -286,9 +286,10 @@ input and the output of decisions 6 and 7: `client.c` passes `ts_daemon_policy_p
 field with a response's body, a buffer of its own, and `policy-file.c` passes
 `ts_policy_item_from_key` and `ts_policy_value_parse` its own variables with GLib's strings, as they
 do on `main`. And it says another run, with the corrected wording, is for the owner to decide. The
-comment that reports the run links to the run's project on Aristotle's site, and lists the run's
-files as `policy.c`, `policy.h` and the Makefile, which #23 changed, with `json.c`, `json.h` and
-`prefs.h` as context.
+comment that reports the run cuts its summary after the list partway through what it says of
+decision 5, then repeats decision 8 as the list states it; it links to the run's project on
+Aristotle's site, and lists the run's files as `policy.c`, `policy.h` and the Makefile, which #23
+changed, with `json.c`, `json.h` and `prefs.h` as context.
 
 ## The tray's menu
 
