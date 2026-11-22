@@ -63,11 +63,13 @@ Tailspin is not made by or affiliated with Tailscale.
   how many seconds apart Tailspin reads `tailscaled`'s state, whether changes are told in
   notifications, and saving received files as they come. Tailspin remembers whether the Offline Devices section is
   hidden.
-- Tells, in the desktop's notifications, while no Tailspin window is active: when another app,
-  or `tailscaled` itself, connects or disconnects this device; when it needs to log in to its
-  tailnet again, as when its key expires; and when files come for it with Taildrop, unless
-  they're saved as they come. Clicking one shows the window, at the files received for those.
-  Tailspin finds these as it reads `tailscaled`'s state, so one may come a few seconds late.
+- Tells, in the desktop's notifications, while no Tailspin window is active: when another app, or
+  `tailscaled` itself, connects or disconnects this device; when it needs to log in to its tailnet
+  again, as when its key expires; and when files come for it with Taildrop, unless they're saved as
+  they come, and these while the mini window is the active one too, as it doesn't show them.
+  Clicking one shows the window, the full window at the files received for those, and for a login
+  needed. Tailspin finds these as it reads `tailscaled`'s state, so one may come a few seconds
+  late.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
   whether that address varies with the server, which port mapping protocols the router offers
@@ -198,7 +200,7 @@ make check-window
 
 This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of
 its own, where `tests/notifications.c` stands in for the desktop's notification server, with the
-tray icon off, but for its last run, in settings of its own. It asks Tailspin to connect, as
+tray icon off, but for its sixth run, in settings of its own. It asks Tailspin to connect, as
 `gapplication` does, and closes the last window, as Quit does, while the action still reads
 `tailscaled`'s state, which the fake answers slowly: Tailspin must run on till the fake has had the
 change, and then exit. Run again, with the fake refusing the change, Tailspin must say why in a
@@ -209,7 +211,9 @@ disconnect, of the files that come, those still waiting with each while its noti
 of the node's key expiring, but not of its own disconnect or connect, nor of a file saved as it
 comes, nor of anything with Show Notifications off; and once more, hidden in a tray the stand-in
 also stands in for, its window taken for active as GTK before 4.18 keeps one that hid with the
-focus, it must tell of another app's connect. It needs an X display and `dbus-daemon`.
+focus, it must tell of another app's connect; and once more, the mini window in use and taken for
+active, it must tell of a file that comes, which the mini window doesn't show, but not of another
+app's disconnect. It needs an X display and `dbus-daemon`.
 
 GitHub Actions runs all four on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.

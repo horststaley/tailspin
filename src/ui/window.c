@@ -63,6 +63,7 @@ struct _TsWindow {
     /* Tailspin connected, disconnected, logged out or switched accounts since the last fetch
      * shown, which the notifications then don't tell of: see notify_changes. */
     gboolean tailspin_changed;
+    gboolean login_told;  /* the connection's notification shown last tells of a login needed */
     TsNotifier *notifier; /* once one is to be shown, while the application has a bus */
     GPtrArray *files_told; /* the names the notification of files tells of */
     gboolean updating;
@@ -2098,13 +2099,15 @@ ts_pins ts_window_get_pins(TsWindow *self)
 
 /* A notification was clicked: the window in use shows, raised with the click's activation token,
  * which a Wayland desktop needs, else as from the tray; for files received, the full window, at
- * them, in the mini window's place. */
+ * them, in the mini window's place, and for a login needed, the full window, which logs in. */
 static void on_notification_clicked(const char *kind, const char *token, gpointer data)
 {
     TsWindow *self = data;
     gboolean files = strcmp(kind, "files") == 0;
+    /* What the mini window doesn't show: the files, and logging in. */
+    gboolean full = files || (strcmp(kind, "connection") == 0 && self->login_told);
 
-    if (files && self->mini_in_use && !self->quitting)
+    if (full && self->mini_in_use && !self->quitting)
         switch_window(self, FALSE);
     if (token != NULL)
         present(self, token);
@@ -2192,7 +2195,8 @@ static gboolean window_active(TsWindow *self)
  * Tells in the desktop's notifications what changed from before to after, the fetches shown, that
  * Tailspin didn't change itself (ts_notices_find), while the settings let it and no Tailspin window
  * is active, as one shows it: files received too, but while they're saved as they come, or the
- * administrator's policy hides Taildrop. Only while the application has a bus.
+ * administrator's policy hides Taildrop, and they're told while the mini window is the active one
+ * too, as it doesn't show them. Only while the application has a bus.
  */
 static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSnapshot *after)
 {
@@ -2201,19 +2205,26 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
         app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
     ts_reading b, a;
     ts_notices n;
+    gboolean active = window_active(self);
 
+    /* The full window, active, shows it all; the mini window, the connection and a login needed,
+     * but not the files. */
     if (before == NULL || bus == NULL || !ts_settings_get_notifications(self->settings) ||
-        window_active(self))
+        (active && !self->mini_in_use))
         return;
     reading_of(before, &b);
     reading_of(after, &a);
     ts_notices_find(&b, &a, self->tailspin_changed, &n);
+    if (active)
+        n.connected = n.disconnected = n.login_needed = false;
     if (!ts_window_tells_of_files(self))
         n.n_received = 0;
     if (!n.connected && !n.disconnected && !n.login_needed && n.n_received == 0)
         return;
     if (self->notifier == NULL)
         self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+    if (n.connected || n.disconnected || n.login_needed)
+        self->login_told = !n.connected && !n.disconnected;
     if (n.connected)
         ts_notifier_show(self->notifier, "connection", "Tailscale Connected",
                          "Another app, or tailscaled itself, connected this device to its "

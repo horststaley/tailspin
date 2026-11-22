@@ -33,11 +33,14 @@ for actions over D-Bus, as `gapplication action` does:
   that comes are told in no notification;
 - run a sixth time with the tray icon on, the stand-in standing in for a tray too, and --hidden,
   so that its window stays hidden in the tray, with TAILSPIN_TEST_ACTIVE=1, as GTK before 4.18
-  keeps a window that hid with the focus active: another app's connect is told.
+  keeps a window that hid with the focus active: another app's connect is told;
+- run a seventh time with the mini window in use, the full one hidden, the mini one taken for
+  active: another app's disconnect is told in no notification, as the mini window shows it, but a
+  file that comes is, as it doesn't.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
-needed, then the disconnect, then the connect.
+needed, then the disconnect, then the connect, then the file the mini window doesn't show.
 """
 
 import codecs
@@ -63,6 +66,8 @@ SETTINGS_SAVE = SETTINGS_NOTIFY + "[Taildrop]\nReceiveFolder=%s\n"
 SETTINGS_QUIET = SETTINGS_NOTIFY + "Notifications=false\n"
 # For the sixth, with the tray icon on.
 SETTINGS_TRAY = "[General]\nTrayIcon=true\nRefreshSeconds=1\n"
+# For the seventh, with the mini window in use.
+SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
 # window (START_HIDDEN_WAIT_SECONDS).
 HIDDEN_WAIT_READS = 12
@@ -74,6 +79,7 @@ DISCONNECTED = ("Tailscale Disconnected",
 RECEIVED = ("File Received", "\u201cnotes.txt\u201d (18 bytes) waits on this device's page.")
 RECEIVED_MORE = ("2 Files Received", "\u201cnotes.txt\u201d and 1 more wait on this device's page.")
 RECEIVED_AFTER = ("File Received", "\u201creport.pdf\u201d (9 bytes) waits on this device's page.")
+RECEIVED_MINI = ("File Received", "\u201cmini.txt\u201d (6 bytes) waits on this device's page.")
 RECEIVED_ALONE = ("File Received", "\u201clate.txt\u201d (7 bytes) waits on this device's page.")
 LOGIN_NEEDED = ("Tailscale Needs a Login", "This device needs to log in to its tailnet again.")
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
@@ -395,6 +401,18 @@ def check_tray(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def check_mini(bus, address, tailspin):
+    """The test, Tailspin run a seventh time with the mini window in use, taken for active, the
+    full window hidden: another app's disconnect is told of in no notification, as the mini window
+    shows it; a file that comes is, as it doesn't."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, False)
+    file_comes(address, "mini.txt", 6)
+    wait_for_reads(address, "the reads after the file came")
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -503,6 +521,8 @@ def main():
             check_quiet(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
             write_settings(SETTINGS_TRAY)
             check_tray(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            write_settings(SETTINGS_MINI)
+            check_mini(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -529,15 +549,17 @@ def main():
     # The connect's failure, once no window was left to say why; then, the window taken for
     # inactive, another app's connect, the files and the login needed, but not Tailspin's own
     # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
-    # nothing, notifications off; then, hidden in the tray, another app's connect.
+    # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
+    # window active, the file alone.
     if not problems and (
-        len(shown) != 9
+        len(shown) != 10
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
         or shown[1:] != [("Tailspin",) + told + (BASE_ID,)
                          for told in (CONNECTED, RECEIVED, RECEIVED_MORE, RECEIVED_AFTER,
-                                      RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED)]
+                                      RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
+                                      RECEIVED_MINI)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
                         "and the login needed, then the disconnect, then the connect" % shown)
@@ -549,7 +571,7 @@ def main():
           "said why an action failed then in a notification; its window inactive, it told another "
           "app's connect, the files that came and the key expiring, not its own disconnect or "
           "connect; nor a file saved as it came, nor anything with notifications off; and, hidden "
-          "in the tray, another app's connect")
+          "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect")
     return 0
 
 
