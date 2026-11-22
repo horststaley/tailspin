@@ -343,6 +343,11 @@ static void test_show(GDBusConnection *bus, const char *address)
     ts_notifier_show(n, "files", "File Received", "d.txt");
     ts_notifier_free(n);
     settle();
+    /* And while it asks the server what it reads, a new notifier's first: nothing either. */
+    n = ts_notifier_new(bus, ENTRY, on_activated, &clicks);
+    ts_notifier_show(n, "files", "File Received", "e.txt");
+    ts_notifier_free(n);
+    settle();
     server_stop(&s);
     g_free(clicks.kind);
     g_free(clicks.token);

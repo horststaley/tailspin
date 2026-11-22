@@ -37,7 +37,9 @@ for actions over D-Bus, as `gapplication action` does:
 - run a seventh time with the mini window in use, the full one hidden, the mini one taken for
   active: another app's disconnect and the key expiring are told in no notification, as the mini
   window shows them, but a file that comes is, as it doesn't;
-- run an eighth time, the same, the mini window not active: another app's disconnect is told.
+- run an eighth time, the same, the mini window not active: another app's disconnect is told;
+- run a ninth time with the full window shown and taken for active: another app's connect, and a
+  file that comes, are told in no notification, as the window shows them.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -429,6 +431,17 @@ def check_mini_inactive(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def check_active(bus, address, tailspin):
+    """The test, Tailspin run a ninth time, its full window shown and taken for active: another
+    app's connect, and a file that comes, are told of in no notification."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, True)
+    file_comes(address, "full.txt", 4)
+    wait_for_reads(address, "the reads after the file came")
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -541,6 +554,8 @@ def main():
             check_mini(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
             set_state(address, {"state": "running"})  # logged in again
             check_mini_inactive(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
+            write_settings(SETTINGS_NOTIFY)
+            check_active(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -568,7 +583,8 @@ def main():
     # inactive, another app's connect, the files and the login needed, but not Tailspin's own
     # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
     # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
-    # window active, the file alone; then, the mini window inactive, the disconnect.
+    # window active, the file alone; then, the mini window inactive, the disconnect; then nothing,
+    # the full window active.
     if not problems and (
         len(shown) != 11
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
@@ -591,7 +607,8 @@ def main():
           "app's connect, the files that came and the key expiring, not its own disconnect or "
           "connect; nor a file saved as it came, nor anything with notifications off; and, hidden "
           "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect "
-          "or a login needed; and, the mini window inactive, a disconnect")
+          "or a login needed; and, the mini window inactive, a disconnect; nor anything while the "
+          "full window is active")
     return 0
 
 

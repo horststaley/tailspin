@@ -214,7 +214,9 @@ also stands in for, its window taken for active as GTK before 4.18 keeps one tha
 focus, it must tell of another app's connect; and once more, the mini window in use and taken for
 active, it must tell of a file that comes, which the mini window doesn't show, but not of another
 app's disconnect, nor of the key expiring; and once more, the mini window in use but not active, it
-must tell of another app's disconnect. It needs an X display and `dbus-daemon`.
+must tell of another app's disconnect; and once more, the full window shown and taken for active,
+it must tell of nothing, another app's connect and a file that comes among it. It needs an X
+display and `dbus-daemon`.
 
 GitHub Actions runs all four on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` artifact.
