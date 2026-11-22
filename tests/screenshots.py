@@ -27,11 +27,14 @@ policy sets, the mini window's and the login page's among them; Tailspin
 checks they show it, this device's page listing the subnet route it offers,
 with the buttons that offer a route and stop offering it hidden or locked as
 the policy has them, and tries what's locked, offering a route and stopping
-offering one among it. It fails if Tailspin fails, logs a GLib warning or
-critical, leaves out a page, or asks tailscaled for anything but reads, the
-pings --screenshot-ping sends, the switch --screenshot-switch makes, and the
-changes --screenshot-control-server makes, which it checks are those Use This
-Server makes.
+offering one among it. With Run as Exit Node locked alone, while this device
+offers 0.0.0.0/1, the dialog that offers a route refuses 128.0.0.0/1, which
+would make it an exit node all the same, saying why, as does the window. It
+fails if Tailspin fails, logs a GLib warning or critical, leaves out a page,
+or asks tailscaled for anything but reads, the pings --screenshot-ping sends,
+the switch --screenshot-switch makes, and the changes
+--screenshot-control-server makes, which it checks are those Use This Server
+makes.
 """
 
 import hashlib
@@ -94,13 +97,14 @@ DAEMON_POLICY = [
 ]
 
 # The administrator's policies, by the keys Tailspin knows: one that locks what the screenshots
-# show, but the exit node, which another locks; one that hides it all; and one with a typo, which
-# locks it all, the exit node too.
+# show, but the exit node, which another locks; one that hides it all; one with a typo, which
+# locks it all, the exit node too; and one that locks Run as Exit Node alone.
 POLICY_KEYS = ["ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop", "RunExitNode",
                "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS", "ControlServer"]
 POLICY_LOCKED = "[Policy]\nExitNodesPicker = show\n" + "".join("%s=lock\n" % k for k in POLICY_KEYS[1:])
 POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k in POLICY_KEYS)
 POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
+POLICY_EXIT_LOCKED = "[Policy]\nRunExitNode=lock\n"
 
 
 def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True):
@@ -114,6 +118,13 @@ def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True):
 
 # The laptop's ping, which --screenshot-ping sends with its page's button.
 PING = ("POST", "/localapi/v0/ping?ip=100.100.2.2&size=0&type=disco")
+
+# Connected as above, offering half of every IPv4 address, 0.0.0.0/1, besides its own network:
+# 128.0.0.0/1, the other half, would make this device an exit node all the same.
+HALF_EXIT = CONNECTED + [
+    ("PATCH", "/localapi/v0/prefs",
+     '{"AdvertiseRoutes": ["192.168.50.0/24", "0.0.0.0/1"], "AdvertiseRoutesSet": true}'),
+]
 
 # Connected as above, with one of Mullvad's exit nodes in use: Frankfurt's.
 MULLVAD_IN_USE = CONNECTED + [
@@ -248,6 +259,11 @@ STATES = [
      POLICY_MALFORMED),
     (DAEMON_POLICY, ["--screenshot-policy=policy-tailscaled"],
      policy_pages("policy-tailscaled", preferences=False, tray_menu=False), set(), None),
+    # Run as Exit Node locked alone, while this device offers half of every IPv4 address: Offer…'s
+    # dialog refuses the other half, which would make it an exit node all the same, and so does
+    # the window, asking tailscaled nothing. Nothing else is locked, so no other page shows more.
+    (HALF_EXIT, ["--screenshot-policy=policy-exit-locked"],
+     ["policy-exit-locked", "policy-exit-locked-offer-route"], set(), POLICY_EXIT_LOCKED),
     # The login page: the administrator's policy locks Change…, hides it, or, malformed, locks it,
     # and tailscaled's names the server.
     (LOGGED_OUT, ["--screenshot-policy=policy-locked-login"], ["policy-locked-login"], set(),

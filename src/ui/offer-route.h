@@ -1,6 +1,6 @@
 /* The dialog that offers a subnet route from this device: it checks the network the user gives as
- * ts_prefs_check_route does, against what the window read last, and offers it through the
- * window. */
+ * ts_prefs_check_route does, against what the window read last, tailscaled's state and the
+ * administrator's policy, and offers it through the window. */
 #ifndef TAILSPIN_OFFER_ROUTE_H
 #define TAILSPIN_OFFER_ROUTE_H
 

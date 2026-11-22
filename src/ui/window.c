@@ -605,6 +605,7 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
     const TsSnapshot *snapshot = self->snapshot;
     char route[TS_PREFIX_TEXT_SIZE];
     ts_route_check verdict;
+    gboolean exit_node_locked;
     char *what;
 
     /* Tailscale may have switched accounts, begun logging out, or gone out of reach since the
@@ -616,11 +617,24 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
     }
     if (!allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't offer the route"))
         return;
-    verdict = ts_prefs_check_route(&snapshot->prefs, text, route);
+    /* As the policy just read has Run as Exit Node, which may have come to lock it since the
+     * dialog last checked. */
+    exit_node_locked = !ts_policy_allows(&self->policy->policy, TS_POLICY_RUN_EXIT_NODE);
+    verdict = ts_prefs_check_route(&snapshot->prefs, text, exit_node_locked, route);
     if (verdict == TS_ROUTE_OFFERED) {
         what = g_strdup_printf("Didn't offer %s: this device offers it already.", route);
         ts_window_toast(self, what);
         g_free(what);
+        return;
+    }
+    if (verdict == TS_ROUTE_EXIT_LOCKED) {
+        char *why = ts_policy_refusal(self->policy);
+
+        what = g_strdup_printf("Couldn't offer %s, which would make this device an exit node: %s",
+                               route, why);
+        ts_window_toast(self, what);
+        g_free(what);
+        g_free(why);
         return;
     }
     if (verdict != TS_ROUTE_OK) /* the dialog lets no other through */

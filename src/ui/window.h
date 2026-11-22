@@ -189,7 +189,8 @@ void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
  * from the routes' Offer… asks: unless Tailscale left account, the profile ID tailscaled showed
  * as the dialog opened (any, if NULL), is logging out or switching accounts, or can't be
  * reached, or the route can't be offered by then, as a toast says, or the administrator's policy
- * locks offering routes, as ts_window_set_flag. A route offered waits for the tailnet's approval.
+ * locks offering routes, as ts_window_set_flag, or Run as Exit Node, and the route would make this
+ * device an exit node all the same. A route offered waits for the tailnet's approval.
  */
 void ts_window_offer_route(TsWindow *self, const char *text, const char *account);
 
