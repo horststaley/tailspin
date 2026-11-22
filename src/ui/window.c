@@ -172,7 +172,6 @@ static void drop_ping(TsWindow *self);
 static TsMiniWindow *get_mini(TsWindow *self);
 static void switch_window(TsWindow *self, gboolean mini);
 static gboolean window_active(TsWindow *self);
-static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer data);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -2169,13 +2168,13 @@ static void on_surface_state(GdkSurface *surface, GParamSpec *pspec, gpointer da
 }
 
 /* Follows what the desktop says of a window's focus, the full or the mini one, on each surface it
- * has, for data, the TsWindow, whose This Device may wait for it. */
+ * has. */
 static void on_realize(GtkWidget *widget, gpointer data)
 {
     GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(widget));
 
+    (void)data;
     g_signal_connect_object(surface, "notify::state", G_CALLBACK(on_surface_state), widget, 0);
-    g_signal_connect_object(surface, "notify::state", G_CALLBACK(on_active_changed), data, 0);
     on_surface_state(surface, NULL, widget);
 }
 
@@ -2183,12 +2182,12 @@ static void on_realize(GtkWidget *widget, gpointer data)
  * Whether the window in use, the full or the mini one, is active, as it then shows what changes
  * itself, needn't come forward to show a failure, and may set the clipboard: shown, as one hidden
  * in the tray isn't, nor a mini window not made yet, and active, and focused, as the desktop says,
- * once it has said so.
- * GTK before 4.18 keeps a window that hides while it has the focus active (GTK issue 6755), shown
- * again or not, till it has the focus again; the desktop's focused state is read anew as the
- * window's surface changes, but some never say it (X11 with no window manager, or dwm or xmonad,
- * which don't give _NET_WM_STATE_FOCUSED), which leaves it to GTK's. The tests' build can be told
- * whether a shown window is active, "0" or "1", whatever its focus: "1" as GTK before 4.18 has it.
+ * once it has said so. GTK before 4.18 keeps a window that hides while it has the focus active
+ * (GTK issue 6755), shown again or not, till it has the focus again; the desktop's focused state
+ * is read anew as the window's surface changes, but some never say it (X11 with no window manager,
+ * or dwm or xmonad, which don't give _NET_WM_STATE_FOCUSED), which leaves it to GTK's. The tests'
+ * build can be told whether a shown window is active, "0" or "1", whatever its focus: "1" as GTK
+ * before 4.18 has it.
  */
 static gboolean window_active(TsWindow *self)
 {
@@ -2916,16 +2915,30 @@ static void on_copy_address_action(GSimpleAction *action, GVariant *parameter, g
     copy_address(data);
 }
 
-/* This window, or the mini window, got or lost the focus, as GTK says, or the desktop, through its
- * surface's state. */
-static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer data)
+/* An event came to this window or the mini window, before GTK has it: the focus coming, which GDK
+ * tells though GTK before 4.18 may have kept the window active all along (see window_active), lets
+ * This Device copy the address it waits to copy. */
+static gboolean on_window_event(GtkEventControllerLegacy *controller, GdkEvent *event,
+                                gpointer data)
 {
     TsWindow *self = data;
 
-    (void)object;
-    (void)pspec;
-    if (self->copy_timeout != 0 && window_active(self))
+    (void)controller;
+    if (self->copy_timeout != 0 && gdk_event_get_event_type(event) == GDK_FOCUS_CHANGE &&
+        gdk_focus_event_get_in(event))
         copy_address(self);
+    return GDK_EVENT_PROPAGATE;
+}
+
+/* Has window, this one or the mini one, tell self of each event that comes to it, before GTK has
+ * it: see on_window_event. */
+static void follow_events(TsWindow *self, GtkWidget *window)
+{
+    GtkEventController *controller = gtk_event_controller_legacy_new();
+
+    gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE);
+    g_signal_connect_object(controller, "event", G_CALLBACK(on_window_event), self, 0);
+    gtk_widget_add_controller(window, controller);
 }
 
 /*
@@ -2935,9 +2948,7 @@ static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer data)
  * lets only the app that has the focus set the clipboard, which an app picked
  * from the tray hasn't yet, so the address is copied once the window has it,
  * if that comes soon; else the page's own copy buttons are there. Hidden, the
- * window hadn't the focus, whatever GTK says; shown, it has it once the desktop
- * says so (see window_active), or GTK, where the desktop says nothing of the
- * focus, as X11 with no window manager, which lets any window set the clipboard.
+ * window hadn't the focus, whatever GTK says (see window_active).
  */
 static void on_show_this_device_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
@@ -2948,8 +2959,7 @@ static void on_show_this_device_action(GSimpleAction *action, GVariant *paramete
     (void)parameter;
     present_from_tray(self);
     ts_window_show_peer(self, "");
-    if (active ||
-        (g_object_get_data(G_OBJECT(front(self)), FOCUS_TOLD) == NULL && window_active(self))) {
+    if (active) {
         copy_address(self);
         return;
     }
@@ -3034,8 +3044,8 @@ static TsMiniWindow *get_mini(TsWindow *self)
     self->mini = ts_mini_window_new(self);
     g_object_add_weak_pointer(G_OBJECT(self->mini), (gpointer *)&self->mini);
     g_signal_connect_object(self->mini, "close-request", G_CALLBACK(on_mini_close_request), self, 0);
-    g_signal_connect_object(self->mini, "notify::is-active", G_CALLBACK(on_active_changed), self, 0);
-    g_signal_connect_object(self->mini, "realize", G_CALLBACK(on_realize), self, 0);
+    follow_events(self, GTK_WIDGET(self->mini));
+    g_signal_connect(self->mini, "realize", G_CALLBACK(on_realize), NULL);
     /* What the window read last may have failed, which it doesn't keep: a read now shows why. */
     if (self->snapshot == NULL && !self->fetching)
         ts_window_refresh(self);
@@ -3781,9 +3791,9 @@ static void ts_window_init(TsWindow *self)
     build_menu(self);
     build_tray_menu(self);
     g_signal_connect(self, "close-request", G_CALLBACK(on_close_request), NULL);
-    g_signal_connect(self, "realize", G_CALLBACK(on_realize), self);
+    g_signal_connect(self, "realize", G_CALLBACK(on_realize), NULL);
     g_signal_connect(self, "hide", G_CALLBACK(on_hidden), NULL);
-    g_signal_connect(self, "notify::is-active", G_CALLBACK(on_active_changed), self);
+    follow_events(self, GTK_WIDGET(self));
 
     self->stack = GTK_STACK(gtk_stack_new());
     gtk_stack_set_transition_type(self->stack, GTK_STACK_TRANSITION_TYPE_CROSSFADE);

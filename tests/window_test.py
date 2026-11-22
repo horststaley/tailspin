@@ -3,11 +3,11 @@
 Tailspin then says why one failed in a desktop notification.
 
 Run as `window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS POLICY` with an X display that no window
-manager runs on, such as CI's Xvfb, since the tenth run acts as one. It runs Tailspin with its
+manager runs on, such as CI's Xvfb, since the last runs act as one. It runs Tailspin with its
 window against tests/fake_tailscaled.py, never a real tailscaled, on a D-Bus daemon of its own
 started with DBUS_CONFIG, as the actions' test does, where NOTIFICATIONS, built from
 tests/notifications.c, stands in for the desktop's notification server; with settings of its own,
-in a temporary folder, that turn the tray icon off, but for the sixth and tenth runs, so that
+in a temporary folder, that turn the tray icon off, but for the sixth and the last runs, so that
 closing the window ends Tailspin; and with no administrator's policy at POLICY, which TAILSPIN
 reads, as another test cut short may have left one there. Then it asks Tailspin for actions over
 D-Bus, as `gapplication action` does:
@@ -47,7 +47,9 @@ D-Bus, as `gapplication action` does:
   into the tray, as its close button closes it, which GTK before 4.18 keeps active, must show
   again for This Device, in the tray's menu, and copy the address once it has the focus, not
   before; closed again, a connect from the tray's menu that fails, as tailscaled's settings can't
-  be read, must show the window again to say why, and send no notification.
+  be read, must show the window again to say why, and send no notification;
+- run an eleventh time, the same, the window manager not saying which window has the focus, as
+  Openbox doesn't, where GDK takes every window for focused.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -82,15 +84,16 @@ SETTINGS_QUIET = SETTINGS_NOTIFY + "Notifications=false\n"
 SETTINGS_TRAY = "[General]\nTrayIcon=true\nRefreshSeconds=1\n"
 # For the seventh, with the mini window in use.
 SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
-# For the tenth, with the tray icon on, reading once a minute, so that Connected, in the tray's
-# menu, is still enabled once the test breaks the fake's settings: a read that fails disables it.
+# For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
+# the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
+# fails disables.
 SETTINGS_TRAY_SLOW = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
-# window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the tenth run, which reads less often.
+# window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the last runs, which read less often.
 HIDDEN_WAIT_READS = 12
 HIDDEN_WAIT_SECONDS = 12
-# The tenth run's This Device: how long the test waits before giving the window the focus, and
-# then for the copy, within the 3 seconds This Device waits for the focus (COPY_WAIT_SECONDS).
+# The last runs' This Device: how long the test waits before giving the window the focus, and then
+# for the copy, within the 3 seconds This Device waits for the focus (COPY_WAIT_SECONDS).
 COPY_GRACE_SECONDS = 0.5
 COPY_WAIT_SECONDS = 2
 # What the third, fourth and sixth runs' notifications say.
@@ -163,7 +166,7 @@ class X11:
     """Tailspin's windows as the X server has them, on a connection of the test's own, through
     libX11, which GTK loads too: whether one is shown, and who has the clipboard; and what a window
     manager would do, which the test does itself, as Xvfb has none: give a window the focus, and
-    say so in its state, or close it as its close button does."""
+    set its state, or close it as its close button does."""
 
     IS_VIEWABLE = 2  # XWindowAttributes' map_state for a window shown
     CLIENT_MESSAGE = 33
@@ -219,6 +222,7 @@ class X11:
             raise Failed("the test couldn't open the X display")
         self._root = lib.XDefaultRootWindow(self._display)
         self._wm_check = None
+        self._tells_focus = False
 
     def close_display(self):
         """Closes the test's connection, once it has taken back what act_as_window_manager said."""
@@ -235,18 +239,20 @@ class X11:
         self._lib.XGetWindowAttributes(self._display, self._root, ctypes.byref(attributes))
         return attributes.all_event_masks & self.SUBSTRUCTURE_REDIRECT_MASK != 0
 
-    def act_as_window_manager(self):
+    def act_as_window_manager(self, tells_focus):
         """Says on the root window, till close_display, that a window manager runs that gives the
-        focus, as GTK asks it to with _NET_ACTIVE_WINDOW, and tells which window has it in its
-        _NET_WM_STATE, as most do: GTK started after this then waits for the focus, which the test
-        gives (see focus), and believes that state, not its own alone."""
+        focus, as GTK asks it to with _NET_ACTIVE_WINDOW, so that GTK started after this waits for
+        the test to give it (see focus); one that tells which window has it in its _NET_WM_STATE
+        too, as most do, if tells_focus, else not, as Openbox doesn't, where GDK takes every window
+        it maps for focused."""
+        self._tells_focus = tells_focus
         self._wm_check = self._lib.XCreateSimpleWindow(self._display, self._root,
                                                        -1, -1, 1, 1, 0, 0, 0)
         for window in (self._wm_check, self._root):
             self._set(window, "_NET_SUPPORTING_WM_CHECK", self.XA_WINDOW, [self._wm_check])
         self._set(self._root, "_NET_SUPPORTED", self.XA_ATOM,
-                  [self._atom(name) for name in ("_NET_ACTIVE_WINDOW", "_NET_WM_STATE",
-                                                 "_NET_WM_STATE_FOCUSED")])
+                  [self._atom(name) for name in ("_NET_ACTIVE_WINDOW", "_NET_WM_STATE")
+                   + (("_NET_WM_STATE_FOCUSED",) if tells_focus else ())])
 
     def _set(self, window, name, kind, values):
         """Sets a window's 32-bit property to values."""
@@ -310,10 +316,11 @@ class X11:
                 and attributes.map_state == self.IS_VIEWABLE)
 
     def focus(self, window):
-        """Gives the window the focus, as a window manager does to the window clicked, and says so
-        in its _NET_WM_STATE, as one that tells which window has the focus does."""
+        """Gives the window the focus, as a window manager does to the window clicked, and sets its
+        _NET_WM_STATE, which says so if the window manager the test acts as tells the focus."""
         self._lib.XSetInputFocus(self._display, window, self.REVERT_TO_PARENT, 0)  # 0: CurrentTime
-        self._set(window, "_NET_WM_STATE", self.XA_ATOM, [self._atom("_NET_WM_STATE_FOCUSED")])
+        self._set(window, "_NET_WM_STATE", self.XA_ATOM,
+                  [self._atom("_NET_WM_STATE_FOCUSED")] if self._tells_focus else [])
 
     def withdrawn(self, window):
         """Takes away a hidden window's _NET_WM_STATE, as a window manager does once it hides."""
@@ -708,15 +715,16 @@ def close_to_tray(x, window, bus, app_id):
         raise Failed("closing the window ended Tailspin, though a tray shows its icon")
 
 
-def check_tray_closed(bus, address, start_tailspin):
+def check_tray_closed(bus, address, start_tailspin, tells_focus):
     """The test, Tailspin run a tenth time, hidden in the tray, the test acting as a window manager
-    that tells which window has the focus: its window, shown from the tray's menu, given the focus
-    and closed into the tray, which GTK before 4.18 has still active, shows again for This Device,
-    which copies the address once the window has the focus, not before; closed again, it shows
-    again to say why a connect from the tray's menu failed, and no notification says it."""
+    that gives the focus and tells which window has it, or an eleventh time, as one that doesn't
+    tell it, as Openbox doesn't: its window, shown from the tray's menu, given the focus and closed
+    into the tray, which GTK before 4.18 has still active, shows again for This Device, which
+    copies the address once the window has the focus, not before; closed again, it shows again to
+    say why a connect from the tray's menu failed, and no notification says it."""
     x = X11()
     try:
-        x.act_as_window_manager()  # before Tailspin starts, as GTK reads it then
+        x.act_as_window_manager(tells_focus)  # before Tailspin starts, as GTK reads it then
         tailspin = start_tailspin()
         app_id = wait_for_window(bus, tailspin)
         wait_until("the window's first reads", lambda: requested(address, SERVICES))
@@ -879,7 +887,9 @@ def main():
             check_active(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
             write_settings(SETTINGS_TRAY_SLOW)
             set_state(address, {"state": "stopped"})
-            check_tray_closed(bus, address, lambda: start("--hidden"))
+            check_tray_closed(bus, address, lambda: start("--hidden"), True)
+            set_state(address, {"state": "stopped"})
+            check_tray_closed(bus, address, lambda: start("--hidden"), False)
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -934,7 +944,7 @@ def main():
           "or a login needed; and, the mini window inactive, a disconnect; nor anything while the "
           "full window is active; and, closed into the tray, it showed its window again for This "
           "Device, which copied the address once the window had the focus, and to say why a "
-          "connect from the tray's menu failed")
+          "connect from the tray's menu failed, whether the window manager told the focus or not")
     return 0
 
 
