@@ -11,8 +11,9 @@ their lists, and the devices' times are as of a fixed date, so that "6 days ago"
 reads the same whenever the pictures are made. It runs them in libadwaita's
 light style, then in its dark one, and writes each page the README shows as
 FOLDER/NAME-light.png and FOLDER/NAME-dark.png, compressed again as tightly as
-zlib can, its pixels the same. It fails if Tailspin fails as screenshots.py has
-it, or if a picture is over 150 KiB. CI checks that the pictures committed are
+zlib can, its pixels the same, and removes the folder's other PNG files. It
+fails if Tailspin fails as screenshots.py has it, or if a picture is over
+150 KiB. CI checks that the pictures committed are
 the ones it makes.
 """
 
@@ -143,6 +144,14 @@ def main():
                 print(path)
                 if size > LIMIT:
                     problems.append("%s is %d KiB, over %d KiB" % (path, (size + 1023) // 1024, LIMIT // 1024))
+
+    if not problems:
+        # Pictures the README no longer shows go, so that a folder that has them isn't up to date.
+        made = {"%s-%s.png" % (name, style) for name, _ in PICTURES for style, _ in STYLES}
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".png") and name not in made:
+                os.remove(os.path.join(folder, name))
+                print("removed " + os.path.join(folder, name))
 
     for problem in problems:
         print("readme_images: " + problem, file=sys.stderr)

@@ -263,6 +263,9 @@ gboolean ts_window_show_service(TsWindow *self, const char *name);
 /* Opens the search and searches for text at once, as if it was typed. */
 void ts_window_search(TsWindow *self, const char *text);
 
+/* Empties the search, at once, and closes it, as its button does. */
+void ts_window_end_search(TsWindow *self);
+
 /* Opens the main menu of the page shown and returns its popover. */
 GtkWidget *ts_window_popup_menu(TsWindow *self);
 

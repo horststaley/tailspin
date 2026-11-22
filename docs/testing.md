@@ -106,7 +106,7 @@ instead one page, named `NAME`, once it changed the control server to
 on that server unless a login came meanwhile: don't use it on your own either. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
 named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides. With
-`--screenshot-height=PIXELS`, the window is that high, rather than tall enough for the longest page.
+`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100.
 
 ```sh
 make readme-images
@@ -118,8 +118,8 @@ GitHub's theme does. It runs `tests/readme_images.py`, which runs the states of 
 that show them, with the same checks, the window at the size it opens at, 900 by 640, and the fake
 tailnet as people's look: the device and the service named to test escaping get plain names, and
 the devices' times are as of a fixed date, so that "6 days ago" reads the same whenever it runs. It
-compresses each picture again as tightly as zlib can, its pixels the same, and fails if one is over
-150 KiB. It needs an X display. CI makes them again, and fails if they aren't the ones committed:
+compresses each picture again as tightly as zlib can, its pixels the same, removes the folder's other
+PNG files, and fails if a picture is over 150 KiB. It needs an X display. CI makes them again, and fails if they aren't the ones committed:
 as fonts and libraries change how they look, commit the ones in its `readme-images` artifact rather
 than your own.
 

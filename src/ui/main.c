@@ -452,8 +452,8 @@ int main(int argc, char **argv)
                                   "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,
-                                  "With --screenshot, make the window this high, rather than tall "
-                                  "enough for the longest page",
+                                  "With --screenshot, make the window this many pixels high, rather "
+                                  "than 1100",
                                   "PIXELS");
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,

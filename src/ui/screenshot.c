@@ -2588,6 +2588,8 @@ static void show_next(Screenshots *s)
         /* Nothing is read or sent unless Send is pressed, which it isn't. */
         GFile *file = g_file_new_for_path("report.pdf");
 
+        /* The window as files named on the command line find it, searching for nothing. */
+        ts_window_end_search(s->window);
         ts_window_send_opened(s->window, &file, 1);
         g_object_unref(file);
         if (!dialog_shown(s->window, "Send “report.pdf”")) {

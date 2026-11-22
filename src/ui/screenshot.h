@@ -27,8 +27,8 @@
  * once it changed the control server to CHANGED_CONTROL_URL through Change…'s
  * dialog, typing it and pressing Use This Server, which leaves tailscaled on
  * that server unless a login came meanwhile; it checks the server stayed
- * changed only if none did. With height, the window is that many pixels high,
- * rather than tall enough for the longest page; with 0, it's that tall.
+ * changed only if none did. With height, the window is that many pixels high;
+ * with 0, it's 1100.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *policy,

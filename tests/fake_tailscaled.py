@@ -85,9 +85,20 @@ def go_json(value):
     return (text + "\n").encode("utf-8")
 
 
+def go_time(text):
+    """The instant a Go JSON time stands for, as fromisoformat reads it before Python 3.11 too, which
+    takes neither "Z" nor more than six digits of a second."""
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)", text)
+    if match is None:
+        raise ValueError("not a Go time: %r" % text)
+    seconds, fraction, zone = match.groups()
+    fraction = "." + fraction[:6].ljust(6, "0") if fraction else ""
+    return datetime.fromisoformat(seconds + fraction + ("+00:00" if zone == "Z" else zone))
+
+
 def shifted_time(text, seconds):
     """A Go JSON time, seconds later, in UTC; Go's zero time, which stands for never, as it is."""
-    when = datetime.fromisoformat(text)
+    when = go_time(text)
     if when.year == 1:
         return text
     return (when + timedelta(seconds=seconds)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -745,7 +756,7 @@ class Daemon:
         # that "6 days ago" reads the same whenever it's read, as the README's pictures need.
         as_of = options.get("as_of")
         if as_of is not None:
-            shift = time.time() - datetime.fromisoformat(as_of).timestamp()
+            shift = time.time() - go_time(as_of).timestamp()
             for peer in peers.values():
                 for key in ("LastSeen", "LastHandshake"):
                     if key in peer:

@@ -3504,6 +3504,13 @@ void ts_window_search(TsWindow *self, const char *text)
     on_search_changed(GTK_SEARCH_ENTRY(self->search_entry), self); /* now, not after a pause */
 }
 
+void ts_window_end_search(TsWindow *self)
+{
+    gtk_editable_set_text(GTK_EDITABLE(self->search_entry), "");
+    on_search_changed(GTK_SEARCH_ENTRY(self->search_entry), self); /* now, not after a pause */
+    gtk_search_bar_set_search_mode(self->search_bar, FALSE);
+}
+
 GtkWidget *ts_window_popup_menu(TsWindow *self)
 {
     gboolean peers = g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") == 0;

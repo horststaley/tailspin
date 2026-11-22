@@ -130,9 +130,10 @@ interface do, as of November 2026:
   conditions change.
 - **An administrator's policy** that locks or hides parts of Tailspin for every user, and shows what
   `tailscaled`'s own system policy enforces.
-- **Scripting:** connect, disconnect, choose an exit node or switch accounts through D-Bus, or from
-  the launcher's menu, through the desktop file's actions.
-- **A notification when this device must log in again,** as when its key expires.
+- **Scripting:** connect, disconnect, choose an exit node or switch accounts through D-Bus; and
+  connect, disconnect or turn the exit node back on from the launcher's menu, through the desktop
+  file's actions.
+- **A notification that says this device must log in again,** as when its key expires.
 - **Search** for services and their ports, besides devices.
 
 ## Install

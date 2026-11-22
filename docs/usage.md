@@ -1,5 +1,11 @@
 # Using Tailspin
 
+Tailspin is an unofficial graphical interface for the Tailscale daemon, `tailscaled`, on
+Linux. It is written in C with GTK 4 and libadwaita, and talks to `tailscaled` through its
+local API: the Unix socket the `tailscale` command uses.
+
+Tailspin is not made by or affiliated with Tailscale.
+
 ## What it does
 
 - Shows whether Tailscale is connected, and connects or disconnects it with a switch.
