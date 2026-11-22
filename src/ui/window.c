@@ -2102,14 +2102,15 @@ ts_pins ts_window_get_pins(TsWindow *self)
 static void on_notification_clicked(const char *kind, const char *token, gpointer data)
 {
     TsWindow *self = data;
+    gboolean files = strcmp(kind, "files") == 0;
 
-    if (strcmp(kind, "files") == 0 && self->mini_in_use && !self->quitting)
+    if (files && self->mini_in_use && !self->quitting)
         switch_window(self, FALSE);
     if (token != NULL)
         present(self, token);
     else
         present_from_tray(self);
-    if (strcmp(kind, "files") == 0) {
+    if (files) {
         ts_window_show_peer(self, "");
         if (self->page != NULL)
             ts_peer_page_show_received(self->page);
@@ -2158,20 +2159,22 @@ static void on_realize(GtkWidget *widget, gpointer data)
 
 /*
  * Whether the window in use, the full or the mini one, is active, as it then shows what changes
- * itself: shown, as one hidden in the tray isn't, and active, and focused, as the desktop says,
- * once it has said so. GTK before 4.18
- * keeps a window that hides while it has the focus active (GTK issue 6755), shown again or not,
- * till it has the focus again; the desktop's focused state is read anew as the window's surface
- * changes, but some never say it (X11 with no window manager, or dwm or xmonad, which don't give
- * _NET_WM_STATE_FOCUSED), which leaves it to GTK's. The tests' build can be told whether a shown
- * window is active, "0" or "1", as a test can't take the focus from it, nor give it: "1" as GTK
- * before 4.18 has it.
+ * itself: shown, as one hidden in the tray isn't, nor a mini window not made yet, and active, and
+ * focused, as the desktop says, once it has said so. GTK before 4.18 keeps a window that hides
+ * while it has the focus active (GTK issue 6755), shown again or not, till it has the focus again;
+ * the desktop's focused state is read anew as the window's surface changes, but some never say it
+ * (X11 with no window manager, or dwm or xmonad, which don't give _NET_WM_STATE_FOCUSED), which
+ * leaves it to GTK's. The tests' build can be told whether a shown window is active, "0" or "1",
+ * as a test can't take the focus from it, nor give it: "1" as GTK before 4.18 has it.
  */
 static gboolean window_active(TsWindow *self)
 {
-    GtkWindow *window = front(self);
+    /* Not front, which makes the mini window if it isn't yet. */
+    GtkWindow *window = !self->mini_in_use ? GTK_WINDOW(self)
+                        : self->mini != NULL ? GTK_WINDOW(self->mini)
+                                             : NULL;
 
-    if (!gtk_widget_get_visible(GTK_WIDGET(window)))
+    if (window == NULL || !gtk_widget_get_visible(GTK_WIDGET(window)))
         return FALSE;
 #ifdef TS_TEST_ACTIVE_ENV
     const char *active = g_getenv(TS_TEST_ACTIVE_ENV);

@@ -12,7 +12,7 @@ static bool connectable(const ts_reading *r)
         return false;
     switch (r->status->backend_state) {
     case TS_BACKEND_NO_STATE:
-        return ts_logged_in(r->status->backend_state, r->prefs);
+        return ts_prefs_hold_login(r->prefs);
     case TS_BACKEND_STOPPED:
     case TS_BACKEND_STARTING:
     case TS_BACKEND_RUNNING:

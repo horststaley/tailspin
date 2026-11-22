@@ -66,7 +66,7 @@ SETTINGS_TRAY = "[General]\nTrayIcon=true\nRefreshSeconds=1\n"
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
 # window (START_HIDDEN_WAIT_SECONDS).
 HIDDEN_WAIT_READS = 12
-# What the third and fourth runs' notifications say.
+# What the third, fourth and sixth runs' notifications say.
 CONNECTED = ("Tailscale Connected",
              "Another app, or tailscaled itself, connected this device to its tailnet.")
 DISCONNECTED = ("Tailscale Disconnected",

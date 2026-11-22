@@ -1121,16 +1121,12 @@ static void test_notices(void)
     as.backend_state = TS_BACKEND_RUNNING;
     ts_notices_find(&before, &after, false, &n);
     CHECK(!n.connected && !n.disconnected);
-    bp.node_id = NULL;
-    ap.node_id = NULL;
 
     /* A login needed again: waiting for one in after, holding one in before, from any state. */
     bs.backend_state = TS_BACKEND_RUNNING;
     as.backend_state = TS_BACKEND_NEEDS_LOGIN;
     ap.want_running = true;
     bp.want_running = true;
-    bp.node_id = "nSelf1CNTRL";
-    ap.node_id = "nSelf1CNTRL";
     ts_notices_find(&before, &after, false, &n);
     CHECK(n.login_needed && !n.connected && !n.disconnected);
     /* Whoever made it show, as a connect from Tailspin may, for a key that expired while stopped. */
