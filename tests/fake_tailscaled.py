@@ -23,6 +23,7 @@ import threading
 import time
 import unicodedata
 import zlib
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -82,6 +83,14 @@ def go_json(value):
                        ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
         text = text.replace(c, escaped)
     return (text + "\n").encode("utf-8")
+
+
+def shifted_time(text, seconds):
+    """A Go JSON time, seconds later, in UTC; Go's zero time, which stands for never, as it is."""
+    when = datetime.fromisoformat(text)
+    if when.year == 1:
+        return text
+    return (when + timedelta(seconds=seconds)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def zero_like(value):
@@ -731,6 +740,16 @@ class Daemon:
         host_names = options.get("host_names", {})
         for peer in peers.values():
             peer["HostName"] = host_names.get(peer["ID"], peer["HostName"])
+        # The status's times as if it were now as_of, such as "2026-11-21T12:00:00Z": each
+        # device's last handshake and last time seen come as long before now as before then, so
+        # that "6 days ago" reads the same whenever it's read, as the README's pictures need.
+        as_of = options.get("as_of")
+        if as_of is not None:
+            shift = time.time() - datetime.fromisoformat(as_of).timestamp()
+            for peer in peers.values():
+                for key in ("LastSeen", "LastHandshake"):
+                    if key in peer:
+                        peer[key] = shifted_time(peer[key], shift)
         if state == "stopped":
             self.prefs["WantRunning"] = False
         # A node key that expired: tailscaled waits for a login, but keeps the one it had, its

@@ -36,6 +36,7 @@ typedef enum {
     SAVE_MINI,      /* the mini window, in the full window's place */
     SAVE_MINI_EXIT_NODES, /* the mini window's exit node picker, open over it */
     SAVE_MINI_ACCOUNTS,   /* the mini window's account switcher, open over it */
+    SAVE_NOTIFICATIONS,   /* notifications Tailspin sends, as GTK draws them */
 } Saved;
 
 typedef struct {
@@ -87,7 +88,8 @@ typedef struct {
     guint network_checks; /* the network page's checks done: two, so its list is rebuilt once */
     gboolean mini_shown;   /* the mini window shows, in the full window's place */
     GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
-    GtkWidget *tray_window; /* the window that opens the tray's menu, while its page shows */
+    GtkWidget *side_window; /* the window that opens the tray's menu, or shows the notifications,
+                             * while its page shows */
     guint frames_to_wait;   /* frames to let pass before saving: see draw_page */
     GdkFrameClock *clock;  /* the target's */
     gint64 shown_in_frame; /* the frame counter when the page was shown */
@@ -110,9 +112,9 @@ static void close_menus(Screenshots *s)
     if (s->target != NULL && GTK_IS_POPOVER(s->target))
         gtk_popover_popdown(GTK_POPOVER(s->target));
     s->target = NULL;
-    if (s->tray_window != NULL) {
-        gtk_window_destroy(GTK_WINDOW(s->tray_window));
-        s->tray_window = NULL;
+    if (s->side_window != NULL) {
+        gtk_window_destroy(GTK_WINDOW(s->side_window));
+        s->side_window = NULL;
         /* It took the focus, which X gives back to no window: else the window
          * would draw as one in the background. */
         gtk_window_present(GTK_WINDOW(s->window));
@@ -1108,18 +1110,94 @@ static GtkWidget *popup_tray_menu(Screenshots *s)
 {
     GtkWidget *button = gtk_menu_button_new();
 
-    s->tray_window = gtk_window_new();
-    gtk_window_set_application(GTK_WINDOW(s->tray_window),
+    s->side_window = gtk_window_new();
+    gtk_window_set_application(GTK_WINDOW(s->side_window),
                                gtk_window_get_application(GTK_WINDOW(s->window)));
-    gtk_window_set_title(GTK_WINDOW(s->tray_window), "Tailspin's Tray Menu");
-    gtk_widget_insert_action_group(s->tray_window, "win", G_ACTION_GROUP(s->window));
+    gtk_window_set_title(GTK_WINDOW(s->side_window), "Tailspin's Tray Menu");
+    gtk_widget_insert_action_group(s->side_window, "win", G_ACTION_GROUP(s->window));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
     /* The model after the button is in the window, whose actions its items then find. */
-    gtk_window_set_child(GTK_WINDOW(s->tray_window), button);
+    gtk_window_set_child(GTK_WINDOW(s->side_window), button);
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), ts_window_get_tray_menu(s->window));
-    gtk_window_present(GTK_WINDOW(s->tray_window));
+    gtk_window_present(GTK_WINDOW(s->side_window));
     gtk_menu_button_popup(GTK_MENU_BUTTON(button));
     return GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(button)));
+}
+
+/* A notification as a desktop shows one, as GTK draws it: Tailspin's icon, if one is installed,
+ * and its name, over the notification's summary and body; with room around it for its shadow. */
+static GtkWidget *notification_card(GtkWidget *window, const char *summary, const char *body)
+{
+    GtkIconTheme *theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(window));
+    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *name = gtk_label_new(TS_ABOUT_NAME);
+    GtkWidget *title = gtk_label_new(summary);
+    GtkWidget *text = gtk_label_new(body);
+
+    gtk_widget_add_css_class(card, "card");
+    gtk_widget_set_size_request(card, 360, -1);
+    gtk_widget_set_margin_start(card, 12);
+    gtk_widget_set_margin_end(card, 12);
+    gtk_widget_set_margin_top(card, 12);
+    gtk_widget_set_margin_bottom(card, 12);
+    if (gtk_icon_theme_has_icon(theme, TS_APP_ID)) {
+        GtkWidget *icon = gtk_image_new_from_icon_name(TS_APP_ID);
+
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
+        gtk_box_append(GTK_BOX(header), icon);
+    }
+    gtk_widget_add_css_class(name, "caption");
+    gtk_widget_add_css_class(name, "dim-label");
+    gtk_box_append(GTK_BOX(header), name);
+    gtk_widget_set_margin_start(header, 14);
+    gtk_widget_set_margin_end(header, 14);
+    gtk_widget_set_margin_top(header, 12);
+    gtk_widget_set_margin_bottom(header, 2);
+    gtk_box_append(GTK_BOX(card), header);
+    gtk_label_set_xalign(GTK_LABEL(title), 0);
+    gtk_widget_add_css_class(title, "heading");
+    gtk_widget_set_margin_start(title, 14);
+    gtk_widget_set_margin_end(title, 14);
+    gtk_box_append(GTK_BOX(card), title);
+    gtk_label_set_xalign(GTK_LABEL(text), 0);
+    gtk_label_set_wrap(GTK_LABEL(text), TRUE);
+    gtk_widget_set_margin_start(text, 14);
+    gtk_widget_set_margin_end(text, 14);
+    gtk_widget_set_margin_bottom(text, 14);
+    gtk_box_append(GTK_BOX(card), text);
+    return card;
+}
+
+/* Shows, in a window of their own, the notification Tailspin sends as this device needs to log in
+ * again, and, while files wait for it, the one it sends as they come, as a desktop stacks them;
+ * returns what holds them, to save. */
+static GtkWidget *show_notifications(Screenshots *s)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
+    const ts_notices login = {.login_needed = true};
+    GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    const char *summary, *body;
+
+    s->side_window = gtk_window_new();
+    gtk_window_set_application(GTK_WINDOW(s->side_window),
+                               gtk_window_get_application(GTK_WINDOW(s->window)));
+    gtk_window_set_title(GTK_WINDOW(s->side_window), "Tailspin's Notifications");
+    ts_window_connection_notice(&login, &summary, &body);
+    gtk_box_append(GTK_BOX(list), notification_card(s->side_window, summary, body));
+    if (snapshot != NULL && snapshot->have_files && snapshot->n_files > 0) {
+        char *files_summary, *files_body;
+
+        ts_window_files_notice(&snapshot->files[0], snapshot->n_files, &files_summary,
+                               &files_body);
+        gtk_box_append(GTK_BOX(list),
+                       notification_card(s->side_window, files_summary, files_body));
+        g_free(files_summary);
+        g_free(files_body);
+    }
+    gtk_window_set_child(GTK_WINDOW(s->side_window), list);
+    gtk_window_present(GTK_WINDOW(s->side_window));
+    return list;
 }
 
 /* Paints a StatusNotifierItem pixmap, (iiay), at (x, y), as a tray reads it. */
@@ -1636,6 +1714,11 @@ static void draw_page(Screenshots *s)
         /* A new menu sets its separators apart after it first lays out its items. */
         s->frames_to_wait = 2;
         break;
+    case SAVE_NOTIFICATIONS:
+        s->target = show_notifications(s);
+        /* A new window lays out its labels, then wraps their lines to fit. */
+        s->frames_to_wait = 2;
+        break;
     case SAVE_MINI:
         s->target = GTK_WIDGET(ts_window_get_mini(s->window));
         if (s->target == NULL || !mini_matches(s->window, s->target)) {
@@ -1707,8 +1790,10 @@ static void draw_page(Screenshots *s)
      * window's frame clock, but the target's is the one to wait on anyway. */
     clock = gtk_widget_get_frame_clock(s->target);
     if (clock == NULL) {
-        fail(s, page->saved != SAVE_WINDOW && page->saved != SAVE_MINI ? "the menu didn't open"
-                                                                        : "the window isn't shown");
+        fail(s, page->saved == SAVE_WINDOW || page->saved == SAVE_MINI ||
+                        page->saved == SAVE_NOTIFICATIONS
+                    ? "the window isn't shown"
+                    : "the menu didn't open");
         return;
     }
     if (clock != s->clock) {
@@ -2760,8 +2845,9 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
             break;
         }
     }
-    /* Late, as its window takes the focus for a while. */
+    /* Late, as their windows take the focus for a while. */
     add_page(s, (Page){.name = "tray-menu", .saved = SAVE_TRAY_MENU});
+    add_page(s, (Page){.name = "notifications", .saved = SAVE_NOTIFICATIONS});
     add_page(s, (Page){.name = ts_prefs_uses_auto_exit_node(&snapshot->prefs) ? "mini-automatic"
                                : mullvad_in_use                                 ? "mini-mullvad"
                                                                                 : "mini",
@@ -2819,7 +2905,7 @@ static void on_updated(TsWindow *window, gpointer data)
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
-                         const char *control_server, int *status)
+                         const char *control_server, int height, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -2837,7 +2923,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(window), width, WINDOW_HEIGHT);
+    gtk_window_set_default_size(GTK_WINDOW(window), width, height > 0 ? height : WINDOW_HEIGHT);
     /* A page is saved as soon as a frame draws it, so nothing may still be animating. */
     g_object_set(gtk_widget_get_settings(GTK_WIDGET(window)), "gtk-enable-animations", FALSE, NULL);
     s->updated_handler = g_signal_connect(window, "updated", G_CALLBACK(on_updated), s);

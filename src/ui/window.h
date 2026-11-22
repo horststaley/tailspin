@@ -6,6 +6,7 @@
 #include <adwaita.h>
 
 #include "core/localapi.h"
+#include "core/notices.h"
 #include "core/pins.h"
 #include "core/policy.h"
 #include "core/prefs.h"
@@ -230,6 +231,14 @@ void ts_window_set_notifications(TsWindow *self, gboolean shown);
 /* Whether notifications tell of files received: while Taildrop shows, and they aren't saved as
  * they come. */
 gboolean ts_window_tells_of_files(TsWindow *self);
+
+/* What the notification that tells of a change of the connection says, the one of notices's
+ * connected, disconnected and login_needed it tells of first: FALSE if it tells of none. */
+gboolean ts_window_connection_notice(const ts_notices *notices, const char **summary,
+                                     const char **body);
+
+/* What the notification of files received says, first among them, n in all; g_free both. */
+void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body);
 
 /* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is. */
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);

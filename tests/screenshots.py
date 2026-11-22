@@ -16,8 +16,9 @@ Automatic, a device's replies to a ping, Mullvad's exit nodes, the Automatic
 choice, a service, a peer, a device and an exit node pinned, a search that
 finds them, listed as Pinned, a search, the main menu, the Add an Account
 dialog, the preferences window, the About window, the dialog that offers a
-subnet route, the tray icon's menu, and the mini window, with its exit node
-picker and its account switcher open; connected again with
+subnet route, the tray icon's menu, the notifications Tailspin sends as a login
+is needed and files come, as GTK draws them, and the mini window, with its exit
+node picker and its account switcher open; connected again with
 --screenshot-switch, which also switches to another account; disconnected, the
 mini window; logged out, and the dialog that changes the control server;
 holding a login whose key expired; needs login. Then, with
@@ -224,6 +225,7 @@ STATES = [
             "about",
             "send-to",
             "tray-menu",
+            "notifications",
             "mini",
             "mini-exit-node",
             "mini-account",
@@ -335,8 +337,8 @@ def png_size(path):
     return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
-def screenshot(tailspin, address, folder, arguments, pages):
-    """Runs Tailspin once; returns the problems found."""
+def screenshot(tailspin, address, folder, arguments, pages, environment=None):
+    """Runs Tailspin once, with environment besides ENVIRONMENT; returns the problems found."""
     for page in pages:
         path = os.path.join(folder, page + ".png")
         if os.path.exists(path):
@@ -345,7 +347,7 @@ def screenshot(tailspin, address, folder, arguments, pages):
     try:
         result = subprocess.run(
             command,
-            env=dict(os.environ, **ENVIRONMENT),
+            env={**os.environ, **ENVIRONMENT, **(environment or {})},
             capture_output=True,
             text=True,
             timeout=TIMEOUT_SECONDS,
@@ -384,13 +386,10 @@ def set_policy(path, text):
         f.write(text)
 
 
-def main():
-    if len(sys.argv) != 4:
-        sys.exit("usage: screenshots.py TAILSPIN FOLDER POLICY")
-    tailspin, folder, policy = sys.argv[1], sys.argv[2], sys.argv[3]
-    sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
-    os.makedirs(folder, exist_ok=True)
-
+def run_states(tailspin, folder, policy, states, environment=None):
+    """Puts the fake tailscaled in each of states in turn, as STATES has them, and runs Tailspin
+    against it, saving its pages in folder, with environment besides ENVIRONMENT, and the
+    administrator's policy at policy; returns the problems found."""
     problems = []
     fake = subprocess.Popen(
         [sys.executable, FAKE, "--listen", "tcp:127.0.0.1:0"],
@@ -405,7 +404,7 @@ def main():
         address = line[len("LISTENING ") :]
         ports = fake_json(address, "/fake/netcheck")
         netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
-        for setup, arguments, pages, allowed, *rest in STATES:
+        for setup, arguments, pages, allowed, *rest in states:
             policy_text, after = (rest + [None, None])[:2]
             set_policy(policy, policy_text)
             arguments = [netcheck if a is NETCHECK else a for a in arguments]
@@ -414,7 +413,7 @@ def main():
                 if status not in (200, 204):
                     sys.exit("the fake tailscaled answered %s %s with status %d" % (method, path, status))
             setup_requests = len(requests_made(address))
-            problems += screenshot(tailspin, address, folder, arguments, pages)
+            problems += screenshot(tailspin, address, folder, arguments, pages, environment)
             made = requests_made(address)[setup_requests:]
             for method, path, _ in changes(made):
                 if (method, path) not in allowed:
@@ -428,6 +427,17 @@ def main():
             fake.wait(timeout=10)
         except subprocess.TimeoutExpired:
             fake.kill()
+    return problems
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit("usage: screenshots.py TAILSPIN FOLDER POLICY")
+    tailspin, folder, policy = sys.argv[1], sys.argv[2], sys.argv[3]
+    sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
+    os.makedirs(folder, exist_ok=True)
+
+    problems = run_states(tailspin, folder, policy, STATES)
 
     # Pages that came out the same would mean one was saved before the window showed it.
     seen = {}

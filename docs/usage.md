@@ -1,0 +1,326 @@
+# Using Tailspin
+
+## What it does
+
+- Shows whether Tailscale is connected, and connects or disconnects it with a switch.
+- Lists this device and the other devices of the tailnet, grouped into exit nodes, online
+  devices and offline devices. A search finds devices by name, host name, DNS name or
+  Tailscale address, and the Offline Devices section can be hidden.
+- Shows each device's DNS name and Tailscale addresses, with buttons to copy them. For the
+  other devices it also shows their operating system, owner, connection, traffic, when they
+  were last seen, and the subnet routes they serve; for this device, the subnet routes it
+  offers and whether they are approved, and it offers another or stops offering one.
+- Chooses an exit node or stops using one, and offers this device as an exit node. Use Exit
+  Node, in the main menu and the tray's, turns off the exit node in use, and turns on again the
+  one `tailscaled` remembers, or else the one it recommends.
+- Lists the exit node `tailscaled` recommends, as `tailscale exit-node suggest` gives it, above
+  the other exit nodes, right under the Automatic choice, marked Recommended, with a Use button
+  that uses it in one click.
+- Offers an Automatic choice, at the top of the exit nodes, which has `tailscaled` choose the exit
+  node itself: the one it recommends, which it changes as conditions change. That needs
+  `tailscaled` 1.86 or newer; with an older one, its page says so where its switch would be.
+- For a tailnet with Mullvad's add-on, lists Mullvad's exit nodes by country and city, on a page
+  of their own; turning a city on uses one of its servers as the exit node.
+- Lists the Tailscale Services this device can reach, between the exit nodes and the devices,
+  with `tailscaled` 1.98 or newer. A service's page shows its DNS name and addresses, with
+  buttons to copy them, the ports it takes, and the device that hosts it for this device. The
+  search finds services by name, DNS name, address or port.
+- Pins devices, exit nodes and services to the top of their sections of the list, in the order
+  they were pinned, but for Automatic and the recommended exit node, which stay first among the
+  exit nodes, with the pin button at the top of their pages. Each account keeps its own
+  pins. A search still finds every device and service, and lists the pinned ones it finds first,
+  as Pinned, above the sections.
+- Turns local network access while using an exit node, subnet routes and the tailnet's DNS
+  settings on or off for this device.
+- Opens the login page in your browser when this device needs to log in, and logs this
+  device out after asking. While it's logged out, changes the control server it logs in to, such
+  as a Headscale server, or back to Tailscale's.
+- Switches between the Tailscale accounts this device is logged in to, and says how to add
+  one.
+- Opens Tailscale's admin console in your browser, when the tailnet uses Tailscale's own
+  control server.
+- Shows the warnings `tailscaled` reports.
+- Puts an icon in the desktop's tray, which shows whether Tailscale is connected, and through
+  an exit node; its menu shows the window or the mini window, connects or disconnects, turns the
+  exit node on or off, shows this device and copies its address, switches accounts and quits.
+  While a tray shows the icon, closing the window leaves Tailspin running there.
+- A mini window, a compact one in place of the full window, from the main menu, the tray's
+  menu or `tailspin --mini-window`: the connection switch, this device's name and address, the
+  exit node in use with a menu that picks another, the one Tailscale recommends and Mullvad's
+  among them, and the account in use with a menu that switches to another. It opens the full
+  window again, and Tailspin remembers which of the two was open last. All of it works from the
+  keyboard and reads to screen readers.
+- Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
+  naming them on Tailspin's command line. Files sent to this device wait on its page to be
+  saved or deleted, or are saved as they come into a folder you choose.
+- A preferences window, in the main menu, sets whether the icon goes in the desktop's tray,
+  how many seconds apart Tailspin reads `tailscaled`'s state, whether changes are told in
+  notifications, and saving received files as they come. Tailspin remembers whether the Offline Devices section is
+  hidden.
+- Tells, in the desktop's notifications, while no Tailspin window is active: when another app, or
+  `tailscaled` itself, connects or disconnects this device; when it needs to log in to its tailnet
+  again, as when its key expires; and when files come for it with Taildrop, unless they're saved as
+  they come, and these while the mini window is the active one too, as it doesn't show them.
+  Clicking one shows the window, the full window at the files received for those, and for a login
+  needed. Tailspin finds these as it reads `tailscaled`'s state, so one may come a few seconds
+  late.
+- Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
+  through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
+  whether that address varies with the server, which port mapping protocols the router offers
+  (UPnP, NAT-PMP, PCP), a captive portal, and the latency to each DERP region, the nearest
+  first.
+- Pings another device from its page a few times, through the part of `tailscaled`'s local API
+  that `tailscale ping` uses: how long each reply took, and which way it came, straight from the
+  device, with the address it answered from, through a peer relay, or relayed by a DERP server,
+  with the server's region. It says when the device is offline or doesn't answer, and when a
+  ping gets no reply in time. Pinging can be stopped, and stops when you leave the page.
+- Lets scripts and the desktop's launcher connect, disconnect, use an exit node or stop using
+  one, and switch accounts: through D-Bus, its command line and its desktop file.
+- Follows a policy the computer's administrator sets, which locks or hides choosing exit nodes,
+  switching accounts, logging out, the admin console, Taildrop and this device's settings, and
+  shows what `tailscaled`'s own system policy sets of these.
+- About Tailspin, in the main menu, says what Tailspin is, its license and where it's made, and
+  offers troubleshooting text to copy into a bug report: the GTK, libadwaita and GLib versions
+  it runs with, and `tailscaled`'s version and state.
+
+## Run
+
+```sh
+./tailspin
+```
+
+Any user can see the status. Connecting, disconnecting, logging in and out, switching accounts,
+changing settings, and sending and receiving files need root or Tailscale's operator, and only
+they see the accounts and the files received. To make your user the operator, run this once,
+and again after logging out, since `tailscaled` then resets its settings, the operator among
+them:
+
+```sh
+sudo tailscale set --operator=$USER
+```
+
+Each account keeps its own settings, its operator too. To add an account and stay its
+operator, log in to it with this command, which also switches to it; Tailspin's main menu then
+lists your accounts and switches between them. For an account added otherwise, run the first
+command while it's the current one.
+
+```sh
+sudo tailscale login --operator=$USER
+```
+
+That logs in to Tailscale's control server. For an account on another one, such as Headscale,
+add `--login-server=URL`; the menu's Add an Account dialog does so when the account in use is
+on one.
+
+While this device is logged out, the login page names the control server Log In uses, and its
+Change… takes another server's `https://` address, or Tailscale's again. Tailspin sets it, then
+starts `tailscaled`'s login again, which until then still goes to the server it started with. It
+needs no command, as long as you're root or the operator, as above, which after logging out takes
+running that command once. A device that holds a login keeps its server, as `tailscale up` won't
+change it without logging the device in again: one logged in, and one that waits for a login while
+it still holds one, as when its key expired or a logout failed partway. Log it out first, or add
+an account on the other server.
+
+With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
+the icon, with a click in KDE's tray or a double click in GNOME's, shows the window again, the
+mini window if it was the one open last; Open Tailspin, in its menu, shows the full window, and
+Mini Window the mini one. Quit, in the main menu or the icon's menu, ends Tailspin.
+`./tailspin --hidden` starts it with the window hidden; if no tray shows the icon within 10
+seconds, the window shows. Show the Icon in the Tray, in Preferences, takes the icon out of the
+tray, or puts it back: without it, closing the window ends Tailspin, and `--hidden` shows the
+window at once. A tray that goes away, as GNOME's does while the screen is locked,
+leaves a hidden window hidden: starting Tailspin again shows it. The icon is a
+StatusNotifierItem, which KDE's tray shows, and GNOME's with the AppIndicator extension, which
+Ubuntu turns on. Picked in the icon's menu, This Device shows the window, on this device's page
+while connected, or the mini window while it's the one in use, and copies this device's address
+once the window has the focus, as a Wayland desktop lets only the window with the focus set the
+clipboard; if it doesn't get the focus within a few seconds, the copy buttons are there instead.
+
+Mini Window, in the main menu and the tray icon's menu, shows the mini window in place of the full
+one: the connection's state, with its switch, this device's name and address, with a button that
+copies it, the exit node in use, and the account in use, while the main menu lists the accounts.
+Its menus pick another exit node, or none: the one Tailscale recommends, under Off, while it's
+online, then the tailnet's others, in the list's order, the pinned first, and Mullvad's, by
+country and city as the Mullvad page lists them; and they switch accounts, as the main menu does:
+the same actions the full window, the tray's menu and the command line run. While Tailscale
+chooses the exit node itself, the mini window names it after Automatic, as this device's page
+does, and its menu checks that node; picking another, or Off, ends Automatic, and turning
+Automatic on is the full window's. The button at its top opens the full window again. Tailspin
+keeps which of the two was open last, and shows that one as it starts, when it's started again and
+when the icon is activated. Closing the mini window does what closing the full window does.
+Searching and Preferences, from their shortcuts, and Taildrop's questions, such as which device to
+send files named on the command line to, show the full window in the mini window's place; it alone
+logs in and out. `./tailspin --mini-window` shows the mini window, in the Tailspin running for the
+same `tailscaled` if there's one, through the application's `mini-window` action, which
+`gapplication action io.github.horststaley.Tailspin mini-window` runs too. From the keyboard, Tab
+goes through the rows, the switch, the copy button and the full window's button, the arrow keys go
+from row to row, and Enter opens a row's menu, whose arrow keys pick; screen readers read each row
+by its name and what it shows, the switch by the connection's state, and a menu's row as disabled
+while an account switch or a logout is under way, when its menu can't open. An
+[administrator's policy](admin-policy.md) locks or hides its menus as it does the full
+window's controls: locked, a menu doesn't open, its button greyed, and its row says why, in a
+tooltip and to screen readers; hidden, the exit node's row only names the exit node in use, and
+the account's goes.
+
+Taildrop sends files to your own devices, and to others' when your tailnet's access controls
+let you; a device's page says when it can't take files, and why. Each device gets one file at a
+time, and Tailspin waits for its answer as long as it takes, as it may take minutes to compare
+a large file with one it has; a send's cancel button stops it, or, once all of it has gone,
+stops the wait, though the device may still keep the file. A file goes under a name the device
+takes: characters Taildrop refuses, such as `:` and `*`, become `_`, a long name is cut short,
+and for a Windows device, `?` becomes `_` too, and a name Windows keeps for its devices, such
+as `con` or `aux.c`, gets a `_`. Tailspin doesn't carry Unicode's tables, so a name with a
+character Unicode hasn't assigned is still refused. Only files and folders go, not named pipes,
+sockets or devices. A folder goes as one archive, `FOLDER.tar`, of its files, folders and
+links, with their permissions, but not their owners, nor setuid, setgid or sticky bits; one
+holding something Tailspin can't read isn't sent, and the message names it.
+`./tailspin FILE...` asks which device to send the files to, waiting while Tailscale starts up
+and connects, and so does a Tailspin started again with files. Files sent to this device wait
+on its page till you save or delete them; saving never replaces a file, as one with the same
+name gets a number, nor saves one twice, as one the same to the byte is taken for it, and
+`tailscaled` deletes its copy once the file is on the disk. `tailscaled` keeps each account's
+files apart, under the same names, so a file is saved, and deleted, only while Tailscale is on
+the account it came to: if Tailscale switches meanwhile, a save keeps `tailscaled`'s copy, and
+a delete isn't made. A save cut short leaves nothing in the folder where its file system can
+hold a file without a name till it's whole, as ext4, XFS, Btrfs and tmpfs can. Save Them as
+They Come saves them into a folder you choose as they arrive, but for those whose names start
+with a dot, hidden as a home folder's settings files are, which Save… saves; Tailspin keeps
+that folder in `~/.config/tailspin/settings.ini`, as a `file:` URI if its name isn't UTF-8, and
+leaves a file there it can't read as it is. A file it couldn't save that way isn't saved that
+way again while it waits on the page, which says why, till you choose the folder again; nor is
+one whose save you cancelled, which Tailspin forgets when it starts again or switches accounts,
+nor one it saved but whose copy `tailscaled` kept; turning it off drops the saves that haven't
+started. Preferences has the same switch, Save Received Files as They Come.
+
+Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
+change: in its `General` group, `TrayIcon`, `ShowOfflineDevices` and `Notifications`, true unless
+set to false, `MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless
+set; in its `Taildrop` group, `ReceiveFolder`; and in a `Pins ACCOUNT` group for each account,
+`Pinned`, a list of the pinned devices' stable IDs and services' names, in the order pinned.
+`ACCOUNT` is the account's user ID and its tailnet's name, as `tailscaled`'s status gives them,
+then, for a control server other than Tailscale's, the server's URL without a slash at its end,
+each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
+`%XX`. It reads the file as it starts, and a value it can't read is as if unset. Each change reads
+the file again and writes that setting alone, a pin its account's list with that one change, so two
+Tailspins, or your own edits to the file, don't undo each other's; a file that's a symbolic link,
+as dotfiles kept elsewhere are, stays one, and its target is written, keeping its mode. A change
+that can't be written, as to a file Tailspin can't read, which it leaves as it is, doesn't happen,
+and a message says why; Show Offline Devices still shows or hides them, and Mini Window still shows
+the mini window, till Tailspin ends.
+
+The pin button, at the top of another device's page or a service's, pins it to the top of its
+section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
+name: the pinned ones come first, in the order they were pinned, then the others as before; among
+the exit nodes, Automatic and the one `tailscaled` recommends stay above them, a pinned one that's
+recommended among them.
+Pressed again, it unpins it. A device keeps its pin by its stable ID, so renaming it keeps it, and
+a service by its name, such as `svc:web`. Each account keeps its own pins, so a device pinned in
+one tailnet isn't pinned in another, and they stay when this device joins the account again, as
+after `tailscaled`'s state is lost. A pinned device that leaves the tailnet, or a service
+`tailscaled` no longer lists, is unpinned without a word, in the file too where it can be
+written; one of Mullvad's exit nodes, which the list shows only while it's in use or recommended,
+keeps its pin while the tailnet has it. While a search has a word in it, the pinned devices and
+services it finds come first, under Pinned, above the sections, in the order they were pinned,
+and the others it finds follow in their sections.
+
+Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
+does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP
+servers the tailnet's map names without an address: Tailspin sends STUN requests to the DERP
+servers of the tailnet's map, up to three to each region over IPv4 and IPv6, a tenth of a second
+apart, and waits up to three seconds for every region to answer; meanwhile it asks your router,
+the default route's gateway if it and this device's address are private, whether it offers
+NAT-PMP, PCP or UPnP, which UPnP's discovery also asks of the local network's multicast group.
+Unless three regions, or all of them, have answered after a fifth of a second, it also asks up
+to five DERP servers that answer plain HTTP for a page: an answer other than theirs means a
+captive portal, as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers
+answers plain HTTP, the page says nothing of captive portals. If no region answers over UDP,
+each region's latency is the round trip of such a request to one of its servers, counted only if
+the server's own answer comes back, where `tailscale netcheck` times an HTTPS request; else the
+time a TCP connection to its DERP server takes, over IPv4 or IPv6, which a box on the way may
+answer instead, so the page says it's the time to connect, and names no nearest region by it.
+All of it goes out by the default route's interface, IPv4's, else IPv6's, as
+`tailscale netcheck` does, so that with an exit node in use it measures this device's network,
+not the exit node's; that needs Linux 5.7 or newer, and a default route in the main routing
+table, and otherwise the probes go where the routes take them. Tailspin checks only when you
+ask, and drops the result when you switch to another account, whose tailnet may have other DERP
+servers.
+
+Ping, on another device's page, pings it four times through `tailscaled`, with the request
+`tailscale ping` sends, at the device's first Tailscale address: each a second after the reply
+to the one before, or at once after one that got no reply within five seconds. Each reply shows
+how long it took and which way it came: straight from the device, with the address and port it
+answered from; through a peer relay, another device that relays traffic for the tailnet; or
+relayed by one of the tailnet's DERP servers, with its region, as `tailscaled`'s DERP map names
+it. Stop stops pinging, as does leaving the page: showing another one, hiding or closing the
+window, or, in a narrow window, going back to the list of devices. Mullvad's exit nodes don't
+answer Tailscale's pings, so their pages offer none.
+
+Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
+add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one
+in use and the one `tailscaled` recommends. Mullvad, among the exit nodes, leads to their page,
+which lists them by country and city, as `tailscale exit-node list` groups them. Turning a city
+on uses its online server with the highest priority the control server gives it, else its server
+with the highest priority; each city shows which server that is, or the one in use. Turning it
+off stops using an exit node.
+
+`tailscaled` 1.98 and newer list the Tailscale Services the tailnet's access controls let this
+device reach; with an older one, Tailspin lists none. `tailscaled` doesn't say which devices host
+a service, but the control server routes a service's addresses to a device that hosts it, and a
+service's page names the devices whose routes hold them. Where several devices host a service,
+the control server routes each device to one of them, so the page names that one alone; while it
+routes this device to none, the page says so. A host's own page leaves a service's addresses
+out of its subnet routes, where the control server can list them. Creating and changing services
+is the admin console's.
+
+Use Exit Node turns the exit node in use off, and back on: `tailscaled` remembers the one
+Tailspin turned off, but forgets it when something else clears the exit node, such as
+`tailscale set --exit-node=`. That needs `tailscaled` 1.64 or newer; with an older one, Tailspin
+still stops using an exit node, but `tailscaled` forgets it. When it remembers none, Use Exit
+Node turns on the one it recommends instead, and with neither, it's greyed out. Turned off while
+`tailscaled` chose the exit node itself, it has `tailscaled` choose again, but only while it
+recommends one: else it's greyed out too, as `tailscaled` would block internet traffic till it
+could choose one.
+
+`tailscaled` 1.66 and newer recommend an exit node, as `tailscale exit-node suggest` does: of the
+exit nodes the control server marks for it, online ones from 1.86 on, one whose home DERP region is
+the nearest, or else, as Mullvad's have none, one of the nearest, with the highest priority; an
+older `tailscaled` may recommend one that's offline, which Tailspin counts as none: it marks no
+exit node, and Use Exit Node passes it by. Each action asks for it as it reads `tailscaled`'s
+state. For its window and menus, Tailspin asks as `tailscaled`'s state changes; while connected, as
+the exit node in use changes, as when Automatic moves to another, as the node it recommended goes
+offline, or, with none recommended, as another exit node comes online, and else once a minute; and
+when you refresh, as each answer can cost a line in `tailscaled`'s log. It asks in every state but
+those that need a login or an admin's approval, as `tailscaled` keeps its network map while
+disconnected and while connecting again. It lists the node above the other exit nodes, right under
+Automatic, marked Recommended, with a Use button that turns it on, hidden while it's in use. With
+an older `tailscaled`, or one that has none to recommend, as before it has a network map, no exit
+node is marked. Automatic, at the top of the exit nodes, has `tailscaled` 1.86 or newer choose the
+exit node itself, as `tailscale set --exit-node=auto:any` does: it uses the one it recommends, and
+moves to another as that changes, such as when it goes offline. Until it has one to recommend,
+`tailscaled` keeps the exit node in use, or, without one, blocks internet traffic, so Tailspin
+turns Automatic on, from its switch, the command line or D-Bus, only while `tailscaled` recommends
+an exit node, and the switch says so while it waits for one. Nor does it while this device offers
+to be an exit node: `tailscaled` would take it, then refuse every change till this device stops one
+or the other. Choosing an exit node, or turning Automatic off, which stops using an exit node, ends
+it. With an older `tailscaled`, Automatic's page says so where its switch would be. An
+administrator's policy that locks choosing exit nodes locks Automatic's switch and the Use button
+too, saying why; one that hides it hides them, and Automatic's row with them, but keeps the exit
+nodes listed, the one recommended still marked.
+
+This device's page offers one subnet route at a time, and keeps the routes it offers and the
+default routes of Run as Exit Node, where `tailscale set --advertise-routes` puts the routes it's
+given in place of the other subnet routes; each route it offers has a button that stops offering
+it. Tailspin takes the network as `tailscale set` does: an address and a prefix length, with none
+of the address's bits set past it, and, in the 4via6 range `fd7a:115c:a1e0:b1a::/64`, at least a
+/96 with a site ID of `0xffff` or less. It refuses a default route, which Run as Exit Node offers
+with the other, and one this device offers already. A route offered waits for the control server
+to approve it. These buttons, and Run as Exit Node, edit the list of routes as the window shows
+it, so until the window shows the last change made, they don't, and say so.
+
+Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
+`TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
+with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over TCP; the tests
+use that to reach the fake. Tailspin runs once for each address: started
+again with the same address, it shows the window of the Tailspin already running, hidden in
+the tray or not, and with another address, it runs on its own, so it never hands over to a
+Tailspin that talks to another daemon. With `--screenshot`, it always runs on its own.

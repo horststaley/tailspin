@@ -2207,6 +2207,39 @@ static gboolean window_active(TsWindow *self)
     return gtk_window_is_active(window);
 }
 
+gboolean ts_window_connection_notice(const ts_notices *notices, const char **summary,
+                                     const char **body)
+{
+    if (notices->connected) {
+        *summary = "Tailscale Connected";
+        *body = "Another app, or tailscaled itself, connected this device to its tailnet.";
+    } else if (notices->disconnected) {
+        *summary = "Tailscale Disconnected";
+        *body = "Another app, or tailscaled itself, disconnected this device from its tailnet.";
+    } else if (notices->login_needed) {
+        *summary = "Tailscale Needs a Login";
+        *body = "This device needs to log in to its tailnet again.";
+    } else {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body)
+{
+    if (n == 1) {
+        char *size = g_format_size((guint64)MAX(first->size, 0));
+
+        *summary = g_strdup("File Received");
+        *body = g_strdup_printf("“%s” (%s) waits on this device's page.", first->name, size);
+        g_free(size);
+    } else {
+        *summary = g_strdup_printf("%zu Files Received", n);
+        *body = g_strdup_printf("“%s” and %zu more wait on this device's page.", first->name,
+                                n - 1);
+    }
+}
+
 /*
  * Tells in the desktop's notifications what changed from before to after, the fetches shown, that
  * Tailspin didn't change itself (ts_notices_find), while the settings let it and no Tailspin window
@@ -2222,6 +2255,7 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
     ts_reading b, a;
     ts_notices n;
     gboolean active = window_active(self);
+    const char *connection_summary, *connection_body;
 
     /* The full window, active, shows it all; the mini window, the connection and a login needed,
      * but not the files. */
@@ -2241,21 +2275,11 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
         self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
     if (n.connected || n.disconnected || n.login_needed)
         self->login_told = !n.connected && !n.disconnected;
-    if (n.connected)
-        ts_notifier_show(self->notifier, "connection", "Tailscale Connected",
-                         "Another app, or tailscaled itself, connected this device to its "
-                         "tailnet.");
-    else if (n.disconnected)
-        ts_notifier_show(self->notifier, "connection", "Tailscale Disconnected",
-                         "Another app, or tailscaled itself, disconnected this device from its "
-                         "tailnet.");
-    else if (n.login_needed)
-        ts_notifier_show(self->notifier, "connection", "Tailscale Needs a Login",
-                         "This device needs to log in to its tailnet again.");
+    if (ts_window_connection_notice(&n, &connection_summary, &connection_body))
+        ts_notifier_show(self->notifier, "connection", connection_summary, connection_body);
     if (n.n_received > 0) {
         size_t *told = g_new(size_t, a.n_files);
         size_t n_told;
-        const ts_waiting_file *first;
         char *summary, *body;
 
         /* While one shows already, it tells of these too, with those it told of that still wait. */
@@ -2266,19 +2290,7 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
         g_ptr_array_set_size(self->files_told, 0);
         for (size_t i = 0; i < n_told; i++)
             g_ptr_array_add(self->files_told, g_strdup(a.files[told[i]].name));
-        first = &a.files[told[0]];
-        if (n_told == 1) {
-            char *size = g_format_size((guint64)MAX(first->size, 0));
-
-            summary = g_strdup("File Received");
-            body = g_strdup_printf("“%s” (%s) waits on this device's page.", first->name, size);
-            g_free(size);
-        } else {
-            summary = g_strdup_printf("%zu Files Received", n_told);
-            body = g_strdup_printf("“%s” and %zu more wait on this device's page.", first->name,
-                                   n_told - 1);
-        }
-
+        ts_window_files_notice(&a.files[told[0]], n_told, &summary, &body);
         ts_notifier_show(self->notifier, "files", summary, body);
         g_free(told);
         g_free(body);
