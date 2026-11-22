@@ -87,7 +87,7 @@ typedef struct {
     gboolean menus_wrong;  /* a row that didn't */
     guint network_checks; /* the network page's checks done: two, so its list is rebuilt once */
     gboolean mini_shown;   /* the mini window shows, in the full window's place */
-    GtkWidget *target;     /* what the page saves: the window, or a menu's popover */
+    GtkWidget *target;     /* what the page saves: a window, a menu's popover, or notifications */
     GtkWidget *side_window; /* the window that opens the tray's menu, or shows the notifications,
                              * while its page shows */
     guint frames_to_wait;   /* frames to let pass before saving: see draw_page */
@@ -1162,6 +1162,8 @@ static GtkWidget *notification_card(GtkWidget *window, const char *summary, cons
     gtk_box_append(GTK_BOX(card), title);
     gtk_label_set_xalign(GTK_LABEL(text), 0);
     gtk_label_set_wrap(GTK_LABEL(text), TRUE);
+    /* Else it would ask for all of its line, and the window would give it that. */
+    gtk_label_set_max_width_chars(GTK_LABEL(text), 40);
     gtk_widget_set_margin_start(text, 14);
     gtk_widget_set_margin_end(text, 14);
     gtk_widget_set_margin_bottom(text, 14);

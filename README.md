@@ -105,7 +105,7 @@
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/admin-policy-dark.png">
-        <img src="docs/images/admin-policy-light.png" width="380" alt="This device's settings, locked by the computer's administrator">
+        <img src="docs/images/admin-policy-light.png" width="380" alt="The main menu, its accounts, admin console and Log Out locked by the computer's administrator">
       </picture>
       <p><b>Admin policy.</b> A computer's administrator can lock or hide exit nodes, accounts, Taildrop and this device's settings for every user.</p>
     </td>
@@ -147,7 +147,7 @@ install -D -m 644 data/icons/hicolor/scalable/apps/io.github.horststaley.Tailspi
 install -D -m 644 data/icons/hicolor/symbolic/apps/io.github.horststaley.Tailspin-symbolic.svg ~/.local/share/icons/hicolor/symbolic/apps/io.github.horststaley.Tailspin-symbolic.svg
 ```
 
-To connect, disconnect and change settings, make your user Tailscale's operator, once:
+To connect, disconnect and change settings without root, make your user Tailscale's operator:
 
 ```sh
 sudo tailscale set --operator=$USER

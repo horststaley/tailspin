@@ -38,7 +38,7 @@ PICTURES = [
     ("accounts", "menu"),
     ("tray-menu", "tray-menu"),
     ("notifications", "notifications"),
-    ("admin-policy", "policy-locked"),
+    ("admin-policy", "policy-locked-menu"),
 ]
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
@@ -67,9 +67,12 @@ def tidied(setup):
     return requests
 
 
-# As screenshots.py's STATES: connected, with a ping; with one of Mullvad's exit nodes in use; and
-# with the administrator's policy that locks what the pages show, but the exit node.
+# As screenshots.py's STATES: with one of Mullvad's exit nodes in use; connected, with a ping, after
+# it, as each run saves all of its state's pages, and the README shows those with the tailnet's own
+# exit node in use; and with the administrator's policy that locks what the pages show, but the exit
+# node.
 STATES = [
+    (tidied(screenshots.MULLVAD_IN_USE), [HEIGHT], ["mullvad-in-use"], set()),
     (
         tidied(screenshots.CONNECTED),
         ["--screenshot-ping", HEIGHT],
@@ -77,11 +80,10 @@ STATES = [
          "notifications"],
         {screenshots.PING},
     ),
-    (tidied(screenshots.MULLVAD_IN_USE), [HEIGHT], ["mullvad-in-use"], set()),
     (
         tidied(screenshots.CONNECTED),
         ["--screenshot-policy=policy-locked", HEIGHT],
-        ["policy-locked"],
+        ["policy-locked-menu"],
         set(),
         screenshots.POLICY_LOCKED,
     ),
