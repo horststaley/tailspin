@@ -753,7 +753,8 @@ class Daemon:
             peer["HostName"] = host_names.get(peer["ID"], peer["HostName"])
         # The status's times as if it were now as_of, such as "2026-11-21T12:00:00Z": each
         # device's last handshake and last time seen come as long before now as before then, so
-        # that "6 days ago" reads the same whenever it's read, as the README's pictures need.
+        # that "6 days ago" reads the same whenever it's read, should one of the README's
+        # pictures show it, as none does yet.
         as_of = options.get("as_of")
         if as_of is not None:
             shift = time.time() - go_time(as_of).timestamp()

@@ -391,10 +391,29 @@ def set_policy(path, text):
         f.write(text)
 
 
+def pictures(folder, states):
+    """The pages of states saved in folder, by their pictures' SHA-256 digests, the first of each
+    picture; and the problems of pages that came out the same picture as one before them, which
+    would mean one was saved before the window showed it."""
+    seen, problems = {}, []
+    for _, _, pages, *_ in states:
+        for page in pages:
+            path = os.path.join(folder, page + ".png")
+            if not os.path.exists(path):
+                continue
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+            if digest in seen:
+                problems.append("%s.png is the same picture as %s.png" % (page, seen[digest]))
+            seen.setdefault(digest, page)
+    return seen, problems
+
+
 def run_states(tailspin, folder, policy, states, environment=None):
     """Puts the fake tailscaled in each of states in turn, as STATES has them, and runs Tailspin
     against it, saving its pages in folder, with environment besides ENVIRONMENT, and the
-    administrator's policy at policy; returns the problems found."""
+    administrator's policy at policy; returns the problems found, pages that came out the same
+    picture among them."""
     problems = []
     fake = subprocess.Popen(
         [sys.executable, FAKE, "--listen", "tcp:127.0.0.1:0"],
@@ -432,7 +451,7 @@ def run_states(tailspin, folder, policy, states, environment=None):
             fake.wait(timeout=10)
         except subprocess.TimeoutExpired:
             fake.kill()
-    return problems
+    return problems + pictures(folder, states)[1]
 
 
 def main():
@@ -443,25 +462,11 @@ def main():
     os.makedirs(folder, exist_ok=True)
 
     problems = run_states(tailspin, folder, policy, STATES)
-
-    # Pages that came out the same would mean one was saved before the window showed it.
-    seen = {}
-    for _, _, pages, *_ in STATES:
-        for page in pages:
-            path = os.path.join(folder, page + ".png")
-            if not os.path.exists(path):
-                continue
-            with open(path, "rb") as f:
-                digest = hashlib.sha256(f.read()).hexdigest()
-            if digest in seen:
-                problems.append("%s.png is the same picture as %s.png" % (page, seen[digest]))
-            seen.setdefault(digest, page)
-
     for problem in problems:
         print("screenshots: " + problem, file=sys.stderr)
     if problems:
         return 1
-    print("screenshots: saved %d pages in %s" % (len(seen), folder))
+    print("screenshots: saved %d pages in %s" % (len(pictures(folder, STATES)[0]), folder))
     return 0
 
 

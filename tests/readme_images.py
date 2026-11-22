@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Saves the pictures README.md shows, against the fake tailscaled.
 
-Run as `readme_images.py TAILSPIN FOLDER POLICY` with an X display, as
-`make readme-images` does under Xvfb, TAILSPIN being the tests' build, which
-reads the administrator's policy at POLICY. It runs the states of
-screenshots.py that show the README's pages, with its checks, the window at the
-size it opens at, 900 by 640, and its fake tailnet as people's look: the device
-and the service named to test escaping get plain names, in the same places in
-their lists, and the devices' times are as of a fixed date, so that "6 days ago"
-reads the same whenever the pictures are made. It runs them in libadwaita's
-light style, then in its dark one, and writes each page the README shows as
-FOLDER/NAME-light.png and FOLDER/NAME-dark.png, compressed again as tightly as
-zlib can, its pixels the same, and removes the folder's other PNG files. It
-fails if Tailspin fails as screenshots.py has it, or if a picture is over
-150 KiB. CI checks that the pictures committed are
-the ones it makes.
+Run as `readme_images.py TAILSPIN FOLDER POLICY` with an X display, as `make
+readme-images` does under Xvfb, TAILSPIN being the tests' build, which reads
+the administrator's policy at POLICY. It runs the states of screenshots.py that
+show the README's pages, with its checks, the window at the size it opens at,
+900 by 640, and its fake tailnet as people's look: the device and the service
+named to test escaping get plain names, in the same places in their lists, and
+the devices' times are as of a fixed date, so that "6 days ago" would read the
+same whenever the pictures are made, should one of them show it. It runs them
+in libadwaita's light style, then in its dark one, and writes each page the
+README shows as FOLDER/NAME-light.png and FOLDER/NAME-dark.png, compressed
+again as tightly as zlib can, its pixels the same, and removes the folder's
+other PNG files. It fails if Tailspin fails as screenshots.py has it, or if a
+picture is over 150 KiB. CI checks that the pictures committed are the ones it
+makes.
 """
 
 import json
