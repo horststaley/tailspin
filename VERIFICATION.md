@@ -145,14 +145,15 @@ defines. It links to the run's project on Aristotle's site, and lists the run's 
 `src/core/sidebar.c`, at 6803696 in [#19](https://github.com/horststaley/tailspin/pull/19), a run
 for CDT-45: 18 of 18 properties proved, none refuted or unresolved. `ts_pins_rank` gives the first
 place a name has in a list of the pinned; `ts_sidebar_build` writes the sidebar's rows: this
-device's, the peers' by section, the pinned first, and the services'; and `ts_sidebar_search_order`
-gives the order a search lists those rows in, the pinned first. #19 merged from that commit, as
-e31ae14. `pins.c` and `pins.h` are the same on `main`, and so are `ts_sidebar_search_order` and the
-run's context. But [#21](https://github.com/horststaley/tailspin/pull/21) has since changed
-`sidebar.c` and `sidebar.h`: `ts_sidebar_build`, and `compare_rows` and `service_row`, which it
-calls, read otherwise, and `ts_sidebar_entry`, whose rows `ts_sidebar_search_order` reads, has two
-more fields; #21's own run, in the next section, verified `ts_sidebar_build` and those it calls as
-`main` has them. #21, [#18](https://github.com/horststaley/tailspin/pull/18) and
+device's, the peers' by section, the pinned first, Mullvad's when the status lists its exit nodes,
+and the services'; and `ts_sidebar_search_order` gives the order a search lists those rows in, the
+pinned first. #19 merged from that commit, as e31ae14. `pins.c` and `pins.h` are the same on `main`,
+and so are `ts_sidebar_search_order` and the run's context. But
+[#21](https://github.com/horststaley/tailspin/pull/21) has since changed `sidebar.c` and
+`sidebar.h`: `ts_sidebar_build`, and `compare_rows` and `service_row`, which it calls, read
+otherwise, and `ts_sidebar_entry`, whose rows `ts_sidebar_search_order` reads, has two more fields;
+#21's own run, in the next section, verified `ts_sidebar_build` and those it calls as `main` has
+them. #21, [#18](https://github.com/horststaley/tailspin/pull/18) and
 [#27](https://github.com/horststaley/tailspin/pull/27) have also changed `prefs.h`, #27 added a
 function to `status.h`, which the run had too, and
 [#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
@@ -214,10 +215,11 @@ verified from their own code, not assumed. It lists the 24 as Aristotle states t
   to 9 digits, a dot between them, that make at least `major.minor`, and false for `NULL` (2).
 - `ts_is_auto_exit_node` has no undefined behaviour and reads nothing past the target's NUL; it's
   true exactly for `auto:any`, in any ASCII case (3).
-- `ts_use_exit_node_available` has no undefined behaviour and changes none of its inputs; it's true
-  if an exit node is in use; else, if tailscaled remembers that it chose the exit node itself
-  (`auto:` and more), whether the node recommended offers to be an exit node; else true if
-  tailscaled remembers an exit node; else whether the node recommended offers to be one (4).
+- `ts_use_exit_node_available`, under the conditions it states, has no undefined behaviour and
+  changes none of its inputs; it's true if an exit node is in use; else, if tailscaled remembers
+  that it chose the exit node itself (`auto:` and more), whether the node recommended offers to be
+  an exit node; else true if tailscaled remembers an exit node; else whether the node recommended
+  offers to be one (4).
 - Each of the fifteen functions they call, directly or through each other, has no undefined
   behaviour and gives the result the comment states, under the conditions it states: `read_number`,
   `find_in`, `ts_suggestion_find`, `ts_prefs_uses_exit_node`, `ts_prefs_can_toggle_exit_node`,
@@ -464,16 +466,17 @@ closes meanwhile. #20 merged from that commit, as b6e2dca. Since then,
 hold and emitted "started", fail an action the administrator's policy doesn't allow, and
 [#21](https://github.com/horststaley/tailspin/pull/21) changed `on_fetched`, `use_exit_node` and
 `use_named_exit_node`, to use the exit node tailscaled recommends and to let it choose one itself.
-#23 also added an entry to the table of D-Bus errors `ts_actions_error_quark` registers, which the
-run's property counts as seven; it has eight. The other fourteen functions read the same, and #21
-and #23 also changed `actions.h`. The run's context is from before
+#23 also gave `action_info`, the table of actions `what` reads, a column for the policy item each
+action falls under, and added an entry to the table of D-Bus errors `ts_actions_error_quark`
+registers, which the run's property counts as seven; it has eight. The other fourteen functions read
+the same, and #21 and #23 also changed `actions.h`. The run's context is from before
 [#19](https://github.com/horststaley/tailspin/pull/19) merged; since then, #19, #23, #21 and
 [#28](https://github.com/horststaley/tailspin/pull/28) have changed `client.h`, #19 `search.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, #19, #21, #18 and
 [#27](https://github.com/horststaley/tailspin/pull/27) `prefs.h`, and #19, #27 and #28 `status.h`.
 Among those changes are fields that #19, #23 and #21 added to the snapshot, `TsSnapshot`, #21 to
-`ts_prefs`, #19 to `ts_peer` and #28 to `ts_status`, all of which these functions read; the rest is
-as it was, and the Makefile's rules that build `actions.c` are as they were at the run. The
+`ts_prefs`, #19 to `ts_peer` and #28 to `ts_status`, four structures these functions read; the rest
+is as it was, and the Makefile's rules that build `actions.c` are as they were at the run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/20#issuecomment-7055403980)
 says the four properties asked for are proved of `actions.c` as it is at that commit, built as the
 Makefile builds the app, with `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on Linux
@@ -541,7 +544,7 @@ lists the 13 as Aristotle states them:
 - Unresolved: that `ts_menu_shape` is injective, so that two menus with the same shape have the same
   items, attributes and links. The comment says the reason is at the end of its summary, which it
   cuts, and it states no property of `ts_menu_shape`'s memory safety, nor of `append_shape` and
-  `append_item_shape`, the static functions it calls.
+  `append_item_shape`, the static functions it calls, directly or through each other.
 
 Tailspin uses `ts_menu_shape` to replace the picker's menu only when its shape changes, and, with
 `--screenshot`, to compare the picker shown with the menu it should show. The comment links to the
