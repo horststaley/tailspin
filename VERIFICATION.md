@@ -120,7 +120,7 @@ have since changed `sidebar.c` and `sidebar.h`, though not `ts_compare_ignoring_
 function of theirs `services.c` calls. #19 gave `status.h`'s `ts_peer`, which `services.c` reads,
 another field, [#27](https://github.com/horststaley/tailspin/pull/27) added a function to
 `status.h`, and [#28](https://github.com/horststaley/tailspin/pull/28) gave its `ts_status`, which
-`services.c` reads too, another field; and #19, #21,
+`services.c` reads too, another field and added a function; and #19, #21,
 [#18](https://github.com/horststaley/tailspin/pull/18) and #27 have changed `prefs.h`. The
 run's other sources and headers are as they were, and the Makefile's rules that build the core
 have changed only as #13 changed them, which the HTTP section says. The
@@ -149,12 +149,15 @@ device's, the peers' by section, the pinned first, and the services'; and `ts_si
 gives the order a search lists those rows in, the pinned first. #19 merged from that commit, as
 e31ae14. `pins.c` and `pins.h` are the same on `main`, and so are `ts_sidebar_search_order` and the
 run's context. But [#21](https://github.com/horststaley/tailspin/pull/21) has since changed
-`sidebar.c` and `sidebar.h`, among them `ts_sidebar_build`, and `compare_rows` and `service_row`,
-which it calls; #21's own run, in the next section, verified them as `main` has them. #21,
-[#18](https://github.com/horststaley/tailspin/pull/18) and
-[#27](https://github.com/horststaley/tailspin/pull/27) have also changed `prefs.h`, and #27 and
-[#28](https://github.com/horststaley/tailspin/pull/28) `status.h`, which the run had too, and the
-Makefile's rules that build the core are as they were at the run. The
+`sidebar.c` and `sidebar.h`: `ts_sidebar_build`, and `compare_rows` and `service_row`, which it
+calls, read otherwise, and `ts_sidebar_entry`, whose rows `ts_sidebar_search_order` reads, has two
+more fields; #21's own run, in the next section, verified `ts_sidebar_build` and those it calls as
+`main` has them. #21, [#18](https://github.com/horststaley/tailspin/pull/18) and
+[#27](https://github.com/horststaley/tailspin/pull/27) have also changed `prefs.h`, #27 added a
+function to `status.h`, which the run had too, and
+[#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
+which `ts_sidebar_build` reads, and the Makefile's rules that build the core are as they were at the
+run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/19#issuecomment-7050536535)
 says the three functions are verified as submitted, with every property asked for in items 1 to 3
 and every edge case listed proved, built with the Makefile's
@@ -184,9 +187,10 @@ count an offline recommendation as none, as the owner chose, so it returns a nod
 is online too, and `ts_use_exit_node_available`, which calls it, follows suit. Since #21 merged,
 [#18](https://github.com/horststaley/tailspin/pull/18) and
 [#27](https://github.com/horststaley/tailspin/pull/27) have changed other parts of `prefs.c` and
-`prefs.h`, and #27 and [#28](https://github.com/horststaley/tailspin/pull/28) `status.h`; the run's
-other files are as they were at the run, and the Makefile's rules that build the core are as they
-were then. The
+`prefs.h`, #27 added a function to `status.h`, and
+[#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
+which these functions read; the run's other files are as they were at the run, and the Makefile's
+rules that build the core are as they were then. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/21#issuecomment-7057473020)
 says the four functions asked for are verified at that commit, as submitted, built with the
 Makefile's configuration for the core, C11 with `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`
@@ -213,10 +217,11 @@ verified from their own code, not assumed. It lists the 24 as Aristotle states t
   exit node; else true if tailscaled remembers an exit node; else whether the node recommended
   offers to be one (4).
 - Each of the fifteen functions they call, directly or through each other, has no undefined
-  behaviour and gives the result the comment states: `read_number`, `find_in`, `ts_suggestion_find`,
-  `ts_prefs_uses_exit_node`, `ts_prefs_can_toggle_exit_node`, `ts_prefs_remembers_auto_exit_node`,
-  `ts_sidebar_section`, `ts_compare_ignoring_case`, `compare_rows`, `insert_row`, `service_row`,
-  `is_recommended`, `recommended_mullvad_node`, `ts_pins_rank` and `ts_services_find`.
+  behaviour and gives the result the comment states, under the conditions it states: `read_number`,
+  `find_in`, `ts_suggestion_find`, `ts_prefs_uses_exit_node`, `ts_prefs_can_toggle_exit_node`,
+  `ts_prefs_remembers_auto_exit_node`, `ts_sidebar_section`, `ts_compare_ignoring_case`,
+  `compare_rows`, `insert_row`, `service_row`, `is_recommended`, `recommended_mullvad_node`,
+  `ts_pins_rank` and `ts_services_find`.
 
 Its summary after the list stops partway; it links to the run's project on Aristotle's site, and
 lists the run's files as `sidebar.c`, `sidebar.h`, `suggest.c`, `suggest.h`, `prefs.c` and
@@ -232,12 +237,13 @@ input. `policy.c` says what an administrator's policy locks or hides in Tailspin
 same tailscaled's own system policy sets, which it reads from tailscaled's answer with `json.c`. #23
 merged from that commit, as eb820b3. Since then,
 [#18](https://github.com/horststaley/tailspin/pull/18) and
-[#27](https://github.com/horststaley/tailspin/pull/27) have each added an item a policy can lock or
-hide, offering subnet routes and changing the control server Log In uses, with its key in
-`policy.c`, so there are eleven items and keys where the run had nine. #27 also has
-`ts_daemon_policy_parse` read tailscaled's `LoginURL` setting into a new field, and
-`ts_daemon_policy_sets` give it for the control server's item; for offering routes it gives nothing.
-`policy.c`'s other functions read the same, `json.c` and `json.h` are as they were, #18,
+[#27](https://github.com/horststaley/tailspin/pull/27) have changed `policy.h` and `policy.c`, each
+adding an item a policy can lock or hide, offering subnet routes and changing the control server Log
+In uses, with its key, so there are eleven items and keys where the run had nine; #18's comes before
+the run's last three, which it renumbers. #27 also has `ts_daemon_policy_parse` read tailscaled's
+`LoginURL` setting into a new field of `ts_daemon_policy`, and `ts_daemon_policy_sets` give it for
+the control server's item; for offering routes it gives nothing. `policy.c`'s other functions read
+the same, `json.c` and `json.h` are as they were, #18,
 [#21](https://github.com/horststaley/tailspin/pull/21) and #27 have changed `prefs.h`, which the run
 had as context, and the Makefile's rules that build the core are as they were at the run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/23#issuecomment-7059751632)
@@ -424,9 +430,9 @@ have changed other parts of `search.c`, `search.h` and `client.h`, and #23, #21 
 [#28](https://github.com/horststaley/tailspin/pull/28) of `client.h` too; #19 gave `status.h`'s
 `ts_peer`, which these functions read, another field,
 [#27](https://github.com/horststaley/tailspin/pull/27) added a function to `status.h`, and #28
-gave its `ts_status`, which they read too, another field; and #19, #21, #18 and #27 have changed
-`prefs.h`. The run's other headers are as they were, and the Makefile's rules that build
-`actions.c` have changed only as #13 changed them, which the HTTP section says. The
+gave its `ts_status`, which they read too, another field and added a function; and #19, #21, #18
+and #27 have changed `prefs.h`. The run's other headers are as they were, and the Makefile's rules
+that build `actions.c` have changed only as #13 changed them, which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/16#issuecomment-7048554690)
 says each of the eight is proved from its own code: properties 1 to 7 for `find_exit_node`, and a
 memory-safety and behaviour result for each helper, about calls that return; termination, its
@@ -461,15 +467,17 @@ and #23 also changed `actions.h`. The run's context is from before
 [#19](https://github.com/horststaley/tailspin/pull/19) merged; since then, #19, #23, #21 and
 [#28](https://github.com/horststaley/tailspin/pull/28) have changed `client.h`, #19 `search.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, #19, #21, #18 and
-[#27](https://github.com/horststaley/tailspin/pull/27) `prefs.h`, and #19, #27 and #28 `status.h`;
-the rest is as it was, and the Makefile's rules that build `actions.c` are as they were at the run.
-The
+[#27](https://github.com/horststaley/tailspin/pull/27) `prefs.h`, and #19, #27 and #28 `status.h`,
+#28 giving its `ts_status`, which these functions read, a field; the rest is as it was, and the
+Makefile's rules that build `actions.c` are as they were at the run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/20#issuecomment-7055403980)
 says the four properties asked for are proved of `actions.c` as it is at that commit, built as the
 Makefile builds the app, with `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on Linux
 x86-64, for calls that return, and lists the 21 as Aristotle states them, all proved:
 
-1. **Balance.** As each action starts, it calls `g_application_get_default()` once and, when that
+1. **Balance.** For whatever the handlers of "started", "sent" and "done", and the callbacks given
+   to `ts_actions_run_for`, do within the request's assumptions, which the comment refers to but
+   doesn't give: as each action starts, it calls `g_application_get_default()` once and, when that
    gives an application, takes a reference to it and holds it, once each; it releases it and drops
    the reference, once each, after the action's "done" signal and after its task's result is
    returned. No application is released or unreferenced that wasn't held, nor one twice.
@@ -480,37 +488,43 @@ x86-64, for calls that return, and lists the 21 as Aristotle states them, all pr
    found a default application as it started.
 3. **Order.** The actions run in the order asked, one at a time, each starting only after every one
    asked before it has ended, with its own steps in order.
-4. **No undefined behaviour** in each of the eighteen functions, which pass GLib only arguments its
-   documentation allows, under the caller obligations each states: one property each.
+4. **No undefined behaviour** in each of the eighteen functions, which, but for `what`, which calls
+   none, pass GLib only arguments its documentation allows, under the caller obligations each
+   states: one property each.
 
-It doesn't say what the run assumed of GLib, beyond what the properties say of its calls, and its
-summary after the list stops partway. It links to the run's project on Aristotle's site, and lists
-the run's files as `actions.c`, `actions.h` and the Makefile, which #20 changed, with `client.h`,
-`accounts.h` and `search.h`, and `localapi.h`, `prefs.h`, `profiles.h`, `status.h`, `format.h`,
-`taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from `src/core`, as context.
+It doesn't say what the run assumed of GLib, beyond what the properties say of its calls, nor of the
+functions of Tailspin's other files these call, such as the client's and `prefs.c`'s, whose sources
+the run didn't have; and its summary after the list stops partway. It links to the run's project on
+Aristotle's site, and lists the run's files as `actions.c`, `actions.h` and the Makefile, which #20
+changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.h`, `profiles.h`,
+`status.h`, `format.h`, `taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from
+`src/core`, as context.
 
 ## The mini window's exit node picker
 
-All of `src/ui/exit-node-menu.c`, at a02c2db in
-[#22](https://github.com/horststaley/tailspin/pull/22), a run for CDT-47: 12 of 13 properties
-proved, one unresolved and none refuted. `exit-node-menu.c` makes the mini window's exit node
-picker, a menu, and says what the mini window shows of the exit node in use. a02c2db is a commit of
-#22's branch, followed by four that changed neither `exit-node-menu.c` nor `exit-node-menu.h`, and
-#22 merged as 5028cb2. Both files read the same on `main`. Of the run's other files,
-[#28](https://github.com/horststaley/tailspin/pull/28) has since changed `client.h`,
+Ten of the thirteen functions of `src/ui/exit-node-menu.c`, and that `ts_menu_shape` is injective,
+at a02c2db in [#22](https://github.com/horststaley/tailspin/pull/22), a run for CDT-47: 12 of 13
+properties proved, one unresolved and none refuted. `exit-node-menu.c` makes the mini window's exit
+node picker, a menu, and says what the mini window shows of the exit node in use. a02c2db is a
+commit of #22's branch, followed by four that changed neither `exit-node-menu.c` nor
+`exit-node-menu.h`, and #22 merged as 5028cb2. Both files read the same on `main`. Of the run's
+other files, [#28](https://github.com/horststaley/tailspin/pull/28) has since changed `client.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`,
-[#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, and #18 and #27 `prefs.h`
-and `policy.h`; the rest are as they were, and the Makefile's rules that build `exit-node-menu.c`
-are as they were at the run. The
+[#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, #28 giving its
+`ts_status`, which these functions read, a field, and #18 and #27 `prefs.h` and `policy.h`; the rest
+are as they were, and the Makefile's rules that build `exit-node-menu.c` are as they were at the
+run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/22#issuecomment-7062962021)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's run, and says properties 1 to 3 are
 verified for `exit-node-menu.c` and `exit-node-menu.h` as submitted, with GLib 2.84's headers and no
-extra build defines, for calls that return; it doesn't say what the run assumed of GLib's behaviour.
-It lists the 13 as Aristotle states them:
+extra build defines, for calls that return. It doesn't say what the run assumed of GLib's behaviour,
+nor of the functions of Tailspin's other files these call, whose sources the run didn't have, among
+them `ts_sidebar_build` and `ts_suggestion_find`, by whose results the menu's items are stated. It
+lists the 13 as Aristotle states them:
 
 - Proved: no undefined behaviour in `ts_exit_node_menu_new`, `exit_node_menus`, `row_node`,
-  `mullvad_menu`, `append_choice`, `append_section`, `compare_texts` and `ts_exit_node_label`, each
-  freeing what it allocates or handing it back, under the caller obligations it states; the items of
+  `mullvad_menu`, `append_choice`, `append_section`, `compare_texts` and `ts_exit_node_label`, those
+  that allocate freeing it or handing it back, under the caller obligations it states; the items of
   the menu `ts_exit_node_menu_new` makes: "_Off" first, alone without a snapshot or with a failed
   one, and otherwise, for a status whose stable IDs are unique, the exit node recommended, the
   tailnet's other exit nodes in the sidebar's order, and Mullvad's countries and their cities, each
@@ -518,7 +532,8 @@ It lists the 13 as Aristotle states them:
   the choice `ts_exit_node_choice` gives, and when `ts_exit_node_can_pick` lets one pick.
 - Unresolved: that `ts_menu_shape` is injective, so that two menus with the same shape have the same
   items, attributes and links. The comment says the reason is at the end of its summary, which it
-  cuts.
+  cuts, and it states no property of `ts_menu_shape`'s memory safety, nor of `append_shape` and
+  `append_item_shape`, the static functions it calls.
 
 Tailspin uses `ts_menu_shape` to replace the picker's menu only when its shape changes, and, with
 `--screenshot`, to compare the picker shown with the menu it should show. The comment links to the
@@ -551,14 +566,18 @@ calls that return. It says the file was checked with
 it, and compiled against GLib 2.84.4's headers, the only ones it had, taking GLib's behaviour to be
 2.80's, as asked; and that the five pieces of GLib's headers the six functions expand,
 `g_string_free`, `g_string_append_c`, `g_string_append`, `g_str_has_prefix` and `g_strdup`, are
-token for token as GLib 2.80.0 has them, which the request gave it. It lists the nine as Aristotle
-states them, all proved: no undefined behaviour in each of the six, each freeing what it allocates
-or handing it back, with what `failure_text`, `hint` and `shows_notifications` return; that
-`ts_command_line_notify_failure` asks the server's capabilities once, and sends a notification at
-most once, only when the server answered, with markup exactly when the server says it takes it; the
-notification's arguments, its body made from the error's text, without the summary it repeats, with
-the hint, if any, and, with markup, `&`, `<` and `>` escaped; and that `body_markup` escapes those
-three, and only those, so that its output turns back into its input. Its summary after the list
-stops partway; it links to the run's project on Aristotle's site, and lists the run's files as
-`command-line.c`, `command-line.h` and the Makefile, which #25 changed, with `actions.h`,
-`accounts.h` and `localapi.h` as context.
+token for token as GLib 2.80.0 has them, which the request gave it. It doesn't say what the run
+assumed of `ts_operator_command` and `ts_action_get_failure`, from `accounts.c` and `actions.c`,
+which `hint` and `notify_failure` call and whose sources the run didn't have; the properties state
+the notification's text by what they give. It lists the nine as Aristotle states them, all proved:
+no undefined behaviour in each of the six, under the caller conditions each states, among them, for
+`notify_failure` and `ts_command_line_notify_failure`, an error whose message is valid UTF-8, each
+freeing what it allocates or handing it back, with what `failure_text`, `hint` and
+`shows_notifications` return; that `ts_command_line_notify_failure` asks the server's capabilities
+once, and sends a notification at most once, only when the server answered, with markup exactly when
+the server says it takes it; the notification's arguments, its body made from the error's text,
+without the summary it repeats, with the hint, if any, and, with markup, `&`, `<` and `>` escaped;
+and that `body_markup` escapes those three, and only those, so that its output turns back into its
+input. Its summary after the list stops partway; it links to the run's project on Aristotle's site,
+and lists the run's files as `command-line.c`, `command-line.h` and the Makefile, which #25 changed,
+with `actions.h`, `accounts.h` and `localapi.h` as context.
