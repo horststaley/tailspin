@@ -193,8 +193,8 @@ is online too, and `ts_use_exit_node_available`, which calls it, follows suit. S
 [#31](https://github.com/horststaley/tailspin/pull/31) have changed other parts of `prefs.c` and
 `prefs.h`, #27 added a function to `status.h`, and
 [#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
-which these functions read; the run's other files are as they were at the run, and the Makefile's
-rules that build the core are as they were then. The
+which these functions read; the run's other sources and headers are as they were at the run, and the
+Makefile's rules that build the core are as they were then. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/21#issuecomment-7057473020)
 says the four functions asked for are verified at that commit, as submitted, built with the
 Makefile's configuration for the core, C11 with `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`
