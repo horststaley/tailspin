@@ -2541,15 +2541,15 @@ static const char *policy_page(Screenshots *s, const char *suffix)
 
 /*
  * The pages that show what the policies lock or hide, named after the run:
- * this device's, with the routes it offers, and the sidebar; while Tailspin's
- * policy locks or hides Run as Exit Node, but not Offer…, the dialog that
- * offers a route, refusing one that would make this device an exit node all
- * the same; the exit node's, while they lock or hide choosing it or Taildrop;
- * while the exit node is locked, Mullvad's exit nodes, and the Automatic
- * choice from a tailscaled that can choose it; the main menu, while they lock
- * or hide one of its items; the preferences, unless Taildrop is shown as
- * without a policy; the tray's menu, while Tailspin's policy locks or hides
- * what it shows at its top, as the accounts' items show only in their
+ * this device's, with the routes it offers, and the sidebar; the exit node's,
+ * while they lock or hide choosing it or Taildrop; while the exit node is
+ * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
+ * that can choose it; the main menu, while they lock or hide one of its
+ * items; while Tailspin's policy locks or hides Run as Exit Node, but not
+ * Offer…, the dialog that offers a route, refusing one that would make this
+ * device an exit node all the same; the preferences, unless Taildrop is shown
+ * as without a policy; the tray's menu, while Tailspin's policy locks or
+ * hides what it shows at its top, as the accounts' items show only in their
  * submenu; and the mini window, while they lock or hide its menus. Else
  * they'd show nothing new.
  */
@@ -2559,13 +2559,6 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
     gboolean locked = exit_state == TS_ITEM_LOCKED || exit_state == TS_ITEM_ENFORCED;
 
     add_page(s, (Page){.name = policy_page(s, ""), .peer_id = g_strdup(""), .policy_rows = TRUE});
-    if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_RUN_EXIT_NODE) &&
-        ts_window_get_item_state(s->window, TS_POLICY_OFFER_ROUTES) == TS_ITEM_SHOWN)
-        add_page(s, (Page){.name = policy_page(s, "-offer-route"),
-                           .peer_id = g_strdup(""),
-                           .dialog_action = "offer-route",
-                           .dialog_heading = TS_OFFER_ROUTE_HEADING,
-                           .try_exit_routes = TRUE});
     if (exit_node != NULL &&
         (exit_state != TS_ITEM_SHOWN ||
          ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN))
@@ -2583,6 +2576,15 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
         ts_window_get_item_state(s->window, TS_POLICY_ADMIN_CONSOLE) != TS_ITEM_SHOWN ||
         ts_window_get_item_state(s->window, TS_POLICY_LOG_OUT) != TS_ITEM_SHOWN)
         add_page(s, (Page){.name = policy_page(s, "-menu"), .saved = SAVE_MAIN_MENU});
+    /* After the window's pages without a dialog, as it would stay open over them: the preferences
+     * close it, and the tray's menu and the mini window show in windows of their own. */
+    if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_RUN_EXIT_NODE) &&
+        ts_window_get_item_state(s->window, TS_POLICY_OFFER_ROUTES) == TS_ITEM_SHOWN)
+        add_page(s, (Page){.name = policy_page(s, "-offer-route"),
+                           .peer_id = g_strdup(""),
+                           .dialog_action = "offer-route",
+                           .dialog_heading = TS_OFFER_ROUTE_HEADING,
+                           .try_exit_routes = TRUE});
     if (ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN)
         add_page(s, (Page){.name = policy_page(s, "-preferences"),
                            .dialog_action = "preferences",

@@ -119,11 +119,12 @@ def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True):
 # The laptop's ping, which --screenshot-ping sends with its page's button.
 PING = ("POST", "/localapi/v0/ping?ip=100.100.2.2&size=0&type=disco")
 
-# Connected as above, offering half of every IPv4 address, 0.0.0.0/1, besides its own network:
-# 128.0.0.0/1, the other half, would make this device an exit node all the same.
+# Connected as above, offering half of every IPv4 address, 0.0.0.0/1, besides its own network,
+# and first, as the pictures cut this device's page off after its first route. 128.0.0.0/1, the
+# other half, would make this device an exit node all the same.
 HALF_EXIT = CONNECTED + [
     ("PATCH", "/localapi/v0/prefs",
-     '{"AdvertiseRoutes": ["192.168.50.0/24", "0.0.0.0/1"], "AdvertiseRoutesSet": true}'),
+     '{"AdvertiseRoutes": ["0.0.0.0/1", "192.168.50.0/24"], "AdvertiseRoutesSet": true}'),
 ]
 
 # Connected as above, with one of Mullvad's exit nodes in use: Frankfurt's.
