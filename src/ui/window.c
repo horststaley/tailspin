@@ -171,6 +171,7 @@ static void ts_window_refresh(TsWindow *self);
 static void drop_ping(TsWindow *self);
 static TsMiniWindow *get_mini(TsWindow *self);
 static void switch_window(TsWindow *self, gboolean mini);
+static gboolean window_active(TsWindow *self);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -262,10 +263,11 @@ static void present_from_tray(TsWindow *self)
 
 /* Brings the window forward, as hidden in the tray, minimized or behind
  * another, to show something a change made from the tray's menu came to: a
- * failure, or a dialog. */
+ * failure, or a dialog. Hidden, it isn't active, whatever GTK says: see
+ * window_active. */
 static void reveal(TsWindow *self)
 {
-    if (!gtk_window_is_active(front(self)) && !self->quitting)
+    if (!window_active(self) && !self->quitting)
         present_from_tray(self);
 }
 
@@ -2178,13 +2180,13 @@ static void on_realize(GtkWidget *widget, gpointer data)
 
 /*
  * Whether the window in use, the full or the mini one, is active, as it then shows what changes
- * itself: shown, as one hidden in the tray isn't, nor a mini window not made yet, and active, and
- * focused, as the desktop says, once it has said so. GTK before 4.18 keeps a window that hides
- * while it has the focus active (GTK issue 6755), shown again or not, till it has the focus again;
- * the desktop's focused state is read anew as the window's surface changes, but some never say it
- * (X11 with no window manager, or dwm or xmonad, which don't give _NET_WM_STATE_FOCUSED), which
- * leaves it to GTK's. The tests' build can be told whether a shown window is active, "0" or "1",
- * as a test can't take the focus from it, nor give it: "1" as GTK before 4.18 has it.
+ * itself, and needn't come forward to show a failure: shown, as one hidden in the tray isn't, nor
+ * a mini window not made yet, and active, and focused, as the desktop says, once it has said so.
+ * GTK before 4.18 keeps a window that hides while it has the focus active (GTK issue 6755), shown
+ * again or not, till it has the focus again; the desktop's focused state is read anew as the
+ * window's surface changes, but some never say it (X11 with no window manager, or dwm or xmonad,
+ * which don't give _NET_WM_STATE_FOCUSED), which leaves it to GTK's. The tests' build can be told
+ * whether a shown window is active, "0" or "1", whatever its focus: "1" as GTK before 4.18 has it.
  */
 static gboolean window_active(TsWindow *self)
 {

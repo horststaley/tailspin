@@ -15,8 +15,9 @@
 #                     it needs an X display, such as Xvfb's
 #   make check-window closes the window while an action is under way, and checks the
 #                     notification that says why one failed then, and those that tell of
-#                     changes while no window is active, or files while the mini one is,
-#                     against the fake tailscaled, with
+#                     changes while no window is active, or files while the mini one is, and
+#                     that the window, closed into the tray, shows again when an action from
+#                     the tray's menu fails, against the fake tailscaled, with
 #                     build/test/tailspin too; it needs an X display, such as Xvfb's, and
 #                     dbus-daemon
 #   make clean        removes what the build made

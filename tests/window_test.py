@@ -39,7 +39,13 @@ for actions over D-Bus, as `gapplication action` does:
   window shows them, but a file that comes is, as it doesn't;
 - run an eighth time, the same, the mini window not active: another app's disconnect is told;
 - run a ninth time with the full window shown and taken for active: another app's connect, and a
-  file that comes, are told in no notification, as the window shows them.
+  file that comes, are told in no notification, as the window shows them;
+- run a tenth time with the tray icon on, and --hidden, till a tray surely has the icon; its
+  window shown from the tray's menu, given the focus, then closed into the tray, as a window
+  manager's close button closes it, which the test does itself through the X server, as Xvfb has
+  no window manager: a connect from the tray's menu that fails, as tailscaled's settings can't be
+  read, must show the window again to say why, though GTK before 4.18 keeps a window that hid with
+  the focus active, and send no notification.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -48,6 +54,8 @@ the disconnect beside the mini window.
 """
 
 import codecs
+import ctypes
+import ctypes.util
 import json
 import os
 import re
@@ -72,9 +80,13 @@ SETTINGS_QUIET = SETTINGS_NOTIFY + "Notifications=false\n"
 SETTINGS_TRAY = "[General]\nTrayIcon=true\nRefreshSeconds=1\n"
 # For the seventh, with the mini window in use.
 SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
+# For the tenth, with the tray icon on, reading once a minute, so that the tray's menu still offers
+# to connect after the test breaks the fake's settings: a read that fails would take it out.
+SETTINGS_TRAY_SLOW = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
-# window (START_HIDDEN_WAIT_SECONDS).
+# window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the tenth run, which reads less often.
 HIDDEN_WAIT_READS = 12
+HIDDEN_WAIT_SECONDS = 12
 # What the third, fourth and sixth runs' notifications say.
 CONNECTED = ("Tailscale Connected",
              "Another app, or tailscaled itself, connected this device to its tailnet.")
@@ -109,6 +121,155 @@ class Failed(Exception):
     """A check that failed, which ends the test."""
 
 
+class _WindowAttributes(ctypes.Structure):
+    """Xlib's XWindowAttributes."""
+
+    _fields_ = [
+        ("x", ctypes.c_int), ("y", ctypes.c_int), ("width", ctypes.c_int), ("height", ctypes.c_int),
+        ("border_width", ctypes.c_int), ("depth", ctypes.c_int), ("visual", ctypes.c_void_p),
+        ("root", ctypes.c_ulong), ("class_", ctypes.c_int), ("bit_gravity", ctypes.c_int),
+        ("win_gravity", ctypes.c_int), ("backing_store", ctypes.c_int),
+        ("backing_planes", ctypes.c_ulong), ("backing_pixel", ctypes.c_ulong),
+        ("save_under", ctypes.c_int), ("colormap", ctypes.c_ulong), ("map_installed", ctypes.c_int),
+        ("map_state", ctypes.c_int), ("all_event_masks", ctypes.c_long),
+        ("your_event_mask", ctypes.c_long), ("do_not_propagate_mask", ctypes.c_long),
+        ("override_redirect", ctypes.c_int), ("screen", ctypes.c_void_p),
+    ]
+
+
+class _ClientMessage(ctypes.Structure):
+    """Xlib's XClientMessageEvent, its data as longs."""
+
+    _fields_ = [
+        ("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int), ("data", ctypes.c_long * 5),
+    ]
+
+
+class _Event(ctypes.Union):
+    """Xlib's XEvent, 24 longs whatever its kind."""
+
+    _fields_ = [("xclient", _ClientMessage), ("pad", ctypes.c_long * 24)]
+
+
+class X11:
+    """Tailspin's windows as the X server has them, on a connection of the test's own, through
+    libX11, which GTK loads too: whether one is shown, and what a window manager would do to it,
+    which the test does itself, as Xvfb has none: give it the focus, or close it as its close
+    button does."""
+
+    IS_VIEWABLE = 2  # XWindowAttributes' map_state for a window shown
+    CLIENT_MESSAGE = 33
+    REVERT_TO_PARENT = 2
+    ANY_PROPERTY_TYPE = 0
+    _ERROR_HANDLER = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+    def __init__(self):
+        lib = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+        display, window, p = ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER
+        lib.XOpenDisplay.restype = display
+        lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        lib.XDefaultRootWindow.restype = window
+        lib.XDefaultRootWindow.argtypes = [display]
+        lib.XInternAtom.restype = ctypes.c_ulong
+        lib.XInternAtom.argtypes = [display, ctypes.c_char_p, ctypes.c_int]
+        lib.XQueryTree.argtypes = [display, window, p(window), p(window), p(p(window)),
+                                   p(ctypes.c_uint)]
+        lib.XGetWindowProperty.argtypes = [display, window, ctypes.c_ulong, ctypes.c_long,
+                                           ctypes.c_long, ctypes.c_int, ctypes.c_ulong,
+                                           p(ctypes.c_ulong), p(ctypes.c_int), p(ctypes.c_ulong),
+                                           p(ctypes.c_ulong), p(p(ctypes.c_ubyte))]
+        lib.XGetWindowAttributes.argtypes = [display, window, p(_WindowAttributes)]
+        lib.XGetInputFocus.argtypes = [display, p(window), p(ctypes.c_int)]
+        lib.XSetInputFocus.argtypes = [display, window, ctypes.c_int, ctypes.c_ulong]
+        lib.XSendEvent.argtypes = [display, window, ctypes.c_int, ctypes.c_long, p(_Event)]
+        lib.XSync.argtypes = [display, ctypes.c_int]
+        lib.XFree.argtypes = [ctypes.c_void_p]
+        lib.XCloseDisplay.argtypes = [display]
+        lib.XSetErrorHandler.restype = ctypes.c_void_p
+        lib.XSetErrorHandler.argtypes = [self._ERROR_HANDLER]
+        # A window gone as the test reads it is no reason to end the test, as Xlib's own handler
+        # would.
+        self._on_error = self._ERROR_HANDLER(lambda display, error: 0)
+        lib.XSetErrorHandler(self._on_error)
+        self._lib = lib
+        self._display = lib.XOpenDisplay(None)
+        if not self._display:
+            raise Failed("the test couldn't open the X display")
+        self._root = lib.XDefaultRootWindow(self._display)
+
+    def close_display(self):
+        self._lib.XCloseDisplay(self._display)
+
+    def _atom(self, name):
+        return self._lib.XInternAtom(self._display, name.encode("ascii"), False)
+
+    def _property(self, window, name):
+        """A window's property, up to 64 items, as its format and its bytes; (0, b"") if none."""
+        kind, format_ = ctypes.c_ulong(), ctypes.c_int()
+        items, after = ctypes.c_ulong(), ctypes.c_ulong()
+        data = ctypes.POINTER(ctypes.c_ubyte)()
+        if self._lib.XGetWindowProperty(self._display, window, self._atom(name), 0, 64, False,
+                                        self.ANY_PROPERTY_TYPE, ctypes.byref(kind),
+                                        ctypes.byref(format_), ctypes.byref(items),
+                                        ctypes.byref(after), ctypes.byref(data)) != 0 or not data:
+            return 0, b""
+        # Xlib gives 32-bit items as longs.
+        size = {8: 1, 16: ctypes.sizeof(ctypes.c_short), 32: ctypes.sizeof(ctypes.c_long)}
+        try:
+            return format_.value, ctypes.string_at(data, items.value * size.get(format_.value, 0))
+        finally:
+            self._lib.XFree(data)
+
+    def windows(self, pid):
+        """The windows the process pid has, titled Tailspin, as the window and the mini window are:
+        the root window's children, with no window manager to put them in frames of its own."""
+        root, parent = ctypes.c_ulong(), ctypes.c_ulong()
+        children, n = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+        if not self._lib.XQueryTree(self._display, self._root, ctypes.byref(root),
+                                    ctypes.byref(parent), ctypes.byref(children), ctypes.byref(n)):
+            return []
+        try:
+            found = [children[i] for i in range(n.value)]
+        finally:
+            if children:
+                self._lib.XFree(children)
+        pid_bytes = pid.to_bytes(ctypes.sizeof(ctypes.c_long), sys.byteorder)
+        return [w for w in found if self._property(w, "_NET_WM_PID") == (32, pid_bytes)
+                and self._property(w, "_NET_WM_NAME") == (8, b"Tailspin")]
+
+    def shown(self, window):
+        """Whether the window is shown, as one hidden in the tray isn't."""
+        attributes = _WindowAttributes()
+        return (self._lib.XGetWindowAttributes(self._display, window, ctypes.byref(attributes)) != 0
+                and attributes.map_state == self.IS_VIEWABLE)
+
+    def focus(self, window):
+        """Gives the window the focus, as a window manager does to the window clicked."""
+        self._lib.XSetInputFocus(self._display, window, self.REVERT_TO_PARENT, 0)  # 0: CurrentTime
+        self._lib.XSync(self._display, False)
+
+    def focused(self):
+        """The window that has the focus."""
+        window, revert = ctypes.c_ulong(), ctypes.c_int()
+        self._lib.XGetInputFocus(self._display, ctypes.byref(window), ctypes.byref(revert))
+        return window.value
+
+    def close(self, window):
+        """Asks the window to close, as a window manager's close button does, with
+        WM_DELETE_WINDOW."""
+        event = _Event()
+        event.xclient.type = self.CLIENT_MESSAGE
+        event.xclient.window = window
+        event.xclient.message_type = self._atom("WM_PROTOCOLS")
+        event.xclient.format = 32
+        event.xclient.data[0] = self._atom("WM_DELETE_WINDOW")
+        event.xclient.data[1] = 0  # CurrentTime
+        self._lib.XSendEvent(self._display, window, False, 0, ctypes.byref(event))
+        self._lib.XSync(self._display, False)
+
+
 def wait_until(what, condition, seconds=TIMEOUT_SECONDS):
     """Waits till condition() holds, or fails, saying what it waited for."""
     deadline = time.monotonic() + seconds
@@ -130,10 +291,15 @@ def gdbus(bus, destination, path, method, *args):
     return result.stdout if result.returncode == 0 else None
 
 
+def bus_names(bus):
+    """The names on the test's bus."""
+    names = gdbus(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
+    return re.findall(r"'([^']*)'", names or "")
+
+
 def tailspin_id(bus):
     """The ID Tailspin owns on the test's bus, one of its own for the fake's address; or None."""
-    names = gdbus(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
-    for name in re.findall(r"'([^']*)'", names or ""):
+    for name in bus_names(bus):
         if name.startswith(BASE_ID + "."):
             return name
     return None
@@ -442,6 +608,61 @@ def check_active(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def tray_click(bus, pid, label):
+    """Clicks the item of the tray icon's menu that shows label, as a tray does: the icon goes by
+    a name with Tailspin's process ID in it, on a connection of its own, and the item's ID is in
+    its menu's layout."""
+    icon = [n for n in bus_names(bus) if n.startswith("org.kde.StatusNotifierItem-%d-" % pid)]
+    if len(icon) != 1:
+        raise Failed("Tailspin's tray icon isn't alone on the bus: %r" % icon)
+    # "--", so that gdbus takes -1, all of the menu's depth, for an argument, not an option.
+    layout = gdbus(bus, icon[0], "/MenuBar", "com.canonical.dbusmenu.GetLayout", "--", "0", "-1",
+                   "[]")
+    item = re.search(r"\((\d+), \{[^{}]*'label': <'%s'>" % re.escape(label), layout or "")
+    if item is None:
+        raise Failed("the tray icon's menu has no %s: %r" % (label, layout))
+    if gdbus(bus, icon[0], "/MenuBar", "com.canonical.dbusmenu.Event", "--", item.group(1),
+             "clicked", "<int32 0>", "0") is None:
+        raise Failed("the tray icon's menu refused a click on %s" % label)
+
+
+def check_tray_failure(bus, address, tailspin):
+    """The test, Tailspin run a tenth time, hidden in the tray: its window, shown from the tray's
+    menu and given the focus, then closed into the tray, shows again to say why a connect from the
+    tray's menu failed, though GTK before 4.18 has it still active, hidden; and no notification
+    says it."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("the window's first reads", lambda: requested(address, SERVICES))
+    x = X11()
+    try:
+        # Still hidden once a hidden start would have shown it, had no tray taken the icon: so a
+        # tray has it, and closing the window hides it there, where before it would end Tailspin.
+        time.sleep(HIDDEN_WAIT_SECONDS)
+        if any(x.shown(w) for w in x.windows(tailspin.pid)):
+            raise Failed("Tailspin showed its window, started hidden, as if no tray had its icon")
+        tray_click(bus, tailspin.pid, "_Open Tailspin")
+        wait_until("the window to show from the tray's menu",
+                   lambda: any(x.shown(w) for w in x.windows(tailspin.pid)))
+        window = [w for w in x.windows(tailspin.pid) if x.shown(w)][0]
+        x.focus(window)
+        wait_until("the window to have the focus", lambda: x.focused() == window)
+        x.close(window)
+        wait_until("the window to hide in the tray", lambda: not x.shown(window), 10)
+        if not window_open(bus, app_id):
+            raise Failed("closing the window ended Tailspin, though a tray shows its icon")
+        # The connect reads tailscaled's state first, which then fails.
+        set_state(address, {"state": "stopped", "broken_prefs": True})
+        tray_click(bus, tailspin.pid, "_Connected")
+        wait_until("the window to show again, as the connect from the tray's menu failed",
+                   lambda: x.shown(window))
+    finally:
+        x.close_display()
+    if changes(address):
+        raise Failed("the connect from the tray's menu sent a change, though it couldn't read "
+                     "tailscaled's settings")
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -556,6 +777,9 @@ def main():
             check_mini_inactive(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
             write_settings(SETTINGS_NOTIFY)
             check_active(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
+            write_settings(SETTINGS_TRAY_SLOW)
+            set_state(address, {"state": "stopped"})
+            check_tray_failure(bus, address, start("--hidden"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -584,7 +808,7 @@ def main():
     # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
     # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
     # window active, the file alone; then, the mini window inactive, the disconnect; then nothing,
-    # the full window active.
+    # the full window active, nor for the tray's connect that failed, which the window says.
     if not problems and (
         len(shown) != 11
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
@@ -608,7 +832,8 @@ def main():
           "connect; nor a file saved as it came, nor anything with notifications off; and, hidden "
           "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect "
           "or a login needed; and, the mini window inactive, a disconnect; nor anything while the "
-          "full window is active")
+          "full window is active; and, closed into the tray, it showed its window again to say why "
+          "a connect from the tray's menu failed")
     return 0
 
 
