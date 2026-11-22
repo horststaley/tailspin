@@ -121,7 +121,8 @@ function of theirs `services.c` calls. #19 gave `status.h`'s `ts_peer`, which `s
 another field, [#27](https://github.com/horststaley/tailspin/pull/27) added a function to
 `status.h`, and [#28](https://github.com/horststaley/tailspin/pull/28) gave its `ts_status`, which
 `services.c` reads too, another field and added a function; and #19, #21,
-[#18](https://github.com/horststaley/tailspin/pull/18) and #27 have changed `prefs.h`. The
+[#18](https://github.com/horststaley/tailspin/pull/18), #27 and
+[#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`. The
 run's other sources and headers are as they were, and the Makefile's rules that build the core
 have changed only as #13 changed them, which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/15#issuecomment-7045599392)
@@ -153,8 +154,9 @@ and so are `ts_sidebar_search_order` and the run's context. But
 `sidebar.h`: `ts_sidebar_build`, and `compare_rows` and `service_row`, which it calls, read
 otherwise, and `ts_sidebar_entry`, whose rows `ts_sidebar_search_order` reads, has two more fields;
 #21's own run, in the next section, verified `ts_sidebar_build` and those it calls as `main` has
-them. #21, [#18](https://github.com/horststaley/tailspin/pull/18) and
-[#27](https://github.com/horststaley/tailspin/pull/27) have also changed `prefs.h`, #27 added a
+them. #21, [#18](https://github.com/horststaley/tailspin/pull/18),
+[#27](https://github.com/horststaley/tailspin/pull/27) and
+[#31](https://github.com/horststaley/tailspin/pull/31) have also changed `prefs.h`, #27 added a
 function to `status.h`, which the run had too, and
 [#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
 which `ts_sidebar_build` reads, and the Makefile's rules that build the core are as they were at the
@@ -186,8 +188,9 @@ merged as 0344b53. After the run, #21 changed `suggest.c` and `suggest.h`, addin
 Of the functions the run verified, all but `ts_suggestion_find` read the same on `main`: #21 had it
 count an offline recommendation as none, as the owner chose, so it returns a node only if that node
 is online too, and `ts_use_exit_node_available`, which calls it, follows suit. Since #21 merged,
-[#18](https://github.com/horststaley/tailspin/pull/18) and
-[#27](https://github.com/horststaley/tailspin/pull/27) have changed other parts of `prefs.c` and
+[#18](https://github.com/horststaley/tailspin/pull/18),
+[#27](https://github.com/horststaley/tailspin/pull/27) and
+[#31](https://github.com/horststaley/tailspin/pull/31) have changed other parts of `prefs.c` and
 `prefs.h`, #27 added a function to `status.h`, and
 [#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
 which these functions read; the run's other files are as they were at the run, and the Makefile's
@@ -248,9 +251,10 @@ the run's last three, which it renumbers. #27 also has `ts_daemon_policy_parse` 
 `LoginURL` setting into a new field of `ts_daemon_policy`, and `ts_daemon_policy_sets` give it for
 the control server's item; for offering routes it gives nothing. `policy.c`'s other functions read
 the same, `json.c` and `json.h` are as they were, #18,
-[#21](https://github.com/horststaley/tailspin/pull/21) and #27 have changed `prefs.h`, which the run
-had as context, #21 adding a field to `ts_prefs`, whose `want_running` `ts_daemon_policy_sets`
-reads, and the Makefile's rules that build the core are as they were at the run. The
+[#21](https://github.com/horststaley/tailspin/pull/21), #27 and
+[#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`, which the run had as
+context, #21 adding a field to `ts_prefs`, whose `want_running` `ts_daemon_policy_sets` reads, and
+the Makefile's rules that build the core are as they were at the run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/23#issuecomment-7059751632)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested": Aristotle finished, but the results might not
 match what was asked, though the results themselves are machine-checked, as any finished run's are.
@@ -435,9 +439,10 @@ have changed other parts of `search.c`, `search.h` and `client.h`, and #23, #21 
 [#28](https://github.com/horststaley/tailspin/pull/28) of `client.h` too; #19 gave `status.h`'s
 `ts_peer`, which these functions read, another field,
 [#27](https://github.com/horststaley/tailspin/pull/27) added a function to `status.h`, and #28
-gave its `ts_status`, which they read too, another field and added a function; and #19, #21, #18
-and #27 have changed `prefs.h`. The run's other headers are as they were, and the Makefile's rules
-that build `actions.c` have changed only as #13 changed them, which the HTTP section says. The
+gave its `ts_status`, which they read too, another field and added a function; and #19, #21, #18,
+#27 and [#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`. The run's
+other headers are as they were, and the Makefile's rules that build `actions.c` have changed only
+as #13 changed them, which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/16#issuecomment-7048554690)
 says each of the eight is proved from its own code: properties 1 to 7 for `find_exit_node`, and a
 memory-safety and behaviour result for each helper, about calls that return; termination, its
@@ -466,14 +471,15 @@ closes meanwhile. #20 merged from that commit, as b6e2dca. Since then,
 hold and emitted "started", fail an action the administrator's policy doesn't allow, and
 [#21](https://github.com/horststaley/tailspin/pull/21) changed `on_fetched`, `use_exit_node` and
 `use_named_exit_node`, to use the exit node tailscaled recommends and to let it choose one itself.
-#23 also gave `action_info`, the table of actions `what` reads, a column for the policy item each
-action falls under, and added an entry to the table of D-Bus errors `ts_actions_error_quark`
-registers, which the run's property counts as seven; it has eight. The other fourteen functions read
-the same, and #21 and #23 also changed `actions.h`. The run's context is from before
-[#19](https://github.com/horststaley/tailspin/pull/19) merged; since then, #19, #23, #21 and
-[#28](https://github.com/horststaley/tailspin/pull/28) have changed `client.h`, #19 `search.h`,
-[#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, #19, #21, #18 and
-[#27](https://github.com/horststaley/tailspin/pull/27) `prefs.h`, and #19, #27 and #28 `status.h`.
+#23 also gave `action_info`, the table of actions `what` reads, a column for the policy item, if
+any, that covers each action, and added an entry to the table of D-Bus errors
+`ts_actions_error_quark` registers, which the run's property counts as seven; it has eight. The
+other fourteen functions read the same, and #21 and #23 also changed `actions.h`. The run's context
+is from before [#19](https://github.com/horststaley/tailspin/pull/19) merged; since then, #19, #23,
+#21 and [#28](https://github.com/horststaley/tailspin/pull/28) have changed `client.h`, #19
+`search.h`, [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, #19, #21, #18,
+[#27](https://github.com/horststaley/tailspin/pull/27) and
+[#31](https://github.com/horststaley/tailspin/pull/31) `prefs.h`, and #19, #27 and #28 `status.h`.
 Among those changes are fields that #19, #23 and #21 added to the snapshot, `TsSnapshot`, #21 to
 `ts_prefs`, #19 to `ts_peer` and #28 to `ts_status`, four structures these functions read; the rest
 is as it was, and the Makefile's rules that build `actions.c` are as they were at the run. The
@@ -520,10 +526,11 @@ commit of #22's branch, followed by four that changed neither `exit-node-menu.c`
 `exit-node-menu.h`, and #22 merged as 5028cb2. Both files read the same on `main`. Of the run's
 other files, [#28](https://github.com/horststaley/tailspin/pull/28) has since changed `client.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`,
-[#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, and #18 and #27 `prefs.h`
-and `policy.h`, among those changes fields that #28 added to `ts_status` and #27 to
-`ts_daemon_policy`, both held in the snapshot these functions read; the rest are as they were, and
-the Makefile, which the run didn't have, builds `exit-node-menu.c` as it did then. The
+[#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, #18, #27 and
+[#31](https://github.com/horststaley/tailspin/pull/31) `prefs.h`, and #18 and #27 `policy.h`, among
+those changes fields that #28 added to `ts_status` and #27 to `ts_daemon_policy`, both held in the
+snapshot these functions read; the rest are as they were, and the Makefile, which the run didn't
+have, builds `exit-node-menu.c` as it did then. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/22#issuecomment-7062962021)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's run, and says properties 1 to 3 are
 verified for `exit-node-menu.c` and `exit-node-menu.h` as submitted, with GLib 2.84's headers and no
@@ -544,7 +551,8 @@ lists the 13 as Aristotle states them:
 - Unresolved: that `ts_menu_shape` is injective, so that two menus with the same shape have the same
   items, attributes and links. The comment says the reason is at the end of its summary, which it
   cuts, and it states no property of `ts_menu_shape`'s memory safety, nor of `append_shape` and
-  `append_item_shape`, the static functions it calls, directly or through each other.
+  `append_item_shape`, which it calls, directly or through each other; `compare_texts`, which
+  `append_item_shape` sorts with, has one.
 
 Tailspin uses `ts_menu_shape` to replace the picker's menu only when its shape changes, and, with
 `--screenshot`, to compare the picker shown with the menu it should show. The comment links to the
