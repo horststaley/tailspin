@@ -22,8 +22,10 @@
 #define MAX_PAGES 24
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
-/* With 0.0.0.0/1, which this device offers in the policy run that locks Run as Exit Node alone,
- * every IPv4 address: the route that run tries. */
+/* Half of every IPv4 address, which this device offers in the policy run that locks Run as Exit
+ * Node alone, and the other half, which that run tries, as with it this device would be an exit
+ * node all the same. */
+#define OFFERED_HALF "0.0.0.0/1"
 #define SPLIT_EXIT_ROUTE "128.0.0.0/1"
 
 /* What a page saves. */
@@ -1294,6 +1296,16 @@ static GtkWidget *find_group(GtkWidget *widget, const char *title)
     return NULL;
 }
 
+/* Whether this device offers route, as prefs list it. */
+static gboolean offers(const ts_prefs *prefs, const char *route)
+{
+    for (size_t i = 0; i < prefs->n_advertise_routes; i++) {
+        if (strcmp(prefs->advertise_routes[i], route) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* A subnet route this device offers, not an exit node's default route, or NULL. */
 static const char *offered_route(const ts_prefs *prefs)
 {
@@ -1465,7 +1477,7 @@ static const char *refusals_fail(TsWindow *window)
                               snapshot->have_profiles ? snapshot->profile.id : NULL);
         if (route != NULL)
             ts_window_stop_offering_route(window, route);
-    } else if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE)) {
+    } else if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE) && offers(prefs, OFFERED_HALF)) {
         /* As the dialog's Offer would, though it refuses it too: a route that would make this
          * device an exit node all the same. */
         ts_window_offer_route(window, SPLIT_EXIT_ROUTE,
@@ -1824,7 +1836,7 @@ static gboolean control_server_dialog_follows(TsWindow *window)
 
 /*
  * Whether the dialog that offers a route, on top while Tailspin's policy locks Run as Exit Node
- * but not Offer…, and this device offers 0.0.0.0/1, enables Offer for routes that leave an
+ * but not Offer…, and this device offers OFFERED_HALF, enables Offer for routes that leave an
  * address of their family out, and refuses a default route and SPLIT_EXIT_ROUTE, saying why as a
  * lock does; its entry is left with SPLIT_EXIT_ROUTE, as its page is drawn.
  */
@@ -2546,8 +2558,8 @@ static const char *policy_page(Screenshots *s, const char *suffix)
  * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
  * that can choose it; the main menu, while they lock or hide one of its
  * items; while Tailspin's policy locks or hides Run as Exit Node, but not
- * Offer…, the dialog that offers a route, refusing one that would make this
- * device an exit node all the same; the preferences, unless Taildrop is shown
+ * Offer…, and this device offers OFFERED_HALF, the dialog that offers a route,
+ * refusing SPLIT_EXIT_ROUTE; the preferences, unless Taildrop is shown
  * as without a policy; the tray's menu, while Tailspin's policy locks or
  * hides what it shows at its top, as the accounts' items show only in their
  * submenu; and the mini window, while they lock or hide its menus. Else
@@ -2579,7 +2591,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
     /* After the window's pages without a dialog, as it would stay open over them: the preferences
      * close it, and the tray's menu and the mini window show in windows of their own. */
     if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_RUN_EXIT_NODE) &&
-        ts_window_get_item_state(s->window, TS_POLICY_OFFER_ROUTES) == TS_ITEM_SHOWN)
+        ts_window_get_item_state(s->window, TS_POLICY_OFFER_ROUTES) == TS_ITEM_SHOWN &&
+        offers(&snapshot->prefs, OFFERED_HALF))
         add_page(s, (Page){.name = policy_page(s, "-offer-route"),
                            .peer_id = g_strdup(""),
                            .dialog_action = "offer-route",

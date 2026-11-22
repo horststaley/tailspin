@@ -635,6 +635,8 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
         ts_window_toast(self, what);
         g_free(what);
         g_free(why);
+        /* As allowed does: the page shows Run as Exit Node locked, if it came to be just now. */
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, on_refused, g_object_ref(self), g_object_unref);
         return;
     }
     if (verdict != TS_ROUTE_OK) /* the dialog lets no other through */
