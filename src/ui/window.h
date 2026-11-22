@@ -221,8 +221,9 @@ void ts_window_change_control_server(TsWindow *self, const char *text);
  * the setting; a setting that couldn't be kept is told with a toast, and changes nothing. */
 void ts_window_set_tray_icon(TsWindow *self, gboolean shown);
 
-/* Has the desktop's notifications tell what changed while no Tailspin window is active, or not,
- * as the preferences window does, and keeps the setting, or says it couldn't with a toast. */
+/* Has the desktop's notifications tell what changed while no Tailspin window is active, and files
+ * received while the mini window is the active one too, or not, as the preferences window does,
+ * and keeps the setting, or says it couldn't with a toast. */
 void ts_window_set_notifications(TsWindow *self, gboolean shown);
 
 /* Whether notifications tell of files received: while Taildrop shows, and they aren't saved as

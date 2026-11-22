@@ -11,7 +11,8 @@
 #                     reads the administrator's policy from build/test/policy.ini, not /etc
 #   make check-window closes the window while an action is under way, and checks the
 #                     notification that says why one failed then, and those that tell of
-#                     changes while the window is inactive, against the fake tailscaled, with
+#                     changes while no window is active, or files while the mini one is,
+#                     against the fake tailscaled, with
 #                     build/test/tailspin too; it needs an X display, such as Xvfb's, and
 #                     dbus-daemon
 #   make clean        removes what the build made

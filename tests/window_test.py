@@ -35,12 +35,14 @@ for actions over D-Bus, as `gapplication action` does:
   so that its window stays hidden in the tray, with TAILSPIN_TEST_ACTIVE=1, as GTK before 4.18
   keeps a window that hid with the focus active: another app's connect is told;
 - run a seventh time with the mini window in use, the full one hidden, the mini one taken for
-  active: another app's disconnect is told in no notification, as the mini window shows it, but a
-  file that comes is, as it doesn't.
+  active: another app's disconnect and the key expiring are told in no notification, as the mini
+  window shows them, but a file that comes is, as it doesn't;
+- run an eighth time, the same, the mini window not active: another app's disconnect is told.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
-needed, then the disconnect, then the connect, then the file the mini window doesn't show.
+needed, then the disconnect, then the connect, then the file the mini window doesn't show, then
+the disconnect beside the mini window.
 """
 
 import codecs
@@ -404,12 +406,26 @@ def check_tray(bus, address, tailspin):
 def check_mini(bus, address, tailspin):
     """The test, Tailspin run a seventh time with the mini window in use, taken for active, the
     full window hidden: another app's disconnect is told of in no notification, as the mini window
-    shows it; a file that comes is, as it doesn't."""
+    shows it, nor the key expiring; a file that comes is, as it doesn't."""
     app_id = wait_for_window(bus, tailspin)
     wait_for_reads(address, "the window's first reads")
     another_app(address, False)
     file_comes(address, "mini.txt", 6)
     wait_for_reads(address, "the reads after the file came")
+    # The node's key expires: the mini window shows the login it needs.
+    status, _ = request(address, "POST", "/fake/expire-key")
+    if status != 200:
+        raise Failed("the fake didn't expire the key: status %d" % status)
+    wait_for_reads(address, "the reads after the key expired")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_mini_inactive(bus, address, tailspin):
+    """The test, Tailspin run an eighth time with the mini window in use, shown but not active:
+    another app's disconnect is told of."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    another_app(address, False)
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -523,6 +539,8 @@ def main():
             check_tray(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
             write_settings(SETTINGS_MINI)
             check_mini(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running"})  # logged in again
+            check_mini_inactive(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -550,19 +568,20 @@ def main():
     # inactive, another app's connect, the files and the login needed, but not Tailspin's own
     # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
     # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
-    # window active, the file alone.
+    # window active, the file alone; then, the mini window inactive, the disconnect.
     if not problems and (
-        len(shown) != 10
+        len(shown) != 11
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
         or shown[1:] != [("Tailspin",) + told + (BASE_ID,)
                          for told in (CONNECTED, RECEIVED, RECEIVED_MORE, RECEIVED_AFTER,
                                       RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
-                                      RECEIVED_MINI)]
+                                      RECEIVED_MINI, DISCONNECTED)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
-                        "and the login needed, then the disconnect, then the connect" % shown)
+                        "and the login needed, then the disconnect, then the connect, then the "
+                        "file the mini window doesn't show, then the disconnect beside it" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
@@ -571,7 +590,8 @@ def main():
           "said why an action failed then in a notification; its window inactive, it told another "
           "app's connect, the files that came and the key expiring, not its own disconnect or "
           "connect; nor a file saved as it came, nor anything with notifications off; and, hidden "
-          "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect")
+          "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect "
+          "or a login needed; and, the mini window inactive, a disconnect")
     return 0
 
 
