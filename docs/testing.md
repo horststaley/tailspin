@@ -150,10 +150,12 @@ active, it must tell of a file that comes, which the mini window doesn't show, b
 app's disconnect, nor of the key expiring; and once more, the mini window in use but not active, it
 must tell of another app's disconnect; and once more, the full window shown and taken for active,
 it must tell of nothing, another app's connect and a file that comes among it. Last, started
-hidden in the tray, its window shown from the tray's menu, given the focus and closed into the tray
-again, as the test does through the X server, a connect from the tray's menu that fails must show
-the window again to say why, though GTK before 4.18 keeps a window that hid with the focus active.
-It needs an X display and `dbus-daemon`.
+hidden in the tray, the test acting as a window manager through the X server, its window shown from
+the tray's menu, given the focus and closed into the tray again, which GTK before 4.18 keeps
+active: This Device, in the tray's menu, must show the window and copy the address once the window
+has the focus, not before; and, closed again, a connect from the tray's menu that fails must show
+the window again to say why. It needs an X display that no window manager runs on, such as Xvfb's,
+as its last run acts as one, and `dbus-daemon`.
 
 GitHub Actions runs all five on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`

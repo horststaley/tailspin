@@ -16,10 +16,11 @@
 #   make check-window closes the window while an action is under way, and checks the
 #                     notification that says why one failed then, and those that tell of
 #                     changes while no window is active, or files while the mini one is, and
-#                     that the window, closed into the tray, shows again when an action from
-#                     the tray's menu fails, against the fake tailscaled, with
-#                     build/test/tailspin too; it needs an X display, such as Xvfb's, and
-#                     dbus-daemon
+#                     that the window, closed into the tray, shows again for This Device, which
+#                     copies the address once it has the focus, and when an action from the
+#                     tray's menu fails, against the fake tailscaled, with
+#                     build/test/tailspin too; it needs an X display that no window manager
+#                     runs on, such as Xvfb's, and dbus-daemon
 #   make clean        removes what the build made
 
 CC ?= cc
