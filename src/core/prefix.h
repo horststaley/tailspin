@@ -6,6 +6,7 @@
 #define TAILSPIN_PREFIX_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 /* Room for the longest prefix ts_prefix_format writes, and its NUL:
  * "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128". */
@@ -29,6 +30,17 @@ void ts_prefix_mask(ts_prefix *p);
 
 /* Whether those bits are clear already, as in a network's own prefix. */
 bool ts_prefix_is_masked(const ts_prefix *p);
+
+/* Whether p holds every address q does: both of one family, p no longer than q, and their
+ * addresses alike in p's bits. */
+bool ts_prefix_contains(const ts_prefix *p, const ts_prefix *q);
+
+/*
+ * Whether the n prefixes in set hold every address p does between them, however they overlap, and
+ * however small they are: many small prefixes cover what one large one would. Those of the other
+ * family hold none of p's.
+ */
+bool ts_prefixes_cover(const ts_prefix *set, size_t n, const ts_prefix *p);
 
 /*
  * Writes p as Go's netip.Prefix.String does: IPv4 in dotted decimal; IPv6 as lowercase hexadecimal

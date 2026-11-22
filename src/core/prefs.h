@@ -114,16 +114,21 @@ typedef enum {
      * 32 bits after the range, over 0xffff, as tailscale set refuses */
     TS_ROUTE_BAD_VIA,
     TS_ROUTE_OFFERED, /* offered already */
+    /* while offering this node as an exit node is locked: with the routes offered, it would cover
+     * every IPv4 address, or every IPv6 one, which they don't yet, as a default route does */
+    TS_ROUTE_EXIT_LOCKED,
 } ts_route_check;
 
 /*
  * Checks text, without the spaces around it, as a subnet route this node could offer next, as
  * tailscale set --advertise-routes checks one, but for a default route, which Run as Exit Node
- * offers with the other. Writes to route the route as tailscaled writes it: for
+ * offers with the other; and, while exit_node_locked, as the administrator's policy can lock Run
+ * as Exit Node, for a route that would make this node an exit node all the same, as
+ * TS_ROUTE_EXIT_LOCKED says. Writes to route the route as tailscaled writes it: for
  * TS_ROUTE_HOST_BITS, the network the address is in, and for TS_ROUTE_DEFAULT, that default
  * route; "" for TS_ROUTE_NOT_PREFIX.
  */
-ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text,
+ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text, bool exit_node_locked,
                                     char route[TS_PREFIX_TEXT_SIZE]);
 
 /* Starts offering route, as ts_prefs_check_route wrote it, keeping the routes offered. */

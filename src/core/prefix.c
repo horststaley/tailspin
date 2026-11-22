@@ -68,6 +68,50 @@ bool ts_prefix_is_masked(const ts_prefix *p)
     return memcmp(masked.addr, p->addr, sizeof masked.addr) == 0;
 }
 
+/* How many bits an address of p's family has. */
+static unsigned address_bits(const ts_prefix *p)
+{
+    return p->v6 ? 128 : 32;
+}
+
+bool ts_prefix_contains(const ts_prefix *p, const ts_prefix *q)
+{
+    unsigned whole = p->bits / 8, rest = p->bits % 8; /* p's bytes, and the bits after them */
+
+    if (p->v6 != q->v6 || p->bits > q->bits || p->bits > address_bits(p))
+        return false;
+    if (memcmp(p->addr, q->addr, whole) != 0)
+        return false;
+    return rest == 0 || ((p->addr[whole] ^ q->addr[whole]) >> (8 - rest)) == 0;
+}
+
+bool ts_prefixes_cover(const ts_prefix *set, size_t n, const ts_prefix *p)
+{
+    bool inside = false;
+    unsigned byte, bit;
+    ts_prefix half;
+
+    for (size_t i = 0; i < n; i++) {
+        if (ts_prefix_contains(&set[i], p))
+            return true;
+        if (ts_prefix_contains(p, &set[i]))
+            inside = true;
+    }
+    /* Prefixes nest or don't meet: with none inside p, nor holding it, none holds its addresses. */
+    if (!inside || p->bits >= address_bits(p))
+        return false;
+    /* Else both halves must be covered; each splits again only while a prefix is inside it. */
+    byte = p->bits / 8;
+    bit = 0x80u >> (p->bits % 8);
+    half = *p;
+    half.bits = p->bits + 1;
+    half.addr[byte] = (unsigned char)(half.addr[byte] & ~bit);
+    if (!ts_prefixes_cover(set, n, &half))
+        return false;
+    half.addr[byte] = (unsigned char)(half.addr[byte] | bit);
+    return ts_prefixes_cover(set, n, &half);
+}
+
 /* Writes c at out[*at], and moves *at past it. */
 static void put(char *out, unsigned *at, char c)
 {

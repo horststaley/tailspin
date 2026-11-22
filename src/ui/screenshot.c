@@ -22,6 +22,11 @@
 #define MAX_PAGES 24
 /* Tall enough for the longest page, so that each picture shows a whole page. */
 #define WINDOW_HEIGHT 1100
+/* Half of every IPv4 address, which this device offers in the policy run that locks Run as Exit
+ * Node alone, and the other half, which that run tries, as with it this device would be an exit
+ * node all the same. */
+#define OFFERED_HALF "0.0.0.0/1"
+#define SPLIT_EXIT_ROUTE "128.0.0.0/1"
 
 /* What a page saves. */
 typedef enum {
@@ -54,6 +59,7 @@ typedef struct {
     gboolean policy_rows;       /* checks its rows show what the policies lock or hide */
     gboolean login;             /* checks the login page's Change… is offered as it should be */
     gboolean try_addresses;     /* types addresses into the control server dialog it shows */
+    gboolean try_exit_routes;   /* types routes into its route dialog: exit_routes_refused */
     gboolean change_control_server; /* then types the address, and presses Use This Server */
     gboolean about;             /* checks the About window's troubleshooting text: about_follows */
 } Page;
@@ -1290,6 +1296,16 @@ static GtkWidget *find_group(GtkWidget *widget, const char *title)
     return NULL;
 }
 
+/* Whether this device offers route, as prefs list it. */
+static gboolean offers(const ts_prefs *prefs, const char *route)
+{
+    for (size_t i = 0; i < prefs->n_advertise_routes; i++) {
+        if (strcmp(prefs->advertise_routes[i], route) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* A subnet route this device offers, not an exit node's default route, or NULL. */
 static const char *offered_route(const ts_prefs *prefs)
 {
@@ -1461,6 +1477,11 @@ static const char *refusals_fail(TsWindow *window)
                               snapshot->have_profiles ? snapshot->profile.id : NULL);
         if (route != NULL)
             ts_window_stop_offering_route(window, route);
+    } else if (!ts_policy_allows(policy, TS_POLICY_RUN_EXIT_NODE) && offers(prefs, OFFERED_HALF)) {
+        /* As the dialog's Offer would, though it refuses it too: a route that would make this
+         * device an exit node all the same. */
+        ts_window_offer_route(window, SPLIT_EXIT_ROUTE,
+                              snapshot->have_profiles ? snapshot->profile.id : NULL);
     }
     if (!ts_policy_allows(policy, TS_POLICY_LOG_OUT)) {
         g_action_group_activate_action(win, "logout", NULL);
@@ -1763,10 +1784,11 @@ static void on_menus_enabled_changed(GActionGroup *group, const char *name, gboo
     g_free(wrong);
 }
 
-/* The control server dialog on top, its address entry and the label under it, through its extra
- * child: a box of a list holding the entry, then the label; FALSE if it isn't so. */
-static gboolean control_server_rows(TsWindow *window, AdwDialog **dialog, GtkWidget **entry,
-                                    GtkWidget **problem)
+/* The dialog on top, the control server's or the one that offers a route, its entry and the label
+ * under it, through its extra child: a box of a list holding the entry, then the label; FALSE if
+ * it isn't so. */
+static gboolean entry_rows(TsWindow *window, AdwDialog **dialog, GtkWidget **entry,
+                           GtkWidget **problem)
 {
     GtkWidget *box, *list;
 
@@ -1801,12 +1823,49 @@ static gboolean control_server_dialog_follows(TsWindow *window)
     AdwDialog *dialog;
     GtkWidget *entry, *problem;
 
-    if (!control_server_rows(window, &dialog, &entry, &problem))
+    if (!entry_rows(window, &dialog, &entry, &problem))
         return FALSE;
     for (size_t i = 0; i < G_N_ELEMENTS(tries); i++) {
         gtk_editable_set_text(GTK_EDITABLE(entry), tries[i].text);
         if (adw_alert_dialog_get_response_enabled(ADW_ALERT_DIALOG(dialog), "use") != tries[i].use ||
             gtk_widget_get_visible(problem) != (!tries[i].use && tries[i].text[0] != '\0'))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/*
+ * Whether the dialog that offers a route, on top while Tailspin's policy locks Run as Exit Node
+ * but not Offer…, and this device offers OFFERED_HALF, enables Offer for routes that leave an
+ * address of their family out, and refuses a default route and SPLIT_EXIT_ROUTE, saying why as a
+ * lock does; its entry is left with SPLIT_EXIT_ROUTE, as its page is drawn.
+ */
+static gboolean exit_routes_refused(TsWindow *window)
+{
+    static const struct {
+        const char *text;
+        gboolean offer;
+    } tries[] = {
+        {"10.40.0.0/16", TRUE},
+        {"128.0.0.0/2", TRUE},
+        {"8000::/1", TRUE},
+        {"0.0.0.0/0", FALSE},
+        {"::/0", FALSE},
+        {SPLIT_EXIT_ROUTE, FALSE},
+    };
+    const char *reason = ts_policy_lock_reason(ts_window_get_policy(window));
+    AdwDialog *dialog;
+    GtkWidget *entry, *problem;
+
+    if (!entry_rows(window, &dialog, &entry, &problem))
+        return FALSE;
+    for (size_t i = 0; i < G_N_ELEMENTS(tries); i++) {
+        gtk_editable_set_text(GTK_EDITABLE(entry), tries[i].text);
+        if (adw_alert_dialog_get_response_enabled(ADW_ALERT_DIALOG(dialog), "offer") !=
+                tries[i].offer ||
+            gtk_widget_get_visible(problem) == tries[i].offer ||
+            (!tries[i].offer &&
+             !g_str_has_prefix(gtk_label_get_text(GTK_LABEL(problem)), reason)))
             return FALSE;
     }
     return TRUE;
@@ -1819,7 +1878,7 @@ static gboolean use_control_server(TsWindow *window, const char *url)
     AdwDialog *dialog;
     GtkWidget *entry, *problem, *use;
 
-    if (!control_server_rows(window, &dialog, &entry, &problem))
+    if (!entry_rows(window, &dialog, &entry, &problem))
         return FALSE;
     gtk_editable_set_text(GTK_EDITABLE(entry), url);
     use = find_button(GTK_WIDGET(dialog), "_Use This Server");
@@ -2416,6 +2475,11 @@ static void show_next(Screenshots *s)
                     "given allows");
             return;
         }
+        if (page->try_exit_routes && !exit_routes_refused(s->window)) {
+            fail(s, "the dialog that offers a route doesn't refuse one that would make this device "
+                    "an exit node, though the policy locks Run as Exit Node, or refuses another");
+            return;
+        }
     }
     if (page->change_control_server) {
         /* The dialog opens a frame or two after it's presented, and only then can be used. */
@@ -2489,13 +2553,17 @@ static const char *policy_page(Screenshots *s, const char *suffix)
 
 /*
  * The pages that show what the policies lock or hide, named after the run:
- * this device's, with the routes it offers, and the sidebar; the exit node's;
- * while the exit node is locked, Mullvad's exit nodes, and the Automatic
- * choice from a tailscaled that can choose it; the main menu; the
- * preferences, unless Taildrop is shown as without a policy; the tray's
- * menu, while Tailspin's policy locks or hides what it shows at its top, as
- * the accounts' items show only in their submenu; and the mini window, while
- * they lock or hide its menus. Else they'd show nothing new.
+ * this device's, with the routes it offers, and the sidebar; the exit node's,
+ * while they lock or hide choosing it or Taildrop; while the exit node is
+ * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
+ * that can choose it; the main menu, while they lock or hide one of its
+ * items; while Tailspin's policy locks or hides Run as Exit Node, but not
+ * Offer…, and this device offers OFFERED_HALF, the dialog that offers a route,
+ * refusing SPLIT_EXIT_ROUTE; the preferences, unless Taildrop is shown
+ * as without a policy; the tray's menu, while Tailspin's policy locks or
+ * hides what it shows at its top, as the accounts' items show only in their
+ * submenu; and the mini window, while they lock or hide its menus. Else
+ * they'd show nothing new.
  */
 static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const ts_peer *exit_node)
 {
@@ -2503,7 +2571,9 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
     gboolean locked = exit_state == TS_ITEM_LOCKED || exit_state == TS_ITEM_ENFORCED;
 
     add_page(s, (Page){.name = policy_page(s, ""), .peer_id = g_strdup(""), .policy_rows = TRUE});
-    if (exit_node != NULL)
+    if (exit_node != NULL &&
+        (exit_state != TS_ITEM_SHOWN ||
+         ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN))
         add_page(s, (Page){.name = policy_page(s, "-peer"),
                            .peer_id = g_strdup(exit_node->id),
                            .policy_rows = TRUE});
@@ -2513,7 +2583,21 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
         ts_auto_exit_node_supported(snapshot->status.version))
         add_page(s, (Page){.name = policy_page(s, "-automatic"), .automatic = TRUE,
                            .policy_rows = TRUE});
-    add_page(s, (Page){.name = policy_page(s, "-menu"), .saved = SAVE_MAIN_MENU});
+    if (exit_state != TS_ITEM_SHOWN ||
+        ts_window_get_item_state(s->window, TS_POLICY_ACCOUNTS) != TS_ITEM_SHOWN ||
+        ts_window_get_item_state(s->window, TS_POLICY_ADMIN_CONSOLE) != TS_ITEM_SHOWN ||
+        ts_window_get_item_state(s->window, TS_POLICY_LOG_OUT) != TS_ITEM_SHOWN)
+        add_page(s, (Page){.name = policy_page(s, "-menu"), .saved = SAVE_MAIN_MENU});
+    /* After the window's pages without a dialog, as it would stay open over them: the preferences
+     * close it, and the tray's menu and the mini window show in windows of their own. */
+    if (!ts_policy_allows(&ts_window_get_policy(s->window)->policy, TS_POLICY_RUN_EXIT_NODE) &&
+        ts_window_get_item_state(s->window, TS_POLICY_OFFER_ROUTES) == TS_ITEM_SHOWN &&
+        offers(&snapshot->prefs, OFFERED_HALF))
+        add_page(s, (Page){.name = policy_page(s, "-offer-route"),
+                           .peer_id = g_strdup(""),
+                           .dialog_action = "offer-route",
+                           .dialog_heading = TS_OFFER_ROUTE_HEADING,
+                           .try_exit_routes = TRUE});
     if (ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN)
         add_page(s, (Page){.name = policy_page(s, "-preferences"),
                            .dialog_action = "preferences",

@@ -1,6 +1,7 @@
 #include "prefs.h"
 
 #include <arpa/inet.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -411,7 +412,33 @@ static bool is_space(char c)
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
 }
 
-ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text,
+/* Whether offering p too would have the routes prefs offers cover every address of p's family,
+ * which they don't yet; true, as it refuses, if memory runs out. Routes that aren't prefixes
+ * cover nothing. */
+static bool completes_family(const ts_prefs *prefs, const ts_prefix *p)
+{
+    const ts_prefix all = {.v6 = p->v6};
+    size_t n = 1;
+    ts_prefix *set;
+    bool completes;
+
+    if (prefs->n_advertise_routes >= SIZE_MAX / sizeof *set)
+        return true;
+    set = malloc((prefs->n_advertise_routes + 1) * sizeof *set);
+    if (set == NULL)
+        return true;
+    set[0] = *p;
+    for (size_t i = 0; i < prefs->n_advertise_routes; i++) {
+        if (ts_prefix_parse(prefs->advertise_routes[i], &set[n]))
+            n++;
+    }
+    /* p first, so that the routes offered are the rest. */
+    completes = ts_prefixes_cover(set, n, &all) && !ts_prefixes_cover(set + 1, n - 1, &all);
+    free(set);
+    return completes;
+}
+
+ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text, bool exit_node_locked,
                                     char route[TS_PREFIX_TEXT_SIZE])
 {
     /* Longer than any prefix ts_prefix_parse reads, "ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255/128". */
@@ -438,7 +465,9 @@ ts_route_check ts_prefs_check_route(const ts_prefs *prefs, const char *text,
     ts_prefix_format(&p, route);
     if (is_bad_via(&p))
         return TS_ROUTE_BAD_VIA;
-    return has_route(prefs, route) ? TS_ROUTE_OFFERED : TS_ROUTE_OK;
+    if (has_route(prefs, route))
+        return TS_ROUTE_OFFERED;
+    return exit_node_locked && completes_family(prefs, &p) ? TS_ROUTE_EXIT_LOCKED : TS_ROUTE_OK;
 }
 
 char *ts_prefs_edit_add_route(const ts_prefs *current, const char *route)

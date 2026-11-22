@@ -1932,13 +1932,254 @@ static void test_prefixes(void)
     CHECK(longest[TS_PREFIX_TEXT_SIZE] == 'x');
 }
 
-/* ts_prefs_check_route's verdict on text, and the route it writes. */
+/* text, which must be a prefix, read. */
+static ts_prefix prefix_of(const char *text)
+{
+    ts_prefix p;
+
+    memset(&p, 0, sizeof p);
+    CHECK(ts_prefix_parse(text, &p));
+    return p;
+}
+
+/* Whether the prefix p holds q's addresses, both as text, as ts_prefix_contains says. */
+static bool text_contains(const char *p, const char *q)
+{
+    ts_prefix a = prefix_of(p), b = prefix_of(q);
+
+    return ts_prefix_contains(&a, &b);
+}
+
+static void test_prefix_contains(void)
+{
+    ts_prefix unmasked = prefix_of("10.1.2.3/8"), net = prefix_of("10.0.0.0/8"), wide;
+
+    CHECK(text_contains("10.0.0.0/8", "10.1.0.0/16"));
+    CHECK(text_contains("10.0.0.0/8", "10.0.0.0/8"));
+    CHECK(!text_contains("10.1.0.0/16", "10.0.0.0/8"));
+    CHECK(!text_contains("10.0.0.0/8", "11.0.0.0/16"));
+    CHECK(text_contains("0.0.0.0/0", "255.255.255.255/32"));
+    CHECK(text_contains("128.0.0.0/1", "200.0.0.0/8"));
+    CHECK(!text_contains("128.0.0.0/1", "100.0.0.0/8"));
+    /* Within a byte: 10.16.0.0/12 runs to 10.31.255.255. */
+    CHECK(text_contains("10.16.0.0/12", "10.31.0.0/16"));
+    CHECK(!text_contains("10.16.0.0/12", "10.32.0.0/16"));
+    CHECK(!text_contains("10.16.0.0/12", "10.15.0.0/16"));
+    CHECK(text_contains("2001:db8::/32", "2001:db8:1::/48"));
+    CHECK(!text_contains("2001:db8::/33", "2001:db8:8000::/48"));
+    CHECK(text_contains("2001:db8::/127", "2001:db8::1/128"));
+    CHECK(text_contains("2001:db8::1/128", "2001:db8::1/128"));
+    CHECK(!text_contains("2001:db8::1/128", "2001:db8::/128"));
+    /* Another family's: an IPv4-mapped address is IPv6's. */
+    CHECK(!text_contains("0.0.0.0/0", "::/0"));
+    CHECK(!text_contains("::/0", "0.0.0.0/0"));
+    CHECK(text_contains("::/0", "::ffff:10.0.0.0/104"));
+    CHECK(!text_contains("0.0.0.0/0", "::ffff:10.0.0.0/104"));
+    /* Only p's own bits count, though bits past them are set. */
+    CHECK(ts_prefix_contains(&unmasked, &net));
+    /* Longer than its family's addresses, it holds nothing. */
+    wide = net;
+    wide.bits = 33;
+    CHECK(!ts_prefix_contains(&wide, &wide));
+    wide = prefix_of("::/128");
+    wide.bits = 129;
+    CHECK(!ts_prefix_contains(&wide, &wide));
+}
+
+/* Whether the n prefixes in texts, at most 8, cover whole's addresses, as ts_prefixes_cover
+ * says. */
+static bool texts_cover(const char *const *texts, size_t n, const char *whole)
+{
+    ts_prefix set[8], p = prefix_of(whole);
+
+    CHECK(n <= 8);
+    for (size_t i = 0; i < n && i < 8; i++)
+        set[i] = prefix_of(texts[i]);
+    return ts_prefixes_cover(set, n <= 8 ? n : 8, &p);
+}
+
+#define COVER(texts, whole) texts_cover(texts, sizeof texts / sizeof texts[0], whole)
+
+/* The prefixes 0, 10, 110 and so on, of every length up to the family's addresses', then the
+ * last address alone, which together hold every address: n of them, the last address last. */
+static size_t staircase(bool v6, ts_prefix *set)
+{
+    unsigned bits = v6 ? 128 : 32;
+    size_t n = 0;
+
+    for (unsigned k = 1; k <= bits; k++) {
+        memset(&set[n], 0, sizeof set[n]);
+        set[n].v6 = v6;
+        set[n].bits = k;
+        for (unsigned i = 0; i + 1 < k; i++)
+            set[n].addr[i / 8] |= (unsigned char)(0x80u >> (i % 8));
+        n++;
+    }
+    set[n] = set[n - 1];
+    set[n].addr[(bits - 1) / 8] |= 1;
+    return n + 1;
+}
+
+/* A number from a sequence that's the same each run (xorshift32). */
+static uint32_t next_random(uint32_t *state)
+{
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state;
+}
+
+/* The prefix bits long under base, the bits after base's own being value's last ones. */
+static ts_prefix under(const ts_prefix *base, unsigned bits, uint32_t value)
+{
+    ts_prefix p = *base;
+
+    p.bits = bits;
+    for (unsigned i = base->bits; i < bits; i++) {
+        unsigned char bit = (unsigned char)(0x80u >> (i % 8));
+
+        if ((value >> (bits - 1 - i)) & 1)
+            p.addr[i / 8] |= bit;
+        else
+            p.addr[i / 8] &= (unsigned char)~bit;
+    }
+    return p;
+}
+
+/*
+ * ts_prefixes_cover against counting: a prefix p under base, up to 3 bits longer, is covered by
+ * random prefixes under base, up to 7 bits longer, most of them within p, when each of the 128
+ * prefixes 7 bits longer than base within it is within one of them. decoy_a and decoy_b, among
+ * them, hold none of base's addresses.
+ */
+static void check_cover_random(const char *base_text, const char *decoy_a, const char *decoy_b,
+                               uint32_t seed)
+{
+    enum { ROUNDS = 2000, MOST = 12 };
+    const ts_prefix base = prefix_of(base_text);
+    uint32_t state = seed, values[MOST];
+    unsigned lens[MOST];
+    ts_prefix set[MOST + 2];
+    size_t wrong = 0, covered = 0;
+
+    set[0] = prefix_of(decoy_a);
+    set[1] = prefix_of(decoy_b);
+    for (int round = 0; round < ROUNDS; round++) {
+        unsigned p_len = next_random(&state) % 4;
+        uint32_t p_value = next_random(&state) % (1u << p_len);
+        size_t n = next_random(&state) % (MOST + 1);
+        ts_prefix p = under(&base, base.bits + p_len, p_value);
+        bool want = true;
+
+        for (size_t i = 0; i < n; i++) {
+            if (next_random(&state) % 4 != 0) { /* within p, 1 to 4 bits longer */
+                unsigned extra = 1 + next_random(&state) % 4;
+
+                lens[i] = p_len + extra;
+                values[i] = p_value << extra | next_random(&state) % (1u << extra);
+            } else { /* anywhere under base */
+                lens[i] = next_random(&state) % 8;
+                values[i] = next_random(&state) % (1u << lens[i]);
+            }
+            set[i + 2] = under(&base, base.bits + lens[i], values[i]);
+        }
+        for (uint32_t block = 0; block < 128; block++) {
+            bool in = false;
+
+            if (block >> (7 - p_len) != p_value)
+                continue;
+            for (size_t i = 0; i < n && !in; i++)
+                in = block >> (7 - lens[i]) == values[i];
+            want = want && in;
+        }
+        wrong += ts_prefixes_cover(set, n + 2, &p) != want;
+        covered += want;
+    }
+    CHECK(wrong == 0);
+    /* Both answers, often enough to tell. */
+    CHECK(covered > ROUNDS / 10 && covered < ROUNDS - ROUNDS / 10);
+}
+
+static void test_prefixes_cover(void)
+{
+    static const char *const v4_halves[] = {"128.0.0.0/1", "0.0.0.0/1"};
+    static const char *const v6_halves[] = {"::/1", "8000::/1"};
+    static const char *const three_quarters[] = {"0.0.0.0/1", "128.0.0.0/2"};
+    static const char *const quarters[] = {"0.0.0.0/1", "128.0.0.0/2", "192.0.0.0/2"};
+    static const char *const overlapping[] = {"0.0.0.0/2", "0.0.0.0/1", "10.0.0.0/8",
+                                              "64.0.0.0/2", "128.0.0.0/1", "192.0.0.0/8"};
+    static const char *const gap[] = {"0.0.0.0/2", "0.0.0.0/1", "64.0.0.0/3", "192.0.0.0/2"};
+    static const char *const twice[] = {"0.0.0.0/1", "0.0.0.0/1"};
+    static const char *const twice_both[] = {"0.0.0.0/1", "0.0.0.0/1", "128.0.0.0/1",
+                                             "128.0.0.0/1"};
+    static const char *const v4_all[] = {"0.0.0.0/0"};
+    static const char *const v6_all[] = {"::/0"};
+    static const char *const ten[] = {"10.128.0.0/9", "10.0.0.0/9"};
+    ts_prefix set[256], all = prefix_of("0.0.0.0/0");
+    size_t n;
+
+    CHECK(!ts_prefixes_cover(NULL, 0, &all));
+    CHECK(COVER(v4_all, "0.0.0.0/0"));
+    CHECK(COVER(v4_all, "10.0.0.0/8"));
+    CHECK(COVER(v4_halves, "0.0.0.0/0"));
+    CHECK(COVER(v6_halves, "::/0"));
+    CHECK(!texts_cover(v4_halves, 1, "0.0.0.0/0"));
+    CHECK(!COVER(three_quarters, "0.0.0.0/0"));
+    CHECK(COVER(quarters, "0.0.0.0/0"));
+    /* However they overlap, and as often as one is there. */
+    CHECK(COVER(overlapping, "0.0.0.0/0"));
+    CHECK(!COVER(gap, "0.0.0.0/0"));
+    CHECK(!COVER(twice, "0.0.0.0/0"));
+    CHECK(COVER(twice_both, "0.0.0.0/0"));
+    /* Another family's hold none of p's addresses. */
+    CHECK(!COVER(v6_all, "0.0.0.0/0"));
+    CHECK(!COVER(v4_all, "::/0"));
+    CHECK(!COVER(v4_halves, "::/0"));
+    /* p smaller than all: within one, split between some, or one address. */
+    CHECK(COVER(ten, "10.0.0.0/8"));
+    CHECK(!COVER(ten, "0.0.0.0/0"));
+    CHECK(COVER(ten, "10.0.0.0/10"));
+    CHECK(COVER(ten, "10.200.1.2/32"));
+    CHECK(!COVER(ten, "11.0.0.0/32"));
+    CHECK(COVER(v6_halves, "2001:db8::1/128"));
+
+    /* Every /8, and all but one, of three. */
+    for (n = 0; n < 256; n++)
+        set[n] = under(&(ts_prefix){.v6 = false}, 8, (uint32_t)n);
+    CHECK(ts_prefixes_cover(set, 256, &all));
+    CHECK(!ts_prefixes_cover(set, 255, &all));
+    CHECK(!ts_prefixes_cover(set + 1, 255, &all));
+    set[77] = set[255];
+    CHECK(!ts_prefixes_cover(set, 255, &all));
+
+    /* As deep as addresses go, and short of the last address, or of the first half. */
+    n = staircase(false, set);
+    CHECK(n == 33);
+    CHECK(ts_prefixes_cover(set, n, &all));
+    CHECK(!ts_prefixes_cover(set, n - 1, &all));
+    CHECK(!ts_prefixes_cover(set + 1, n - 1, &all));
+    n = staircase(true, set);
+    all = prefix_of("::/0");
+    CHECK(n == 129);
+    CHECK(ts_prefixes_cover(set, n, &all));
+    CHECK(!ts_prefixes_cover(set, n - 1, &all));
+    CHECK(!ts_prefixes_cover(set + 1, n - 1, &all));
+
+    /* At the top of IPv4, at its last bits, in IPv6's middle, and at its last bits. */
+    check_cover_random("0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96", 2463534242u);
+    check_cover_random("198.51.100.0/25", "198.51.100.128/25", "::/0", 88172645u);
+    check_cover_random("2001:db8:8000::/37", "2001:db8::/37", "0.0.0.0/0", 521288629u);
+    check_cover_random("2001:db8::ff00/121", "2001:db8::ff80/121", "0.0.0.0/0", 1234567u);
+}
+
+/* ts_prefs_check_route's verdict on text, and the route it writes, while Run as Exit Node isn't
+ * locked. */
 static void check_route(const ts_prefs *prefs, const char *text, ts_route_check want,
                         const char *want_route)
 {
     char route[TS_PREFIX_TEXT_SIZE];
 
-    CHECK(ts_prefs_check_route(prefs, text, route) == want);
+    CHECK(ts_prefs_check_route(prefs, text, false, route) == want);
     CHECK_STR(route, want_route);
 }
 
@@ -2007,6 +2248,95 @@ static void test_routes(void)
     check_edit(ts_prefs_edit_remove_route(&p, "10.1.0.0/16"),
                "{\"AdvertiseRoutes\":[],\"AdvertiseRoutesSet\":true}");
     check_route(&p, "192.168.50.0/24", TS_ROUTE_OK, "192.168.50.0/24");
+}
+
+/* As check_route, while the administrator's policy locks Run as Exit Node. */
+static void check_locked_route(const ts_prefs *prefs, const char *text, ts_route_check want,
+                               const char *want_route)
+{
+    char route[TS_PREFIX_TEXT_SIZE];
+
+    CHECK(ts_prefs_check_route(prefs, text, true, route) == want);
+    CHECK_STR(route, want_route);
+}
+
+/* While Run as Exit Node is locked, a route that would make this node an exit node all the same is
+ * refused: with the routes offered, it would cover every IPv4 or IPv6 address, which they don't
+ * yet. */
+static void test_exit_locked_routes(void)
+{
+    char *halves[] = {"0.0.0.0/1", "192.168.50.0/24", "::/1"};
+    char *quarters[] = {"64.0.0.0/2", "not a route", "0.0.0.0/2", "128.0.0.0/2"};
+    char *exit_node[] = {"0.0.0.0/0", "::/0", "192.168.50.0/24"};
+    char *mapped[] = {"::ffff:0.0.0.0/97"};
+    char texts[256][16], *eights[256];
+    ts_prefs p;
+
+    memset(&p, 0, sizeof p);
+    /* With none offered, only a default route covers all. */
+    check_locked_route(&p, "128.0.0.0/1", TS_ROUTE_OK, "128.0.0.0/1");
+    check_locked_route(&p, "0.0.0.0/0", TS_ROUTE_DEFAULT, "0.0.0.0/0");
+    check_locked_route(&p, "::/0", TS_ROUTE_DEFAULT, "::/0");
+
+    /* Half of each family offered: the other half, unless the lock is off. */
+    p.advertise_routes = halves;
+    p.n_advertise_routes = 3;
+    check_route(&p, "128.0.0.0/1", TS_ROUTE_OK, "128.0.0.0/1");
+    check_route(&p, "8000::/1", TS_ROUTE_OK, "8000::/1");
+    check_locked_route(&p, "128.0.0.0/1", TS_ROUTE_EXIT_LOCKED, "128.0.0.0/1");
+    check_locked_route(&p, " 128.0.0.0/1\n", TS_ROUTE_EXIT_LOCKED, "128.0.0.0/1");
+    check_locked_route(&p, "8000:0::/1", TS_ROUTE_EXIT_LOCKED, "8000::/1");
+    check_locked_route(&p, "128.0.0.0/2", TS_ROUTE_OK, "128.0.0.0/2");
+    check_locked_route(&p, "8000::/2", TS_ROUTE_OK, "8000::/2");
+    check_locked_route(&p, "10.0.0.0/8", TS_ROUTE_OK, "10.0.0.0/8");
+    check_locked_route(&p, "fd00::/8", TS_ROUTE_OK, "fd00::/8");
+    /* The other checks come first. */
+    check_locked_route(&p, "0.0.0.0/0", TS_ROUTE_DEFAULT, "0.0.0.0/0");
+    check_locked_route(&p, "0.0.0.0/1", TS_ROUTE_OFFERED, "0.0.0.0/1");
+    check_locked_route(&p, "128.0.0.1/1", TS_ROUTE_HOST_BITS, "128.0.0.0/1");
+    check_locked_route(&p, "a route", TS_ROUTE_NOT_PREFIX, "");
+
+    /* However the routes overlap; one that isn't a prefix covers nothing. */
+    p.advertise_routes = quarters;
+    p.n_advertise_routes = 4;
+    check_locked_route(&p, "192.0.0.0/2", TS_ROUTE_EXIT_LOCKED, "192.0.0.0/2");
+    check_locked_route(&p, "128.0.0.0/1", TS_ROUTE_EXIT_LOCKED, "128.0.0.0/1");
+    check_locked_route(&p, "192.0.0.0/3", TS_ROUTE_OK, "192.0.0.0/3");
+    check_locked_route(&p, "0.0.0.0/1", TS_ROUTE_OK, "0.0.0.0/1");
+
+    /* However small: 255 of the 256 /8s, all but 77.0.0.0/8. */
+    for (int i = 0, n = 0; i < 256; i++) {
+        if (i == 77)
+            continue;
+        snprintf(texts[n], sizeof texts[n], "%u.0.0.0/8", (unsigned char)i);
+        eights[n] = texts[n];
+        n++;
+    }
+    p.advertise_routes = eights;
+    p.n_advertise_routes = 255;
+    check_locked_route(&p, "77.0.0.0/8", TS_ROUTE_EXIT_LOCKED, "77.0.0.0/8");
+    check_locked_route(&p, "76.0.0.0/7", TS_ROUTE_EXIT_LOCKED, "76.0.0.0/7");
+    check_locked_route(&p, "77.0.0.0/9", TS_ROUTE_OK, "77.0.0.0/9");
+    check_locked_route(&p, "77.1.0.0/16", TS_ROUTE_OK, "77.1.0.0/16");
+    check_locked_route(&p, "fd00::/8", TS_ROUTE_OK, "fd00::/8");
+    /* All 256: covering all already, no route makes it so. */
+    snprintf(texts[255], sizeof texts[255], "77.0.0.0/8");
+    eights[255] = texts[255];
+    p.n_advertise_routes = 256;
+    check_locked_route(&p, "10.1.0.0/16", TS_ROUTE_OK, "10.1.0.0/16");
+
+    /* An exit node offered already, as before the lock, stays one: no route makes it so. */
+    p.advertise_routes = exit_node;
+    p.n_advertise_routes = 3;
+    check_locked_route(&p, "128.0.0.0/1", TS_ROUTE_OK, "128.0.0.0/1");
+    check_locked_route(&p, "fd00::/8", TS_ROUTE_OK, "fd00::/8");
+    check_locked_route(&p, "192.168.50.0/24", TS_ROUTE_OFFERED, "192.168.50.0/24");
+
+    /* An IPv4-mapped route is IPv6's: it covers no IPv4 address. */
+    p.advertise_routes = mapped;
+    p.n_advertise_routes = 1;
+    check_locked_route(&p, "128.0.0.0/1", TS_ROUTE_OK, "128.0.0.0/1");
+    check_locked_route(&p, "::ffff:128.0.0.0/97", TS_ROUTE_OK, "::ffff:128.0.0.0/97");
 }
 
 /* ts_prefs_check_control_url's verdict on text, and the address it writes, or NULL. */
@@ -4972,7 +5302,10 @@ int main(int argc, char **argv)
     test_suggestion_due();
     test_auto_exit_node();
     test_prefixes();
+    test_prefix_contains();
+    test_prefixes_cover();
     test_routes();
+    test_exit_locked_routes();
     test_admin_console();
     test_control_url();
     test_logged_in();
