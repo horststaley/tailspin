@@ -209,13 +209,15 @@ verified from their own code, not assumed. It lists the 24 as Aristotle states t
   marked recommended, and with room for every row, exactly one is when at most one peer has its ID
   and a node with it offers to be one (1e); and no peer has two rows, the Automatic and Mullvad rows
   have no place among the pinned and aren't marked recommended, nor is this device's (1f).
-- `ts_version_at_least` is true exactly when the version starts with two numbers of 1 to 9 digits, a
-  dot between them, that make at least `major.minor`, and false for `NULL` (2).
-- `ts_is_auto_exit_node` is true exactly for `auto:any`, in any ASCII case (3).
-- `ts_use_exit_node_available` is true if an exit node is in use; else, if tailscaled remembers that
-  it chose the exit node itself (`auto:` and more), whether the node recommended offers to be an
-  exit node; else true if tailscaled remembers an exit node; else whether the node recommended
-  offers to be one (4).
+- `ts_version_at_least` has no undefined behaviour, reads nothing past the version's NUL and doesn't
+  wrap around adding up its digits; it's true exactly when the version starts with two numbers of 1
+  to 9 digits, a dot between them, that make at least `major.minor`, and false for `NULL` (2).
+- `ts_is_auto_exit_node` has no undefined behaviour and reads nothing past the target's NUL; it's
+  true exactly for `auto:any`, in any ASCII case (3).
+- `ts_use_exit_node_available` has no undefined behaviour and changes none of its inputs; it's true
+  if an exit node is in use; else, if tailscaled remembers that it chose the exit node itself
+  (`auto:` and more), whether the node recommended offers to be an exit node; else true if
+  tailscaled remembers an exit node; else whether the node recommended offers to be one (4).
 - Each of the fifteen functions they call, directly or through each other, has no undefined
   behaviour and gives the result the comment states, under the conditions it states: `read_number`,
   `find_in`, `ts_suggestion_find`, `ts_prefs_uses_exit_node`, `ts_prefs_can_toggle_exit_node`,
@@ -245,7 +247,8 @@ the run's last three, which it renumbers. #27 also has `ts_daemon_policy_parse` 
 the control server's item; for offering routes it gives nothing. `policy.c`'s other functions read
 the same, `json.c` and `json.h` are as they were, #18,
 [#21](https://github.com/horststaley/tailspin/pull/21) and #27 have changed `prefs.h`, which the run
-had as context, and the Makefile's rules that build the core are as they were at the run. The
+had as context, #21 adding a field to `ts_prefs`, whose `want_running` `ts_daemon_policy_sets`
+reads, and the Makefile's rules that build the core are as they were at the run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/23#issuecomment-7059751632)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested": Aristotle finished, but the results might not
 match what was asked, though the results themselves are machine-checked, as any finished run's are.
@@ -467,9 +470,10 @@ and #23 also changed `actions.h`. The run's context is from before
 [#19](https://github.com/horststaley/tailspin/pull/19) merged; since then, #19, #23, #21 and
 [#28](https://github.com/horststaley/tailspin/pull/28) have changed `client.h`, #19 `search.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, #19, #21, #18 and
-[#27](https://github.com/horststaley/tailspin/pull/27) `prefs.h`, and #19, #27 and #28 `status.h`,
-#28 giving its `ts_status`, which these functions read, a field; the rest is as it was, and the
-Makefile's rules that build `actions.c` are as they were at the run. The
+[#27](https://github.com/horststaley/tailspin/pull/27) `prefs.h`, and #19, #27 and #28 `status.h`.
+Among those changes are fields that #19, #23 and #21 added to the snapshot, `TsSnapshot`, #21 to
+`ts_prefs`, #19 to `ts_peer` and #28 to `ts_status`, all of which these functions read; the rest is
+as it was, and the Makefile's rules that build `actions.c` are as they were at the run. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/20#issuecomment-7055403980)
 says the four properties asked for are proved of `actions.c` as it is at that commit, built as the
 Makefile builds the app, with `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on Linux
@@ -492,15 +496,16 @@ x86-64, for calls that return, and lists the 21 as Aristotle states them, all pr
    none, pass GLib only arguments its documentation allows, under the caller obligations each
    states: one property each.
 
-The comment states no property of `find_account`, `account_matches` and `several_accounts`, which
-`switch_account` calls, nor of `find_exit_node` and its helpers, which `use_named_exit_node` calls
-and the run in Exit nodes by name verified. It doesn't say what the run assumed of GLib, beyond what
-the properties say of its calls, nor of the functions of Tailspin's other files these call, such as
-the client's and `prefs.c`'s, whose sources the run didn't have; and its summary after the list
-stops partway. It links to the run's project on Aristotle's site, and lists the run's files as
-`actions.c`, `actions.h` and the Makefile, which #20 changed, with `client.h`, `accounts.h` and
-`search.h`, and `localapi.h`, `prefs.h`, `profiles.h`, `status.h`, `format.h`, `taildrop.h`,
-`derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from `src/core`, as context.
+The comment states no property of `find_account`, which `switch_account` calls, nor of
+`account_matches` and `several_accounts`, which `find_account` calls, nor of `find_exit_node` and
+its helpers, which `use_named_exit_node` calls and the run in Exit nodes by name verified. It
+doesn't say what the run assumed of GLib, beyond what the properties say of its calls, nor of the
+functions of Tailspin's other files these call, such as the client's and `prefs.c`'s, whose sources
+the run didn't have; and its summary after the list stops partway. It links to the run's project on
+Aristotle's site, and lists the run's files as `actions.c`, `actions.h` and the Makefile, which #20
+changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.h`, `profiles.h`,
+`status.h`, `format.h`, `taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from
+`src/core`, as context.
 
 ## The mini window's exit node picker
 
@@ -512,10 +517,10 @@ commit of #22's branch, followed by four that changed neither `exit-node-menu.c`
 `exit-node-menu.h`, and #22 merged as 5028cb2. Both files read the same on `main`. Of the run's
 other files, [#28](https://github.com/horststaley/tailspin/pull/28) has since changed `client.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`,
-[#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, #28 giving its
-`ts_status`, which these functions read, a field, and #18 and #27 `prefs.h` and `policy.h`; the rest
-are as they were, and the Makefile, which the run didn't have, builds `exit-node-menu.c` as it did
-then. The
+[#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, and #18 and #27 `prefs.h`
+and `policy.h`, among those changes fields that #28 added to `ts_status` and #27 to
+`ts_daemon_policy`, both held in the snapshot these functions read; the rest are as they were, and
+the Makefile, which the run didn't have, builds `exit-node-menu.c` as it did then. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/22#issuecomment-7062962021)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's run, and says properties 1 to 3 are
 verified for `exit-node-menu.c` and `exit-node-menu.h` as submitted, with GLib 2.84's headers and no
@@ -558,7 +563,7 @@ commit, as 360d5c7. Since then, [#29](https://github.com/horststaley/tailspin/pu
 `body_markup` to `src/ui/notifier.c` as `ts_notifier_body_markup`, with the same body, which
 `notify_failure` now calls; the other four read the same, and
 [#21](https://github.com/horststaley/tailspin/pull/21) has changed other parts of `command-line.c`.
-Of the run's context, #21 has changed `actions.h` and
+Of the run's other files, #21 has changed `actions.h` and
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`; `command-line.h` and
 `localapi.h` are as they were, and the Makefile's rules that build `command-line.c` are as they were
 at the run. The
