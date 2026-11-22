@@ -80,11 +80,14 @@ dialog that changes the control server, holding a login whose key expired, the c
 changed, and put back as a login came meanwhile, and needs login; then, with an administrator's
 policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
 which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
-hides, the login page among them. It shows the mini window first, before `tailscaled`'s state is
-read, as Tailspin does when it was open last. It also checks the tray's menu, as it goes to the
-tray, in each state, and the main menu and the pages against the policies, this device's page with
-the subnet route it offers too, and tries, through the window, what Tailspin's policy locks or
-hides, offering and stopping offering a route among it, which mustn't ask `tailscaled` anything;
+hides, the login page among them; and with one that locks Run as Exit Node alone, while this device
+offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
+`128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
+`tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
+menu, as it goes to the tray, in each state, and the main menu and the pages against the policies,
+this device's page with the subnet route it offers too, and tries, through the window, what
+Tailspin's policy locks or hides, offering and stopping offering a route among it, and, with Run
+as Exit Node locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything;
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
@@ -92,9 +95,8 @@ the switch to another account is under way. It needs an X display, but no tray. 
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
 in memory, where it pins the exit node and the device online listed last, with their pages' pin
-buttons; it finds Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About
-window and the notifications. `--screenshot` needs `--socket`, so that it never saves your own
-tailnet's pages by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
+mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
 button on the page of the last device listed online, and saves that page with the replies.
@@ -106,7 +108,9 @@ instead one page, named `NAME`, once it changed the control server to
 on that server unless a login came meanwhile: don't use it on your own either. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
 named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides. With
-`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100.
+`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds
+Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About window and the
+notifications.
 
 ```sh
 make readme-images
@@ -118,10 +122,10 @@ GitHub's theme does. It runs `tests/readme_images.py`, which runs the states of 
 that show them, with the same checks, the window at the size it opens at, 900 by 640, and the fake
 tailnet as people's look: the device and the service named to test escaping get plain names, and
 the devices' times are as of a fixed date, so that "6 days ago" reads the same whenever it runs. It
-compresses each picture again as tightly as zlib can, its pixels the same, removes the folder's other
-PNG files, and fails if a picture is over 150 KiB. It needs an X display. CI makes them again, and fails if they aren't the ones committed:
-as fonts and libraries change how they look, commit the ones in its `readme-images` artifact rather
-than your own.
+compresses each picture again as tightly as zlib can, its pixels the same, removes the folder's
+other PNG files, and fails if a picture is over 150 KiB. It needs an X display. CI makes them again,
+and fails if they aren't the ones committed: as fonts and libraries change how they look, commit the
+ones in its `readme-images` artifact rather than your own.
 
 ```sh
 make check-window

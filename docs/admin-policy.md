@@ -30,7 +30,7 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 | `LogOut` | Log Out, in the main menu |
 | `AdminConsole` | Open the Admin Console, in the main menu |
 | `Taildrop` | Sending files, from a device's page, by dropping them on it, or by naming them on the command line, and saving or deleting the files received, by hand or as they come |
-| `RunExitNode` | Run as Exit Node, on this device's page |
+| `RunExitNode` | Run as Exit Node, on this device's page, and, in Offer…'s dialog, a subnet route that would make this device an exit node all the same, as below |
 | `OfferRoutes` | Offer… and Stop Offering for subnet routes, on this device's page, which still lists the routes it offers |
 | `LocalNetworkAccess` | Allow Local Network Access, on this device's page |
 | `SubnetRoutes` | Use Subnet Routes, on this device's page |
@@ -46,6 +46,23 @@ access, subnet routes and DNS, its policies (`ExitNodeAllowLANAccess`, `UseTails
 `UseTailscaleDNSSettings`) set the setting itself, which `tailscaled` enforces, as below, rather
 than show or hide a switch; so the keys for those switches are Tailspin's. A locked switch shows
 its setting as it is, and what's locked stays as it was: a locked exit node stays in use, or off.
+
+Run as Exit Node offers both default routes, `0.0.0.0/0` and `::/0`, but subnet routes that cover
+every IPv4 address between them, or every IPv6 one, as `0.0.0.0/1` and `128.0.0.0/1` do, make this
+device an exit node all the same, once the tailnet approves them, for the devices that use its
+subnet routes. So while `RunExitNode` is locked or hidden, Offer…'s dialog refuses a default route,
+and a route that would have the routes this device offers cover every address of its family, which
+they don't yet, saying why, and so does the window as it offers one. It counts every address,
+however the routes overlap and however small they are, so that many small routes count as one large
+one. Routes that leave out even one address aren't refused, though they can carry all the internet
+traffic an exit node would: `2000::/3` holds every public IPv6 address, and `0.0.0.0/1`,
+`128.0.0.0/2` and `192.0.0.0/3` every IPv4 address but multicast and reserved ones. So locking
+`RunExitNode` alone doesn't keep this device from carrying that traffic: to keep it from offering
+any route, lock `OfferRoutes` too. The lock leaves the routes offered as they are, as it leaves Run
+as Exit Node's switch: if they covered every address of a family before it came, another route of
+that family isn't refused, and Stop Offering still stops each. It holds Tailspin alone, as every
+lock does: the `tailscale` command isn't Tailspin's to lock, and `tailscale set --advertise-routes`
+or `--advertise-exit-node` still offers such routes, as root or Tailscale's operator.
 
 Tailspin reads the policy each time it reads `tailscaled`'s state, as each action starts, and as
 you use, in its window, anything it could lock. Without it, nothing changes. One that's there, a

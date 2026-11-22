@@ -319,9 +319,11 @@ given in place of the other subnet routes; each route it offers has a button tha
 it. Tailspin takes the network as `tailscale set` does: an address and a prefix length, with none
 of the address's bits set past it, and, in the 4via6 range `fd7a:115c:a1e0:b1a::/64`, at least a
 /96 with a site ID of `0xffff` or less. It refuses a default route, which Run as Exit Node offers
-with the other, and one this device offers already. A route offered waits for the control server
-to approve it. These buttons, and Run as Exit Node, edit the list of routes as the window shows
-it, so until the window shows the last change made, they don't, and say so.
+with the other, and one this device offers already, and, while an [administrator's
+policy](admin-policy.md) locks Run as Exit Node, one that would make this device an exit
+node all the same. A route offered waits for the control server to approve it. These buttons, and
+Run as Exit Node, edit the list of routes as the window shows it, so until the window shows the last
+change made, they don't, and say so.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`
