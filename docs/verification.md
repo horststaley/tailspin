@@ -344,7 +344,7 @@ links to the run's project on Aristotle's site, and lists the run's files as `pr
 Aristotle is to be asked, once the owner approves the run, to prove properties of
 `ts_stun_parse_response`, `ts_stun_request` and `ts_stun_addr_format` in `src/core/stun.c`, with the
 static functions they call, and of `reply_known`, `line_at` and `contains` in `src/core/netcheck.c`,
-as `main` has them at c8b02b8. There's no result yet. The run gets `stun.c` and `netcheck.c` from
+as `main` has them at e3e1e9f. There's no result yet. The run gets `stun.c` and `netcheck.c` from
 the pull request that adds this section, where they're as on `main`, with `stun.h`, `netcheck.h`,
 `derpmap.h`, `strbuf.h` and the Makefile as context.
 
