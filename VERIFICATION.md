@@ -291,6 +291,54 @@ decision 5, then repeats decision 8 as the list states it; it links to the run's
 Aristotle's site, and lists the run's files as `policy.c`, `policy.h` and the Makefile, which #23
 changed, with `json.c`, `json.h` and `prefs.h` as context.
 
+## IP prefixes that cover others
+
+`ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`, with the static `address_bits`,
+which both call, at 2881dda in [#31](https://github.com/horststaley/tailspin/pull/31), a run for
+CDT-63: 5 of 6 properties proved, one unresolved and none refuted. `ts_prefix_contains` says whether
+an IP prefix holds every address another does, and `ts_prefixes_cover` whether a set of prefixes
+holds every address of one between them. Since #31, while the administrator's policy locks Run as
+Exit Node, `ts_prefs_check_route`, in `src/core/prefs.c`, reports a subnet route this device could
+offer next that would have the routes it offers cover every address of the route's family, which
+they don't yet, making it an exit node all the same; it asks `ts_prefixes_cover`, through the static
+`completes_family`. Neither of those two was part of the run, nor were the other functions of
+`prefix.c`, `ts_prefix_parse`, `ts_prefix_mask`, `ts_prefix_is_masked` and `ts_prefix_format`, with
+its five static helpers, which [#18](https://github.com/horststaley/tailspin/pull/18) added. #31
+merged from that commit, as b516366, and `prefix.c`, `prefix.h` and the Makefile are the same on
+`main`. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/31#issuecomment-7074579228)
+labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's and #22's runs. It says properties
+1 to 3 are proved for `ts_prefix_contains` and `ts_prefixes_cover`, for the code as submitted at
+that commit, built with the Makefile's configuration,
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on Linux x86-64, and that property 4,
+the recursion bound, isn't verified, as the formal statements available to the run can't express it.
+The text it shows doesn't say whether the results are only for calls that return. It lists the six
+as Aristotle states them:
+
+- Proved: no undefined behaviour in `ts_prefix_contains` for any two prefixes, whatever their fields
+  hold, even the same one twice, reading only those two and never past the end of their addresses,
+  writing only its locals and leaving both unchanged; nor in `ts_prefixes_cover` and all its
+  recursive calls, for any prefix `p`, whatever its fields hold, and `set` pointing to any `n`
+  prefixes, or anywhere, `NULL` included, when `n` is 0, reading only `p` and those, writing only
+  their locals and leaving all unchanged; nor in `address_bits`, for a prefix whose `v6` is
+  initialised, which reads only that, writes nothing, and gives 128 when it's true and 32 when it's
+  false. For any two prefixes, `ts_prefix_contains(p, q)` is true exactly when they're of one
+  family, `p` is no longer than `q`, nor than its family's 32 or 128 bits, and their addresses'
+  first `p->bits` bits are the same; so, for well-formed ones, exactly when `p` holds every address
+  `q` does. And for a well-formed `p` and any `set`, `ts_prefixes_cover(set, n, p)` is true exactly
+  when every address of `p` is one some prefix of `set` holds, those of the other family and
+  malformed ones holding none of `p`'s, and a prefix's address bits past its length ignored, so that
+  it counts as its network; so it's false for an empty set, a single address is covered exactly when
+  some prefix of `set` holds it, and duplicates, overlaps and order change nothing.
+- Unresolved: the recursion bound, that each call of `ts_prefixes_cover` makes at most two recursive
+  calls, each on a prefix of `p`'s family one bit longer than `p`, and none once `p` is as long as
+  its family's addresses, nor for a malformed `p`, so that the recursion below a call on `p` goes at
+  most as many calls deep as `p` is short of that length, at most 128 for a well-formed `p`.
+
+Its summary after the list stops partway through what it says of `ts_prefix_contains`'s result; it
+links to the run's project on Aristotle's site, and lists the run's files as `prefix.c` and
+`prefix.h`, which #31 changed, with the Makefile as context.
+
 ## The tray's menu
 
 All of `src/ui/dbusmenu.c` at dba68a5 in [#10](https://github.com/horststaley/tailspin/pull/10),
