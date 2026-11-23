@@ -53,8 +53,8 @@ written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated wi
 - Connecting, disconnecting, changing settings, switching accounts, and sending and receiving files
   need root or Tailscale's operator: `sudo tailscale set --operator=$USER` makes your user the
   operator, and needs running again after logging out, as `tailscaled` then resets its settings.
-- Some parts need a newer `tailscaled`: the recommended exit node 1.66, Automatic 1.86, and Tailscale
-  Services 1.98.
+- Some parts need a newer `tailscaled`: Use Exit Node, to turn back on the exit node it turned off,
+  1.64; the recommended exit node, 1.66; Automatic, 1.86; and Tailscale Services, 1.98.
 - The tray icon is a StatusNotifierItem, which KDE's tray shows, and GNOME's only with the
   AppIndicator extension, which Ubuntu turns on.
 - On GNOME, clicking a notification brings Tailspin's window forward only once its desktop file is

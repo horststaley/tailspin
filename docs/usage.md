@@ -98,6 +98,9 @@ Tailspin is not made by or affiliated with Tailscale.
 ./tailspin
 ```
 
+That runs it from the checkout; once [installed](../README.md#install), it's `tailspin`, and among
+your apps.
+
 Any user can see the status. Connecting, disconnecting, logging in and out, switching accounts,
 changing settings, and sending and receiving files need root or Tailscale's operator, and only
 they see the accounts and the files received. To make your user the operator, run this once,

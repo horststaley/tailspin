@@ -23,7 +23,7 @@
       <li>Pin devices, exit nodes and services to the top of their lists</li>
       <li>Ping a device to see how each reply came, directly or through a relay, and check this device's network</li>
       <li>Send files and folders with Taildrop</li>
-      <li>Connect, disconnect and change the exit node from the tray, or from a mini window that fits a corner</li>
+      <li>Connect, disconnect and turn the exit node on or off from the tray, or from a mini window that fits a corner</li>
       <li>Hear when another app connects or disconnects this device, when it must log in again, and when files come</li>
       <li>Let a computer's administrator lock or hide parts of Tailspin for every user</li>
     </ul>
@@ -43,7 +43,8 @@
   <url type="bugtracker">https://github.com/horststaley/tailspin/issues</url>
   <url type="vcs-browser">https://github.com/horststaley/tailspin</url>
 
-  <!-- docs/images at a commit of main, not a branch, as Flathub asks of a repository's images. -->
+  <!-- docs/images at a commit of main, not a branch, as Flathub asks of a repository's images: a
+       release whose pictures changed names a later commit that has them. -->
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/main-window-light.png</image>
@@ -82,8 +83,8 @@
   </requires>
 
   <branding>
-    <color type="primary" scheme_preference="light">#99c1f1</color>
-    <color type="primary" scheme_preference="dark">#1a3d6e</color>
+    <color type="primary" scheme_preference="light">#d6e6fa</color>
+    <color type="primary" scheme_preference="dark">#0f2a4d</color>
   </branding>
 
   <releases>

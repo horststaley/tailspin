@@ -173,7 +173,8 @@ sudo tailscale set --operator=$USER
 - [Scripts and the desktop](docs/scripting.md): its actions, through D-Bus, the command line and
   the desktop file.
 - [An administrator's policy](docs/admin-policy.md): what it locks or hides, and how.
-- [Building and testing](docs/testing.md): the tests, the screenshots, and CI.
+- [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, and
+  CI.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
 - [Changelog](CHANGELOG.md): what each release brings, and its known limits.
