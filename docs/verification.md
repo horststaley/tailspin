@@ -739,7 +739,7 @@ policy's refusal. It names `allowed` and fifteen of the eighteen: `start_next`, 
 `ts_actions_run_for`, `ts_actions_run`, `on_sent`, `on_fetched`, `send_change`, `send_edit`,
 `mark_sent`, `use_exit_node`, `use_named_exit_node`, `switch_account`, `in_tailnet` and
 `response_error`. It leaves out `what`, `run_free` and `ts_actions_error_quark`, which these call,
-as a request names at most sixteen functions.
+as a request names at most sixteen functions, and takes them as their code says.
 
 The request asks for five properties: the balance of holds and references, holding throughout and
 the actions' order, as #20's run proved them, now with an action the policy refuses among the
@@ -748,8 +748,10 @@ policy once, after "started" and before any request to tailscaled, and one the p
 ends then, with `TS_ACTIONS_ERROR_LOCKED`, asking nothing of tailscaled and emitting no "sent",
 while connect and disconnect read no policy; and no undefined behaviour in the sixteen functions. It
 takes GLib, the client's requests and the functions of Tailspin's other files these call as their
-documentation says, and `find_exit_node` and `find_account`, which `actions.c` has but the request
-doesn't name, as finding a node or an account, or failing with an error; and it lets the signals'
+documentation says, and `find_exit_node` and `find_account`, which `use_named_exit_node` and
+`switch_account` call and the request leaves out for the same limit, as finding a node or an
+account, or failing with an error: the run in Exit nodes by name verified `find_exit_node`, whose
+code is the same on `main`, and no run has verified `find_account`; and it lets the signals'
 handlers and the tasks' callbacks ask for more actions meanwhile.
 
 ## The mini window's exit node picker
