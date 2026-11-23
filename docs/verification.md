@@ -255,13 +255,14 @@ tailscaled's answer through `json.c` and `fields.c`, is left for a later ticket,
 
 The request asks for five properties: no undefined behaviour in the fifteen functions, under the
 caller conditions it gives, each reading only its inputs and writing only its outputs, besides its
-locals, `errno`, the heap blocks it allocates or frees and the file's constants, and freeing what it
-allocates or handing it back; `ts_suggestion_find`'s result, the node recommended only when it
-offers to be an exit node and is online; `ts_use_exit_node_available`'s; `ts_suggestion_due`'s, as
-its comment in `suggest.h` describes it, with what `ts_suggestion_asked_set` keeps for it; and
-`ts_version_at_least`'s, `ts_auto_exit_node_supported`'s and `ts_is_auto_exit_node`'s. It takes
-`strdup` as POSIX documents it, and `ts_prefs_uses_exit_node`, `ts_prefs_remembers_auto_exit_node`
-and `ts_prefs_can_toggle_exit_node`, which `ts_use_exit_node_available` calls, as their code in
+locals, `errno`, the heap blocks it allocates or frees and constant data, `suggest.c`'s and, in the
+three `prefs.c` functions it relies on, `prefs.c`'s, and freeing what it allocates or handing it
+back; `ts_suggestion_find`'s result, the node recommended only when it offers to be an exit node and
+is online; `ts_use_exit_node_available`'s; `ts_suggestion_due`'s, as its comment in `suggest.h`
+describes it, with what `ts_suggestion_asked_set` keeps for it; and `ts_version_at_least`'s,
+`ts_auto_exit_node_supported`'s and `ts_is_auto_exit_node`'s. It takes `strdup` as POSIX documents
+it, and `ts_prefs_uses_exit_node`, `ts_prefs_remembers_auto_exit_node` and
+`ts_prefs_can_toggle_exit_node`, which `ts_use_exit_node_available` calls, as their code in
 `prefs.c` says: the run in the section before proved them, and they read the same on `main`.
 
 ## The administrator's policy
