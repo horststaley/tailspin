@@ -722,7 +722,7 @@ changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.
 ## Holding Tailspin while an action runs, on main
 
 Aristotle is to be asked, once the owner approves the run, to prove properties of sixteen of
-`src/ui/actions.c`'s functions as `main` has them at 6b9eb45. There's no result yet. The run gets
+`src/ui/actions.c`'s functions as `main` has them at 0d7940b. There's no result yet. The run gets
 `actions.c` and the headers from `src/ui` it includes, `actions.h`, `accounts.h`, `client.h`,
 `policy-file.h` and `search.h`, from the pull request that adds this section, where they're as on
 `main`, and as context the headers from `src/core` those include, `localapi.h`, `prefs.h`,
