@@ -6,6 +6,7 @@
 #include <adwaita.h>
 
 #include "core/localapi.h"
+#include "core/notices.h"
 #include "core/pins.h"
 #include "core/policy.h"
 #include "core/prefs.h"
@@ -231,6 +232,14 @@ void ts_window_set_notifications(TsWindow *self, gboolean shown);
  * they come. */
 gboolean ts_window_tells_of_files(TsWindow *self);
 
+/* What the notification that tells of a change of the connection says, the one of notices's
+ * connected, disconnected and login_needed it tells of first: FALSE if it tells of none. */
+gboolean ts_window_connection_notice(const ts_notices *notices, const char **summary,
+                                     const char **body);
+
+/* What the notification of files received says, first among them, n in all; g_free both. */
+void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body);
+
 /* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is. */
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);
 
@@ -253,6 +262,9 @@ gboolean ts_window_show_service(TsWindow *self, const char *name);
 
 /* Opens the search and searches for text at once, as if it was typed. */
 void ts_window_search(TsWindow *self, const char *text);
+
+/* Empties the search, at once, and closes it, as its button does. */
+void ts_window_end_search(TsWindow *self);
 
 /* Opens the main menu of the page shown and returns its popover. */
 GtkWidget *ts_window_popup_menu(TsWindow *self);

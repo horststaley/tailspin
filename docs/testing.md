@@ -1,0 +1,174 @@
+# Building and testing Tailspin
+
+## Requirements
+
+- A C compiler, `make` and `pkg-config`.
+- GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
+  and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
+- Python 3, `dbus-daemon` and `tar`, for the tests only, and `desktop-file-validate`, if it's
+  installed, to check the desktop file.
+
+## Build
+
+```sh
+make
+```
+
+This builds `./tailspin`.
+
+## Test
+
+```sh
+make check
+```
+
+This first reads every source without `_FORTIFY_SOURCE`, which an optimizing compiler may define,
+refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
+everything, then runs unit tests of the core, of the search, of the accounts' menu labels and the
+commands the dialogs give, and of the mini window's menu of exit nodes, and tests that drive the
+core, its GLib client (built three times: the second time saving files as on a file system without
+`O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
+either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
+Ping and Stop buttons start and stop them, against `tests/fake_tailscaled.py`, a fake of
+`tailscaled`'s local API. The network check's tests run against the fake's STUN servers, router and
+HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1), and look names up with a resolver of their
+own: they never probe your network's router or Tailscale's servers, nor ask DNS. The tests never
+talk to a real `tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer.
+The tray icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and
+stands in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
+actions' test runs each action against the fake, failures too; then, on a bus of its own started
+the same way, where it stands in for the Tailspin running, it runs them as `gapplication` and the
+command line do, runs `build/test/tailspin` with each action, without a display, handed over or
+done alone, hands `--mini-window` over too, and runs the desktop file's actions; with an
+administrator's policy, it checks each action it locks or hides is refused, asking `tailscaled`
+nothing, each way. On that bus, it also checks that an application runs on till the fake has
+answered the actions it was asked for, though its last window closes meanwhile. It too skips the
+bus without `dbus-daemon`. The notifier's test, on a bus of its own too, stands in for the
+desktop's notification server: it checks what each notification is sent as, each of a kind in place
+of the one before, its body as markup only for a server that reads it, and that a click on one
+hands its kind back. `build/test/tailspin` is Tailspin built to read the administrator's policy
+from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
+missing, unreadable and malformed policies among valid ones in a folder of its own. The core's test
+makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
+
+```sh
+make check-daemon TAILSCALED=unix:PATH
+```
+
+This runs a few tests against a real `tailscaled` that listens on the socket `PATH` and has
+never logged in, such as a throwaway one started as CI starts it:
+`tailscaled --tun=userspace-networking --socket=PATH --statedir=FOLDER --port=0 --no-logs-no-support`.
+They only read its state, but for a ping, which, never logged in, it has no device to send to.
+Never point them at the `tailscaled` your computer uses.
+
+```sh
+make screenshots
+```
+
+This saves the window's pages as PNG files in `build/screenshots`, against the fake `tailscaled`:
+the tray icon, connected, with two files received, a network check, exit nodes, the one recommended
+under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use and with one
+in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a service, a peer,
+an exit node and a device pinned, a search that finds them, listing them as Pinned, a search, the
+main menu, the Add an Account dialog, the preferences window, the About window, the dialog that
+offers a subnet route from this device, the question of which device to send a file named on the
+command line to, the tray icon's menu as GTK draws it, the notifications Tailspin sends as a login
+is needed and files come, as GTK draws them too, the mini window, with its exit node menu and its
+account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
+exit node itself, the switch to another account, the mini window disconnected, logged out, the
+dialog that changes the control server, holding a login whose key expired, the control server
+changed, and put back as a login came meanwhile, and needs login; then, with an administrator's
+policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
+which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
+hides, the login page among them; and with one that locks Run as Exit Node alone, while this device
+offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
+`128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
+`tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
+menu, as it goes to the tray, in each state, and the main menu and the pages against the policies,
+this device's page with the subnet route it offers too, and tries, through the window, what
+Tailspin's policy locks or hides, offering and stopping offering a route among it, and, with Run
+as Exit Node locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything;
+and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
+showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
+GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
+the switch to another account is under way. It needs an X display, but no tray. It runs
+`build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
+show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
+in memory, where it pins the exit node and the device online listed last, with their pages' pin
+buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
+mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
+PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
+button on the page of the last device listed online, and saves that page with the replies.
+Connected, the tests run it again with `--screenshot-switch`, which also switches `tailscaled` to
+another saved account, as the main menu does, saves that page, and leaves `tailscaled` on that
+account: don't use it on your own. With `--screenshot-control-server=NAME`, logged out, it saves
+instead one page, named `NAME`, once it changed the control server to
+`https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
+on that server unless a login came meanwhile: don't use it on your own either. With
+`--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
+named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides. With
+`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds
+Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About window and the
+notifications.
+
+```sh
+make readme-images
+```
+
+This saves the pictures `README.md` shows in `docs/images`, as `NAME-light.png` and `NAME-dark.png`,
+in libadwaita's light style and in its dark one, between which `README.md` picks as the reader's
+browser prefers, through `prefers-color-scheme`. It runs `tests/readme_images.py`, which runs the
+states of `make screenshots` that show them, with the same checks, the window at the size it opens
+at, 900 by 640, and the fake tailnet as people's look: the device and the service named to test
+escaping get plain names, and the devices' times are as of a fixed date, so that "6 days ago" would
+read the same whenever it runs, should a picture show it. It compresses each picture again as
+tightly as zlib can, its pixels the same, removes the folder's other PNG files, and fails if a
+picture is over 150 KiB. It needs an X display. CI makes them again, and fails if they aren't the
+ones committed: as fonts and libraries change how they look, commit the ones in its `readme-images`
+artifact rather than your own.
+
+```sh
+make check-window
+```
+
+This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of
+its own, where `tests/notifications.c` stands in for the desktop's notification server, with the
+tray icon off, but for its sixth run, in settings of its own. It asks Tailspin to connect, as
+`gapplication` does, and closes the last window, as Quit does, while the action still reads
+`tailscaled`'s state, which the fake answers slowly: Tailspin must run on till the fake has had the
+change, and then exit. Run again, with the fake refusing the change, Tailspin must say why in a
+notification, then exit; it must send none for an action that succeeds, nor while its window is
+open, nor for the command line's actions, which say why themselves. Run three times more, its
+window taken for inactive and reading every second, Tailspin must tell of another app's connect and
+disconnect, of the files that come, those still waiting with each while its notification shows, and
+of the node's key expiring, but not of its own disconnect or connect, nor of a file saved as it
+comes, nor of anything with Show Notifications off; and once more, hidden in a tray the stand-in
+also stands in for, its window taken for active as GTK before 4.18 keeps one that hid with the
+focus, it must tell of another app's connect; and once more, the mini window in use and taken for
+active, it must tell of a file that comes, which the mini window doesn't show, but not of another
+app's disconnect, nor of the key expiring; and once more, the mini window in use but not active, it
+must tell of another app's disconnect; and once more, the full window shown and taken for active,
+it must tell of nothing, another app's connect and a file that comes among it. It needs an X
+display and `dbus-daemon`.
+
+GitHub Actions runs all five on pull requests and pushes to `main`, with a throwaway
+`tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`
+artifacts.
+Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
+mirror has taken 13 minutes to send them. Each job caches the packages it downloads, so that a
+later run downloads only those that Ubuntu has updated since; it gives up on restoring or saving
+that cache after 5 minutes, and runs on without it.
+
+[`verification.md`](verification.md) records what Aristotle, a formal verification agent, is asked
+to prove about Tailspin's code, and the results.
+
+## Layout
+
+- `src/core/`: the local API client, JSON and HTTP parsing, and the models, in plain C
+  without GTK.
+- `src/ui/`: the GTK 4 and libadwaita interface.
+- `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
+  config for the tray icon's, the actions' and the window's tests, and the window test's stand-in
+  for the desktop's notification server.
+- `data/`: the desktop file, and Tailspin's icon and its symbolic icon, by the app's ID.

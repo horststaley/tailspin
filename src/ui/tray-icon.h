@@ -1,4 +1,5 @@
-/* Tailspin's status icon, drawn with cairo: a spiral, a tailspin seen from above, on a disc. */
+/* Tailspin's status icon, drawn with cairo: its app icon's swirl, a tailspin seen from above, on a
+ * disc. */
 #ifndef TAILSPIN_TRAY_ICON_H
 #define TAILSPIN_TRAY_ICON_H
 

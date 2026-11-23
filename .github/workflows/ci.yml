@@ -159,10 +159,29 @@ jobs:
       - name: Close the window while an action is under way
         run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" make check-window
 
+      # The README's pictures, made again, must be the ones committed; when they aren't, this
+      # run's readme-images artifact has the ones to commit.
+      - name: Check that the README's pictures are up to date
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" make readme-images
+          if [ -n "$(git status --porcelain --untracked-files=all -- docs/images)" ]; then
+            git status --short --untracked-files=all -- docs/images
+            echo "::error::docs/images doesn't have the pictures make readme-images makes: commit those in this run's readme-images artifact."
+            exit 1
+          fi
+
       - name: Upload the pages
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots
           path: ${{ runner.temp }}/screenshots
+          if-no-files-found: error
+
+      - name: Upload the README's pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-images
+          path: docs/images
           if-no-files-found: error

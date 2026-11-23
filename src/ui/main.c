@@ -21,6 +21,7 @@ static gboolean screenshot_ping;   /* --screenshot-ping */
 static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
 static char *screenshot_policy;    /* --screenshot-policy, or NULL */
 static char *screenshot_control_server; /* --screenshot-control-server, or NULL */
+static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
@@ -36,7 +37,8 @@ static int run_action(GVariantDict *options)
 {
     static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
-                                        "screenshot-policy", "screenshot-control-server"};
+                                        "screenshot-policy", "screenshot-control-server",
+                                        "screenshot-height"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -170,6 +172,12 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
                    "--screenshot-policy, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
+    if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
+        (!g_variant_dict_contains(options, "screenshot") || screenshot_height <= 0)) {
+        g_printerr("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
+                   "height in pixels\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-netcheck", "s", &screenshot_netcheck)) {
         unsigned pxp, upnp, http;
         char end;
@@ -262,7 +270,8 @@ static TsWindow *show_window(GApplication *app, Show how)
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
-                            screenshot_policy, screenshot_control_server, &screenshot_status);
+                            screenshot_policy, screenshot_control_server, screenshot_height,
+                            &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -441,6 +450,11 @@ int main(int argc, char **argv)
                                   "that page, as NAME; tailscaled stays on that server. For tests "
                                   "against a fake tailscaled",
                                   "NAME");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_INT,
+                                  "With --screenshot, make the window this many pixels high, rather "
+                                  "than 1100",
+                                  "PIXELS");
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
                                   "Start with the window hidden, as the desktop's tray shows "

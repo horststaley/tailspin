@@ -2,6 +2,7 @@
 Type=Application
 Name=Tailspin
 Comment=An unofficial graphical interface for the Tailscale daemon
+Icon=io.github.horststaley.Tailspin
 Exec=tailspin
 Terminal=false
 Categories=Network;

@@ -9,6 +9,10 @@
 #                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
 #                     such as Xvfb's. Like the actions' test, it runs build/test/tailspin, which
 #                     reads the administrator's policy from build/test/policy.ini, not /etc
+#   make readme-images
+#                     saves the pictures README.md shows in docs/images, in the light style and
+#                     the dark one, against the fake tailscaled, with build/test/tailspin too;
+#                     it needs an X display, such as Xvfb's
 #   make check-window closes the window while an action is under way, and checks the
 #                     notification that says why one failed then, and those that tell of
 #                     changes while no window is active, or files while the mini one is,
@@ -55,7 +59,7 @@ FAKE := tests/fake_tailscaled.py
 TEST_POLICY := $(abspath $(BUILD))/test/policy.ini
 TEST_POLICY_DEFINE := -DTS_POLICY_FILE='"$(TEST_POLICY)"'
 
-.PHONY: all check declarations check-daemon screenshots check-window clean
+.PHONY: all check declarations check-daemon screenshots readme-images check-window clean
 
 all: tailspin
 
@@ -244,6 +248,9 @@ check-daemon: $(BUILD)/test/daemon
 
 screenshots: $(BUILD)/test/tailspin
 	$(PYTHON) tests/screenshots.py $(BUILD)/test/tailspin "$(SCREENSHOTS)" "$(TEST_POLICY)"
+
+readme-images: $(BUILD)/test/tailspin
+	$(PYTHON) tests/readme_images.py $(BUILD)/test/tailspin docs/images "$(TEST_POLICY)"
 
 check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications
 	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf \

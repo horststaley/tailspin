@@ -1,0 +1,11 @@
+# Tailspin's documentation
+
+- [Using Tailspin](usage.md): all it does, and how.
+- [Scripts and the desktop](scripting.md): its actions, through D-Bus, the command line and the
+  desktop file.
+- [An administrator's policy](admin-policy.md): what it locks or hides, and how.
+- [Building and testing](testing.md): the tests, the screenshots, and CI.
+- [Verification](verification.md): what Aristotle, a formal verification agent, is asked to prove
+  about Tailspin's code, and the results.
+
+The pictures in [`images`](images) are the ones `README.md` shows, which `make readme-images` makes.
