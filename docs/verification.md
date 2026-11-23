@@ -237,33 +237,90 @@ lists the run's files as `sidebar.c`, `sidebar.h`, `suggest.c`, `suggest.h`, `pr
 
 ## The recommended exit node on main
 
-Aristotle is to be asked, once the owner approves the run, to prove properties of all of
-`src/core/suggest.c`'s functions but `ts_suggestion_parse`, as `main` has them at 293b36d. There's
-no result yet. The run gets `suggest.c` from the pull request that adds this section, where it's as
-on `main`, with `suggest.h`, `status.h`, `format.h`, `prefs.h`, `prefix.h`, `taildrop.h`,
-`fields.h`, `json.h`, `strbuf.h`, `prefs.c` and the Makefile as context.
+All of `src/core/suggest.c`'s functions but `ts_suggestion_parse`: `ts_suggestion_clear`,
+`ts_suggestion_copy`, `ts_suggestion_find`, `ts_use_exit_node_available`, `ts_suggestion_asked_set`,
+`ts_suggestion_asked_clear`, `ts_suggestion_due`, `ts_version_at_least`,
+`ts_auto_exit_node_supported` and `ts_is_auto_exit_node`, with the static functions they call,
+`find_in`, `online_exit_nodes`, `exit_node_in_use`, `self_id` and `read_number`, at e55426d in
+[#35](https://github.com/horststaley/tailspin/pull/35), a run for CDT-41: 20 of 20 properties
+proved, none refuted or unresolved. e55426d is on 293b36d, from which it changes only this note. The
+run's sources and headers are as `main` has them, and so is the Makefile:
+[#34](https://github.com/horststaley/tailspin/pull/34), merged as 6b9eb45, has since changed only
+this note.
 
 The run in the section before verified `ts_suggestion_find`, `ts_use_exit_node_available`,
 `ts_version_at_least` and `ts_is_auto_exit_node`, with `find_in` and `read_number`, at a commit of
 [#21](https://github.com/horststaley/tailspin/pull/21) from before #21 had `ts_suggestion_find`
 count an offline recommendation as none, and added `ts_suggestion_due`, which tells the window when
-to ask tailscaled again which exit node it recommends. This run is to bring that proof up to `main`
-and cover `ts_suggestion_due`, with the functions it calls, and `ts_suggestion_asked_set` and
+to ask tailscaled again which exit node it recommends. This run brings that proof up to `main` and
+covers `ts_suggestion_due`, with the functions it calls, and `ts_suggestion_asked_set` and
 `ts_suggestion_asked_clear`, which keep what it reads; and `ts_suggestion_clear`,
 `ts_suggestion_copy` and `ts_auto_exit_node_supported`. `ts_suggestion_parse`, which reads
 tailscaled's answer through `json.c` and `fields.c`, is left for a later ticket, with `status.c`.
 
-The request asks for five properties: no undefined behaviour in the fifteen functions, under the
-caller conditions it gives, each reading only its inputs and writing only its outputs, besides its
-locals, `errno`, the heap blocks it allocates or frees and constant data, `suggest.c`'s and, in the
-three `prefs.c` functions it relies on, `prefs.c`'s, and freeing what it allocates or handing it
-back; `ts_suggestion_find`'s result, the node recommended only when it offers to be an exit node and
-is online; `ts_use_exit_node_available`'s; `ts_suggestion_due`'s, as its comment in `suggest.h`
-describes it, with what `ts_suggestion_asked_set` keeps for it; and `ts_version_at_least`'s,
-`ts_auto_exit_node_supported`'s and `ts_is_auto_exit_node`'s. It takes `strdup` as POSIX documents
-it, and `ts_prefs_uses_exit_node`, `ts_prefs_remembers_auto_exit_node` and
-`ts_prefs_can_toggle_exit_node`, which `ts_use_exit_node_available` calls, as their code in
-`prefs.c` says: the run in the section before proved them, and they read the same on `main`.
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/35#issuecomment-7109747060)
+counts 76 of 76 properties proved. The run continued the Aristotle project of
+[#10](https://github.com/horststaley/tailspin/pull/10)'s run on the tray's menu and #34's on the
+network check's parsers, and besides these functions' 20 the comment lists the 56 that #34's
+comment does, 42 of `dbusmenu.c`'s and #34's 14, though this run's files include none of
+`dbusmenu.c`, `stun.c` and `netcheck.c`, and what it shows of its summary speaks only of the
+fifteen functions here. It says the five properties asked for are proved for them at that commit,
+as submitted, built as the Makefile builds the core, with
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, on Linux x86-64 with glibc's headers,
+for calls that return. Its text doesn't say what the run assumed of `strdup`, which the request
+took as POSIX documents it, nor whether the run verified `ts_prefs_uses_exit_node`,
+`ts_prefs_remembers_auto_exit_node` and `ts_prefs_can_toggle_exit_node`, which
+`ts_use_exit_node_available` calls, from their code in `prefs.c`, or took them as the request
+described that code; #21's run proved them, and they read the same on `main`. It lists the 20 as
+Aristotle states them, all proved:
+
+- No undefined behaviour in each of the fifteen functions, under the caller conditions it states,
+  each reading and writing only what the request gave, besides `errno`. `ts_suggestion_clear` and
+  `ts_suggestion_asked_clear` free both blocks and leave every byte of the struct 0, padding
+  included, as `ts_suggestion_copy` leaves `*to` when it returns false; when it returns true,
+  `to->id` and `to->name` are new blocks holding copies of `from`'s strings, a `NULL` one copied as
+  `""`. `ts_suggestion_asked_set` frees both blocks and writes only `*asked`, leaving `self_id` and
+  `exit_node` each a new block or `NULL`, and `asked` true exactly when both are blocks. In
+  `ts_suggestion_due`, `now - asked->at` can't overflow, and `asked`'s other members are read only
+  when `asked->asked` is true. Some of these rows also give results: `find_in`'s, the first of the
+  nodes with the ID, or `NULL`; `read_number`'s, as the request gave it; `online_exit_nodes`', the
+  number of entries of `peers` and of `mullvad` with `exit_node_option` and `online` both true;
+  `exit_node_in_use`'s, the ID of the first of `peers`, then of `mullvad`, whose `exit_node` is
+  true, else `""`; and `self_id`'s, `self.id` when `have_self` is true and it isn't `NULL`, else
+  `""`.
+- `ts_suggestion_find`'s result, as the request gave it: `NULL` when the suggestion's ID is `NULL`
+  or `""`; otherwise the first peer with that ID, or, when no peer has it, the first of Mullvad's
+  nodes with it, if there's one, it offers to be an exit node and it's online, and `NULL`
+  otherwise.
+- `ts_use_exit_node_available`'s, as the request gave it: true if `exit_node_id` is neither `NULL`
+  nor `""`, an exit node in use; else, if `exit_node_prior` is `auto:` and at least one more byte,
+  as when tailscaled chose the exit node itself, whether `ts_suggestion_find` finds a node; else
+  true if `exit_node_prior` is neither `NULL` nor `""`; else whether `ts_suggestion_find` finds
+  one.
+- `ts_suggestion_due`'s, as the request gave it from its comment in `suggest.h`, with this device's
+  ID and the exit node in use as `self_id` and `exit_node_in_use` give them: true if `asked->asked`
+  is false, or tailscaled's state or this device's ID differs from what `asked` holds; else false if
+  tailscaled isn't running; else true if `now` is `TS_SUGGEST_KEEP_US`, a minute, or more past
+  `asked->at`, or before it; else true if the exit node in use differs from `asked->exit_node`;
+  else, if `asked->recommended` is true, true exactly when `ts_suggestion_find` finds no node; else
+  true exactly when `online_exit_nodes`' number is more than `asked->exit_nodes`, a node in both
+  lists counting twice. And what `ts_suggestion_asked_set` keeps for it, as the request gave it:
+  tailscaled's state, whether `ts_suggestion_find` finds a node, that number, `now`, and, in
+  `self_id` and `exit_node` when they aren't `NULL`, copies of this device's ID and of the exit node
+  in use, `asked` being true exactly when neither is `NULL`.
+- `ts_version_at_least`'s, `ts_auto_exit_node_supported`'s and `ts_is_auto_exit_node`'s results, as
+  the request gave them: `ts_version_at_least` is false for `NULL`, and otherwise true exactly when
+  the version starts with two numbers of 1 to 9 digits, a dot between them, that make at least
+  `major.minor`, a tenth digit making it false, and `read_number`'s sum never wraps around;
+  `ts_auto_exit_node_supported(version)` is `ts_version_at_least(version, 1, 86)`; and
+  `ts_is_auto_exit_node` is false for `NULL`, and otherwise true exactly for `auto:any`, in any
+  ASCII case.
+
+Its summary after the list stops partway through what it says of the first property; it links to
+the run's project on Aristotle's site, and lists the run's files as `suggest.c`, which #35 doesn't
+change, with `suggest.h`, `status.h`, `format.h`, `prefs.h`, `prefix.h`, `taildrop.h`, `fields.h`,
+`json.h`, `strbuf.h`, `prefs.c` and the Makefile as context.
 
 ## The administrator's policy
 
