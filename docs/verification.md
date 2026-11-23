@@ -719,6 +719,39 @@ changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.
 `status.h`, `format.h`, `taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from
 `src/core`, as context.
 
+## Holding Tailspin while an action runs, on main
+
+Aristotle is to be asked, once the owner approves the run, to prove properties of sixteen of
+`src/ui/actions.c`'s functions as `main` has them at 6b9eb45. There's no result yet. The run gets
+`actions.c` and the headers from `src/ui` it includes, `actions.h`, `accounts.h`, `client.h`,
+`policy-file.h` and `search.h`, from the pull request that adds this section, where they're as on
+`main`, and as context the headers from `src/core` those include, `localapi.h`, `prefs.h`,
+`prefix.h`, `profiles.h`, `status.h`, `suggest.h`, `policy.h`, `format.h`, `taildrop.h`,
+`derpmap.h`, `netcheck.h`, `ping.h` and `services.h`, and the Makefile.
+
+The run in the section before verified eighteen of `actions.c`'s functions at a commit of
+[#20](https://github.com/horststaley/tailspin/pull/20), from before
+[#23](https://github.com/horststaley/tailspin/pull/23) had `start_next`, once it has taken the hold
+and emitted "started", fail an action the administrator's policy doesn't allow, through the new
+`allowed`, and before [#21](https://github.com/horststaley/tailspin/pull/21) changed `on_fetched`,
+`use_exit_node` and `use_named_exit_node`. This run is to bring that proof up to `main`, with the
+policy's refusal. It names `allowed` and fifteen of the eighteen: `start_next`, `finish`, `fail`,
+`ts_actions_run_for`, `ts_actions_run`, `on_sent`, `on_fetched`, `send_change`, `send_edit`,
+`mark_sent`, `use_exit_node`, `use_named_exit_node`, `switch_account`, `in_tailnet` and
+`response_error`. It leaves out `what`, `run_free` and `ts_actions_error_quark`, which these call,
+as a request names at most sixteen functions.
+
+The request asks for five properties: the balance of holds and references, holding throughout and
+the actions' order, as #20's run proved them, now with an action the policy refuses among the
+others; the refusal itself, as `actions.h` describes it: an action a policy item covers reads the
+policy once, after "started" and before any request to tailscaled, and one the policy doesn't allow
+ends then, with `TS_ACTIONS_ERROR_LOCKED`, asking nothing of tailscaled and emitting no "sent",
+while connect and disconnect read no policy; and no undefined behaviour in the sixteen functions. It
+takes GLib, the client's requests and the functions of Tailspin's other files these call as their
+documentation says, and `find_exit_node` and `find_account`, which `actions.c` has but the request
+doesn't name, as finding a node or an account, or failing with an error; and it lets the signals'
+handlers and the tasks' callbacks ask for more actions meanwhile.
+
 ## The mini window's exit node picker
 
 Ten of the thirteen functions of `src/ui/exit-node-menu.c`, and that `ts_menu_shape` is injective,
