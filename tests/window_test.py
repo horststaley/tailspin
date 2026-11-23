@@ -800,7 +800,7 @@ def main():
         sys.exit("window_test: " + str(e))
     managed = x.window_manager_runs()
     x.close_display()
-    if managed:  # whose root window's properties the tenth run would take over
+    if managed:  # whose root window's properties the last runs would take over
         sys.exit("window_test: needs an X display that no window manager runs on, such as Xvfb's")
     command, config, notifier, policy = sys.argv[1:]
     sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
@@ -918,7 +918,7 @@ def main():
     # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
     # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
     # window active, the file alone; then, the mini window inactive, the disconnect; then nothing,
-    # the full window active, nor for the tray's connect that failed, which the window says.
+    # the full window active, nor for the tray's connects that failed, which the window says.
     if not problems and (
         len(shown) != 11
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
