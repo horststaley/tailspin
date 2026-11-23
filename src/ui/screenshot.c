@@ -1979,9 +1979,9 @@ static gboolean use_control_server(TsWindow *window, const char *url)
     return TRUE;
 }
 
-/* Whether the About window on top offers to copy the troubleshooting text of what the window read
- * last, while connected: the GTK, libadwaita and GLib versions Tailspin runs with, then
- * tailscaled's version and state. */
+/* Whether the About window on top shows Tailspin's version, and offers to copy the troubleshooting
+ * text of what the window read last, while connected: Tailspin's version, the GTK, libadwaita and
+ * GLib versions it runs with, then tailscaled's version and state. */
 static gboolean about_follows(TsWindow *window)
 {
     AdwDialog *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
@@ -1989,11 +1989,12 @@ static gboolean about_follows(TsWindow *window)
     char *expected;
     gboolean follows;
 
-    if (!ADW_IS_ABOUT_DIALOG(dialog) || snapshot == NULL)
+    if (!ADW_IS_ABOUT_DIALOG(dialog) || snapshot == NULL ||
+        g_strcmp0(adw_about_dialog_get_version(ADW_ABOUT_DIALOG(dialog)), TS_VERSION) != 0)
         return FALSE;
-    expected = g_strdup_printf("GTK %u.%u.%u\nlibadwaita %u.%u.%u\nGLib %u.%u.%u\n"
+    expected = g_strdup_printf("Tailspin %s\nGTK %u.%u.%u\nlibadwaita %u.%u.%u\nGLib %u.%u.%u\n"
                                "tailscaled %s, %s\n",
-                               gtk_get_major_version(), gtk_get_minor_version(),
+                               TS_VERSION, gtk_get_major_version(), gtk_get_minor_version(),
                                gtk_get_micro_version(), adw_get_major_version(),
                                adw_get_minor_version(), adw_get_micro_version(), glib_major_version,
                                glib_minor_version, glib_micro_version, snapshot->status.version,
@@ -2556,8 +2557,8 @@ static void show_next(Screenshots *s)
             return;
         }
         if (page->about && !about_follows(s->window)) {
-            fail(s, "the About window's troubleshooting text doesn't name tailscaled's version and "
-                    "state");
+            fail(s, "the About window doesn't show Tailspin's version, or its troubleshooting text "
+                    "doesn't name Tailspin's version, and tailscaled's version and state");
             return;
         }
         if (page->try_addresses && !control_server_dialog_follows(s->window)) {

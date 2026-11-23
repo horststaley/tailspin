@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 horststaley -->
+<component type="desktop-application">
+  <id>io.github.horststaley.Tailspin</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Tailspin</name>
+  <summary>Use Tailscale from your desktop</summary>
+  <developer id="io.github.horststaley">
+    <name>Horst Staley</name>
+  </developer>
+
+  <description>
+    <p>
+      Tailspin shows your tailnet's devices, exit nodes and services, and connects, changes the
+      exit node, switches accounts and sends files, a click away. It is an unofficial app for the
+      Tailscale daemon, not made by or affiliated with Tailscale.
+    </p>
+    <ul>
+      <li>Choose an exit node, or have Tailscale choose one itself, Mullvad's by country and city among them</li>
+      <li>See the Tailscale Services this device can reach, with their addresses and ports</li>
+      <li>Pin devices, exit nodes and services to the top of their lists</li>
+      <li>Ping a device to see how each reply came, directly or through a relay, and check this device's network</li>
+      <li>Send files and folders with Taildrop</li>
+      <li>Connect, disconnect and turn the exit node on or off from the tray, or from a mini window that fits a corner</li>
+      <li>Hear when another app connects or disconnects this device, when it must log in again, and when files come</li>
+      <li>Let a computer's administrator lock or hide parts of Tailspin for every user</li>
+    </ul>
+    <p>
+      Tailspin needs Tailscale installed and running. To connect, disconnect and change settings
+      without root, make your user Tailscale's operator once:
+      <code>sudo tailscale set --operator=$USER</code>
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.horststaley.Tailspin.desktop</launchable>
+  <provides>
+    <binary>tailspin</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/horststaley/tailspin</url>
+  <url type="bugtracker">https://github.com/horststaley/tailspin/issues</url>
+  <url type="vcs-browser">https://github.com/horststaley/tailspin</url>
+
+  <!-- docs/images at a commit of main, not a branch, as Flathub asks of a repository's images: a
+       release whose pictures changed names a later commit that has them. -->
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/main-window-light.png</image>
+      <caption>This device's addresses and settings, beside the tailnet's exit nodes, services and devices</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/exit-nodes-light.png</image>
+      <caption>The exit nodes, with Automatic first and the recommended one under it</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/mini-window-light.png</image>
+      <caption>The mini window: the connection, this device's address, the exit node and the account</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/services-light.png</image>
+      <caption>A Tailscale Service, with its addresses, its ports and the device that hosts it</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/ping-light.png</image>
+      <caption>A device's replies to a ping, and how each came</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/send-files-light.png</image>
+      <caption>Choosing the device to send a file to</caption>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1"/>
+
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#d6e6fa</color>
+    <color type="primary" scheme_preference="dark">#0f2a4d</color>
+  </branding>
+
+  <releases>
+    <release version="0.1.0" date="2026-11-23">
+      <description>
+        <p>
+          The first release: Tailspin's window and mini window, its tray icon and notifications,
+          exit nodes, Tailscale Services, pins, pings, Taildrop and accounts, and an
+          administrator's policy.
+        </p>
+      </description>
+    </release>
+  </releases>
+</component>

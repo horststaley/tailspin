@@ -1,6 +1,15 @@
 # Tailspin: an unofficial graphical interface for the Tailscale daemon.
 #
 #   make              builds ./tailspin
+#   make install      installs it, with its desktop file, its icons and its AppStream metainfo,
+#                     under PREFIX, /usr/local unless set, and below DESTDIR, if set, as a
+#                     package's build does
+#   make uninstall    removes what make install installed, given the same PREFIX and DESTDIR
+#   make check-install
+#                     installs into build/install-test, as a package's build does, lists what
+#                     it installed, validates the desktop file and the metainfo, with
+#                     desktop-file-validate and appstreamcli, runs tailspin --version, and
+#                     checks that make uninstall removes it all
 #   make check        builds everything and runs the tests against a fake tailscaled
 #   make check-daemon TAILSCALED=unix:PATH
 #                     runs the tests against a real tailscaled that has never logged in:
@@ -23,10 +32,19 @@
 #                     runs on, such as Xvfb's, and dbus-daemon
 #   make clean        removes what the build made
 
+# Tailspin's version, which tailspin --version prints and the About window shows.
+VERSION := 0.1.0
+
 CC ?= cc
 PKG_CONFIG ?= pkg-config
 PYTHON ?= python3
 CFLAGS ?= -O2 -g
+
+# Where make install puts Tailspin, below DESTDIR, the folder a package's build installs into.
+PREFIX ?= /usr/local
+BINDIR = $(PREFIX)/bin
+DATADIR = $(PREFIX)/share
+APP_ID := io.github.horststaley.Tailspin
 
 BUILD := build
 SCREENSHOTS ?= $(BUILD)/screenshots
@@ -37,7 +55,7 @@ WARNINGS := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wmissing-prot
 	-Werror=implicit-function-declaration
 CORE_WARNINGS := $(WARNINGS) -Wconversion -Wsign-conversion
 # _FILE_OFFSET_BITS: files of 2 GiB and more, on 32-bit systems too.
-STD := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -Isrc
+STD := -std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -DTS_VERSION='"$(VERSION)"' -Isrc
 COMMON := $(STD) -MMD -MP
 SANITIZE := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 # -U_FORTIFY_SOURCE: some compilers define it as they optimize, and its headers declare functions
@@ -61,12 +79,76 @@ FAKE := tests/fake_tailscaled.py
 TEST_POLICY := $(abspath $(BUILD))/test/policy.ini
 TEST_POLICY_DEFINE := -DTS_POLICY_FILE='"$(TEST_POLICY)"'
 
-.PHONY: all check declarations check-daemon screenshots readme-images check-window clean
+.PHONY: all install uninstall check-install check declarations check-daemon screenshots \
+	readme-images check-window clean
 
 all: tailspin
 
 tailspin: $(APP_OBJ)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
+
+# A file named by the version, made again as it changes, as with VERSION=... on the command line:
+# Tailspin is built again then, so that what it shows is the version it's built as.
+VERSION_STAMP := $(BUILD)/version-$(VERSION)
+$(VERSION_STAMP):
+	@mkdir -p $(@D)
+	@rm -f $(BUILD)/version-*
+	@touch $@
+
+$(APP_OBJ): $(VERSION_STAMP)
+
+# GTK reads an icon theme's cache, where it finds one, in place of the theme's folders: install and
+# uninstall bring one that's there up to date, as packages do, but leave it alone below DESTDIR,
+# whose package does that as it installs.
+ICON_THEME = $(DATADIR)/icons/hicolor
+UPDATE_ICON_CACHE = if [ -z "$(DESTDIR)" ] && [ -f "$(ICON_THEME)/icon-theme.cache" ]; then \
+		for tool in gtk4-update-icon-cache gtk-update-icon-cache; do \
+			if command -v $$tool >/dev/null; then exec $$tool -q -t -f "$(ICON_THEME)"; fi; \
+		done; \
+		echo "Couldn't update $(ICON_THEME)/icon-theme.cache: install gtk4-update-icon-cache," \
+			"then run it on that folder, or Tailspin's icon may not show." >&2; \
+	fi
+
+install: tailspin
+	install -D -m 755 tailspin "$(DESTDIR)$(BINDIR)/tailspin"
+	install -D -m 644 data/$(APP_ID).desktop "$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop"
+	install -D -m 644 data/$(APP_ID).metainfo.xml \
+		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
+	install -D -m 644 data/icons/hicolor/scalable/apps/$(APP_ID).svg \
+		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg"
+	install -D -m 644 data/icons/hicolor/symbolic/apps/$(APP_ID)-symbolic.svg \
+		"$(DESTDIR)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
+	@$(UPDATE_ICON_CACHE)
+
+uninstall:
+	rm -f "$(DESTDIR)$(BINDIR)/tailspin" "$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop" \
+		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" \
+		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg" \
+		"$(DESTDIR)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
+	@$(UPDATE_ICON_CACHE)
+
+# desktop-file-validate must say nothing, as it passes a file it warns of. The desktop file must
+# name the program and the icon as installed, and the metainfo's newest release must be this
+# version, which software centres show.
+INSTALL_TEST := $(abspath $(BUILD))/install-test
+check-install: tailspin
+	rm -rf "$(INSTALL_TEST)"
+	$(MAKE) --no-print-directory install DESTDIR="$(INSTALL_TEST)"
+	cd "$(INSTALL_TEST)" && find . ! -type d | sort
+	said="$$(desktop-file-validate "$(INSTALL_TEST)$(DATADIR)/applications/$(APP_ID).desktop" 2>&1)" \
+		&& [ -z "$$said" ] || { echo "$$said"; exit 1; }
+	appstreamcli validate --no-net --strict "$(INSTALL_TEST)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
+	test "$$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' \
+		"$(INSTALL_TEST)$(DATADIR)/applications/$(APP_ID).desktop" | sort -u)" = tailspin
+	grep -qx 'Icon=$(APP_ID)' "$(INSTALL_TEST)$(DATADIR)/applications/$(APP_ID).desktop"
+	test -f "$(INSTALL_TEST)$(ICON_THEME)/scalable/apps/$(APP_ID).svg"
+	test -f "$(INSTALL_TEST)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
+	test "$$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' \
+		"$(INSTALL_TEST)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" | head -n 1)" = "$(VERSION)"
+	test "$$("$(INSTALL_TEST)$(BINDIR)/tailspin" --version)" = "Tailspin $(VERSION)"
+	$(MAKE) --no-print-directory uninstall DESTDIR="$(INSTALL_TEST)"
+	@left="$$(cd "$(INSTALL_TEST)" && find . ! -type d)"; \
+	if [ -n "$$left" ]; then echo "make uninstall left:" $$left >&2; exit 1; fi
 
 # Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its window, while shown,
 # takes itself for active or not as TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs

@@ -7,13 +7,15 @@
 /* The app Tailspin follows in what it does, though it takes no code, icons or text from it. */
 static const char *inspired_by[] = {"Trayscale https://github.com/DeedleFake/trayscale", NULL};
 
-/* The troubleshooting text the About window offers to copy or save: the GTK, libadwaita and GLib
- * versions Tailspin runs with, then tailscaled's line (ts_status_debug_line). g_free'd. */
+/* The troubleshooting text the About window offers to copy or save: Tailspin's version, the GTK,
+ * libadwaita and GLib versions it runs with, then tailscaled's line (ts_status_debug_line).
+ * g_free'd. */
 static char *debug_info(const TsSnapshot *snapshot, const char *error)
 {
     char *daemon = ts_status_debug_line(snapshot != NULL ? &snapshot->status : NULL, error);
-    char *text = g_strdup_printf("GTK %u.%u.%u\nlibadwaita %u.%u.%u\nGLib %u.%u.%u\n%s",
-                                 gtk_get_major_version(), gtk_get_minor_version(),
+    char *text = g_strdup_printf("Tailspin %s\nGTK %u.%u.%u\nlibadwaita %u.%u.%u\n"
+                                 "GLib %u.%u.%u\n%s",
+                                 TS_VERSION, gtk_get_major_version(), gtk_get_minor_version(),
                                  gtk_get_micro_version(), adw_get_major_version(),
                                  adw_get_minor_version(), adw_get_micro_version(),
                                  glib_major_version, glib_minor_version, glib_micro_version,
@@ -30,6 +32,7 @@ AdwDialog *ts_about_dialog_new(const TsSnapshot *snapshot, const char *error)
     char *text = debug_info(snapshot, error);
 
     adw_about_dialog_set_application_name(about, TS_ABOUT_NAME);
+    adw_about_dialog_set_version(about, TS_VERSION);
     /* Its icon, once one is installed under its ID, else none rather than a missing one's: the ID
      * the tray's icon has too, not the one the application has for a socket of its own. */
     if (display != NULL &&

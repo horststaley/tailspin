@@ -68,8 +68,10 @@ Tailspin is not made by or affiliated with Tailscale.
   again, as when its key expires; and when files come for it with Taildrop, unless they're saved as
   they come, and these while the mini window is the active one too, as it doesn't show them.
   Clicking one shows the window, the full window at the files received for those, and for a login
-  needed. Tailspin finds these as it reads `tailscaled`'s state, so one may come a few seconds
-  late.
+  needed; on GNOME, the click brings it forward only once Tailspin's desktop file is installed, as
+  `make install` installs it, since GNOME hands a click's activation token only to an app whose
+  desktop file it finds. Tailspin finds these as it reads `tailscaled`'s state, so one may come a
+  few seconds late.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
   whether that address varies with the server, which port mapping protocols the router offers
@@ -85,15 +87,19 @@ Tailspin is not made by or affiliated with Tailscale.
 - Follows a policy the computer's administrator sets, which locks or hides choosing exit nodes,
   switching accounts, logging out, the admin console, Taildrop and this device's settings, and
   shows what `tailscaled`'s own system policy sets of these.
-- About Tailspin, in the main menu, says what Tailspin is, its license and where it's made, and
-  offers troubleshooting text to copy into a bug report: the GTK, libadwaita and GLib versions
-  it runs with, and `tailscaled`'s version and state.
+- About Tailspin, in the main menu, says what Tailspin is, its version, its license and where it's
+  made, and offers troubleshooting text to copy into a bug report: Tailspin's version, the GTK,
+  libadwaita and GLib versions it runs with, and `tailscaled`'s version and state.
+  `tailspin --version` prints its version too.
 
 ## Run
 
 ```sh
 ./tailspin
 ```
+
+That runs it from the checkout; once [installed](../README.md#install), it's `tailspin`, and among
+your apps.
 
 Any user can see the status. Connecting, disconnecting, logging in and out, switching accounts,
 changing settings, and sending and receiving files need root or Tailscale's operator, and only

@@ -7,6 +7,8 @@
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
 - Python 3, `dbus-daemon` and `tar`, for the tests only, and `desktop-file-validate`, if it's
   installed, to check the desktop file.
+- `desktop-file-validate` and `appstreamcli`, for `make check-install`. On Debian and Ubuntu:
+  `sudo apt install desktop-file-utils appstream`.
 
 ## Build
 
@@ -14,7 +16,22 @@
 make
 ```
 
-This builds `./tailspin`.
+This builds `./tailspin`. Its version is the Makefile's `VERSION`, which `tailspin --version`
+prints and the About window shows; given another, as in `make VERSION=0.1.0-dev`, `make` builds
+Tailspin again with it. Give the same to `make install`, or it builds Tailspin again as the
+Makefile's version before it installs it.
+
+```sh
+make install
+make uninstall
+```
+
+`make install` installs `tailspin` in `PREFIX/bin`, the desktop file in
+`PREFIX/share/applications`, the AppStream metainfo in `PREFIX/share/metainfo`, and the icons in
+`PREFIX/share/icons/hicolor`, all named by the app's ID, `io.github.horststaley.Tailspin`, below
+`DESTDIR`, which a package's build sets to a folder of its own. `PREFIX` is `/usr/local` unless
+set. `make uninstall` removes them, given the same `PREFIX` and `DESTDIR`. Without `DESTDIR`, both
+update the icon theme's cache, where it has one, as GTK reads the cache in place of its folders.
 
 ## Test
 
@@ -126,7 +143,9 @@ read the same whenever it runs, should a picture show it. It compresses each pic
 tightly as zlib can, its pixels the same, removes the folder's other PNG files, and fails if a
 picture is over 150 KiB. It needs an X display. CI makes them again, and fails if they aren't the
 ones committed: as fonts and libraries change how they look, commit the ones in its `readme-images`
-artifact rather than your own.
+artifact rather than your own. The AppStream metainfo's screenshots are six of the light ones, at a
+commit of `main` rather than a branch, as Flathub asks: a release whose pictures changed names a
+later commit that has them.
 
 ```sh
 make check-window
@@ -158,7 +177,18 @@ the window again to say why; and once more, the window manager not saying which 
 focus, as Openbox doesn't. It needs an X display that no window manager runs on, such as Xvfb's,
 as its last runs act as one, and `dbus-daemon`.
 
-GitHub Actions runs all five on pull requests and pushes to `main`, with a throwaway
+```sh
+make check-install
+```
+
+This installs Tailspin into `build/install-test`, as a package's build does, with `DESTDIR`, and
+lists what it installed; it validates the desktop file with `desktop-file-validate`, which must say
+nothing, and the metainfo with `appstreamcli validate --no-net --strict`; it checks that the
+desktop file runs `tailspin` and names Tailspin's icon, as installed, that the metainfo's newest
+release is `VERSION`, and that the installed `tailspin --version` prints it; then it runs
+`make uninstall`, which must remove all of it.
+
+GitHub Actions runs all six on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`
 artifacts.
 Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
@@ -177,4 +207,5 @@ to prove about Tailspin's code, and the results.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
   config for the tray icon's, the actions' and the window's tests, and the window test's stand-in
   for the desktop's notification server.
-- `data/`: the desktop file, and Tailspin's icon and its symbolic icon, by the app's ID.
+- `data/`: the desktop file, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by
+  the app's ID.

@@ -123,6 +123,10 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     int status;
 
     (void)data;
+    if (g_variant_dict_contains(options, "version")) {
+        g_print("Tailspin %s\n", TS_VERSION);
+        return EXIT_SUCCESS;
+    }
     socket_given = g_variant_dict_lookup(options, "socket", "&s", &spec);
     if (!socket_given)
         spec = g_getenv("TAILSPIN_SOCKET");
@@ -470,6 +474,8 @@ int main(int argc, char **argv)
                                   "shows again",
                                   NULL);
     ts_command_line_add_options(G_APPLICATION(app));
+    g_application_add_main_option(G_APPLICATION(app), "version", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_NONE, "Print Tailspin's version, then quit", NULL);
     /* Files to send: the options take them, so that an action can refuse them. */
     g_application_add_main_option_entries(G_APPLICATION(app), files_entry);
     g_application_set_option_context_summary(

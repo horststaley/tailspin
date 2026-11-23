@@ -1,0 +1,64 @@
+# Changelog
+
+## 0.1.0 - 2026-11-23
+
+The first release of Tailspin, an unofficial app for the Tailscale daemon on the Linux desktop,
+written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated with Tailscale.
+
+### What it does
+
+- **A window for your tailnet:** this device's addresses and settings, beside the tailnet's exit
+  nodes, services and devices, with a search that finds devices, services and their ports.
+- **Mini window:** the connection's switch, this device's address, the exit node and the account,
+  in a window that fits a corner.
+- **Exit nodes:** choose one, or have Tailscale choose it itself with Automatic; the one it
+  recommends sits right under Automatic, a click from use.
+- **Mullvad:** Mullvad's exit nodes by country and city: turn a city on to use one of its servers.
+- **Services:** the Tailscale Services this device can reach, with their addresses, their ports and
+  the device that hosts them.
+- **Pins:** pin devices, exit nodes and services to the top of their lists, for each account.
+- **Ping and network check:** ping a device to see how each reply came, directly or through a
+  relay, and how fast; check this device's network as `tailscale netcheck` does.
+- **Send Files:** send files and folders with Taildrop, from a device's page, by dropping them on
+  it, or from the command line; save the files that come by hand, or as they come.
+- **Accounts:** switch between your Tailscale accounts from the main menu, the mini window or the
+  tray; while logged out, change the control server, such as to a Headscale server.
+- **This device's settings:** run as an exit node, offer subnet routes, and turn local network
+  access, subnet routes and Tailscale DNS on or off.
+- **Tray menu:** an icon in the tray shows whether Tailscale is connected, and through an exit
+  node; its menu connects, turns the exit node on or off, and copies this device's address.
+- **Notifications:** hear when another app connects or disconnects this device, when it must log
+  in again, and when files come.
+- **Admin policy:** a computer's administrator can lock or hide exit nodes, accounts, Taildrop and
+  this device's settings for every user; Tailspin shows what `tailscaled`'s own system policy sets.
+- **Scripting:** connect, disconnect, choose an exit node or switch accounts through D-Bus and the
+  command line, and connect, disconnect or turn the exit node back on from the launcher's menu.
+- **About:** Tailspin's version, which `tailspin --version` prints too, and troubleshooting text to
+  copy into a bug report.
+- **Install:** `make install` installs Tailspin, its desktop file, its icons and its AppStream
+  metainfo under `PREFIX`, `/usr/local` unless set, and below `DESTDIR`, for packages;
+  `make uninstall` removes them.
+
+### Known limits
+
+- Locking Run as Exit Node alone, `RunExitNode` in an administrator's policy, doesn't keep this
+  device from offering routes that cover nearly every address, such as `2000::/3`, every public
+  IPv6 address, which can carry all the internet traffic an exit node would. To keep it from
+  offering any route, lock `OfferRoutes` too.
+- An administrator's policy is enforced only where Tailspin is installed on the system, as
+  `make install` and distributions' packages install it, not in a Flatpak, whose sandbox its user
+  controls.
+- A lock holds Tailspin alone: the `tailscale` command, and other clients of `tailscaled`, can still
+  change what it locks, as root or Tailscale's operator.
+- Connecting, disconnecting, changing settings, switching accounts, and sending and receiving files
+  need root or Tailscale's operator: `sudo tailscale set --operator=$USER` makes your user the
+  operator, and needs running again after logging out, as `tailscaled` then resets its settings.
+- Some parts need a newer `tailscaled`: Use Exit Node, to turn back on the exit node it turned off,
+  1.64; the recommended exit node, 1.66; Automatic, 1.86; and Tailscale Services, 1.98.
+- The tray icon is a StatusNotifierItem, which KDE's tray shows, and GNOME's only with the
+  AppIndicator extension, which Ubuntu turns on.
+- On GNOME, clicking a notification brings Tailspin's window forward only once its desktop file is
+  installed, as `make install` installs it.
+- Notifications come as Tailspin reads `tailscaled`'s state, every 5 seconds unless set otherwise,
+  so one may come a few seconds late.
+- Tailspin is in English only.
