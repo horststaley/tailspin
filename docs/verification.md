@@ -358,16 +358,16 @@ looks for UPnP's Internet gateway device in the answers. Each of these answers i
 network: a UDP answer may come from any host that can reach the socket, and a plain-HTTP answer from
 anything on the way.
 
-The request asks for no undefined behaviour in any of these functions, under the caller conditions
-it gives, each reading only what it's given and writing only its outputs; for
-`ts_stun_parse_response`'s result, `TS_STUN_OK` exactly for a Binding Success Response whose
-attributes fit, with its transaction ID and the address its last XOR-MAPPED-ADDRESS gives, or
-without one its last MAPPED-ADDRESS; for the Binding Request `ts_stun_request` writes, byte for
-byte; for the text `ts_stun_addr_format` writes, cut to the buffer's size; for what `contains` and
-`line_at` return; and for the status and challenge `reply_known` reads, as its comment says. It
-takes `inet_ntop`, which `ts_stun_addr_format` calls, as POSIX documents it, and `strncasecmp`,
-which `reply_known` calls, as POSIX documents it in the POSIX locale; Tailspin runs in the user's
-locale, for which POSIX leaves `strncasecmp`'s result unspecified.
+The request asks for three properties: no undefined behaviour in any of these functions, under the
+caller conditions it gives, each reading only its inputs and what it has written, and writing only
+its outputs, besides its locals, `errno` and the files' constants, with `ts_stun_addr_format`
+leaving a NUL-terminated string in its buffer; `ts_stun_parse_response`'s result, `TS_STUN_OK`
+exactly for a Binding Success Response whose attributes fit, with its transaction ID and the address
+its last XOR-MAPPED-ADDRESS gives, or without one its last MAPPED-ADDRESS; and the status and
+challenge `reply_known` reads, as its comment says. It takes `inet_ntop`, which
+`ts_stun_addr_format` calls, as POSIX documents it, and `strncasecmp`, which `reply_known` calls on
+bytes that needn't be a string, as POSIX documents it in the POSIX locale; Tailspin runs in the
+user's locale, for which POSIX leaves `strncasecmp`'s result unspecified.
 
 ## The tray's menu
 
