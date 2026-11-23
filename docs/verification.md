@@ -680,3 +680,42 @@ and that `body_markup` escapes those three, and only those, so that its output t
 input. Its summary after the list stops partway; it links to the run's project on Aristotle's site,
 and lists the run's files as `command-line.c`, `command-line.h` and the Makefile, which #25 changed,
 with `actions.h`, `accounts.h` and `localapi.h` as context.
+
+## The tray's icon
+
+All of `src/ui/tray-icon.c`, its five functions, at cc31e54 in
+[#32](https://github.com/horststaley/tailspin/pull/32), a run for CDT-65: 11 of 11 properties
+proved, none refuted or unresolved. `tray-icon.c` draws Tailspin's tray icon with cairo, which #32
+made the app icon's swirl on a disc whose colour says whether Tailspin is connected, and whether
+through an exit node, and `ts_tray_icon_pixmaps` gives it as a StatusNotifierItem's pixmaps, at each
+size trays ask for, each pixel's alpha, red, green and blue in that order, not premultiplied;
+`tray.c` calls it, and so, with `--screenshot`, does `screenshot.c`. cc31e54 is a commit of #32's
+branch from before it was rewritten, and #32 merged as e3e1e9f; `tray-icon.c`, `tray-icon.h` and the
+Makefile are the same there, and on `main`, as at the run. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/32#issuecomment-7093516737)
+says the four properties asked for are verified for `tray-icon.c` at that commit, as submitted,
+built as C11 with `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64` on x86-64 Linux, and that the
+rounding in the second relies on one assumption beyond the request's list: that cairo's pixels are
+premultiplied. It doesn't give that list, and the part of its summary on what was assumed, to which
+it points, is past where its text stops, so it doesn't say what else the run assumed of cairo and
+GLib. Two of its properties are stated for calls that return; its text doesn't say whether the
+others are only for those. It lists the 11 as Aristotle states them, all proved:
+
+- No undefined behaviour in `ts_tray_icon_pixmaps` for each of the three icons, nor in the calls it
+  makes of `pixmap`, `draw_icon`, `swirl_edge` and `swirl_centre` at every size in `pixmap_sizes`;
+  nor in each of those four under the conditions it states: `draw_icon` with a valid cairo context,
+  and `swirl_edge` and `swirl_centre` for every finite `t` in [0, 1]. `pixmap` reads cairo's surface
+  only within its `size` rows of `stride` bytes, the first `4 * size` of each, and writes every byte
+  of its pixels before it hands them to `g_variant_new_from_data`.
+- `pixmap` returns a `(iiay)` of `size`, `size` and `size * size * 4` bytes, each pixel's alpha,
+  then its red, green and blue: with alpha 0, colour bytes 0, else each cairo's premultiplied value
+  times 255 divided by alpha, rounded half up, and at most 255; and `ts_tray_icon_pixmaps` returns
+  an `a(iiay)` of seven such pixmaps, at 16, 22, 24, 32, 44, 48 and 64 pixels, in that order.
+- `swirl_centre` calls `pow` only with positive bases; it and `swirl_edge` divide only by positive
+  numbers and store finite values, `swirl_edge` calling `swirl_centre` only within [0, 1]; every
+  `double` `draw_icon` passes cairo is finite; and every point of the swirl's outline that
+  `draw_icon` hands cairo lies within the disc it filled first.
+
+Its summary after the list stops partway through what it says of the second property; it links to
+the run's project on Aristotle's site, and lists the run's files as `tray-icon.c`, `tray-icon.h` and
+the Makefile, which #32 changed, and no others.
