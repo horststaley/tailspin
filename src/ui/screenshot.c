@@ -106,7 +106,7 @@ static void close_window(gpointer window)
     g_object_unref(window);
 }
 
-/* Closes the menu the page before opened, as the user would. */
+/* Closes the menu, or the notifications' window, the page before opened, as the user would. */
 static void close_menus(Screenshots *s)
 {
     if (s->target != NULL && GTK_IS_POPOVER(s->target))
