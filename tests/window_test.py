@@ -92,13 +92,15 @@ SETTINGS_TRAY_SLOW = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
 # window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the last runs, which read less often.
 HIDDEN_WAIT_READS = 12
 HIDDEN_WAIT_SECONDS = 12
-# The last runs' This Device: how long the test waits before giving the window the focus, and then
-# for the copy, within the 3 seconds This Device waits for the focus (COPY_WAIT_SECONDS); and how
-# soon after the click the test must give the focus, as GLib may end that wait a quarter of a
-# second early, and the copy comes a moment after the focus.
+# The last runs' This Device, which waits 3 seconds from the click for the focus (window.c's
+# COPY_WAIT_SECONDS), though GLib may end that wait a quarter of a second early: how long the test
+# waits before giving the window the focus; how soon after the click it must give it, a second
+# before that wait ends, as the copy comes a moment after the focus; and how long it then waits for
+# the copy.
+THIS_DEVICE_WAIT_SECONDS = 3
 COPY_GRACE_SECONDS = 0.5
-COPY_WAIT_SECONDS = 2
-COPY_FOCUS_BY_SECONDS = 2
+COPY_FOCUS_BY_SECONDS = THIS_DEVICE_WAIT_SECONDS - 1
+COPY_CHECK_SECONDS = 2
 # What the third, fourth and sixth runs' notifications say.
 CONNECTED = ("Tailscale Connected",
              "Another app, or tailscaled itself, connected this device to its tailnet.")
@@ -755,11 +757,12 @@ def check_tray_closed(bus, address, start_tailspin, tells_focus):
         late = time.monotonic() - clicked
         if late > COPY_FOCUS_BY_SECONDS:
             raise Failed("the test was %.1f s from This Device's click to giving the window the "
-                         "focus, too late to check the copy, as This Device waits 3 s for the "
-                         "focus: the machine ran the test too slowly" % late)
+                         "focus, too late to check the copy, as This Device waits %d s for the "
+                         "focus: the machine ran the test too slowly"
+                         % (late, THIS_DEVICE_WAIT_SECONDS))
         x.focus(window)
         wait_until("This Device to copy the address once the window had the focus",
-                   lambda: x.clipboard_pid() == tailspin.pid, COPY_WAIT_SECONDS)
+                   lambda: x.clipboard_pid() == tailspin.pid, COPY_CHECK_SECONDS)
         close_to_tray(x, window, bus, app_id)
         # The connect reads tailscaled's state first, which then fails.
         set_state(address, {"state": "stopped", "broken_prefs": True})
