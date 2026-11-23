@@ -1185,6 +1185,9 @@ static GtkWidget *show_notifications(Screenshots *s)
     gtk_window_set_application(GTK_WINDOW(s->side_window),
                                gtk_window_get_application(GTK_WINDOW(s->window)));
     gtk_window_set_title(GTK_WINDOW(s->side_window), "Tailspin's Notifications");
+    /* The window's colour behind the cards, as every other page has its own: a dark style's card is
+     * nearly clear. */
+    gtk_widget_add_css_class(list, "background");
     ts_window_connection_notice(&login, &summary, &body);
     gtk_box_append(GTK_BOX(list), notification_card(s->side_window, summary, body));
     if (snapshot != NULL && snapshot->have_files && snapshot->n_files > 0) {
@@ -2715,11 +2718,14 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * search for the first device's name, the main menu open over it, while the
  * menu offers it the dialog that says how to add an account, the preferences
  * window, this device's page with the dialog that offers a subnet route from
- * it, the About window, the tray icon's menu, the mini window (mini-automatic while
- * tailscaled chooses the exit node itself, else mini-mullvad while one of
- * Mullvad's exit nodes is in use), its exit node picker and, while the main
- * menu lists accounts, its account switcher, and then, if asked to switch
- * accounts and another is saved, the window switched to it.
+ * it, the About window, while a device can take files the question of which
+ * device to send a file named on the command line to, the tray icon's menu,
+ * the notifications Tailspin sends as a login is needed and files come, the
+ * mini window (mini-automatic while tailscaled chooses the exit node itself,
+ * else mini-mullvad while one of Mullvad's exit nodes is in use), its exit
+ * node picker and, while the main menu lists accounts, its account switcher,
+ * and then, if asked to switch accounts and another is saved, the window
+ * switched to it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {

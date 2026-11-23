@@ -117,15 +117,16 @@ make readme-images
 ```
 
 This saves the pictures `README.md` shows in `docs/images`, as `NAME-light.png` and `NAME-dark.png`,
-in libadwaita's light style and in its dark one, between which `README.md` picks as GitHub's theme
-does. It runs `tests/readme_images.py`, which runs the states of `make screenshots` that show them,
-with the same checks, the window at the size it opens at, 900 by 640, and the fake tailnet as
-people's look: the device and the service named to test escaping get plain names, and the devices'
-times are as of a fixed date, so that "6 days ago" would read the same whenever it runs, should a
-picture show it. It compresses each picture again as tightly as zlib can, its pixels the same,
-removes the folder's other PNG files, and fails if a picture is over 150 KiB. It needs an X display.
-CI makes them again, and fails if they aren't the ones committed: as fonts and libraries change how
-they look, commit the ones in its `readme-images` artifact rather than your own.
+in libadwaita's light style and in its dark one, between which `README.md` picks as the reader's
+browser prefers, through `prefers-color-scheme`. It runs `tests/readme_images.py`, which runs the
+states of `make screenshots` that show them, with the same checks, the window at the size it opens
+at, 900 by 640, and the fake tailnet as people's look: the device and the service named to test
+escaping get plain names, and the devices' times are as of a fixed date, so that "6 days ago" would
+read the same whenever it runs, should a picture show it. It compresses each picture again as
+tightly as zlib can, its pixels the same, removes the folder's other PNG files, and fails if a
+picture is over 150 KiB. It needs an X display. CI makes them again, and fails if they aren't the
+ones committed: as fonts and libraries change how they look, commit the ones in its `readme-images`
+artifact rather than your own.
 
 ```sh
 make check-window
