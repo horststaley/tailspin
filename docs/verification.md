@@ -235,6 +235,35 @@ lists the run's files as `sidebar.c`, `sidebar.h`, `suggest.c`, `suggest.h`, `pr
 `prefs.h`, which #21 changed, with `pins.h`, `pins.c`, `services.h`, `services.c`, `status.h`,
 `fields.h`, `json.h`, `format.h`, `taildrop.h`, `strbuf.h` and the Makefile as context.
 
+## The recommended exit node on main
+
+Aristotle is to be asked, once the owner approves the run, to prove properties of all of
+`src/core/suggest.c`'s functions but `ts_suggestion_parse`, as `main` has them at 293b36d. There's
+no result yet. The run gets `suggest.c` from the pull request that adds this section, where it's as
+on `main`, with `suggest.h`, `status.h`, `format.h`, `prefs.h`, `prefix.h`, `taildrop.h`,
+`fields.h`, `json.h`, `strbuf.h`, `prefs.c` and the Makefile as context.
+
+The run in the section before verified `ts_suggestion_find`, `ts_use_exit_node_available`,
+`ts_version_at_least` and `ts_is_auto_exit_node`, with `find_in` and `read_number`, at a commit of
+[#21](https://github.com/horststaley/tailspin/pull/21) from before #21 had `ts_suggestion_find`
+count an offline recommendation as none, and added `ts_suggestion_due`, which tells the window when
+to ask tailscaled again which exit node it recommends. This run is to bring that proof up to `main`
+and cover `ts_suggestion_due`, with the functions it calls, and `ts_suggestion_asked_set` and
+`ts_suggestion_asked_clear`, which keep what it reads; and `ts_suggestion_clear`,
+`ts_suggestion_copy` and `ts_auto_exit_node_supported`. `ts_suggestion_parse`, which reads
+tailscaled's answer through `json.c` and `fields.c`, is left for a later ticket, with `status.c`.
+
+The request asks for five properties: no undefined behaviour in the fifteen functions, under the
+caller conditions it gives, each reading only its inputs and writing only its outputs, besides its
+locals, `errno`, the heap blocks it allocates or frees and the file's constants, and freeing what it
+allocates or handing it back; `ts_suggestion_find`'s result, the node recommended only when it
+offers to be an exit node and is online; `ts_use_exit_node_available`'s; `ts_suggestion_due`'s, as
+its comment in `suggest.h` describes it; and `ts_version_at_least`'s,
+`ts_auto_exit_node_supported`'s and `ts_is_auto_exit_node`'s. It takes `strdup` as POSIX documents
+it, and `ts_prefs_uses_exit_node`, `ts_prefs_remembers_auto_exit_node` and
+`ts_prefs_can_toggle_exit_node`, which `ts_use_exit_node_available` calls, as their code in
+`prefs.c` says: the run in the section before proved them, and they read the same on `main`.
+
 ## The administrator's policy
 
 All of `src/core/policy.c`, with the functions of `src/core/json.c` it reaches, at 78e7fce in
