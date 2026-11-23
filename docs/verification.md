@@ -339,6 +339,36 @@ Its summary after the list stops partway through what it says of `ts_prefix_cont
 links to the run's project on Aristotle's site, and lists the run's files as `prefix.c` and
 `prefix.h`, which #31 changed, with the Makefile as context.
 
+## The network check's parsers
+
+Aristotle is to be asked, once the owner approves the run, to prove properties of
+`ts_stun_parse_response`, `ts_stun_request` and `ts_stun_addr_format` in `src/core/stun.c`, with the
+static functions they call, and of `reply_known`, `line_at` and `contains` in `src/core/netcheck.c`,
+as `main` has them at c8b02b8. There's no result yet. The run gets `stun.c` and `netcheck.c` from
+the pull request that adds this section, where they're as on `main`, with `stun.h`, `netcheck.h`,
+`derpmap.h`, `strbuf.h` and the Makefile as context.
+
+Since [#9](https://github.com/horststaley/tailspin/pull/9), Tailspin can check the network from this
+device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, over UDP to
+Tailscale's DERP servers, and `ts_stun_parse_response` reads their answers, which give this device's
+address and port as a server saw them; `ts_stun_addr_format` writes those as text. It asks the DERP
+servers that answer plain HTTP for `/generate_204`, and `reply_known`, with `line_at`, reads their
+answers, to tell a server from a captive portal. And when it asks about port mapping, `contains`
+looks for UPnP's Internet gateway device in the answers. Each of these answers is bytes from the
+network: a UDP answer may come from any host that can reach the socket, and a plain-HTTP answer from
+anything on the way.
+
+The request asks for no undefined behaviour in any of these functions, under the caller conditions
+it gives, each reading only what it's given and writing only its outputs; for
+`ts_stun_parse_response`'s result, `TS_STUN_OK` exactly for a Binding Success Response whose
+attributes fit, with its transaction ID and the address its last XOR-MAPPED-ADDRESS gives, or
+without one its last MAPPED-ADDRESS; for the Binding Request `ts_stun_request` writes, byte for
+byte; for the text `ts_stun_addr_format` writes, cut to the buffer's size; for what `contains` and
+`line_at` return; and for the status and challenge `reply_known` reads, as its comment says. It
+takes `inet_ntop`, which `ts_stun_addr_format` calls, as POSIX documents it, and `strncasecmp`,
+which `reply_known` calls, as POSIX documents it in the POSIX locale; Tailspin runs in the user's
+locale, for which POSIX leaves `strncasecmp`'s result unspecified.
+
 ## The tray's menu
 
 All of `src/ui/dbusmenu.c` at dba68a5 in [#10](https://github.com/horststaley/tailspin/pull/10),
