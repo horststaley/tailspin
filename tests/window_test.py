@@ -93,9 +93,12 @@ SETTINGS_TRAY_SLOW = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
 HIDDEN_WAIT_READS = 12
 HIDDEN_WAIT_SECONDS = 12
 # The last runs' This Device: how long the test waits before giving the window the focus, and then
-# for the copy, within the 3 seconds This Device waits for the focus (COPY_WAIT_SECONDS).
+# for the copy, within the 3 seconds This Device waits for the focus (COPY_WAIT_SECONDS); and how
+# soon after the click the test must give the focus, as GLib may end that wait a quarter of a
+# second early, and the copy comes a moment after the focus.
 COPY_GRACE_SECONDS = 0.5
 COPY_WAIT_SECONDS = 2
+COPY_FOCUS_BY_SECONDS = 2
 # What the third, fourth and sixth runs' notifications say.
 CONNECTED = ("Tailscale Connected",
              "Another app, or tailscaled itself, connected this device to its tailnet.")
@@ -688,7 +691,8 @@ def check_active(bus, address, tailspin):
 def tray_click(bus, pid, label):
     """Clicks the item of the tray icon's menu whose label starts with label, as a tray does: the
     icon goes by a name with Tailspin's process ID in it, on a connection of its own, and the
-    item's ID is in its menu's layout."""
+    item's ID is in its menu's layout. Returns time.monotonic() as the click went, before Tailspin
+    had it."""
     icon = [n for n in bus_names(bus) if n.startswith("org.kde.StatusNotifierItem-%d-" % pid)]
     if len(icon) != 1:
         raise Failed("Tailspin's tray icon isn't alone on the bus: %r" % icon)
@@ -698,9 +702,11 @@ def tray_click(bus, pid, label):
     item = re.search(r"\((\d+), \{[^{}]*'label': <'%s" % re.escape(label), layout or "")
     if item is None:
         raise Failed("the tray icon's menu has no %s: %r" % (label, layout))
+    clicked = time.monotonic()
     if gdbus(bus, icon[0], "/MenuBar", "com.canonical.dbusmenu.Event", "--", item.group(1),
              "clicked", "<int32 0>", "0") is None:
         raise Failed("the tray icon's menu refused a click on %s" % label)
+    return clicked
 
 
 def close_to_tray(x, window, bus, app_id):
@@ -740,12 +746,17 @@ def check_tray_closed(bus, address, start_tailspin, tells_focus):
         close_to_tray(x, window, bus, app_id)
         # This Device shows the window, which has the focus once the window manager gives it, as
         # the test does a moment later; the address is copied then, within the few seconds This
-        # Device waits for it.
-        tray_click(bus, tailspin.pid, "This _Device: ")
+        # Device waits for it from the click.
+        clicked = tray_click(bus, tailspin.pid, "This _Device: ")
         wait_until("the window to show for This Device", lambda: x.shown(window))
         time.sleep(COPY_GRACE_SECONDS)
         if x.clipboard_pid() == tailspin.pid:
             raise Failed("This Device copied the address before the window had the focus")
+        late = time.monotonic() - clicked
+        if late > COPY_FOCUS_BY_SECONDS:
+            raise Failed("the test was %.1f s from This Device's click to giving the window the "
+                         "focus, too late to check the copy, as This Device waits 3 s for the "
+                         "focus: the machine ran the test too slowly" % late)
         x.focus(window)
         wait_until("This Device to copy the address once the window had the focus",
                    lambda: x.clipboard_pid() == tailspin.pid, COPY_WAIT_SECONDS)
