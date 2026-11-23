@@ -134,7 +134,7 @@ make check-window
 
 This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of
 its own, where `tests/notifications.c` stands in for the desktop's notification server, with the
-tray icon off, but for its sixth run, in settings of its own. It asks Tailspin to connect, as
+tray icon off, but for three runs, in settings of its own. It asks Tailspin to connect, as
 `gapplication` does, and closes the last window, as Quit does, while the action still reads
 `tailscaled`'s state, which the fake answers slowly: Tailspin must run on till the fake has had the
 change, and then exit. Run again, with the fake refusing the change, Tailspin must say why in a
@@ -149,8 +149,14 @@ focus, it must tell of another app's connect; and once more, the mini window in 
 active, it must tell of a file that comes, which the mini window doesn't show, but not of another
 app's disconnect, nor of the key expiring; and once more, the mini window in use but not active, it
 must tell of another app's disconnect; and once more, the full window shown and taken for active,
-it must tell of nothing, another app's connect and a file that comes among it. It needs an X
-display and `dbus-daemon`.
+it must tell of nothing, another app's connect and a file that comes among it. Last, started
+hidden in the tray, the test acting as a window manager through the X server, its window shown from
+the tray's menu, given the focus and closed into the tray again, which GTK before 4.18 keeps
+active: This Device, in the tray's menu, must show the window and copy the address once the window
+has the focus, not before; and, closed again, a connect from the tray's menu that fails must show
+the window again to say why; and once more, the window manager not saying which window has the
+focus, as Openbox doesn't. It needs an X display that no window manager runs on, such as Xvfb's,
+as its last runs act as one, and `dbus-daemon`.
 
 GitHub Actions runs all five on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`
