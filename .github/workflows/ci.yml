@@ -45,14 +45,14 @@ jobs:
           restore-keys: apt-test-
 
       # Room for a slow mirror, which has taken 13 minutes to send packages; a hung one stops here.
-      - name: Install the build dependencies, dbus-daemon for the tray icon's and the actions' tests, and desktop-file-validate
+      - name: Install the build dependencies, dbus-daemon for the tray icon's and the actions' tests, desktop-file-validate and appstreamcli
         id: install
         timeout-minutes: 20
         run: |
           mkdir -p "$APT_ARCHIVES"
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
-            $BUILD_DEPENDENCIES dbus-daemon desktop-file-utils
+            $BUILD_DEPENDENCIES dbus-daemon desktop-file-utils appstream
           sudo apt-get autoclean -o Dir::Cache::Archives="$APT_ARCHIVES"
           echo "cache-key=apt-test-$(ls "$APT_ARCHIVES"/*.deb | sha256sum | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
 
@@ -67,6 +67,9 @@ jobs:
 
       - name: Build
         run: make
+
+      - name: Install into a temporary folder, validate the desktop file and the metainfo, and uninstall
+        run: make check-install
 
       - name: Test against the fake tailscaled
         run: make check

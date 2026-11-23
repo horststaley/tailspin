@@ -138,33 +138,34 @@ interface do, as of November 2026:
 
 ## Install
 
-Tailspin has no packages yet. [Build it](#build), then put it on your `PATH`, and its desktop file
-and icons where your desktop finds them:
+Packages are coming: a Flatpak on Flathub, and a package in the AUR. Until then, build Tailspin
+from source. It needs a C compiler, `make`, `pkg-config`, and GTK 4.14 or newer and libadwaita 1.5
+or newer, with their development files. On Debian and Ubuntu:
 
 ```sh
-install -D tailspin ~/.local/bin/tailspin
-install -D -m 644 data/io.github.horststaley.Tailspin.desktop ~/.local/share/applications/io.github.horststaley.Tailspin.desktop
-install -D -m 644 data/icons/hicolor/scalable/apps/io.github.horststaley.Tailspin.svg ~/.local/share/icons/hicolor/scalable/apps/io.github.horststaley.Tailspin.svg
-install -D -m 644 data/icons/hicolor/symbolic/apps/io.github.horststaley.Tailspin-symbolic.svg ~/.local/share/icons/hicolor/symbolic/apps/io.github.horststaley.Tailspin-symbolic.svg
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev
+make
+sudo make install
 ```
+
+`make` builds `./tailspin`, and `make check` runs the tests. `make install` installs the `tailspin`
+command under `/usr/local`, with the desktop file that puts Tailspin among your apps, its icons, and
+its AppStream metainfo, for software centres; `sudo make uninstall` removes them. To install it for
+your user alone, without `sudo`, give another `PREFIX`, whose `bin` folder is on your `PATH`, and
+the same one to `make uninstall`:
+
+```sh
+make install PREFIX="$HOME/.local"
+```
+
+A package's build installs into a folder of its own with `DESTDIR`, as in
+`make install PREFIX=/usr DESTDIR="$pkgdir"`.
 
 To connect, disconnect and change settings without root, make your user Tailscale's operator:
 
 ```sh
 sudo tailscale set --operator=$USER
 ```
-
-## Build
-
-Tailspin needs a C compiler, `make`, `pkg-config`, and GTK 4.14 or newer and libadwaita 1.5 or
-newer, with their development files. On Debian and Ubuntu:
-
-```sh
-sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev
-make
-```
-
-This builds `./tailspin`. `make check` runs the tests.
 
 ## Documentation
 
@@ -175,5 +176,6 @@ This builds `./tailspin`. `make check` runs the tests.
 - [Building and testing](docs/testing.md): the tests, the screenshots, and CI.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
+- [Changelog](CHANGELOG.md): what each release brings, and its known limits.
 
 Tailspin is released under the [MIT License](LICENSE).

@@ -86,5 +86,6 @@ it.
 menu the desktop's launcher shows for Tailspin, as GNOME's dash and KDE's application launcher
 do. Each runs the command line with `--notify`, so it goes to the Tailspin running, if one is,
 and a failure shows in a notification, or, on a desktop that shows none, in that Tailspin's
-window. Until Tailspin comes packaged, put `tailspin` in a folder on your `PATH`, such as
-`~/.local/bin`, and copy the desktop file into `~/.local/share/applications`.
+window. `make install` installs the desktop file where the desktop finds it, and `tailspin` in a
+folder on your `PATH`, where its actions find it, as [the README's Install](../README.md#install)
+says.
