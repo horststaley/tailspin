@@ -304,8 +304,12 @@ they don't yet, making it an exit node all the same; it asks `ts_prefixes_cover`
 `completes_family`. Neither of those two was part of the run, nor were the other functions of
 `prefix.c`, `ts_prefix_parse`, `ts_prefix_mask`, `ts_prefix_is_masked` and `ts_prefix_format`, with
 its five static helpers, which [#18](https://github.com/horststaley/tailspin/pull/18) added. #31
-merged from that commit, as b516366, and `prefix.c`, `prefix.h` and the Makefile are the same on
-`main`. The
+merged from that commit, as b516366, and `prefix.c` and `prefix.h` are the same on `main`, and so
+are the Makefile's rules that build the core:
+[#32](https://github.com/horststaley/tailspin/pull/32), merged as e3e1e9f, has since added a rule,
+with its comment, for the README's pictures, and
+[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, changed one of its
+comments. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/31#issuecomment-7074579228)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's and #22's runs. It says properties
 1 to 3 are proved for `ts_prefix_contains` and `ts_prefixes_cover`, for the code as submitted at
@@ -338,6 +342,70 @@ as Aristotle states them:
 Its summary after the list stops partway through what it says of `ts_prefix_contains`'s result; it
 links to the run's project on Aristotle's site, and lists the run's files as `prefix.c` and
 `prefix.h`, which #31 changed, with the Makefile as context.
+
+## The network check's parsers
+
+`ts_stun_parse_response`, `ts_stun_request` and `ts_stun_addr_format` in `src/core/stun.c`, with the
+static functions they call, `get16`, `get32`, `put16`, `put32`, `crc32` and `read_address`, and
+`reply_known`, `line_at` and `contains` in `src/core/netcheck.c`, at 0baeab4 in
+[#34](https://github.com/horststaley/tailspin/pull/34), a run for CDT-41: 14 of 14 properties
+proved, none refuted or unresolved. 0baeab4 is on e3e1e9f, from which it changes only this note. The
+run's sources and headers are as `main` has them, and so are the Makefile's rules that build the
+core: [#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has since changed
+only one of the Makefile's comments.
+
+Since [#9](https://github.com/horststaley/tailspin/pull/9), Tailspin can check the network from this
+device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, over UDP to
+Tailscale's DERP servers, and `ts_stun_parse_response` reads their answers, which give this device's
+address and port as a server saw them; `ts_stun_addr_format` writes those as text. It asks the DERP
+servers that answer plain HTTP for `/generate_204`, and `reply_known`, with `line_at`, reads their
+answers, to tell a server from a captive portal, and, when no STUN answer comes from any region, to
+time each region over TCP. And when it asks about port mapping, `contains` looks for UPnP's Internet
+gateway device in the answers. Each of these answers is bytes from the network: a UDP answer may
+come from any host that can reach the socket, and a plain-HTTP answer from anything on the way.
+
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/34#issuecomment-7097467231)
+counts 56 of 56 properties proved. The run continued the Aristotle project of #10's run on the
+tray's menu, which proved 42 of 42 of `dbusmenu.c`, and besides these functions' 14 the comment
+lists 42 of `dbusmenu.c`'s, though this run's files don't include `dbusmenu.c`, and what it shows of
+its summary speaks only of the twelve functions here. It says the three properties asked for are
+proved for them at that commit, as submitted, built as the Makefile builds the core, with
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, on Linux x86-64 with glibc's headers,
+for calls that return. It takes `strncasecmp` as in the POSIX locale, as the request did, though
+Tailspin runs in the user's locale, for which POSIX leaves its result unspecified; its text doesn't
+say what the run assumed of `inet_ntop`, which the request took as POSIX documents it. Two of the
+caller conditions it states are ones Aristotle asked about during the run, and Tailspin's callers
+meet: with `len` 0, `buf` still points to a live object of at least one byte, for `contains`,
+`line_at` and `reply_known`; and `buf[0, size)` doesn't overlap `*addr`, for `ts_stun_addr_format`.
+It lists the 14 as Aristotle states them, all proved:
+
+- No undefined behaviour in each of the twelve functions, under the caller conditions it states,
+  each reading and writing only what the request gave, besides `errno`: `ts_stun_parse_response`
+  leaves `buf` unchanged, and writes `txid` and `*mapped` only when it returns `TS_STUN_OK`;
+  `ts_stun_request` reads back only bytes of `out[0, 32)` it has written, and leaves all 40
+  initialised; `ts_stun_addr_format` leaves `*addr` unchanged and, when `size` isn't 0, a
+  NUL-terminated string in `buf`; and `read_address` writes `*out` only when it returns true, which
+  it does exactly for a well-formed address. Some of these rows also give results: `line_at`'s, the
+  line's length, or -1 without a line feed; `get16`'s and `get32`'s big-endian values; and the first
+  36 of `ts_stun_request`'s bytes, the request's header with `txid`, its SOFTWARE attribute
+  "tailnode", and its FINGERPRINT attribute's type and length.
+- `ts_stun_parse_response`'s result, as the request gave it: `TS_STUN_NOT_STUN`,
+  `TS_STUN_NOT_SUCCESS` or `TS_STUN_MALFORMED` in the cases it listed, and otherwise `TS_STUN_OK`,
+  with the transaction ID, and the port and address of the last XOR-MAPPED-ADDRESS, XOR'ed back, or,
+  with none, of the last MAPPED-ADDRESS, an IPv4-mapped IPv6 address given as IPv4; other attributes
+  are skipped, and the bytes after the message's length don't change the result.
+- `reply_known`'s result, as the request gave it: with no line feed, `ended`, with status 0 and no
+  answer; for a first line that isn't an HTTP/1.x status line, true with status 0; for a status
+  other than 204, true with that status; for 204 with the head's end in the buffer, true, answered
+  exactly when the first X-Tailscale-Response header, in any ASCII case, holds `expect`; otherwise
+  false, or, once ended, true with status 0. When it returns false, nothing is claimed of the status
+  and the answer unless there was no line feed.
+
+Its summary after the list stops partway through what it says of the second property; it links to
+the run's project on Aristotle's site, and lists the run's files as `stun.c` and `netcheck.c`, which
+#34 doesn't change, with `stun.h`, `netcheck.h`, `derpmap.h`, `strbuf.h` and the Makefile as
+context.
 
 ## The tray's menu
 
@@ -650,3 +718,45 @@ and that `body_markup` escapes those three, and only those, so that its output t
 input. Its summary after the list stops partway; it links to the run's project on Aristotle's site,
 and lists the run's files as `command-line.c`, `command-line.h` and the Makefile, which #25 changed,
 with `actions.h`, `accounts.h` and `localapi.h` as context.
+
+## The tray's icon
+
+All of `src/ui/tray-icon.c`, its five functions, at cc31e54 in
+[#32](https://github.com/horststaley/tailspin/pull/32), a run for CDT-65: 11 of 11 properties
+proved, none refuted or unresolved. `tray-icon.c` draws Tailspin's tray icon with cairo, which #32
+made the app icon's swirl on a disc whose colour says whether Tailspin is connected, and whether
+through an exit node, and `ts_tray_icon_pixmaps` gives it as a StatusNotifierItem's pixmaps, at each
+size trays ask for, each pixel's alpha, red, green and blue in that order, not premultiplied;
+`tray.c` calls it, and so, with `--screenshot`, does `screenshot.c`. cc31e54 is a commit of #32's
+branch from before it was rewritten, and #32 merged as e3e1e9f; `tray-icon.c`, `tray-icon.h` and the
+Makefile are the same there as at the run. On `main`, so are `tray-icon.c` and `tray-icon.h`, and
+the Makefile but for one of its comments, which
+[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has since changed. The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/32#issuecomment-7093516737)
+says the four properties asked for are verified for `tray-icon.c` at that commit, as submitted,
+built as C11 with `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64` on x86-64 Linux, and that the
+rounding in the second relies on one assumption beyond the request's list: that cairo's pixels are
+premultiplied. It doesn't give that list, and the part of its summary on what was assumed, to which
+it points, is past where its text stops, so it doesn't say what else the run assumed of cairo and
+GLib. Two of its properties are stated for calls that return; its text doesn't say whether the
+others are only for those. It lists the 11 as Aristotle states them, all proved:
+
+- No undefined behaviour in `ts_tray_icon_pixmaps` for each of the three icons, nor in the calls it
+  makes of `pixmap`, `draw_icon`, `swirl_edge` and `swirl_centre` at every size in `pixmap_sizes`;
+  nor in each of those four under the conditions it states: `draw_icon` with a valid cairo context,
+  and `swirl_edge` and `swirl_centre` for every finite `t` in [0, 1]. `pixmap` reads cairo's surface
+  only within its `size` rows of `stride` bytes, the first `4 * size` of each, and writes every byte
+  of its pixels before it hands them to `g_variant_new_from_data`.
+- `pixmap` returns a `(iiay)` of `size`, `size` and `size * size * 4` bytes, each pixel's alpha,
+  then its red, green and blue: with alpha 0, colour bytes 0, else each cairo's premultiplied value
+  times 255 divided by alpha, rounded half up, and at most 255; and `ts_tray_icon_pixmaps` returns
+  an `a(iiay)` of seven such pixmaps, at 16, 22, 24, 32, 44, 48 and 64 pixels, in that order.
+- For every finite `t` in [0, 1], with `side` 1 or -1 for `swirl_edge`, `swirl_centre` calls `pow`
+  only with positive bases, and it and `swirl_edge` divide only by positive numbers and store finite
+  values, `swirl_edge` calling `swirl_centre` only within [0, 1]; and, for each of the three icons
+  at each size in `pixmap_sizes`, every `double` `draw_icon` passes cairo is finite, and every point
+  of the swirl's outline that `draw_icon` hands cairo lies within the disc it filled first.
+
+Its summary after the list stops partway through what it says of the second property; it links to
+the run's project on Aristotle's site, and lists the run's files as `tray-icon.c`, `tray-icon.h` and
+the Makefile, which #32 changed, and no others.
