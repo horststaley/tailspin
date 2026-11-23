@@ -304,8 +304,12 @@ they don't yet, making it an exit node all the same; it asks `ts_prefixes_cover`
 `completes_family`. Neither of those two was part of the run, nor were the other functions of
 `prefix.c`, `ts_prefix_parse`, `ts_prefix_mask`, `ts_prefix_is_masked` and `ts_prefix_format`, with
 its five static helpers, which [#18](https://github.com/horststaley/tailspin/pull/18) added. #31
-merged from that commit, as b516366, and `prefix.c`, `prefix.h` and the Makefile are the same on
-`main`. The
+merged from that commit, as b516366, and `prefix.c` and `prefix.h` are the same on `main`, and so
+are the Makefile's rules that build the core:
+[#32](https://github.com/horststaley/tailspin/pull/32), merged as e3e1e9f, has since added a rule,
+with its comment, for the README's pictures, and
+[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, changed one of its
+comments. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/31#issuecomment-7074579228)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's and #22's runs. It says properties
 1 to 3 are proved for `ts_prefix_contains` and `ts_prefixes_cover`, for the code as submitted at
@@ -345,8 +349,10 @@ links to the run's project on Aristotle's site, and lists the run's files as `pr
 static functions they call, `get16`, `get32`, `put16`, `put32`, `crc32` and `read_address`, and
 `reply_known`, `line_at` and `contains` in `src/core/netcheck.c`, at 0baeab4 in
 [#34](https://github.com/horststaley/tailspin/pull/34), a run for CDT-41: 14 of 14 properties
-proved, none refuted or unresolved. The run's files are as `main` has them at e3e1e9f, on which
-0baeab4 changes only this note.
+proved, none refuted or unresolved. 0baeab4 is on e3e1e9f, from which it changes only this note. The
+run's sources and headers are as `main` has them, and so are the Makefile's rules that build the
+core: [#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has since changed
+only one of the Makefile's comments.
 
 Since [#9](https://github.com/horststaley/tailspin/pull/9), Tailspin can check the network from this
 device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, over UDP to
@@ -723,7 +729,9 @@ through an exit node, and `ts_tray_icon_pixmaps` gives it as a StatusNotifierIte
 size trays ask for, each pixel's alpha, red, green and blue in that order, not premultiplied;
 `tray.c` calls it, and so, with `--screenshot`, does `screenshot.c`. cc31e54 is a commit of #32's
 branch from before it was rewritten, and #32 merged as e3e1e9f; `tray-icon.c`, `tray-icon.h` and the
-Makefile are the same there, and on `main`, as at the run. The
+Makefile are the same there as at the run. On `main`, so are `tray-icon.c` and `tray-icon.h`, and
+the Makefile but for one of its comments, which
+[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has since changed. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/32#issuecomment-7093516737)
 says the four properties asked for are verified for `tray-icon.c` at that commit, as submitted,
 built as C11 with `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64` on x86-64 Linux, and that the
