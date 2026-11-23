@@ -353,10 +353,10 @@ device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, o
 Tailscale's DERP servers, and `ts_stun_parse_response` reads their answers, which give this device's
 address and port as a server saw them; `ts_stun_addr_format` writes those as text. It asks the DERP
 servers that answer plain HTTP for `/generate_204`, and `reply_known`, with `line_at`, reads their
-answers, to tell a server from a captive portal. And when it asks about port mapping, `contains`
-looks for UPnP's Internet gateway device in the answers. Each of these answers is bytes from the
-network: a UDP answer may come from any host that can reach the socket, and a plain-HTTP answer from
-anything on the way.
+answers, to tell a server from a captive portal, and, for a region no STUN answer comes from, to
+time it over TCP. And when it asks about port mapping, `contains` looks for UPnP's Internet gateway
+device in the answers. Each of these answers is bytes from the network: a UDP answer may come from
+any host that can reach the socket, and a plain-HTTP answer from anything on the way.
 
 The request asks for three properties: no undefined behaviour in any of these functions, under the
 caller conditions it gives, each reading only its inputs and what it has written, and writing only
