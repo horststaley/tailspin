@@ -368,9 +368,9 @@ The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/34#issuecomment-7097467231)
 counts 56 of 56 properties proved. The run continued the Aristotle project of #10's run on the
 tray's menu, which proved 42 of 42 of `dbusmenu.c`, and besides these functions' 14 the comment
-lists 42 of `dbusmenu.c`'s, though this run's files don't include `dbusmenu.c` and its summary
-speaks only of the twelve functions here. It says the three properties asked for are proved for them
-at that commit, as submitted, built as the Makefile builds the core, with
+lists 42 of `dbusmenu.c`'s, though this run's files don't include `dbusmenu.c`, and what it shows of
+its summary speaks only of the twelve functions here. It says the three properties asked for are
+proved for them at that commit, as submitted, built as the Makefile builds the core, with
 `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, on Linux x86-64 with glibc's headers,
 for calls that return. It takes `strncasecmp` as in the POSIX locale, as the request did, though
 Tailspin runs in the user's locale, for which POSIX leaves its result unspecified; its text doesn't
@@ -751,10 +751,11 @@ others are only for those. It lists the 11 as Aristotle states them, all proved:
   then its red, green and blue: with alpha 0, colour bytes 0, else each cairo's premultiplied value
   times 255 divided by alpha, rounded half up, and at most 255; and `ts_tray_icon_pixmaps` returns
   an `a(iiay)` of seven such pixmaps, at 16, 22, 24, 32, 44, 48 and 64 pixels, in that order.
-- `swirl_centre` calls `pow` only with positive bases; it and `swirl_edge` divide only by positive
-  numbers and store finite values, `swirl_edge` calling `swirl_centre` only within [0, 1]; every
-  `double` `draw_icon` passes cairo is finite; and every point of the swirl's outline that
-  `draw_icon` hands cairo lies within the disc it filled first.
+- For every finite `t` in [0, 1], with `side` 1 or -1 for `swirl_edge`, `swirl_centre` calls `pow`
+  only with positive bases, and it and `swirl_edge` divide only by positive numbers and store finite
+  values, `swirl_edge` calling `swirl_centre` only within [0, 1]; and, for each of the three icons
+  at each size in `pixmap_sizes`, every `double` `draw_icon` passes cairo is finite, and every point
+  of the swirl's outline that `draw_icon` hands cairo lies within the disc it filled first.
 
 Its summary after the list stops partway through what it says of the second property; it links to
 the run's project on Aristotle's site, and lists the run's files as `tray-icon.c`, `tray-icon.h` and
