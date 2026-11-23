@@ -341,12 +341,12 @@ links to the run's project on Aristotle's site, and lists the run's files as `pr
 
 ## The network check's parsers
 
-Aristotle is to be asked, once the owner approves the run, to prove properties of
 `ts_stun_parse_response`, `ts_stun_request` and `ts_stun_addr_format` in `src/core/stun.c`, with the
-static functions they call, and of `reply_known`, `line_at` and `contains` in `src/core/netcheck.c`,
-as `main` has them at e3e1e9f. There's no result yet. The run gets `stun.c` and `netcheck.c` from
-the pull request that adds this section, where they're as on `main`, with `stun.h`, `netcheck.h`,
-`derpmap.h`, `strbuf.h` and the Makefile as context.
+static functions they call, `get16`, `get32`, `put16`, `put32`, `crc32` and `read_address`, and
+`reply_known`, `line_at` and `contains` in `src/core/netcheck.c`, at 0baeab4 in
+[#34](https://github.com/horststaley/tailspin/pull/34), a run for CDT-41: 14 of 14 properties
+proved, none refuted or unresolved. The run's files are as `main` has them at e3e1e9f, on which
+0baeab4 changes only this note.
 
 Since [#9](https://github.com/horststaley/tailspin/pull/9), Tailspin can check the network from this
 device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, over UDP to
@@ -358,16 +358,48 @@ time each region over TCP. And when it asks about port mapping, `contains` looks
 gateway device in the answers. Each of these answers is bytes from the network: a UDP answer may
 come from any host that can reach the socket, and a plain-HTTP answer from anything on the way.
 
-The request asks for three properties: no undefined behaviour in any of these functions, under the
-caller conditions it gives, each reading only its inputs and what it has written, and writing only
-its outputs, besides its locals, `errno` and the files' constants, with `ts_stun_addr_format`
-leaving a NUL-terminated string in its buffer; `ts_stun_parse_response`'s result, `TS_STUN_OK`
-exactly for a Binding Success Response whose attributes fit, with its transaction ID and the address
-its last XOR-MAPPED-ADDRESS gives, or without one its last MAPPED-ADDRESS; and the status and
-challenge `reply_known` reads, as its comment says. It takes `inet_ntop`, which
-`ts_stun_addr_format` calls, as POSIX documents it, and `strncasecmp`, which `reply_known` calls on
-bytes that needn't be a string, as POSIX documents it in the POSIX locale; Tailspin runs in the
-user's locale, for which POSIX leaves `strncasecmp`'s result unspecified.
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/34#issuecomment-7097467231)
+counts 56 of 56 properties proved. The run continued the Aristotle project of #10's run on the
+tray's menu, which proved 42 of 42 of `dbusmenu.c`, and besides these functions' 14 the comment
+lists 42 of `dbusmenu.c`'s, though this run's files don't include `dbusmenu.c` and its summary
+speaks only of the twelve functions here. It says the three properties asked for are proved for them
+at that commit, as submitted, built as the Makefile builds the core, with
+`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, on Linux x86-64 with glibc's headers,
+for calls that return. It takes `strncasecmp` as in the POSIX locale, as the request did, though
+Tailspin runs in the user's locale, for which POSIX leaves its result unspecified; its text doesn't
+say what the run assumed of `inet_ntop`, which the request took as POSIX documents it. Two of the
+caller conditions it states are ones Aristotle asked about during the run, and Tailspin's callers
+meet: with `len` 0, `buf` still points to a live object of at least one byte, for `contains`,
+`line_at` and `reply_known`; and `buf[0, size)` doesn't overlap `*addr`, for `ts_stun_addr_format`.
+It lists the 14 as Aristotle states them, all proved:
+
+- No undefined behaviour in each of the twelve functions, under the caller conditions it states,
+  each reading and writing only what the request gave, besides `errno`: `ts_stun_parse_response`
+  leaves `buf` unchanged, and writes `txid` and `*mapped` only when it returns `TS_STUN_OK`;
+  `ts_stun_request` reads back only bytes of `out[0, 32)` it has written, and leaves all 40
+  initialised; `ts_stun_addr_format` leaves `*addr` unchanged and, when `size` isn't 0, a
+  NUL-terminated string in `buf`; and `read_address` writes `*out` only when it returns true, which
+  it does exactly for a well-formed address. Some of these rows also give results: `line_at`'s, the
+  line's length, or -1 without a line feed; `get16`'s and `get32`'s big-endian values; and the first
+  36 of `ts_stun_request`'s bytes, the request's header with `txid`, its SOFTWARE attribute
+  "tailnode", and its FINGERPRINT attribute's type and length.
+- `ts_stun_parse_response`'s result, as the request gave it: `TS_STUN_NOT_STUN`,
+  `TS_STUN_NOT_SUCCESS` or `TS_STUN_MALFORMED` in the cases it listed, and otherwise `TS_STUN_OK`,
+  with the transaction ID, and the port and address of the last XOR-MAPPED-ADDRESS, XOR'ed back, or,
+  with none, of the last MAPPED-ADDRESS, an IPv4-mapped IPv6 address given as IPv4; other attributes
+  are skipped, and the bytes after the message's length don't change the result.
+- `reply_known`'s result, as the request gave it: with no line feed, `ended`, with status 0 and no
+  answer; for a first line that isn't an HTTP/1.x status line, true with status 0; for a status
+  other than 204, true with that status; for 204 with the head's end in the buffer, true, answered
+  exactly when the first X-Tailscale-Response header, in any ASCII case, holds `expect`; otherwise
+  false, or, once ended, true with status 0. When it returns false, nothing is claimed of the status
+  and the answer unless there was no line feed.
+
+Its summary after the list stops partway through what it says of the second property; it links to
+the run's project on Aristotle's site, and lists the run's files as `stun.c` and `netcheck.c`, which
+#34 doesn't change, with `stun.h`, `netcheck.h`, `derpmap.h`, `strbuf.h` and the Makefile as
+context.
 
 ## The tray's menu
 
