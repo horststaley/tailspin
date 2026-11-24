@@ -24,8 +24,9 @@ the Makefile's rules that build the core, until
 `STD`, which `COMMON` now includes. Since then,
 [#37](https://github.com/horststaley/tailspin/pull/37), merged as 407fae8, has added
 `-DTS_VERSION='"$(VERSION)"'` to `STD`, and so to every compile rule, `VERSION` being the version
-Tailspin shows, 0.1.0, and has the app's objects built again when it changes; no function a run
-verified reads `TS_VERSION`. The
+Tailspin shows, 0.1.0, and has the app's objects built again when it changes; it has also added
+rules, with their variables and comments, that install Tailspin, remove it and check the install,
+which compile nothing. No function a run verified reads `TS_VERSION`. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/7#issuecomment-7021075378)
 says the code was built with the Makefile's `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on
 x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway through the first
@@ -404,7 +405,8 @@ they don't yet, making it an exit node all the same; it asks `ts_prefixes_cover`
 its five static helpers, which [#18](https://github.com/horststaley/tailspin/pull/18) added. #31
 merged from that commit, as b516366, and `prefix.c` and `prefix.h` are the same on `main`. The
 Makefile's rules that build the core have changed only as
-[#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says;
+[#37](https://github.com/horststaley/tailspin/pull/37) changed them, and #37 has also added rules
+that install Tailspin, both of which the HTTP section says;
 [#32](https://github.com/horststaley/tailspin/pull/32), merged as e3e1e9f, has also added a rule,
 with its comment, for the README's pictures, and
 [#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, changed one of its
@@ -450,9 +452,10 @@ static functions they call, `get16`, `get32`, `put16`, `put32`, `crc32` and `rea
 [#34](https://github.com/horststaley/tailspin/pull/34), a run for CDT-41: 14 of 14 properties
 proved, none refuted or unresolved. 0baeab4 is on e3e1e9f, from which it changes only this note. The
 run's sources and headers are as `main` has them, and the Makefile's rules that build the core have
-changed only as [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP
-section says; [#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has also
-changed one of the Makefile's comments.
+changed only as [#37](https://github.com/horststaley/tailspin/pull/37) changed them, and #37 has
+also added rules that install Tailspin, both of which the HTTP section says;
+[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has also changed one of
+the Makefile's comments.
 
 Since [#9](https://github.com/horststaley/tailspin/pull/9), Tailspin can check the network from this
 device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, over UDP to
@@ -782,8 +785,8 @@ Tailspin's other files these call, whose sources it didn't have, or of `find_exi
 it could take the properties as about the one `TsActions` a Tailspin process has, and the author
 answered yes: the application makes one as it starts up, and a command line that runs an action
 itself, finding no Tailspin running to hand it to, makes its own, and never starts up as the
-application. The rows' caller conditions say `self` is the process's `TsActions`. It lists the 21 as
-Aristotle states them, all proved:
+application. The rows of `ts_actions_run_for` and `ts_actions_run` say, in their caller conditions,
+that `self` is the process's `TsActions`. It lists the 21 as Aristotle states them, all proved:
 
 - Balance, as the request gave it: as each action starts, `start_next` calls
   `g_application_get_default()` once and, exactly when it gives an application, references and holds
@@ -817,8 +820,8 @@ Aristotle states them, all proved:
 - The bookkeeping, as the request gave it: called from outside the actions, `ts_actions_run` and
   `ts_actions_run_for`, and `on_sent` and `on_fetched` as the main loop calls them, leave it
   consistent, with an action running with a request to tailscaled outstanding, or none queued.
-- No undefined behaviour in each of the sixteen functions, one row each, each leaving the
-  bookkeeping consistent again, under the caller conditions it states: among them, that
+- No undefined behaviour in each of the sixteen functions, one row each, each but `response_error`'s
+  leaving the bookkeeping consistent again, under the caller conditions it states: among them, that
   `ts_actions_run_for` and `ts_actions_run` are called while no action runs, or the running one is
   inside its "started" or "sent" emission or waits for tailscaled's answer; that `finish` and `fail`
   get the running action's task with no request outstanding; and that the main loop calls `on_sent`
