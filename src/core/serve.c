@@ -1123,29 +1123,31 @@ static int hex_digit(char c)
     return -1;
 }
 
-/* s[0, n) unescaped as a URL's query writes it, '+' for a space; malloc'd. NULL for a bad escape,
- * whose pair Go's query parser skips, or when memory runs out. */
-static char *query_unescape(const char *s, size_t n)
+/* s[0, n) unescaped as a URL's query writes it, '+' for a space, in *out, malloc'd; NULL for a bad
+ * escape, whose pair Go's query parser skips. False, with *out NULL, when memory runs out. */
+static bool query_unescape(const char *s, size_t n, char **out)
 {
-    char *out = malloc(n + 1);
+    char *text = malloc(n + 1);
     size_t o = 0;
 
-    if (out == NULL)
-        return NULL;
+    *out = NULL;
+    if (text == NULL)
+        return false;
     for (size_t i = 0; i < n; i++) {
         if (s[i] != '%') {
-            out[o++] = s[i] == '+' ? ' ' : s[i];
+            text[o++] = s[i] == '+' ? ' ' : s[i];
             continue;
         }
         if (n - i < 3 || hex_digit(s[i + 1]) < 0 || hex_digit(s[i + 2]) < 0) {
-            free(out);
-            return NULL;
+            free(text);
+            return true;
         }
-        out[o++] = (char)(hex_digit(s[i + 1]) * 16 + hex_digit(s[i + 2]));
+        text[o++] = (char)(hex_digit(s[i + 1]) * 16 + hex_digit(s[i + 2]));
         i += 2;
     }
-    out[o] = '\0';
-    return out;
+    text[o] = '\0';
+    *out = text;
+    return true;
 }
 
 char *ts_funnel_ports(char *const *caps, size_t n_caps)
@@ -1170,13 +1172,21 @@ char *ts_funnel_ports(char *const *caps, size_t n_caps)
             const char *end = strchr(pair, '&'), *eq;
             size_t n = end != NULL ? (size_t)(end - pair) : strlen(pair), key_len;
             char *key = NULL, *value = NULL;
+            bool ok = true;
 
             eq = memchr(pair, '=', n);
             key_len = eq != NULL ? (size_t)(eq - pair) : n;
-            if (n > 0 && memchr(pair, ';', n) == NULL &&
-                (key = query_unescape(pair, key_len)) != NULL && strcmp(key, "ports") == 0)
-                value = eq != NULL ? query_unescape(eq + 1, n - key_len - 1) : strdup("");
+            if (n > 0 && memchr(pair, ';', n) == NULL)
+                ok = query_unescape(pair, key_len, &key);
+            /* A key without '=' has the value "". */
+            if (ok && key != NULL && strcmp(key, "ports") == 0)
+                ok = query_unescape(eq != NULL ? eq + 1 : "", eq != NULL ? n - key_len - 1 : 0,
+                                    &value);
             free(key);
+            /* Out of memory, it says the tailnet lists no ports, so that Funnel is refused, rather
+             * than skip the pair, as for a bad escape, and read another. */
+            if (!ok)
+                return NULL;
             if (value != NULL && value[0] != '\0')
                 return value;
             if (value != NULL) {
