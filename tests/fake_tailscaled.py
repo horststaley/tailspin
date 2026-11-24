@@ -187,6 +187,24 @@ def synthetic_peer(i):
     }
 
 
+def made_up_minute(minute):
+    """A device's made-up traffic over a minute of an hour, 0 to 59, in bytes received from it and
+    sent to it: a few kB a second the whole hour, a download from it, a video call, then files
+    sent to it. Integers alone, so that the screenshots come out the same wherever they're made."""
+    rx = 240000 + 37000 * (minute * 7 % 5)
+    tx = 90000 + 11000 * (minute * 3 % 4)
+    if 5 <= minute <= 12:
+        rx += (18, 42, 57, 57, 54, 57, 44, 15)[minute - 5] * 1000000
+        tx += 600000
+    if 26 <= minute <= 43:
+        rx += 17000000 + 1000000 * (minute % 3)
+        tx += 14000000 + 1000000 * (minute % 2)
+    if 49 <= minute <= 54:
+        rx += 500000
+        tx += (20, 52, 57, 57, 55, 24)[minute - 49] * 1000000
+    return rx, tx
+
+
 def valid_base_name(name):
     """Whether a peer takes a file's name, as tailscale's validateBaseName decides."""
     if not name or name.strip() != name or len(name.encode("utf-8")) > 255:
@@ -725,6 +743,9 @@ class Daemon:
         self.get_delay = float(options.get("get_delay", 0))
         # How long each read waits for its answer, as a busy tailscaled's does.
         self.read_delay = float(options.get("read_delay", 0))
+        # Made-up traffic, for this many reads of the status: see make_up_traffic.
+        self.traffic_reads = int(options.get("traffic", 0))
+        self.status_reads = 0
         # A login that finishes as an edit sets the control server: see log_in_meanwhile.
         self.login_on_server_change = bool(options.get("login_on_server_change", False))
         self.requests = []
@@ -1265,6 +1286,21 @@ class Daemon:
             self.services = None
         self.sync()
 
+    def make_up_traffic(self):
+        """Grows the counters of each device online with a connection by a minute of made-up
+        traffic, at each of the first reads of the status the scenario's "traffic" says, as the
+        screenshots read it a minute apart: the first device's from the hour's start on, the
+        next's from 17 minutes on, at half as much, and so on; later reads find the counters as
+        the last left them."""
+        if self.status_reads >= self.traffic_reads or not self.status.get("Peer"):
+            return
+        self.status_reads += 1
+        active = [p for p in self.status["Peer"].values() if p.get("Online") and p.get("Active")]
+        for i, peer in enumerate(active):
+            rx, tx = made_up_minute((self.status_reads - 2 + 17 * i) % 60)
+            peer["RxBytes"] = peer.get("RxBytes", 0) + (rx >> i)
+            peer["TxBytes"] = peer.get("TxBytes", 0) + (tx >> i)
+
     def restart(self):
         """Restarts as tailscaled does when it kept no network map on disk:
         without one until the control server sends one, so when its prefs say
@@ -1435,6 +1471,7 @@ class Handler(BaseHTTPRequestHandler):
             if d.broken_status:
                 self.send_bytes(200, "application/json", b'{"BackendState": "Runn')
                 return
+            d.make_up_traffic()
             self.send_json(200, d.status, chunked=d.chunked)
         elif method == "GET" and path == "/localapi/v0/derpmap":
             if d.netcheck.derp_map_status != 200:

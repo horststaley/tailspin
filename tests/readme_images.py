@@ -35,6 +35,7 @@ PICTURES = [
     ("services", "services"),
     ("pins", "pinned"),
     ("ping", "ping"),
+    ("traffic", "traffic"),
     ("send-files", "send-to"),
     ("accounts", "menu"),
     ("tray-menu", "tray-menu"),
@@ -77,8 +78,8 @@ STATES = [
     (
         tidied(screenshots.CONNECTED),
         ["--screenshot-ping", HEIGHT],
-        ["connected", "mini", "automatic", "services", "pinned", "ping", "send-to", "menu", "tray-menu",
-         "notifications"],
+        ["connected", "mini", "automatic", "services", "pinned", "ping", "traffic", "send-to", "menu",
+         "tray-menu", "notifications"],
         {screenshots.PING},
     ),
     (

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "core/tar.h"
@@ -210,6 +211,15 @@ static void fetch_suggestion(const Request *request, TsSnapshot *snapshot)
     ts_localapi_response_free(&resp);
 }
 
+gint64 ts_client_boot_time(void)
+{
+    struct timespec now;
+
+    if (clock_gettime(CLOCK_BOOTTIME, &now) == 0)
+        return (gint64)now.tv_sec * G_USEC_PER_SEC + now.tv_nsec / 1000;
+    return g_get_monotonic_time();
+}
+
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Request *request = task_data;
@@ -224,6 +234,9 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
     if (!get(&request->addr, "/localapi/v0/status", &resp)) {
         fetched->failure = resp;
     } else {
+        /* The counters' time, which the rest of the fetch, slower some times than others, would
+         * blur. */
+        snapshot->read_at = ts_client_boot_time();
         fetched->malformed = !ts_status_parse(resp.body, resp.body_len, &snapshot->status);
         ts_localapi_response_free(&resp);
         if (!fetched->malformed) {

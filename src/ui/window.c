@@ -128,6 +128,9 @@ struct _TsWindow {
     ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go; zeros else */
     TsPingRun *ping;      /* the ping of the device shown, from its page, or NULL */
     char *ping_peer;      /* that device's stable ID */
+    ts_traffic *traffic;  /* each device's traffic, as each read samples it, or NULL */
+    TsTrafficClock traffic_clock; /* for --screenshot, the samples' clock, or NULL */
+    gpointer traffic_clock_data;
     TsMiniWindow *mini;   /* the mini window, once made, till this one goes */
     gboolean mini_in_use; /* the mini window is the one Tailspin shows, in this one's place */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
@@ -1560,6 +1563,23 @@ void ts_window_show_ping(TsWindow *self)
         ts_peer_page_show_ping(self->page);
 }
 
+const ts_traffic *ts_window_get_traffic(TsWindow *self)
+{
+    return self->traffic;
+}
+
+void ts_window_set_traffic_clock(TsWindow *self, TsTrafficClock clock, gpointer data)
+{
+    self->traffic_clock = clock;
+    self->traffic_clock_data = data;
+}
+
+void ts_window_show_traffic(TsWindow *self)
+{
+    if (self->page != NULL)
+        ts_peer_page_show_traffic(self->page);
+}
+
 /* The window hidden, as in the tray, or the narrow window's list shown in the page's stead: the
  * page is closed. */
 static void on_hidden(GtkWidget *widget, gpointer data)
@@ -2489,6 +2509,13 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         return;
     self = TS_WINDOW(source);
     self->fetching = FALSE;
+    /* Every read that worked samples the traffic, one dropped below too: its counters were as it
+     * read them all the same. A sample memory can't hold is lost. */
+    if (snapshot->ok && self->traffic != NULL)
+        ts_traffic_read_status(self->traffic, &snapshot->status,
+                               self->traffic_clock != NULL
+                                   ? self->traffic_clock(self->traffic_clock_data)
+                                   : snapshot->read_at);
     /* A fetch begun before an edit was sent or answered may predate the edit.
      * The refresh each edit's answer asks for shows the result instead. */
     if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes) {
@@ -3810,6 +3837,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     ts_suggestion_asked_clear(&self->suggestion_asked);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
+    ts_traffic_free(self->traffic);
     g_free(self->self_node);
     g_free(self->tray_bus);
     g_free(self->tray_id);
@@ -3898,6 +3926,7 @@ static void ts_window_init(TsWindow *self)
     self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->files_told = g_ptr_array_new_with_free_func(g_free);
     self->watcher = ts_watcher_new();
+    self->traffic = ts_traffic_new();
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);

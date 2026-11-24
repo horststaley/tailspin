@@ -16,6 +16,9 @@ Tailspin is not made by or affiliated with Tailscale.
   other devices it also shows their operating system, owner, connection, traffic, when they
   were last seen, and the subnet routes they serve; for this device, the subnet routes it
   offers and whether they are approved, and it offers another or stops offering one.
+- Graphs the traffic received from each other device and sent to it over the last hour, from the
+  counters `tailscaled` gives as Tailspin reads them, with how fast each goes now and a summary that
+  screen readers read. Nothing of it is written to disk.
 - Chooses an exit node or stops using one, and offers this device as an exit node. Use Exit
   Node, in the main menu and the tray's, turns off the exit node in use, and turns on again the
   one `tailscaled` remembers, or else the one it recommends.
@@ -302,6 +305,23 @@ relayed by one of the tailnet's DERP servers, with its region, as `tailscaled`'s
 it. Stop stops pinging, as does leaving the page: showing another one, hiding or closing the
 window, or, in a narrow window, going back to the list of devices. Mullvad's exit nodes don't
 answer Tailscale's pings, so their pages offer none.
+
+Traffic, on another device's page, graphs how fast traffic came from it and went to it over the
+last hour, in bytes a second, from the counters of the bytes `tailscaled` gives for each device:
+Tailspin samples them each time it reads `tailscaled`'s state, every 5 seconds unless set
+otherwise, while it runs, its window closed into the tray too. The graph ends at the last read,
+averages each half minute, and says above it how fast its top is; under it, Receiving and Sending
+say how fast each went over the last 5 seconds, or, with reads further apart, since the read
+before, or since the run of samples below began, if that's sooner. Screen readers read the graph as
+a summary of it: how much went each way, at most how fast, and how fast now. A counter that drops,
+as when `tailscaled` restarted or the device reconnected, starts a new run of samples, as does a
+read more than 5 minutes after the one before, as when the computer slept: the time between the
+runs counts no traffic, rather than traffic that went backwards or was spread over the sleep.
+Tailspin keeps the samples in memory alone, never on disk: a device that leaves the tailnet loses
+its graph, as do an account's devices when you switch to another, and every device's starts again
+with Tailspin, as it has only what it has read since it started. `tailscaled` counts no traffic for
+this device itself, only for the others, Mullvad's exit nodes among them, so this device's page has
+no graph.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one

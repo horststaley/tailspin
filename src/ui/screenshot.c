@@ -20,7 +20,7 @@
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
-#define MAX_PAGES 24
+#define MAX_PAGES 28
 /* The window's height in the pictures. This device's page can be taller, and its pictures then
  * miss the page's end. */
 #define WINDOW_HEIGHT 1100
@@ -29,6 +29,12 @@
  * node all the same. */
 #define OFFERED_HALF "0.0.0.0/1"
 #define SPLIT_EXIT_ROUTE "128.0.0.0/1"
+/* Connected, the window reads tailscaled's state this many times before it shows a page, each
+ * read's traffic sampled a minute after the one before, so that each device's graph has an hour
+ * of the traffic the fake makes up between reads (its scenario's "traffic"); later reads are
+ * sampled at the last one's time, which changes no graph. */
+#define TRAFFIC_READS 61
+#define TRAFFIC_READ_GAP (60 * G_USEC_PER_SEC)
 
 /* What a page saves. */
 typedef enum {
@@ -66,6 +72,7 @@ typedef struct {
     gboolean try_exit_routes;   /* types routes into its route dialog: exit_routes_refused */
     gboolean change_control_server; /* then types the address, and presses Use This Server */
     gboolean about;             /* checks the About window's troubleshooting text: about_follows */
+    gboolean traffic;           /* scrolls the device's page to its traffic: traffic_follows */
 } Page;
 
 typedef struct {
@@ -89,6 +96,7 @@ typedef struct {
     gulong menus_handler;  /* while an account switch is under way: see on_menus_enabled_changed */
     guint menus_disabled;  /* the mini window's menus whose rows said, as it started, they can't open */
     gboolean menus_wrong;  /* a row that didn't */
+    guint traffic_reads;   /* the reads whose traffic was sampled: see TRAFFIC_READS */
     guint network_checks; /* the network page's checks done: two, so its list is rebuilt once */
     gboolean mini_shown;   /* the mini window shows, in the full window's place */
     GtkWidget *target;     /* what the page saves: a window, a menu's popover, or notifications */
@@ -129,6 +137,7 @@ static void close_menus(Screenshots *s)
 static void finish(Screenshots *s, gboolean saved_all)
 {
     g_clear_handle_id(&s->timeout, g_source_remove);
+    ts_window_set_traffic_clock(s->window, NULL, NULL); /* as s goes before the window */
     if (s->dialog_tick != 0)
         gtk_widget_remove_tick_callback(GTK_WIDGET(s->window), s->dialog_tick);
     close_menus(s);
@@ -1398,6 +1407,60 @@ static GtkWidget *find_group(GtkWidget *widget, const char *title)
     return NULL;
 }
 
+/* The graph the window draws, an image to screen readers: a device's traffic. */
+static GtkWidget *find_graph(GtkWidget *widget)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return NULL;
+    if (GTK_IS_DRAWING_AREA(widget) &&
+        gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(widget)) == GTK_ACCESSIBLE_ROLE_IMG)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_graph(child);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* Whether the device's page shows its traffic over the whole made-up hour, which the fake made
+ * up both ways, its graph and the graph's row, where the keyboard's focus goes, giving screen
+ * readers its summary as their description, and its legend how fast each way goes now; prints
+ * the summary for CI's log. */
+static gboolean traffic_follows(TsWindow *window, const char *id)
+{
+    GtkWidget *group = find_group(GTK_WIDGET(window), "Traffic");
+    GtkWidget *graph = group != NULL ? find_graph(group) : NULL;
+    GtkWidget *row = graph != NULL ? gtk_widget_get_ancestor(graph, GTK_TYPE_LIST_BOX_ROW) : NULL;
+    const ts_traffic *traffic = ts_window_get_traffic(window);
+    ts_traffic_hour hour;
+    char *summary, *wrong, *wrong_row;
+    gboolean follows;
+
+    if (row == NULL || traffic == NULL || !ts_traffic_get_hour(traffic, id, &hour))
+        return FALSE;
+    summary = ts_traffic_describe(&hour);
+    if (summary == NULL)
+        return FALSE;
+    wrong = gtk_test_accessible_check_property(GTK_ACCESSIBLE(graph),
+                                               GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, summary);
+    wrong_row = gtk_test_accessible_check_property(GTK_ACCESSIBLE(row),
+                                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, summary);
+    g_print("traffic: %s%s%s%s%s\n", summary, wrong != NULL ? " But the graph reads: " : "",
+            wrong != NULL ? wrong : "", wrong_row != NULL ? " But its row reads: " : "",
+            wrong_row != NULL ? wrong_row : "");
+    follows = wrong == NULL && wrong_row == NULL &&
+              gtk_test_accessible_has_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL) &&
+              hour.since == hour.end - TS_TRAFFIC_SPAN && hour.rx_total > 0 && hour.tx_total > 0 &&
+              hour.have_now && find_row(group, "Receiving") != NULL &&
+              find_row(group, "Sending") != NULL;
+    g_free(wrong);
+    g_free(wrong_row);
+    free(summary);
+    return follows;
+}
+
 /* Whether this device offers route, as prefs list it. */
 static gboolean offers(const ts_prefs *prefs, const char *route)
 {
@@ -1807,9 +1870,9 @@ static void draw_page(Screenshots *s)
     case SAVE_WINDOW:
     default:
         s->target = GTK_WIDGET(s->window);
-        /* The network check's list, or the ping's, lays out, then the page scrolls to it, two
-         * frames on. */
-        if (page->check_network || page->ping)
+        /* The network check's list, or the ping's, lays out, then the page scrolls to it, or to
+         * the traffic, two frames on. */
+        if (page->check_network || page->ping || page->traffic)
             s->frames_to_wait = 4;
         break;
     }
@@ -2523,6 +2586,14 @@ static void show_next(Screenshots *s)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->watch && !watch_device(s, page->peer_id))
         return;
+    if (page->traffic) {
+        ts_window_show_traffic(s->window);
+        if (!traffic_follows(s->window, page->peer_id)) {
+            fail(s, "the device's page doesn't show its traffic over the hour, or doesn't tell "
+                    "screen readers what its graph shows");
+            return;
+        }
+    }
     if (page->no_ping) {
         GtkWidget *button = find_button(GTK_WIDGET(s->window), "_Ping");
 
@@ -2753,7 +2824,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * window, disconnected; or this device, the exit node in use or else the first
  * one listed, with the exit node recommended offered under Automatic in the
  * sidebar, if it's another, when asked the last device listed online with its
- * replies to a ping, Mullvad's exit nodes while the tailnet has them
+ * replies to a ping, that device's traffic over the hour the first reads made
+ * up (see TRAFFIC_READS), Mullvad's exit nodes while the tailnet has them
  * (mullvad-in-use while one of them is the exit node in use), the Automatic
  * choice while there are exit nodes (automatic-in-use while tailscaled chooses
  * the exit node itself, automatic-unsupported from a tailscaled that can't),
@@ -2777,7 +2849,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
     const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, status);
-    const ts_peer *exit_node = NULL, *peer, *pinged, *pinned_exit, *pinned;
+    const ts_peer *exit_node = NULL, *peer, *pinged, *traffic, *pinned_exit, *pinned;
     gboolean mullvad_in_use = FALSE;
     ts_sidebar_entry *rows;
     size_t n;
@@ -2846,6 +2918,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     pinged = s->ping ? last_in_section(status, rows, n, TS_SECTION_ONLINE) : NULL;
     if (pinged != NULL)
         add_page(s, (Page){.name = "ping", .peer_id = g_strdup(pinged->id), .ping = TRUE});
+    /* The traffic of the device online listed last, over the hour the first reads made up. */
+    traffic = last_in_section(status, rows, n, TS_SECTION_ONLINE);
+    if (traffic != NULL)
+        add_page(s, (Page){.name = "traffic", .peer_id = g_strdup(traffic->id), .traffic = TRUE});
     for (size_t i = 0; i < status->n_mullvad; i++)
         mullvad_in_use = mullvad_in_use || status->mullvad[i].exit_node;
     if (status->n_mullvad > 0)
@@ -2923,14 +2999,32 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     g_free(rows);
 }
 
+/* The time a read's traffic is sampled at: a minute after the read before, up to TRAFFIC_READS
+ * reads, then the last one's. */
+static gint64 made_up_time(gpointer data)
+{
+    Screenshots *s = data;
+
+    if (s->traffic_reads < TRAFFIC_READS)
+        s->traffic_reads++;
+    return (gint64)s->traffic_reads * TRAFFIC_READ_GAP;
+}
+
 static void on_updated(TsWindow *window, gpointer data)
 {
     Screenshots *s = data;
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
-
-    char *path = g_build_filename(s->folder, "tray-icons.png", NULL);
+    char *path;
     GError *error = NULL;
 
+    /* Connected, it reads again till the devices' traffic has its hour, as the Refresh action
+     * reads. */
+    if (snapshot != NULL && snapshot->status.backend_state == TS_BACKEND_RUNNING &&
+        snapshot->status.n_peers > 0 && s->traffic_reads < TRAFFIC_READS) {
+        g_action_group_activate_action(G_ACTION_GROUP(window), "refresh", NULL);
+        return;
+    }
+    path = g_build_filename(s->folder, "tray-icons.png", NULL);
     g_clear_signal_handler(&s->updated_handler, window);
     if (snapshot == NULL) {
         g_free(path);
@@ -2980,6 +3074,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->control_server = g_strdup(control_server);
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
+    ts_window_set_traffic_clock(window, made_up_time, s);
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, height > 0 ? height : WINDOW_HEIGHT);
     /* A page is saved as soon as a frame draws it, so nothing may still be animating. */

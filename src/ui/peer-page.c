@@ -11,6 +11,7 @@
 #include "ui/accounts.h"
 #include "ui/exit-node-menu.h"
 #include "ui/files.h"
+#include "ui/traffic-graph.h"
 
 /* What another device's Watch switch does, under it, while notifications tell it. */
 #define WATCH_SUBTITLE                                                                             \
@@ -60,6 +61,9 @@ struct _TsPeerPage {
     GtkWidget *handshake;
     GtkWidget *received;
     GtkWidget *sent;
+
+    AdwPreferencesGroup *traffic_group; /* another device's traffic over the last hour */
+    TsTrafficGraph *traffic;
 
     RowList routes;
     GtkWidget *offer_route; /* the routes' Offer…, on this device's page */
@@ -374,6 +378,9 @@ static void build_details(TsPeerPage *page, GtkWidget *box)
     value_row(page->details, "Last Handshake", &page->handshake);
     value_row(page->details, "Received", &page->received);
     value_row(page->details, "Sent", &page->sent);
+
+    page->traffic_group = add_group(box, "Traffic");
+    page->traffic = ts_traffic_graph_new(page->traffic_group);
 }
 
 /* ---- Taildrop ---- */
@@ -757,6 +764,11 @@ void ts_peer_page_show_received(TsPeerPage *page)
     scroll_to(page, page->received_group);
 }
 
+void ts_peer_page_show_traffic(TsPeerPage *page)
+{
+    scroll_to(page, page->traffic_group);
+}
+
 /* ---- Pings ---- */
 
 static void on_ping_clicked(GtkButton *button, gpointer data)
@@ -981,6 +993,7 @@ void ts_peer_page_free(TsPeerPage *page)
     row_list_finalize(&page->routes);
     g_ptr_array_unref(page->route_stops);
     row_list_finalize(&page->health);
+    ts_traffic_graph_free(page->traffic);
     g_hash_table_unref(page->send_rows);
     g_hash_table_unref(page->file_rows);
     g_ptr_array_unref(page->latency_rows);
@@ -1166,6 +1179,7 @@ static void update_details(TsPeerPage *page, const ts_peer *peer, gint64 now)
     set_ago(page->handshake, peer->last_handshake, now);
     set_bytes(page->received, peer->rx_bytes);
     set_bytes(page->sent, peer->tx_bytes);
+    ts_traffic_graph_update(page->traffic, ts_window_get_traffic(page->window), peer->id);
 }
 
 void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs,
@@ -1187,6 +1201,8 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     gtk_widget_set_visible(GTK_WIDGET(page->settings), is_self);
     gtk_widget_set_visible(GTK_WIDGET(page->health.group), is_self && status->n_health > 0);
     gtk_widget_set_visible(GTK_WIDGET(page->details), !is_self);
+    /* tailscaled counts traffic for the other devices alone. */
+    gtk_widget_set_visible(GTK_WIDGET(page->traffic_group), !is_self);
     gtk_widget_set_visible(GTK_WIDGET(page->exit_group),
                            !is_self && (peer->exit_node_option || peer->exit_node) &&
                                ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) !=

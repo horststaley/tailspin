@@ -37,6 +37,9 @@ void ts_peer_page_show_network(TsPeerPage *page);
 /* Scrolls the page to the files received, once laid out. */
 void ts_peer_page_show_received(TsPeerPage *page);
 
+/* Scrolls another device's page to its traffic, once laid out. */
+void ts_peer_page_show_traffic(TsPeerPage *page);
+
 /* Shows the ping of the device shown, on another device's page: the run, or NULL for none. */
 void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run);
 

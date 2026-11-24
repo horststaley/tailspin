@@ -10,6 +10,7 @@
 #include "core/pins.h"
 #include "core/policy.h"
 #include "core/prefs.h"
+#include "core/traffic.h"
 #include "ui/client.h"
 #include "ui/ping-run.h"
 #include "ui/policy-file.h"
@@ -87,6 +88,20 @@ const TsPingRun *ts_window_get_ping(TsWindow *self);
 
 /* For --screenshot: scrolls the page shown to its ping's replies. */
 void ts_window_show_ping(TsWindow *self);
+
+/* Each device's traffic over the last hour, sampled at each read of tailscaled's state that
+ * worked, which the devices' pages graph; NULL if memory ran out as the window was made. */
+const ts_traffic *ts_window_get_traffic(TsWindow *self);
+
+/* A clock for the traffic's samples: microseconds, from 0 on, never going back. */
+typedef gint64 (*TsTrafficClock)(gpointer data);
+
+/* For --screenshot: samples each read's traffic at the time clock gives, rather than when
+ * tailscaled answered the read's status (TsSnapshot's read_at), which NULL puts back. */
+void ts_window_set_traffic_clock(TsWindow *self, TsTrafficClock clock, gpointer data);
+
+/* For --screenshot: scrolls another device's page shown to its traffic. */
+void ts_window_show_traffic(TsWindow *self);
 
 /*
  * Puts Tailspin's icon in the desktop's tray, with id as its ID, on a

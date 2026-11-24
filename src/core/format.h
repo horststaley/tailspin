@@ -22,6 +22,10 @@ bool ts_time_parse_rfc3339(const char *s, ts_time *out);
 /* "512 B", "1.5 kB", "12.3 MB", ...: SI units with one decimal. Negative counts give "0 B". */
 void ts_format_bytes(int64_t bytes, char *buf, size_t size);
 
+/* A rate in bytes per second, rounded, as ts_format_bytes gives it and "/s": "1.5 kB/s". Rates
+ * under half a byte a second, and NaN, give "0 B/s". */
+void ts_format_rate(double bytes_per_second, char *buf, size_t size);
+
 /* "Just now", "5 minutes ago", "3 hours ago", "2 days ago", or "Never" for TS_TIME_NONE. */
 void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size);
 

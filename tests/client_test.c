@@ -100,6 +100,7 @@ static ts_localapi_response *send_request(const ts_localapi_addr *addr, const ch
 static void test_fetch(const fake_daemon *fake)
 {
     TsSnapshot *s;
+    gint64 before, after;
 
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
     s = fetch(&fake->addr, NULL, FALSE);
@@ -132,6 +133,19 @@ static void test_fetch(const fake_daemon *fake)
     CHECK(s->status.backend_state == TS_BACKEND_RUNNING);
     CHECK(!s->have_profiles && s->n_profiles == 0 && s->profiles == NULL && s->profile.id == NULL);
     CHECK(s->profiles_refused);
+    ts_snapshot_free(s);
+
+    /* The traffic's time is when the status came, not when the fetch's seven other reads, the
+     * prefs, the profiles, the files, the services, the policy and the recommendation, are done:
+     * from a tailscaled that takes a tenth of a second over each, 0.7 seconds before. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"read_delay\": 0.1}") == 200);
+    before = ts_client_boot_time();
+    s = fetch(&fake->addr, NULL, FALSE);
+    after = ts_client_boot_time();
+    CHECK(s != NULL && s->ok);
+    if (s == NULL)
+        return;
+    CHECK(s->read_at >= before + 100000 && after - s->read_at >= 650000);
     ts_snapshot_free(s);
 }
 

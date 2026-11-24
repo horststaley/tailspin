@@ -116,7 +116,13 @@
       </picture>
       <p><b>Admin policy.</b> A computer's administrator can lock or hide exit nodes, accounts, Taildrop and this device's settings for every user.</p>
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/traffic-dark.png">
+        <img src="docs/images/traffic-light.png" width="380" alt="The traffic received from a device and sent to it over the last hour">
+      </picture>
+      <p><b>Traffic.</b> A device's page graphs the traffic received from it and sent to it over the last hour, and how fast each goes now.</p>
+    </td>
   </tr>
 </table>
 
