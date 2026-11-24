@@ -54,9 +54,10 @@
 #define TS_IPNBUS_PATH "/localapi/v0/watch-ipn-bus?mask=167958"
 
 /*
- * The same, with tailscaled's rate limit too, which 1.80 to 1.102 take, sending a busy tailnet's
- * network maps and device changes at most every 3 seconds, and 1.104 refuses with 400: Tailspin
- * asks for it first, and asks without it once refused.
+ * The same, with tailscaled's rate limit too, which 1.80 to 1.100 take, sending a busy tailnet's
+ * network maps and device changes at most every 3 seconds, and 1.102 and newer refuse with 400,
+ * 1.102 as Tailspin asks for devices' changes too: Tailspin asks for it first, and asks without it
+ * once refused.
  */
 #define TS_IPNBUS_RATE_LIMIT (UINT64_C(1) << 8)
 #define TS_IPNBUS_LIMITED_PATH "/localapi/v0/watch-ipn-bus?mask=168214"
@@ -140,7 +141,7 @@ enum {
     TS_NOTIFY_LOGIN_URL = 1u << 3,  /* BrowseToURL: a login awaits the user */
     TS_NOTIFY_DEVICES = 1u << 4,    /* NetMap, SelfChange, PeerChanges, PeersChanged, PeersRemoved,
                                      * PeerChangedPatch, UserProfiles or InitialStatus */
-    TS_NOTIFY_FILES = 1u << 5,      /* FilesWaiting or IncomingFiles */
+    TS_NOTIFY_FILES = 1u << 5,      /* IncomingFiles: files coming, or come */
     TS_NOTIFY_HEALTH = 1u << 6,     /* Health: the problems it reports */
     TS_NOTIFY_SUGGESTION = 1u << 7, /* SuggestedExitNode */
     TS_NOTIFY_POLICY = 1u << 8,     /* Policy: its system policy */
@@ -148,6 +149,9 @@ enum {
     TS_NOTIFY_ERROR = 1u << 10,     /* ErrMessage, in error */
     TS_NOTIFY_UNREAD = 1u << 11,    /* a message too long to keep, or that isn't a JSON object: what
                                      * it tells of isn't known */
+    TS_NOTIFY_FILES_WAITING = 1u << 12, /* FilesWaiting: files wait to be saved, which tailscaled
+                                         * says with every message while they do, so that it's a
+                                         * change only to a reader that knows of none */
 };
 
 typedef struct {
@@ -155,6 +159,8 @@ typedef struct {
     ts_backend_state state; /* with TS_NOTIFY_STATE: TS_BACKEND_UNKNOWN for one Tailspin doesn't
                              * know, as InUseOtherUser, which Linux never has */
     char *error;            /* with TS_NOTIFY_ERROR: ErrMessage, malloc'd; else NULL */
+    char *suggested;        /* with TS_NOTIFY_SUGGESTION: the exit node recommended, by stable ID,
+                             * malloc'd, "" for no string; else NULL */
 } ts_notify;
 
 /*
@@ -185,15 +191,16 @@ enum {
  * (TS_READ_*): everything after a change of state or prefs, a login finished, an error, or one
  * unread; the services and the exit node recommended after the devices change; the files as they
  * come; its policy as it changes; the status alone for a login awaited and its problems. Engine
- * updates, which another watch may ask for, call for none.
+ * updates, which another watch may ask for, call for none, nor files said to wait, which the
+ * reader that knows of none adds as TS_NOTIFY_FILES.
  */
 bool ts_notify_reads(unsigned tells, unsigned *reads);
 
 /* Whether the read a message that tells this calls for may wait, spaced from the read before it,
  * as a large tailnet's tailscaled sends such messages many times a second, as its own rate limit
- * for watches once spaced them (NotifyRateLimit, which 1.104 dropped): one that tells of devices
+ * for watches spaced them only from 1.80 to 1.100 (TS_IPNBUS_RATE_LIMIT): one that tells of devices
  * alone, or is unread, as an old tailscaled's network map too long to keep is. Engine updates
- * aside, as they call for none. */
+ * aside, as they call for none, and files said to wait, as every message says so while they do. */
 bool ts_notify_spaced(unsigned tells);
 
 /*

@@ -7592,7 +7592,7 @@ static void test_notify_parse(void)
             {"{\"PeerChangedPatch\":[{\"NodeID\":3,\"Online\":false}]}", TS_NOTIFY_DEVICES},
             {"{\"UserProfiles\":{\"1\":{}}}", TS_NOTIFY_DEVICES},
             {"{\"InitialStatus\":{}}", TS_NOTIFY_DEVICES},
-            {"{\"FilesWaiting\":{}}", TS_NOTIFY_FILES},
+            {"{\"FilesWaiting\":{}}", TS_NOTIFY_FILES_WAITING},
             {"{\"IncomingFiles\":[]}", TS_NOTIFY_FILES},
             {"{\"Health\":{\"Warnings\":null}}", TS_NOTIFY_HEALTH},
             {"{\"SuggestedExitNode\":\"nExit1\"}", TS_NOTIFY_SUGGESTION},
@@ -7648,6 +7648,22 @@ static void test_notify_parse(void)
             ts_notify_clear(&n);
         }
     }
+    /* The exit node recommended, by stable ID; "" for one that isn't a string; none without it. */
+    {
+        const char *json = "{\"SuggestedExitNode\":\"nExit3CNTRL\"}";
+
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.tells == TS_NOTIFY_SUGGESTION);
+        CHECK_STR(n.suggested, "nExit3CNTRL");
+        ts_notify_clear(&n);
+        CHECK(n.suggested == NULL);
+        json = "{\"SuggestedExitNode\":5}";
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.tells == TS_NOTIFY_SUGGESTION);
+        CHECK_STR(n.suggested, "");
+        ts_notify_clear(&n);
+        json = "{\"State\":6}";
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.suggested == NULL && n.error == NULL);
+        ts_notify_clear(&n);
+    }
     /* An error, unescaped; the last of two; one holding U+0000, or not a string, as "". */
     {
         const char *json = "{\"ErrMessage\":\"IPN bus consumer fell behind; closing watch\"}";
@@ -7687,6 +7703,11 @@ static void test_notify_reads(void)
     CHECK(ts_notify_reads(TS_NOTIFY_DEVICES, &reads) &&
           reads == (TS_READ_SERVICES | TS_READ_SUGGESTION));
     CHECK(ts_notify_reads(TS_NOTIFY_FILES, &reads) && reads == TS_READ_FILES);
+    /* Files said to wait, as every message says while they do, call for nothing by themselves. */
+    CHECK(!ts_notify_reads(TS_NOTIFY_FILES_WAITING, &reads) && reads == 0);
+    CHECK(!ts_notify_reads(TS_NOTIFY_FILES_WAITING | TS_NOTIFY_ENGINE, &reads) && reads == 0);
+    CHECK(ts_notify_reads(TS_NOTIFY_FILES_WAITING | TS_NOTIFY_FILES, &reads) &&
+          reads == TS_READ_FILES);
     CHECK(ts_notify_reads(TS_NOTIFY_POLICY, &reads) && reads == TS_READ_POLICY);
     CHECK(ts_notify_reads(TS_NOTIFY_SUGGESTION, &reads) && reads == TS_READ_SUGGESTION);
     CHECK(ts_notify_reads(TS_NOTIFY_LOGIN_URL, &reads) && reads == 0);
@@ -7700,6 +7721,9 @@ static void test_notify_reads(void)
     /* Spaced: devices alone, or a message unread; not with anything else, nor engine updates. */
     CHECK(ts_notify_spaced(TS_NOTIFY_DEVICES) && ts_notify_spaced(TS_NOTIFY_UNREAD));
     CHECK(ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_ENGINE));
+    CHECK(ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_FILES_WAITING));
+    CHECK(ts_notify_spaced(TS_NOTIFY_UNREAD | TS_NOTIFY_FILES_WAITING | TS_NOTIFY_ENGINE));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_FILES_WAITING));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_STATE));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_FILES));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_PREFS | TS_NOTIFY_POLICY));

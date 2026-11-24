@@ -462,7 +462,7 @@ static unsigned tells_of(const char *s, size_t key, size_t key_end)
         {"Prefs", TS_NOTIFY_PREFS},
         {"LoginFinished", TS_NOTIFY_LOGGED_IN},
         {"BrowseToURL", TS_NOTIFY_LOGIN_URL},
-        {"FilesWaiting", TS_NOTIFY_FILES},
+        {"FilesWaiting", TS_NOTIFY_FILES_WAITING},
         {"IncomingFiles", TS_NOTIFY_FILES},
         {"Health", TS_NOTIFY_HEALTH},
         {"SuggestedExitNode", TS_NOTIFY_SUGGESTION},
@@ -514,10 +514,12 @@ bool ts_notify_parse(const char *json, size_t len, ts_notify *out)
             out->tells |= tells;
             if (tells == TS_NOTIFY_STATE)
                 out->state = state_of(json, value, value_end);
-            if (tells == TS_NOTIFY_ERROR) {
-                free(out->error);
-                out->error = string_of(json, value, value_end);
-                if (out->error == NULL) {
+            if (tells == TS_NOTIFY_ERROR || tells == TS_NOTIFY_SUGGESTION) {
+                char **text = tells == TS_NOTIFY_ERROR ? &out->error : &out->suggested;
+
+                free(*text);
+                *text = string_of(json, value, value_end);
+                if (*text == NULL) {
                     ts_notify_clear(out);
                     return false;
                 }
@@ -533,6 +535,7 @@ bool ts_notify_parse(const char *json, size_t len, ts_notify *out)
 void ts_notify_clear(ts_notify *notify)
 {
     free(notify->error);
+    free(notify->suggested);
     memset(notify, 0, sizeof *notify);
     notify->state = TS_BACKEND_UNKNOWN;
 }
@@ -571,7 +574,8 @@ bool ts_notify_reads(unsigned tells, unsigned *reads)
 
 bool ts_notify_spaced(unsigned tells)
 {
-    unsigned others = tells & ~(unsigned)(TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD | TS_NOTIFY_ENGINE);
+    unsigned others = tells & ~(unsigned)(TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD | TS_NOTIFY_ENGINE |
+                                          TS_NOTIFY_FILES_WAITING);
 
     return others == 0 && (tells & (TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD)) != 0;
 }

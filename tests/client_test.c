@@ -2675,13 +2675,20 @@ static void test_bus(const fake_daemon *fake)
     CHECK(watchers != NULL && strstr(watchers, "mask") == NULL);
     free(watchers);
 
-    /* tailscaled 1.90 takes the rate limit. */
+    /* tailscaled 1.90 takes the rate limit; 1.102 refuses it beside devices' changes. */
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.90.6\"}") == 200);
     n = log.events->len;
     bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
     CHECK(bus_wait(&log, n + 2, 5000));
     CHECK_EVENTS(&log, n, "up | 0x3 6");
     CHECK(watches_asked(fake) == 1 && watching_with(fake, TS_IPNBUS_MASK | TS_IPNBUS_RATE_LIMIT));
+    ts_bus_free(bus);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.102.1\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 2, 5000));
+    CHECK_EVENTS(&log, n, "up | 0x103 6");
+    CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
     ts_bus_free(bus);
 
     /* Too old: down, saying why, and not tried again for a minute, a tenth of that here, unless

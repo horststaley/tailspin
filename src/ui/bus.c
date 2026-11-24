@@ -221,7 +221,7 @@ static gpointer watch_thread(gpointer data)
 
         ts_localapi_watch(&s->addr, limited ? TS_IPNBUS_LIMITED_PATH : TS_IPNBUS_PATH,
                           TS_LOCALAPI_TIMEOUT_MS, s->stop[0], on_message, &w, &e->failure);
-        /* Freed; or tailscaled 1.104 or newer, which refuses the rate limit: watched again at once
+        /* Freed; or tailscaled 1.102 or newer, which refuses the rate limit: watched again at once
          * without it. */
         if (stopping(s) ||
             (limited && e->failure.error == TS_LOCALAPI_OK && e->failure.status == 400)) {

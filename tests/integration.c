@@ -2947,11 +2947,11 @@ static void test_bus_files_and_policy(const fake_daemon *fake)
     static const watch_step steps[] = {
         {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "POST",
          .path = "/fake/waiting", .body = "{\"name\":\"notes.txt\",\"size\":18}"},
-        {.tells = TS_NOTIFY_FILES, .method = "POST", .path = "/fake/engine"},
+        {.tells = TS_NOTIFY_FILES | TS_NOTIFY_FILES_WAITING, .method = "POST", .path = "/fake/engine"},
         {.tells = TS_NOTIFY_ENGINE, .method = "PATCH", .path = "/localapi/v0/prefs",
          .body = NO_EXIT_NODE},
-        {.tells = TS_NOTIFY_PREFS | TS_NOTIFY_FILES, .method = "POST", .path = "/fake/scenario",
-         .body = "{\"version\":\"1.104.7\"," NEVER_EXIT_NODE "}"},
+        {.tells = TS_NOTIFY_PREFS | TS_NOTIFY_FILES_WAITING, .method = "POST",
+         .path = "/fake/scenario", .body = "{\"version\":\"1.104.7\"," NEVER_EXIT_NODE "}"},
         /* Another state of the same tailscaled: its prefs back to the fixture's, no files, and its
          * policy told. */
         {.tells = TS_NOTIFY_PREFS | TS_NOTIFY_POLICY},
@@ -3075,6 +3075,24 @@ static void test_bus_fallback(const fake_daemon *fake)
           strstr(r.body, "NotifyRateLimit") != NULL);
     ts_localapi_response_free(&r);
     free(w.error);
+    /* 1.102 refuses it beside devices' changes, as Tailspin asks for them, and 1.100 takes it. */
+    scenario(fake, "{\"version\":\"1.102.1\"}");
+    CHECK(run_watch_at(fake, TS_IPNBUS_LIMITED_PATH, TIMEOUT_MS, none, 1, &w, &r) ==
+          TS_LOCALAPI_OK);
+    CHECK(r.status == 400 && w.at == 0 && r.body != NULL &&
+          strstr(r.body, "incompatible") != NULL);
+    ts_localapi_response_free(&r);
+    free(w.error);
+    {
+        static const watch_step first[] = {{.tells = INITIAL, .state = TS_BACKEND_RUNNING}};
+
+        scenario(fake, "{\"version\":\"1.100.2\"}");
+        CHECK(run_watch_at(fake, TS_IPNBUS_LIMITED_PATH, TIMEOUT_MS, first, 1, &w, &r) ==
+                  TS_LOCALAPI_OK &&
+              r.status == 200 && w.at == 1);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
 
     scenario(fake, "{\"bus\":\"garbage\"}");
     CHECK(run_watch(fake, none, 1, &w, &r) == TS_LOCALAPI_ERR_PROTOCOL && w.at == 0);

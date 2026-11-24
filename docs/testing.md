@@ -57,27 +57,25 @@ ETag, and takes a change from root and the operator alone, refusing one sent wit
 its own, as `tailscaled` 1.50 and newer do, and one that serves a file or folder, or a Unix socket,
 unless the client is root. The fake streams its event bus to each watch as its state changes, as the
 `tailscaled` of its version does: none before 1.34, which answers 404, nor to a client that isn't
-root or the operator before 1.44, nor from 1.54 to 1.90 to one whose watch doesn't ask for no private
-keys; whole network maps before 1.98; in 1.98, to a watch that asks for devices' changes, each
-device's changes as its `PeerChanges`, and whole network maps for the rest; from 1.100 on, each
+root or the operator before 1.44, nor from 1.54 to 1.90 to one whose watch doesn't ask for no
+private keys; whole network maps before 1.98; in 1.98, to a watch that asks for devices' changes,
+each device's changes as its `PeerChanges`, and whole network maps for the rest; from 1.100 on, each
 device that changed, as a patch where it fits, to a watch that asks for them; its policy, from 1.102
-on; refusing the bits 1.104 no longer takes, the rate limit among them; and files that come, but
-not a file deleted, nor which way traffic goes, as `tailscaled` doesn't say. The core's tests watch
-it as another app connects and disconnects, the stream quiet meanwhile, as devices change, for each
-version, each in the shape that version sends, as a login is needed, asked for and finished, as files
-come, as its policy changes, and with another watch's engine updates; as the stream drops, ends, or
-is closed as fallen behind, and is watched again; as it can't be watched, too old, refused, or
-malformed, or cancelled; and as a client that isn't root or the operator watches it, for each
-version's rule. The
-client's tests watch it through the thread that does so for the window: its coming up, each message,
-its going down and why, and its coming up again a tenth of a second later, the tests' build waiting
-ten times less than a second, or at once when asked; the rate limit it asks for, which 1.90 takes,
-and 1.104 refuses, which it then watches without, saying nothing of that; a `tailscaled` too old for
-it, which isn't
-watched again for a minute, a tenth of one there, unless asked; one that isn't there, tried again
-later each time; and nothing told once freed. They also read some parts of `tailscaled`'s state
-alone, checking which requests that makes, and lend the rest from the read before. The network
-check's tests run
+on; refusing the rate limit beside devices' changes from 1.102 on, and the bits 1.104 no longer
+takes; and files that come, but not a file deleted, nor which way traffic goes, as `tailscaled`
+doesn't say. The core's tests watch it as another app connects and disconnects, the stream quiet
+meanwhile, as devices change, for each version, each in the shape that version sends, as a login is
+needed, asked for and finished, as files come, as its policy changes, and with another watch's
+engine updates; as the stream drops, ends, or is closed as fallen behind, and is watched again; as
+it can't be watched, too old, refused, or malformed, or cancelled; and as a client that isn't root
+or the operator watches it, for each version's rule. The client's tests watch it through the thread
+that does so for the window: its coming up, each message, its going down and why, and its coming up
+again a tenth of a second later, the tests' build waiting ten times less than a second, or at once
+when asked; the rate limit it asks for, which 1.90 takes, and 1.102 and 1.104 refuse, which it then
+watches without, saying nothing of that; a `tailscaled` too old for it, which isn't watched again
+for a minute, a tenth of one there, unless asked; one that isn't there, tried again later each time;
+and nothing told once freed. They also read some parts of `tailscaled`'s state alone, checking which
+requests that makes, and lend the rest from the read before. The network check's tests run
 against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1),
 and look names up with a resolver of their own: they never probe your network's router or
 Tailscale's servers, nor ask DNS. With them, each likely reason a connection is relayed, UDP
@@ -259,12 +257,13 @@ called Home marked trusted and one called Cafe untrusted in its settings, as
 `tests/networkmanager_main.c` stands in for NetworkManager on the bus: as the computer joins Home,
 Tailspin must turn the exit node in use off, and as it joins Cafe, turn Automatic on, telling of
 each in a notification. Then, hidden in the tray, watching the same devices, reading on its own only
-once a minute, against a `tailscaled` 1.104, Tailspin must watch its event stream, and read within
-seconds as the stream says the laptop went offline, again as that has lasted 4 seconds, though no
-message says so, and as it says another app disconnected, telling of both; and, against a
-`tailscaled` 1.32, which has no event stream, reading every second, it must ask for the stream, and
-tell of another app's disconnect all the same. It needs an X display that no window manager runs on,
-such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+once a minute, against a `tailscaled` 1.104 with a file waiting, which each of its messages says,
+Tailspin must watch its event stream, and read within seconds as the stream says the laptop went
+offline, but not as it says home-router went offline a moment later, again as the laptop's change
+has lasted 4 seconds, though no message says so, and as it says another app disconnected, telling
+of both; and, against a `tailscaled` 1.32, which has no event stream, reading every second, it must
+ask for the stream, and tell of another app's disconnect all the same. It needs an X display that no
+window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

@@ -798,6 +798,8 @@ NOTIFY_INITIAL_NETMAP = 1 << 3  # refused from 1.104
 NOTIFY_NO_PRIVATE_KEYS = 1 << 4  # needed, from 1.54 to 1.90, by a user who isn't root or the operator
 NOTIFY_RATE_LIMIT = 1 << 8  # refused from 1.104
 NOTIFY_PEER_CHANGES = 1 << 12  # from 1.98
+NOTIFY_NO_NETMAP = 1 << 13  # from 1.100
+NOTIFY_INITIAL_STATUS = 1 << 14  # from 1.100
 NOTIFY_PEER_PATCHES = 1 << 15  # from 1.100
 NOTIFY_IN_PROCESS = 1 << 16  # never over the LocalAPI, from 1.102
 NOTIFY_POLICY = 1 << 17  # from 1.102
@@ -1724,6 +1726,11 @@ class Daemon:
                          "admin/root or operator\n"), None
         if release >= (1, 102) and mask & NOTIFY_IN_PROCESS:
             return (400, "NotifyInProcessNoDisconnect is only valid for in-process IPN bus subscribers\n"), None
+        # 1.102 takes the rate limit only without the bits of its delta streams.
+        incompatible = mask & (NOTIFY_PEER_CHANGES | NOTIFY_NO_NETMAP | NOTIFY_INITIAL_STATUS | NOTIFY_PEER_PATCHES)
+        if release == (1, 102) and mask & NOTIFY_RATE_LIMIT and incompatible:
+            return (400, "NotifyRateLimit is incompatible with new-style IPN bus subscription bits "
+                         "ipn.NotifyWatchOpt(%#x)\n" % incompatible), None
         if release >= (1, 104) and mask & NOTIFY_RATE_LIMIT:
             return (400, "the NotifyRateLimit IPN bus subscription bit is no longer supported\n"), None
         if release >= (1, 104) and mask & NOTIFY_INITIAL_NETMAP:

@@ -167,21 +167,21 @@ an account on the other server.
 
 Tailspin follows `tailscaled`'s event stream, as `tailscale status --watch` does, from `tailscaled`
 1.34 on, or from 1.44 on for a user who isn't root or Tailscale's operator, so the window, the mini
-window, the tray and the notifications show a change as it happens: `tailscaled`'s state and settings, a login needed or finished, the devices that join or
-leave the tailnet, or come online or go offline, the files that come, the problems it reports, the
-exit node it recommends, and, from 1.102 on, its system policy. Devices that change all the time, as
-on a large tailnet, show their first change at once, and the changes that come after it every 5
-seconds, unless Refresh Every, in Preferences, says otherwise, so that Tailspin reads them no more
-often than that. What the stream doesn't carry, Tailspin reads that often too, or as it reads what
-the stream says changed meanwhile: which way traffic to each device goes, whether any goes, and the
-bytes counted for it, which the traffic graph samples; what this device shares; the files waiting,
-as another app may save or delete one unsaid; and, before 1.102, `tailscaled`'s system policy. It
-reads all of `tailscaled`'s state once a minute too, for what the stream never tells, such as an
-account another app removed, or a message `tailscaled` dropped. With an older `tailscaled`, or while
-the stream is down, as while `tailscaled` restarts, Tailspin reads
-all of its state that often instead, as Refresh Every's subtitle says, with why, and tries the
-stream again a second later, then twice as long each time, up to a minute, or at once as
-`tailscaled` answers again.
+window, the tray and the notifications show a change as it happens: `tailscaled`'s state and
+settings, a login needed or finished, the devices that join or leave the tailnet, or come online or
+go offline, the files that come, the problems it reports, the exit node it recommends, and, from
+1.102 on, its system policy. Devices that change all the time, as on a large tailnet, show their
+first change at once, and the changes that come after it every 5 seconds, unless Refresh Every, in
+Preferences, says otherwise, so that Tailspin reads them no more often than that. What the stream
+doesn't carry, Tailspin reads that often too, or as it reads what the stream says changed meanwhile:
+which way traffic to each device goes, whether any goes, and the bytes counted for it, which the
+traffic graph samples; what this device shares; the files waiting, as another app may save or delete
+one unsaid; and, before 1.102, `tailscaled`'s system policy. It reads all of `tailscaled`'s state
+once a minute too, for what the stream never tells, such as an account another app removed, or a
+message `tailscaled` dropped. With an older `tailscaled`, or while the stream is down, as while
+`tailscaled` restarts, Tailspin reads all of its state that often instead, as Refresh Every's
+subtitle says, with why, and tries the stream again a second later, then twice as long each time, up
+to a minute, or at once as `tailscaled` answers again.
 
 With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
 the icon, with a click in KDE's tray or a double click in GNOME's, shows the window again, the
@@ -307,7 +307,8 @@ as traffic starts, before it goes straight, isn't taken for its way. Each notifi
 minute after its change: Tailspin sees a device come online or go offline as `tailscaled` tells it,
 and the way traffic to it goes as it reads each device's connection, every 5 seconds unless set
 otherwise, which `tailscaled` doesn't tell as it changes; and it reads `tailscaled`'s state again
-once a minute has gone by since the read that showed a change first, which tells it, if it lasted. Tailspin follows the devices watched while this device is
+once a minute has gone by since the read that showed a change first, which tells it, if it lasted.
+Tailspin follows the devices watched while this device is
 connected, and in touch with its tailnet's control server, as `tailscaled` says it is, with its
 window open or only its icon in the tray: without its own network, `tailscaled` sends what went
 straight to a device through DERP, though nothing of the device's changed. A change awaited as this

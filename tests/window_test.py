@@ -66,10 +66,12 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   untrusted in its settings: as the stand-in for NetworkManager says the computer joins Home, the
   exit node in use goes off, and as it joins Cafe, Automatic goes on, each told in a notification.
 - run a fourteenth time hidden in the tray, as the sixth, watching the laptop, exit-amsterdam and
-  the phone, reading on its own only once a minute, against a tailscaled 1.104: it watches
-  tailscaled's event stream, and reads within seconds as the stream says the laptop went offline,
-  and as the change has lasted 4 seconds, though no message says so, which tells of it; and as the
-  stream says another app disconnected, which tells of that.
+  the phone, reading on its own only once a minute, against a tailscaled 1.104 with a file
+  waiting, which each message of the stream says: it watches tailscaled's event stream, and reads
+  within seconds as the stream says the laptop went offline; not as it says home-router went
+  offline a moment later, as devices' changes are read no more often than Refresh Every says,
+  though the file waits; but as the laptop's change has lasted 4 seconds, though no message says
+  so, which tells of it; and as the stream says another app disconnected, which tells of that.
 - run a fifteenth time hidden in the tray, reading every second, against a tailscaled 1.32, which
   has no event stream: it asks for it, and reads all the same, which tells of another app's
   disconnect.
@@ -941,9 +943,11 @@ def settled_reads(address, quiet=1.5):
 def check_live(bus, address, tailspin):
     """The test, Tailspin run a fourteenth time, hidden in the tray, its window taken for active as
     in the sixth, watching the laptop, exit-amsterdam and the phone, and reading on its own only
-    once a minute, against a tailscaled 1.104: it watches the event stream, and reads within
-    seconds as it says the laptop went offline; as that has lasted, though no message says so,
-    which tells of it; and as it says another app disconnected, which tells of that."""
+    once a minute, against a tailscaled 1.104 with a file waiting, which each of its messages says:
+    it watches the event stream, and reads within seconds as it says the laptop went offline; not
+    as it says home-router went offline a moment later, but as the laptop's change has lasted,
+    though no message says so, which tells of it; and as it says another app disconnected, which
+    tells of that."""
     app_id = wait_for_window(bus, tailspin)
     wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
     # Its first reads: as it starts, as the stream's first message says the state, and as the ways
@@ -954,14 +958,22 @@ def check_live(bus, address, tailspin):
     change_peer(address, {"id": "nLaptop2CNTRL", "online": False})
     wait_until("the read the laptop's going offline calls for",
                lambda: status_reads(address) > reads, LIVE_SECONDS)
+    # Read with the next read, as the read the laptop's change called for began within Refresh
+    # Every's seconds, though the message says a file waits.
+    change_peer(address, {"id": "nRouter5CNTRL", "online": False})
     wait_until("the read as the laptop's going offline has lasted",
                lambda: status_reads(address) > reads + 1, WATCH_HOLD_SECONDS + LIVE_SECONDS)
-    reads = status_reads(address)
+    # Settled, so that the window has shown that read, and told of the laptop, before the next.
+    settled = settled_reads(address)
+    if settled != reads + 2:
+        raise Failed("the window read tailscaled's state %d times as the laptop, then home-router, "
+                     "went offline, not twice" % (settled - reads))
     status, _ = request(address, *EDIT, json.dumps({"WantRunning": False, "WantRunningSet": True}))
     if status != 200:
         raise Failed("the fake refused the test's change: status %d" % status)
     wait_until("the read another app's disconnect calls for",
-               lambda: status_reads(address) > reads, LIVE_SECONDS)
+               lambda: status_reads(address) > settled, LIVE_SECONDS)
+    settled_reads(address)  # shown, and told of, before Tailspin quits
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -1125,7 +1137,8 @@ def main():
             networkmanager = start_networkmanager(network_manager, bus)
             check_networks(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"),
                            networkmanager)
-            set_state(address, {"state": "running", "version": "1.104.7"})
+            set_state(address, {"state": "running", "version": "1.104.7",
+                                "waiting": [{"name": "waiting.txt", "size": 3}]})
             write_settings(SETTINGS_LIVE + WATCHED)
             check_live(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
             set_state(address, {"state": "running", "version": "1.32.3"})
@@ -1205,9 +1218,9 @@ def main():
           "beside the mini window, but not beside the full window; and, hidden in the tray "
           "again, it told of the exit node it turned off and on as the computer joined a "
           "trusted network and an untrusted one; and, reading on its own once a minute, it read "
-          "as tailscaled's event stream told of a device and a disconnect, and as the device's "
-          "change lasted, and told of them; and, without the stream, it read and told all the "
-          "same")
+          "as tailscaled's event stream told of a device and a disconnect, but not of another "
+          "device so soon after, a file waiting, and as the device's change lasted, and told of "
+          "them; and, without the stream, it read and told all the same")
     return 0
 
 
