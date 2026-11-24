@@ -26,6 +26,7 @@
 #include "core/prefix.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/relay.h"
 #include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
@@ -4980,6 +4981,157 @@ static void test_route_files(void)
 
 /* ---- Pings ---- */
 
+/* A network check's report, as far as the likely reason for a relay reads it: STUN requests went
+ * out, and of two regions, v4_regions, 0 to 2, answered over IPv4, the first first. */
+static ts_netcheck_report relay_report(bool udp, int v4_regions, ts_found varies, ts_found upnp, ts_found pmp,
+                                       ts_found pcp)
+{
+    static ts_netcheck_latency latencies[2];
+    ts_netcheck_report r;
+
+    memset(&r, 0, sizeof r);
+    for (int i = 0; i < 2; i++) {
+        latencies[i] = (ts_netcheck_latency){.region_id = i + 1, .latency_us = 20000 * (i + 1), .v4_us = -1,
+                                             .v6_us = 20000 * (i + 1)};
+        if (i < v4_regions)
+            latencies[i].v4_us = 20000 * (i + 1);
+    }
+    r.latencies = latencies;
+    r.n_latencies = 2;
+    r.udp = udp;
+    r.stun_sent = true;
+    r.ipv4 = v4_regions > 0;
+    r.mapping_varies_by_dest_ip = varies;
+    r.upnp = upnp;
+    r.nat_pmp = pmp;
+    r.pcp = pcp;
+    return r;
+}
+
+static void test_relay(void)
+{
+    static const ts_found founds[] = {TS_FOUND_UNKNOWN, TS_FOUND_NO, TS_FOUND_YES};
+    const ts_found U = TS_FOUND_UNKNOWN, N = TS_FOUND_NO, Y = TS_FOUND_YES;
+    ts_netcheck_report r;
+
+    /* Without a network check, it can't tell. */
+    CHECK(ts_relay_cause_of(NULL, false) == TS_RELAY_UNKNOWN);
+    CHECK(ts_relay_cause_of(NULL, true) == TS_RELAY_UNKNOWN);
+
+    /* No STUN answer over UDP: blocked, whatever else the report holds. */
+    r = relay_report(false, 0, U, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UDP_BLOCKED);
+    r = relay_report(false, 0, U, U, U, U); /* and no router asked */
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UDP_BLOCKED);
+    r = relay_report(false, 0, U, Y, Y, Y); /* the router maps ports, but UDP can't get out */
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UDP_BLOCKED);
+    /* But not when no STUN request went out, as when no server had an address, nor when a reply
+     * came over UDP all the same, through a peer relay: it can't tell. */
+    r.stun_sent = false;
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+    r = relay_report(false, 0, U, N, N, N);
+    CHECK(ts_relay_cause_of(&r, true) == TS_RELAY_UNKNOWN);
+
+    /* The address varies with the server, and nothing maps a port: a hard NAT, whether the router
+     * was asked or, without a router a home's would have, not, each with its own advice. */
+    r = relay_report(true, 2, Y, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_HARD_NAT);
+    CHECK(ts_relay_cause_of(&r, true) == TS_RELAY_HARD_NAT); /* a peer relay changes nothing here */
+    r = relay_report(true, 2, Y, U, U, U);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_HARD_NAT_UNASKED);
+    /* With UPnP, NAT-PMP or PCP, tailscaled maps a port past it: that's not why. */
+    r = relay_report(true, 2, Y, Y, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+    r = relay_report(true, 2, Y, N, Y, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+    r = relay_report(true, 2, Y, N, N, Y);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+
+    /* One address for every server, and the router asked maps no port. */
+    r = relay_report(true, 2, N, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_NO_PORT_MAPPING);
+    r = relay_report(true, 2, N, N, Y, N); /* it maps ports: nothing here explains it */
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+    r = relay_report(true, 2, N, U, U, U); /* no router asked, as with a public address */
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+
+    /* Too few answers over IPv4 to tell whether the address varies; none over IPv4 at all, as on a
+     * network with IPv6 alone: it can't tell. */
+    r = relay_report(true, 1, U, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+    r = relay_report(true, 0, U, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+
+    /* One region answered over IPv4, its address unvarying only between its own server's answers,
+     * which the check takes for not varying: that's no comparison between servers, so it can't
+     * tell; with two, no port mapping. */
+    r = relay_report(true, 1, N, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+    r = relay_report(true, 2, N, N, N, N);
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_NO_PORT_MAPPING);
+    r.latencies = NULL; /* a report without its latencies tells of none */
+    CHECK(ts_relay_cause_of(&r, false) == TS_RELAY_UNKNOWN);
+
+    /* Every report, and either way the reply came: blocked exactly without UDP's answer, a request
+     * sent and no reply over UDP; a hard NAT exactly where the address varies and no port is mapped,
+     * the asked one exactly where the router was asked; no port mapping exactly where the address
+     * doesn't vary between two regions' servers or more and the router said none; and never a guess
+     * where the router maps ports. */
+    for (int udp = 0; udp <= 1; udp++) {
+        for (int sent = 0; sent <= 1; sent++) {
+            for (int through = 0; through <= 1; through++) {
+                for (int v4 = 0; v4 <= 2; v4++) {
+                    for (size_t v = 0; v < 3; v++) {
+                        for (size_t u = 0; u < 3; u++) {
+                            for (size_t m = 0; m < 3; m++) {
+                                for (size_t p = 0; p < 3; p++) {
+                                    bool mapped = founds[u] == Y || founds[m] == Y || founds[p] == Y;
+                                    bool asked = founds[u] == N && founds[m] == N && founds[p] == N;
+                                    bool nat = udp && v4 > 0 && !mapped;
+                                    ts_relay_cause c;
+
+                                    r = relay_report(udp != 0, v4, founds[v], founds[u], founds[m], founds[p]);
+                                    r.stun_sent = sent != 0;
+                                    c = ts_relay_cause_of(&r, through != 0);
+                                    CHECK((c == TS_RELAY_UDP_BLOCKED) == (!udp && sent && !through));
+                                    CHECK((c == TS_RELAY_HARD_NAT) == (nat && founds[v] == Y && asked));
+                                    CHECK((c == TS_RELAY_HARD_NAT_UNASKED) == (nat && founds[v] == Y && !asked));
+                                    CHECK((c == TS_RELAY_NO_PORT_MAPPING) ==
+                                          (nat && founds[v] == N && asked && v4 >= 2));
+                                    CHECK(!udp || !mapped || c == TS_RELAY_UNKNOWN);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /* Each cause says what it is, what it means and what to try; one out of range is unknown's. */
+    for (int c = TS_RELAY_UNKNOWN; c <= TS_RELAY_NO_PORT_MAPPING; c++) {
+        const ts_relay_text *t = ts_relay_describe((ts_relay_cause)c);
+
+        CHECK(t != NULL && t->title[0] != '\0' && t->explanation[0] != '\0' && t->suggestion[0] != '\0');
+        for (int d = TS_RELAY_UNKNOWN; d < c; d++)
+            CHECK(strcmp(t->explanation, ts_relay_describe((ts_relay_cause)d)->explanation) != 0);
+    }
+    CHECK(ts_relay_describe((ts_relay_cause)99) == ts_relay_describe(TS_RELAY_UNKNOWN));
+    CHECK(ts_relay_describe((ts_relay_cause)-1) == ts_relay_describe(TS_RELAY_UNKNOWN));
+    CHECK_STR(ts_relay_describe(TS_RELAY_UDP_BLOCKED)->suggestion,
+              "Allow outgoing UDP on this device's firewall and its network's.");
+    CHECK(strstr(ts_relay_describe(TS_RELAY_HARD_NAT)->suggestion, "UPnP or NAT-PMP") != NULL);
+    CHECK(strstr(ts_relay_describe(TS_RELAY_NO_PORT_MAPPING)->suggestion, "UPnP or NAT-PMP") != NULL);
+    /* Neither hard NAT's text says the NAT is the router's, which the check doesn't show: it may be a
+     * provider's, past the router; and where no router was asked, which tailscaled wouldn't map a port
+     * through either, it doesn't say to turn port mapping on. */
+    CHECK(strstr(ts_relay_describe(TS_RELAY_HARD_NAT)->explanation, "router gives") == NULL);
+    CHECK(strstr(ts_relay_describe(TS_RELAY_HARD_NAT_UNASKED)->explanation, "router gives") == NULL);
+    CHECK(strstr(ts_relay_describe(TS_RELAY_HARD_NAT)->suggestion, "provider's") != NULL);
+    CHECK(strstr(ts_relay_describe(TS_RELAY_HARD_NAT_UNASKED)->suggestion, "Turn on") == NULL);
+    CHECK_STR(ts_relay_describe(TS_RELAY_UNKNOWN)->title, "Can't tell why from this device");
+}
+
 static void test_ping_path(void)
 {
     static const char *const refused[] = {"",          "laptop",       "100.100.7",   "100.100.7.256",
@@ -6178,6 +6330,7 @@ int main(int argc, char **argv)
     test_derp_map();
     test_netcheck_helpers();
     test_route_files();
+    test_relay();
     test_ping_path();
     test_ping_seconds();
     test_ping_parse();

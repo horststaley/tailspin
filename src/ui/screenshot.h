@@ -34,10 +34,13 @@
  * dialog, typing it and pressing Use This Server, which leaves tailscaled on
  * that server unless a login came meanwhile; it checks the server stayed
  * changed only if none did. With height, the window is that many pixels high;
- * with 0, it's 1100.
+ * with 0, it's 1100. With connection, which needs netcheck, while connected,
+ * it saves instead one page, so named: the last device listed online's, once
+ * its Connection's Check has checked the connection, the network's probes
+ * going where netcheck's do.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
-                         const char *control_server, int height, int *status);
+                         const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
+                         const char *policy, const char *control_server, int height, int *status);
 
 #endif

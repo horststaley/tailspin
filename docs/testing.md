@@ -47,10 +47,13 @@ followed from read to read, and what their notifications say, and tests that dri
 core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
-Ping and Stop buttons start and stop them, against `tests/fake_tailscaled.py`, a fake of
-`tailscaled`'s local API. The network check's tests run against the fake's STUN servers, router and
-HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1), and look names up with a resolver of their
-own: they never probe your network's router or Tailscale's servers, nor ask DNS. The tests never
+Ping and Stop buttons start and stop them, and its connection checks, as its Check and Stop do,
+against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The network check's tests run
+against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1),
+and look names up with a resolver of their own: they never probe your network's router or
+Tailscale's servers, nor ask DNS. With them, each likely reason a connection is relayed, UDP
+blocked, a hard NAT and no port mapping, is staged with those servers, and gives its explanation,
+as does what can't tell one; a test's option has the check ask no router, as where none is found. The tests never
 talk to a real `tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer.
 The tray icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and
 stands in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
@@ -95,7 +98,9 @@ tray icon's menu as GTK draws it, the notifications Tailspin sends as a login is
 and the device watched comes online, as GTK draws them too, the mini window, with its exit node
 menu and its
 account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
-exit node itself, the switch to another account, the mini window disconnected, logged out, the
+exit node itself, the switch to another account, a device's connection, checked with its page's
+Check, relayed through DERP for each likely reason the fake's STUN servers and router stage, and for
+none, and direct, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
 changed, and put back as a login came meanwhile, and needs login; then, with an administrator's
 policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
@@ -125,7 +130,10 @@ needs `--socket`, so that it never saves your own tailnet's pages by
 mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
-button on the page of the last device listed online, and saves that page with the replies.
+button on the page of the last device listed online, and saves that page with the replies. With
+`--screenshot-connection=NAME`, which needs `--screenshot-netcheck`, connected, it saves instead one
+page, named `NAME`: the last device listed online's, once its Connection group's Check has checked
+its connection, the network check's probes going where `--screenshot-netcheck`'s do.
 Connected, the tests run it again with `--screenshot-switch`, which also switches `tailscaled` to
 another saved account, as the main menu does, saves that page, and leaves `tailscaled` on that
 account: don't use it on your own. With `--screenshot-control-server=NAME`, logged out, it saves

@@ -21,7 +21,9 @@ window, the dialog that offers a subnet route, the tray icon's menu, the
 notifications Tailspin sends as a login is needed, files come and the device
 watched comes online, as GTK draws them, and the mini window, with its exit
 node picker and its account switcher open; connected again with
---screenshot-switch, which also switches to another account; disconnected, the
+--screenshot-switch, which also switches to another account; a device's
+connection, checked with its page's Check, relayed for each likely reason the
+fake's STUN servers and router stage, and for none, and direct; disconnected, the
 mini window; logged out, and the dialog that changes the control server;
 holding a login whose key expired; needs login. Then, with
 --screenshot-policy, the pages that show what the administrator's policy
@@ -36,9 +38,9 @@ while this device offers 0.0.0.0/1, the dialog that offers a route refuses
 128.0.0.0/1, which would make it an exit node all the same, saying why, as does
 the window. It fails if Tailspin fails, logs a GLib warning or critical, leaves
 out a page, or asks tailscaled for anything but reads, the pings
---screenshot-ping sends, the switch --screenshot-switch makes, and the changes
---screenshot-control-server makes, which it checks are those Use This Server
-makes.
+--screenshot-ping and --screenshot-connection send, the switch
+--screenshot-switch makes, and the changes --screenshot-control-server makes,
+which it checks are those Use This Server makes.
 """
 
 import hashlib
@@ -128,6 +130,38 @@ def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True):
 
 # The laptop's ping, which --screenshot-ping sends with its page's button.
 PING = ("POST", "/localapi/v0/ping?ip=100.100.2.2&size=0&type=disco")
+
+# Connected, the laptop reached through Frankfurt's DERP server, its home region, as its status
+# says, answering every ping that way, and this device's network, as the fake's STUN servers and
+# router stage it, giving the likely reason; or the laptop reached directly, answering straight
+# after its first ping. --screenshot-connection checks the laptop's connection with its page's
+# Check, which pings it as PING does.
+RELAYED_PINGS = '[{"derp": 1, "latency": 0.0418}]'
+DIRECT_PINGS = '[{"derp": 1, "latency": 0.0418}, {"endpoint": "198.51.100.7:41641", "latency": 0.0123}]'
+TWO_REGIONS = ('{"id": 1, "code": "fra", "name": "Frankfurt", "delay": 0.012%s},'
+               ' {"id": 2, "code": "lhr", "name": "London", "delay": 0.021%s}')
+
+
+def connection(netcheck, pings=RELAYED_PINGS):
+    """The requests that put the fake in such a state: relayed, the laptop has no direct endpoint."""
+    setup = [("POST", "/fake/scenario", '{"pings": {"100.100.2.2": %s}, "netcheck": %s}' % (pings, netcheck))]
+    if pings == RELAYED_PINGS:
+        setup.append(("POST", "/fake/peer", '{"id": "nLaptop2CNTRL", "cur_addr": ""}'))
+    return setup
+
+
+# London's server sees this device at another port, and the router maps no port: a hard NAT.
+HARD_NAT = connection('{"pmp": false, "upnp": false, "regions": [%s]}' %
+                      (TWO_REGIONS % ("", ', "mapped": "203.0.113.10:50000"')))
+# No STUN server answers over UDP.
+UDP_BLOCKED = connection('{"regions": [%s]}' %
+                         (TWO_REGIONS % ((', "answer": "none", "answer6": "none"',) * 2)))
+# Both see it at one address, but the router maps no port.
+NO_PORT_MAPPING = connection('{"pmp": false, "upnp": false, "regions": [%s]}' % (TWO_REGIONS % ("", "")))
+# Both see it at one address, and the router offers NAT-PMP and UPnP, as the fake's does: nothing
+# here tells why.
+REASON_UNKNOWN = connection('{"regions": [%s]}' % (TWO_REGIONS % ("", "")))
+DIRECT = connection('{"regions": [%s]}' % (TWO_REGIONS % ("", "")), DIRECT_PINGS)
 
 # Connected as above, offering half of every IPv4 address, 0.0.0.0/1, besides its own network,
 # and first, as the pictures cut this device's page off after its first route. 128.0.0.0/1, the
@@ -253,6 +287,16 @@ STATES = [
         ["switched"],
         {("POST", "/localapi/v0/profiles/c3d4")},
     ),
+    # A device's connection, checked with its page's Check: relayed, for each likely reason, and
+    # direct.
+    (HARD_NAT, [NETCHECK, "--screenshot-connection=connection"], ["connection"], {PING}),
+    (UDP_BLOCKED, [NETCHECK, "--screenshot-connection=connection-udp-blocked"],
+     ["connection-udp-blocked"], {PING}),
+    (NO_PORT_MAPPING, [NETCHECK, "--screenshot-connection=connection-no-port-mapping"],
+     ["connection-no-port-mapping"], {PING}),
+    (REASON_UNKNOWN, [NETCHECK, "--screenshot-connection=connection-unknown"], ["connection-unknown"],
+     {PING}),
+    (DIRECT, [NETCHECK, "--screenshot-connection=connection-direct"], ["connection-direct"], {PING}),
     (DISCONNECTED, [], ["mini-disconnected"], set()),
     (LOGGED_OUT, [], ["logged-out", "control-server"], set()),
     (KEY_EXPIRED, [], ["login-expired"], set()),

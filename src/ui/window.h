@@ -12,6 +12,7 @@
 #include "core/prefs.h"
 #include "core/traffic.h"
 #include "ui/client.h"
+#include "ui/connection-check.h"
 #include "ui/ping-run.h"
 #include "ui/policy-file.h"
 
@@ -103,6 +104,24 @@ void ts_window_set_traffic_clock(TsWindow *self, TsTrafficClock clock, gpointer 
 
 /* For --screenshot: scrolls another device's page shown to its traffic. */
 void ts_window_show_traffic(TsWindow *self);
+
+/*
+ * Checks the connection to the device whose page is shown, at ip, its
+ * Tailscale address, unless a check is under way: direct or relayed, and
+ * when relayed, why (see ts_connection_check_start). The page shows how it
+ * goes, and the check stops when the page closes. The window emits
+ * "connection-checked" once the check ends.
+ */
+void ts_window_check_connection(TsWindow *self, const char *ip);
+
+/* Stops the connection check under way; the page keeps what it found. */
+void ts_window_stop_connection_check(TsWindow *self);
+
+/* For --screenshot: the connection check of the device shown, or NULL once its page has closed. */
+const TsConnectionCheck *ts_window_get_connection_check(TsWindow *self);
+
+/* For --screenshot: scrolls the page shown to its connection check. */
+void ts_window_show_connection(TsWindow *self);
 
 /*
  * Puts Tailspin's icon in the desktop's tray, with id as its ID, on a

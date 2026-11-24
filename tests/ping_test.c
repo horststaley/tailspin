@@ -1,8 +1,11 @@
 /*
  * Pinging a device from its page, src/ui/ping-run.c, against the fake
- * LocalAPI, as the page's Ping and Stop buttons, and its closing, drive it:
- * run as `ping PYTHON FAKE_SCRIPT`. It's built to wait a quarter of a second
- * between pings, not a second, and a second for each answer, not 5.
+ * LocalAPI, as the page's Ping and Stop buttons, and its closing, drive it,
+ * and checking its connection, src/ui/connection-check.c, as its Check does,
+ * against the fake's STUN servers and router too: run as `ping PYTHON
+ * FAKE_SCRIPT`. It's built to wait a quarter of a second between pings, not a
+ * second, a second for each answer, not 5, and to send a check's pings 3 times
+ * at most, not 10.
  */
 #include <arpa/inet.h>
 #include <gio/gio.h>
@@ -15,6 +18,7 @@
 #include "core/fields.h"
 #include "core/json.h"
 #include "fake.h"
+#include "ui/connection-check.h"
 #include "ui/ping-run.h"
 
 /* A ping's answers for the exit node, 100.100.3.3: through Frankfurt's DERP server, then straight. */
@@ -438,6 +442,285 @@ static void test_free(const fake_daemon *fake)
     g_main_loop_unref(inside.loop);
 }
 
+/* Pinging till a reply comes directly, as tailscale ping does: done at the first direct one, else
+ * after every ping went. */
+static void test_until_direct(const fake_daemon *fake)
+{
+    Watch w = {0}, relayed = {0}, offline = {0};
+    TsPingRun *run;
+
+    /* Through DERP, then straight: done after the second. */
+    scenario(fake, SCRIPTED);
+    w.loop = g_main_loop_new(NULL, FALSE);
+    run = ts_ping_run_start_until_direct(&fake->addr, "100.100.3.3", 10, on_changed, &w);
+    run_loop(&w, 20000);
+    CHECK(ts_ping_run_get_state(run) == TS_PING_DONE && w.changes == 2);
+    CHECK(ts_ping_run_get_pings(run)->len == 2 && is_reply(ping_at(run, 0), TS_PING_VIA_DERP, 41200) &&
+          is_reply(ping_at(run, 1), TS_PING_VIA_DIRECT, 12700));
+    ts_ping_run_free(run);
+    g_main_loop_unref(w.loop);
+
+    /* Through DERP every time: done once every ping went. */
+    scenario(fake, "{\"pings\":{\"100.100.3.3\":[{\"derp\":1}]}}");
+    relayed.loop = g_main_loop_new(NULL, FALSE);
+    run = ts_ping_run_start_until_direct(&fake->addr, "100.100.3.3", 3, on_changed, &relayed);
+    run_loop(&relayed, 20000);
+    CHECK(ts_ping_run_get_state(run) == TS_PING_DONE && ts_ping_run_get_pings(run)->len == 3);
+    for (guint i = 0; i < 3; i++)
+        CHECK(is_reply(ping_at(run, i), TS_PING_VIA_DERP, 41200));
+    ts_ping_run_free(run);
+    g_main_loop_unref(relayed.loop);
+
+    /* Never answered: every ping times out. */
+    scenario(fake, "{}");
+    offline.loop = g_main_loop_new(NULL, FALSE);
+    run = ts_ping_run_start_until_direct(&fake->addr, "100.100.6.6", 2, on_changed, &offline);
+    run_loop(&offline, 20000);
+    CHECK(ts_ping_run_get_state(run) == TS_PING_DONE && ts_ping_run_get_pings(run)->len == 2);
+    CHECK(ping_at(run, 0) != NULL && ping_at(run, 0)->timed_out && ping_at(run, 1) != NULL &&
+          ping_at(run, 1)->timed_out);
+    ts_ping_run_free(run);
+    g_main_loop_unref(offline.loop);
+    CHECK(wait_held(fake, 0, 2000));
+}
+
+/* ---- Checking the connection ---- */
+
+typedef struct {
+    GMainLoop *loop;
+    int changes;
+    int checking;              /* times it said it checks the network */
+    gboolean stop_at_network;  /* stop it as it starts checking the network, as Stop pressed then would */
+    gboolean free_at_network;  /* free it then, as a closed page does */
+} CheckWatch;
+
+static void on_check_changed(TsConnectionCheck *check, gpointer data)
+{
+    CheckWatch *w = data;
+
+    w->changes++;
+    if (ts_connection_check_get_state(check) == TS_CONNECTION_CHECKING_NETWORK) {
+        w->checking++;
+        if (w->stop_at_network) {
+            ts_connection_check_stop(check);
+            g_main_loop_quit(w->loop);
+        } else if (w->free_at_network) {
+            ts_connection_check_free(check);
+            g_main_loop_quit(w->loop);
+        }
+    } else if (!ts_connection_check_running(check)) {
+        g_main_loop_quit(w->loop);
+    }
+}
+
+/* Checks the connection to ip, as Check does, its network probes going to the fake's servers,
+ * and waits for the check's end: 30 seconds at most. */
+static TsConnectionCheck *check_connection(const fake_daemon *fake, const char *ip, CheckWatch *w)
+{
+    ts_netcheck_options o;
+    TsConnectionCheck *check;
+    Timer t;
+
+    CHECK(fake_netcheck_options(fake, &o)); /* never this machine's router */
+    w->loop = g_main_loop_new(NULL, FALSE);
+    check = ts_connection_check_start(&fake->addr, &o, ip, on_check_changed, w);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_PINGING &&
+          ts_connection_check_running(check));
+    CHECK_STR(ts_connection_check_get_ip(check), ip);
+    CHECK(ts_connection_check_get_reply(check) == NULL && ts_connection_check_get_network(check) == NULL);
+    t = (Timer){w->loop, 0};
+    t.id = g_timeout_add(30000, on_timer, &t);
+    g_main_loop_run(w->loop);
+    g_clear_handle_id(&t.id, g_source_remove);
+    return check;
+}
+
+/* Two regions, London's STUN server seeing this device at another port, and a router mapping no
+ * port: a hard NAT. */
+#define HARD_NAT                                                                                   \
+    "\"netcheck\":{\"pmp\":false,\"pcp\":false,\"upnp\":false,\"regions\":["                   \
+    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01},"                         \
+    "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"delay\":0.02,\"mapped\":\"203.0.113.10:50000\"}]}"
+
+/* Direct, relayed and why, as each device answers. */
+static void test_connection_ways(const fake_daemon *fake)
+{
+    CheckWatch direct = {0}, derp = {0}, relay = {0}, relay_nat = {0}, mixed = {0}, none = {0};
+    TsConnectionCheck *check;
+    const TsPinged *reply;
+    GPtrArray *made;
+
+    /* Through DERP, then straight: direct, and nothing more is checked. */
+    scenario(fake, SCRIPTED);
+    check = check_connection(fake, "100.100.3.3", &direct);
+    reply = ts_connection_check_get_reply(check);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && !ts_connection_check_relayed(check));
+    CHECK(ts_connection_check_get_pinged(check) == 2 && direct.checking == 0 && direct.changes == 2);
+    CHECK(ts_connection_check_pings_ended(check));
+    CHECK(is_reply(reply, TS_PING_VIA_DIRECT, 12700) && reply != NULL && reply->result.endpoint != NULL);
+    if (reply != NULL && reply->result.endpoint != NULL)
+        CHECK_STR(reply->result.endpoint, "198.51.100.3:41641");
+    CHECK(ts_connection_check_get_network(check) == NULL &&
+          ts_connection_check_get_cause(check) == TS_RELAY_UNKNOWN &&
+          ts_connection_check_get_error(check) == NULL);
+    made = requests(fake); /* the pings, and the map for the DERP reply's region: no network check */
+    CHECK(made->len == 3);
+    g_ptr_array_unref(made);
+    ts_connection_check_free(check);
+    g_main_loop_unref(direct.loop);
+
+    /* Through DERP every time, behind a hard NAT: relayed through Frankfurt, and that's why. */
+    scenario(fake, "{\"pings\":{\"100.100.3.3\":[{\"derp\":1}]}," HARD_NAT "}");
+    check = check_connection(fake, "100.100.3.3", &derp);
+    reply = ts_connection_check_get_reply(check);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && ts_connection_check_relayed(check));
+    CHECK(ts_connection_check_get_pinged(check) == TS_CONNECTION_PINGS && derp.checking == 1 &&
+          derp.changes == TS_CONNECTION_PINGS + 1);
+    CHECK(is_reply(reply, TS_PING_VIA_DERP, 41200));
+    if (is_reply(reply, TS_PING_VIA_DERP, 41200)) {
+        CHECK(reply->result.derp_region == 1);
+        CHECK_STR(reply->region_name, "Frankfurt");
+    }
+    CHECK(ts_connection_check_get_network(check) != NULL &&
+          ts_connection_check_get_network(check)->error == NULL);
+    CHECK(ts_connection_check_get_cause(check) == TS_RELAY_HARD_NAT);
+    ts_connection_check_free(check);
+    g_main_loop_unref(derp.loop);
+
+    /* Through a peer relay, with no STUN answer: relayed, but the reply came over UDP, so UDP isn't
+     * blocked, whatever STUN found: it can't tell. */
+    scenario(fake, "{\"netcheck\":{\"regions\":["
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
+    check = check_connection(fake, "100.100.5.5", &relay);
+    reply = ts_connection_check_get_reply(check);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && ts_connection_check_relayed(check));
+    CHECK(is_reply(reply, TS_PING_VIA_PEER_RELAY, 25100));
+    CHECK(ts_connection_check_get_network(check) != NULL &&
+          !ts_connection_check_get_network(check)->report.udp);
+    CHECK(ts_connection_check_get_cause(check) == TS_RELAY_UNKNOWN);
+    ts_connection_check_free(check);
+    g_main_loop_unref(relay.loop);
+
+    /* Through a peer relay, then through DERP, with no STUN answer: relayed through DERP, but a reply
+     * came over UDP before, so UDP isn't blocked: it can't tell. */
+    scenario(fake, "{\"pings\":{\"100.100.3.3\":[{\"peer_relay\":\"203.0.113.9:7777:vni:3\"},{\"derp\":1}]},"
+                   "\"netcheck\":{\"regions\":["
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
+    check = check_connection(fake, "100.100.3.3", &mixed);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && ts_connection_check_relayed(check));
+    CHECK(is_reply(ts_connection_check_get_reply(check), TS_PING_VIA_DERP, 41200));
+    CHECK(ts_connection_check_get_network(check) != NULL &&
+          !ts_connection_check_get_network(check)->report.udp &&
+          ts_connection_check_get_network(check)->report.stun_sent);
+    CHECK(ts_connection_check_get_cause(check) == TS_RELAY_UNKNOWN);
+    ts_connection_check_free(check);
+    g_main_loop_unref(mixed.loop);
+
+    /* Through a peer relay, behind a hard NAT: that's why. */
+    scenario(fake, "{" HARD_NAT "}");
+    check = check_connection(fake, "100.100.5.5", &relay_nat);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && ts_connection_check_relayed(check));
+    CHECK(is_reply(ts_connection_check_get_reply(check), TS_PING_VIA_PEER_RELAY, 25100));
+    CHECK(ts_connection_check_get_cause(check) == TS_RELAY_HARD_NAT);
+    ts_connection_check_free(check);
+    g_main_loop_unref(relay_nat.loop);
+
+    /* No reply at all: done, with no way to tell, and nothing more checked. */
+    scenario(fake, "{}");
+    check = check_connection(fake, "100.100.6.6", &none);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && !ts_connection_check_relayed(check));
+    CHECK(ts_connection_check_get_reply(check) == NULL && none.checking == 0 &&
+          ts_connection_check_get_pinged(check) == TS_CONNECTION_PINGS &&
+          ts_connection_check_get_network(check) == NULL);
+    ts_connection_check_free(check);
+    g_main_loop_unref(none.loop);
+    CHECK(wait_held(fake, 0, 2000));
+}
+
+/* Runs the main loop for ms, or till the watched check quits it. */
+static void run_check_loop(CheckWatch *w, guint ms)
+{
+    Timer t = {w->loop, 0};
+
+    t.id = g_timeout_add(ms, on_timer, &t);
+    g_main_loop_run(w->loop);
+    g_clear_handle_id(&t.id, g_source_remove);
+}
+
+/* What ends a check otherwise: tailscaled can't ping, this device's network can't be checked, Stop,
+ * and a page that closes. Each says what it found, and nothing more. */
+static void test_connection_ends(const fake_daemon *fake)
+{
+    CheckWatch failed = {0}, unread = {0}, stopped = {0}, freed = {0}, pinging = {0};
+    TsConnectionCheck *check;
+    ts_netcheck_options o;
+    GPtrArray *made;
+
+    /* An address no device has: tailscaled says so. */
+    scenario(fake, "{}");
+    check = check_connection(fake, "100.100.99.99", &failed);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_FAILED && failed.changes == 1);
+    CHECK_STR(ts_connection_check_get_error(check), "tailscaled couldn't ping the device: no matching peer");
+    CHECK(!ts_connection_check_running(check) && ts_connection_check_get_reply(check) == NULL);
+    ts_connection_check_stop(check); /* ended: nothing to do */
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_FAILED);
+    ts_connection_check_free(check);
+    g_main_loop_unref(failed.loop);
+
+    /* The DERP map can't be read: relayed, but why can't be told, and the check says why. */
+    scenario(fake, "{\"netcheck\":{\"derp_map_status\":500},\"pings\":{\"100.100.3.3\":[{\"derp\":1}]}}");
+    check = check_connection(fake, "100.100.3.3", &unread);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_DONE && ts_connection_check_relayed(check));
+    CHECK(ts_connection_check_get_network(check) != NULL &&
+          ts_connection_check_get_network(check)->error != NULL &&
+          g_str_has_prefix(ts_connection_check_get_network(check)->error,
+                           "Tailscale's DERP servers couldn't be read: "));
+    CHECK(ts_connection_check_get_cause(check) == TS_RELAY_UNKNOWN);
+    ts_connection_check_free(check);
+    g_main_loop_unref(unread.loop);
+
+    /* Stop, pressed as the network check starts, which would take a second, as its one region
+     * answers that late: it ends at once, and says nothing more. */
+    scenario(fake, "{\"pings\":{\"100.100.3.3\":[{\"derp\":1}]},\"netcheck\":{\"regions\":["
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":1}]}}");
+    stopped.stop_at_network = TRUE;
+    check = check_connection(fake, "100.100.3.3", &stopped);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_STOPPED && stopped.checking == 1);
+    /* The pings had ended: the way they found stays, for the page to show. */
+    CHECK(ts_connection_check_get_network(check) == NULL && ts_connection_check_relayed(check) &&
+          ts_connection_check_pings_ended(check));
+    run_check_loop(&stopped, 2500); /* past the network check's end */
+    CHECK(stopped.changes == TS_CONNECTION_PINGS && ts_connection_check_get_network(check) == NULL);
+    ts_connection_check_free(check);
+    g_main_loop_unref(stopped.loop);
+
+    /* A page that closes as the network check starts frees its check, from the check's own
+     * callback; the network check's end then reaches nothing. */
+    freed.free_at_network = TRUE;
+    check_connection(fake, "100.100.3.3", &freed);
+    run_check_loop(&freed, 2500);
+    CHECK(freed.changes == TS_CONNECTION_PINGS); /* one for each ping, the last's starting the network check */
+    g_main_loop_unref(freed.loop);
+
+    /* Stop, pressed while a ping awaits its answer: the request is dropped, and nothing more said. */
+    scenario(fake, "{\"pings\":{\"100.100.2.2\":[{\"silent\":true}]}}");
+    CHECK(fake_netcheck_options(fake, &o));
+    pinging.loop = g_main_loop_new(NULL, FALSE);
+    check = ts_connection_check_start(&fake->addr, &o, "100.100.2.2", on_check_changed, &pinging);
+    CHECK(wait_held(fake, 1, 2000));
+    ts_connection_check_stop(check);
+    CHECK(ts_connection_check_get_state(check) == TS_CONNECTION_STOPPED && !ts_connection_check_running(check));
+    CHECK(!ts_connection_check_pings_ended(check)); /* no way found */
+    CHECK(hung_up(fake));
+    run_check_loop(&pinging, TS_PING_TIMEOUT_MS + 2 * TS_PING_INTERVAL_MS);
+    CHECK(pinging.changes == 0 && ts_connection_check_get_pinged(check) == 0);
+    made = requests(fake);
+    CHECK(made->len == 1);
+    g_ptr_array_unref(made);
+    ts_connection_check_free(check);
+    g_main_loop_unref(pinging.loop);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -457,6 +740,9 @@ int main(int argc, char **argv)
     test_failures(&fake);
     test_stop(&fake);
     test_free(&fake);
+    test_until_direct(&fake);
+    test_connection_ways(&fake);
+    test_connection_ends(&fake);
     fake_stop(&fake);
     return check_report("ping");
 }

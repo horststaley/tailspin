@@ -124,6 +124,16 @@
       <p><b>Traffic.</b> A device's page graphs the traffic received from it and sent to it over the last hour, and how fast each goes now.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/relayed-dark.png">
+        <img src="docs/images/relayed-light.png" width="380" alt="A device's connection, relayed through DERP, with the likely reason and what to try">
+      </picture>
+      <p><b>Why relayed.</b> Check whether a device is reached directly or through a relay, and which; when it's relayed, see the likely reason, such as UDP blocked or a hard NAT, and what to try.</p>
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
 </table>
 
 ## Why Tailspin

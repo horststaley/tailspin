@@ -12,6 +12,8 @@ struct _TsPingRun {
     TsPingChanged changed;
     gpointer data;
     TsPingState state;
+    guint count;           /* the pings it sends at most */
+    gboolean until_direct; /* done at the first reply that comes directly */
     GPtrArray *pings; /* TsPinged *s */
     char *error;
     guint sent;       /* pings sent, the one awaiting its answer too */
@@ -71,9 +73,10 @@ static void on_pinged(GObject *source, GAsyncResult *result, gpointer data)
         ts_pinged_free(pinged);
     } else {
         gboolean timed_out = pinged->timed_out;
+        gboolean direct = !timed_out && pinged->result.via == TS_PING_VIA_DIRECT;
 
         g_ptr_array_add(run->pings, pinged);
-        if (run->sent >= TS_PING_COUNT)
+        if (run->sent >= run->count || (run->until_direct && direct))
             run->state = TS_PING_DONE;
         else
             run->next = g_timeout_add(timed_out ? 0 : TS_PING_INTERVAL_MS, on_next, run);
@@ -81,19 +84,33 @@ static void on_pinged(GObject *source, GAsyncResult *result, gpointer data)
     run->changed(run, run->data); /* which may free the run */
 }
 
-TsPingRun *ts_ping_run_start(const ts_localapi_addr *addr, const char *ip, TsPingChanged changed,
-                             gpointer data)
+static TsPingRun *start(const ts_localapi_addr *addr, const char *ip, guint count,
+                        gboolean until_direct, TsPingChanged changed, gpointer data)
 {
     TsPingRun *run = g_new0(TsPingRun, 1);
 
     run->addr = *addr;
     run->ip = g_strdup(ip);
+    run->count = count;
+    run->until_direct = until_direct;
     run->changed = changed;
     run->data = data;
     run->state = TS_PING_RUNNING;
     run->pings = g_ptr_array_new_with_free_func(pinged_free);
     send_ping(run);
     return run;
+}
+
+TsPingRun *ts_ping_run_start(const ts_localapi_addr *addr, const char *ip, TsPingChanged changed,
+                             gpointer data)
+{
+    return start(addr, ip, TS_PING_COUNT, FALSE, changed, data);
+}
+
+TsPingRun *ts_ping_run_start_until_direct(const ts_localapi_addr *addr, const char *ip, guint count,
+                                          TsPingChanged changed, gpointer data)
+{
+    return start(addr, ip, count, TRUE, changed, data);
 }
 
 /* Drops the ping awaiting its answer, and the wait for the next. */

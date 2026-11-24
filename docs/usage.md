@@ -91,6 +91,11 @@ Tailspin is not made by or affiliated with Tailscale.
   device, with the address it answered from, through a peer relay, or relayed by a DERP server,
   with the server's region. It says when the device is offline or doesn't answer, and when a
   ping gets no reply in time. Pinging can be stopped, and stops when you leave the page.
+- Checks the connection to another device from its page: whether it's direct or relayed, and
+  through which DERP region or peer relay; and when it's relayed, the likely reason, from this
+  device's network check: UDP blocked, an address that varies with the server (a hard NAT), or no
+  port mapping on the router, with what to try, such as allowing outgoing UDP or turning on UPnP or
+  NAT-PMP. When the check can't tell, it says so.
 - Lets scripts and the desktop's launcher connect, disconnect, use an exit node or stop using
   one, and switch accounts: through D-Bus, its command line and its desktop file.
 - Follows a policy the computer's administrator sets, which locks or hides choosing exit nodes,
@@ -280,7 +285,8 @@ servers the tailnet's map names without an address: Tailspin sends STUN requests
 servers of the tailnet's map, up to three to each region over IPv4 and IPv6, a tenth of a second
 apart, and waits up to three seconds for every region to answer; meanwhile it asks your router,
 the default route's gateway if it and this device's address are private, whether it offers
-NAT-PMP, PCP or UPnP, which UPnP's discovery also asks of the local network's multicast group.
+NAT-PMP, PCP or UPnP, which UPnP's discovery also asks of the local network's multicast group;
+without such a router, port mapping shows as unknown.
 Unless three regions, or all of them, have answered after a fifth of a second, it also asks up
 to five DERP servers that answer plain HTTP for a page: an answer other than theirs means a
 captive portal, as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers
@@ -322,6 +328,36 @@ its graph, as do an account's devices when you switch to another that's logged i
 device's starts again with Tailspin, as it has only what it has read since it started. `tailscaled`
 counts no traffic for this device itself, only for the others, Mullvad's exit nodes among them, so
 this device's page has no graph.
+
+Check, in the Connection group of another device's page, checks whether Tailscale reaches the
+device directly or through a relay. It pings the device as Ping does, until a reply comes straight
+from it, ten times at most, as `tailscale ping` does, and shows which way the reply came: directly,
+with the address it answered from; through a peer relay; or relayed by a DERP server, with its
+region. When none came directly, but one came through a relay, it then checks this device's
+network, as Check on this device's page does, and gives the likely reason, with what to try:
+
+- UDP is blocked, as no DERP server answered the STUN requests it sent over UDP: allow outgoing
+  UDP on this device's firewall and its network's.
+- This device is behind a hard NAT: the DERP servers saw it at different addresses, so other
+  devices can't tell where to reach it, and its router, asked, offers no port mapping, UPnP,
+  NAT-PMP or PCP, that `tailscaled` could map a port through: turn on UPnP or NAT-PMP on the
+  router, which won't help if the NAT is a provider's, past the router, as a carrier-grade NAT
+  is. Where no router was asked, as when this device's gateway isn't a private address,
+  `tailscaled` maps no port either, as it maps one only through a router at a private address: it
+  says so, and that from another network, or with IPv6 on both devices, the connection may be
+  direct.
+- No port mapping on the router: this device's address doesn't vary, but its router, asked, maps
+  no port, through which a device behind a hard NAT could still reach it: turn on UPnP or NAT-PMP
+  on the router, and check the network on the other device too.
+
+Otherwise it says it can't tell from this device: as when its router maps ports, which gets past a
+hard NAT; when no DERP server answered over IPv4, as on a network without IPv4; when servers of
+fewer than two regions answered over IPv4, too few to show that its address doesn't vary; when no
+router was asked and the address doesn't vary; and, though no STUN answer came, when a reply came
+through a peer relay, which it reaches over UDP, or when no STUN request went out, as when none of
+the DERP servers had an address. The cause may then be on the other device's network, which only a
+check there shows. Stop stops the check, as does leaving the page, as for Ping. Mullvad's exit
+nodes, which don't answer pings, and devices without a Tailscale address have no Connection group.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one

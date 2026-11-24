@@ -32,14 +32,15 @@ typedef struct {
 
 typedef struct {
     bool udp;            /* a STUN answer came */
+    bool stun_sent;      /* a STUN request went out, or was refused on its way: else udp tells nothing */
     bool ipv4;           /* one came over IPv4 */
     bool ipv6;           /* one came over IPv6 */
     bool os_has_ipv6;    /* the system can make an IPv6 socket */
     bool over_tcp;       /* no STUN answer came, so latencies were measured over TCP */
     ts_found mapping_varies_by_dest_ip; /* STUN servers saw this device's IPv4 at different addresses */
-    ts_found upnp;
-    ts_found nat_pmp;
-    ts_found pcp;
+    ts_found upnp;    /* the router offers it: unknown when no router was asked */
+    ts_found nat_pmp; /* likewise */
+    ts_found pcp;     /* likewise */
     ts_found captive_portal;
     char global_v4[64];       /* where the first IPv4 STUN answer said this device is, or "" */
     char global_v6[64];       /* likewise for IPv6 */
@@ -57,6 +58,7 @@ typedef struct {
     uint16_t upnp_port;     /* UPnP's discovery, else 1900 */
     struct in_addr upnp_group; /* the address UPnP's discovery is multicast to, else 239.255.255.250 */
     uint16_t http_port;     /* the DERP servers' plain HTTP, for the captive portal check and TCP's latency, else 80 */
+    bool no_router;         /* asks no router about port mapping, as where none is found */
 } ts_netcheck_options;
 
 typedef enum {

@@ -36,6 +36,11 @@ typedef void (*TsPingChanged)(TsPingRun *run, gpointer data);
 TsPingRun *ts_ping_run_start(const ts_localapi_addr *addr, const char *ip, TsPingChanged changed,
                              gpointer data);
 
+/* Starts pinging ip as ts_ping_run_start does, but up to count times, and done at the first reply
+ * that comes directly, as `tailscale ping` stops. */
+TsPingRun *ts_ping_run_start_until_direct(const ts_localapi_addr *addr, const char *ip, guint count,
+                                          TsPingChanged changed, gpointer data);
+
 /* Stops a run under way, at once: the ping awaiting its answer is dropped. */
 void ts_ping_run_stop(TsPingRun *run);
 
