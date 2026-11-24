@@ -2186,7 +2186,7 @@ static void show_peers(TsWindow *self)
     update_pin(self); /* now that the pages show */
 }
 
-static void schedule_poll(TsWindow *self);
+static void schedule_poll(TsWindow *self, gboolean again);
 
 /* Enables the menu's actions that apply to what the last fetch found. */
 static void update_actions(TsWindow *self)
@@ -2884,7 +2884,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         apply_snapshot(self, snapshot);
         g_signal_emit(self, updated_signal, 0);
     }
-    schedule_poll(self);
+    schedule_poll(self, FALSE);
     if (self->fetch_again) {
         unsigned reads = self->again_reads;
 
@@ -2933,8 +2933,11 @@ static void read_parts(TsWindow *self, unsigned reads)
         reads |= unstreamed;
     if (reads == TS_READ_ALL)
         self->full_at = now;
-    if ((reads & unstreamed) == unstreamed)
+    if ((reads & unstreamed) == unstreamed) {
         self->unstreamed_at = now;
+        if (self->poll_id != 0) /* not once the window has left the application */
+            schedule_poll(self, TRUE);
+    }
     self->stale_reads = 0;
     /* The window asks which exit node tailscaled recommends only as often as it may have changed:
      * each answer can cost a line in tailscaled's log. */
@@ -2960,9 +2963,8 @@ void ts_window_changed(TsWindow *self)
 
 /* While tailscaled's event stream is up, the poll reads only what the stream doesn't say as it
  * changes (ts_ipnbus_unstreamed_reads), with the status, which has each device's connection and
- * traffic, unless a read meanwhile, as one a message called for, read it already, as such a read
- * does once it's due; while the stream is down, or a login link is awaited, or the last read
- * failed, everything. */
+ * traffic, as each read of those starts the poll's count again (schedule_poll); while the stream
+ * is down, or a login link is awaited, or the last read failed, everything. */
 static gboolean on_poll(gpointer data)
 {
     TsWindow *self = data;
@@ -3072,13 +3074,14 @@ gboolean ts_window_is_live(TsWindow *self, const char **why)
 }
 
 /* Reads tailscaled's state every second while a login link is awaited, else as often as the
- * settings say; a poll that far apart already goes on. */
-static void schedule_poll(TsWindow *self)
+ * settings say; a poll that far apart already goes on, unless again, as a read of what tailscaled's
+ * event stream doesn't carry has just begun, which the poll counts from. */
+static void schedule_poll(TsWindow *self, gboolean again)
 {
     guint seconds =
         self->login_pending ? LOGIN_POLL_SECONDS : ts_settings_get_refresh_seconds(self->settings);
 
-    if (self->poll_id != 0 && self->poll_seconds == seconds)
+    if (self->poll_id != 0 && self->poll_seconds == seconds && !again)
         return;
     g_clear_handle_id(&self->poll_id, g_source_remove);
     self->poll_seconds = seconds;
@@ -4015,7 +4018,7 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
         return;
     }
     if (self->poll_id != 0) /* not once the window has left the application */
-        schedule_poll(self);
+        schedule_poll(self, FALSE);
 }
 
 static void on_control_server_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -4597,7 +4600,7 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSet
     show_offline(self, ts_settings_get_show_offline(settings));
     g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
-    schedule_poll(self);
+    schedule_poll(self, FALSE);
     self->bus = ts_bus_new(addr, on_bus_changed, on_bus_notified, self);
     return self;
 }
