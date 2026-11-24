@@ -2,8 +2,15 @@
 
 struct _TsWatcher {
     char *account;       /* whose devices these are, or NULL before a read */
-    GHashTable *watches; /* stable ID to its ts_watch */
+    GHashTable *watches; /* stable ID to its Watched */
 };
+
+/* A device watched, and when its coming online was told last, for a way told soon after. */
+typedef struct {
+    ts_watch watch;
+    gboolean came_online; /* told at came_online_at, and its going offline not since */
+    gint64 came_online_at;
+} Watched;
 
 TsWatcher *ts_watcher_new(void)
 {
@@ -95,26 +102,36 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
     g_hash_table_foreach_remove(watcher->watches, unwatched, (gpointer)watched);
     for (const char *const *id = watched; *id != NULL; id++) {
         const ts_peer *peer = ts_watch_find(status, *id);
-        ts_watch *watch = g_hash_table_lookup(watcher->watches, *id);
+        Watched *w = g_hash_table_lookup(watcher->watches, *id);
         TsWatchNotice *notice;
         unsigned changes;
 
         if (peer == NULL) {
-            if (watch != NULL)
-                ts_watch_pause(watch);
+            if (w != NULL)
+                ts_watch_pause(&w->watch);
             continue;
         }
-        if (watch == NULL) {
-            watch = g_new(ts_watch, 1);
-            ts_watch_start(watch, peer);
-            g_hash_table_insert(watcher->watches, g_strdup(*id), watch);
+        if (w == NULL) {
+            w = g_new0(Watched, 1);
+            ts_watch_start(&w->watch, peer);
+            g_hash_table_insert(watcher->watches, g_strdup(*id), w);
         }
-        changes = ts_watch_read(watch, peer, now, hold);
+        changes = ts_watch_read(&w->watch, peer, now, hold);
+        if ((changes & TS_WATCH_ONLINE) != 0) {
+            w->came_online = TRUE;
+            w->came_online_at = now;
+        } else if ((changes & TS_WATCH_OFFLINE) != 0) {
+            w->came_online = FALSE;
+        } else if ((changes & TS_WATCH_PATH) != 0 && w->came_online && now >= w->came_online_at &&
+                   now - w->came_online_at < hold) {
+            /* Its notice takes the place of the one that told it came online: it tells both. */
+            changes |= TS_WATCH_ONLINE;
+        }
         if (changes == 0)
             continue;
         notice = g_new0(TsWatchNotice, 1);
         notice->id = g_strdup(*id);
-        ts_watcher_notice(peer, changes, watch->path, &notice->summary, &notice->body);
+        ts_watcher_notice(peer, changes, w->watch.path, &notice->summary, &notice->body);
         g_ptr_array_add(notices, notice);
     }
     return notices;
@@ -127,5 +144,5 @@ void ts_watcher_pause(TsWatcher *watcher)
 
     g_hash_table_iter_init(&iter, watcher->watches);
     while (g_hash_table_iter_next(&iter, NULL, &value))
-        ts_watch_pause(value);
+        ts_watch_pause(&((Watched *)value)->watch);
 }

@@ -58,13 +58,14 @@ D-Bus, as `gapplication action` does:
   coming online for a second, then offline again, isn't; exit-amsterdam reached straight, no
   longer relayed by DERP, is told; and the laptop coming online again, through a peer relay, is
   told with that; then, while this device is out of touch with the control server, as without its
-  own network, exit-amsterdam relayed by DERP again isn't, nor reached straight once it's back.
+  own network, exit-amsterdam relayed by DERP again isn't, nor reached straight once it's back; and
+  relayed by DERP once it's back, it is.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
 needed, then the disconnect, then the connect, then the laptop offline and the file the mini
 window doesn't show, then the disconnect beside the mini window, then the laptop offline,
-exit-amsterdam reached straight, and the laptop online again.
+exit-amsterdam reached straight, the laptop online again, and exit-amsterdam relayed.
 """
 
 import codecs
@@ -134,6 +135,8 @@ EXIT_DIRECT = ("Direct Connection to exit-amsterdam",
                "Traffic to exit-amsterdam, a device you watch, goes straight to it now.")
 LAPTOP_ONLINE = ("laptop Is Online",
                  "laptop, a device you watch, came online. Traffic to it goes through a peer relay.")
+EXIT_RELAYED = ("Relayed Connection to exit-amsterdam",
+                "Traffic to exit-amsterdam, a device you watch, is relayed through DERP ams now.")
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
 # state in five reads or more before it sends its change, which leaves the test seconds to close
 # the window.
@@ -825,7 +828,7 @@ def check_watched(bus, address, tailspin):
     is told of; the phone online for a moment, then offline again, isn't; exit-amsterdam reached
     straight is; and the laptop online again, through a peer relay, is, with the way; then
     exit-amsterdam relayed while this device is out of touch with the control server isn't, nor
-    reached straight once it's back."""
+    reached straight once it's back; and relayed once it's back, it is."""
     app_id = wait_for_window(bus, tailspin)
     # The way traffic goes to each device is taken as told once it has lasted, with nothing told.
     wait_for_reads(address, "the window's first reads, as the devices' ways last", WATCH_HOLD_READS)
@@ -844,6 +847,8 @@ def check_watched(bus, address, tailspin):
     watched_change(address, {"id": "nExit3CNTRL", "cur_addr": ""})
     change_peer(address, {"id": "nExit3CNTRL", "cur_addr": "203.0.113.30:41641"})
     watched_change(address, {"id": "nSelf1CNTRL", "online": True})
+    # Back in touch, relayed by DERP again: told.
+    watched_change(address, {"id": "nExit3CNTRL", "cur_addr": ""})
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -1007,9 +1012,9 @@ def main():
     # window active, the laptop offline and the file, alone; then, the mini window inactive, the
     # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
     # which the window says; then, hidden in the tray, the devices watched, but for the phone's
-    # change, undone too soon.
+    # change, undone too soon, and exit-amsterdam's while this device was out of touch.
     if not problems and (
-        len(shown) != 15
+        len(shown) != 16
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
@@ -1017,13 +1022,13 @@ def main():
                          for told in (CONNECTED, RECEIVED, RECEIVED_MORE, RECEIVED_AFTER,
                                       RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
                                       LAPTOP_OFFLINE, RECEIVED_MINI, DISCONNECTED, LAPTOP_OFFLINE,
-                                      EXIT_DIRECT, LAPTOP_ONLINE)]
+                                      EXIT_DIRECT, LAPTOP_ONLINE, EXIT_RELAYED)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
                         "and the login needed, then the disconnect, then the connect, then the "
                         "laptop offline and the file the mini window doesn't show, then the "
                         "disconnect beside it, then the laptop offline, exit-amsterdam reached "
-                        "straight and the laptop online again" % shown)
+                        "straight, the laptop online again and exit-amsterdam relayed" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:

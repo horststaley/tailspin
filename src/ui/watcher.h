@@ -27,7 +27,9 @@ typedef struct {
  * Follows the devices watched on account, by their stable IDs in watched,
  * through a read of status made at now, and returns the notices of what
  * changed of them for hold, as ts_watch_read tells it, in watched's order:
- * a GPtrArray of TsWatchNotice, empty for none, which frees them. A read that
+ * a GPtrArray of TsWatchNotice, empty for none, which frees them. A way told
+ * less than hold after the device's coming online is told with that, as its
+ * notice takes the place of the one that told it, of the same device. A read that
  * doesn't show them as they are (ts_watch_shows) is as ts_watcher_pause. A
  * device newly watched is taken as it's read, with nothing to tell; so is each
  * after a read of another account, as a switch changes them all; one no longer

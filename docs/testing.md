@@ -185,8 +185,8 @@ three devices the fake changes, `build/test/tailspin` telling a change once it h
 not a minute, it must tell of a device going offline, of another reached straight, no longer
 relayed by DERP, and of the first coming online again, through a peer relay, but not of one online
 for a moment only, nor of one relayed while this device is out of touch with the control server,
-as without its own network. It needs an X display that no window manager runs on, such as Xvfb's,
-as some of its runs act as one, and `dbus-daemon`.
+as without its own network, but of it relayed once it's back. It needs an X display that no window
+manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

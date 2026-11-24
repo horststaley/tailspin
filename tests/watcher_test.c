@@ -160,6 +160,30 @@ static void test_watched(void)
     CHECK_READ(w, ACCOUNT, &s, watched, 1110, "");
     CHECK_READ(w, ACCOUNT, &s, watched, 1200, "");
 
+    /* home-router, relayed, offline, then online again, relayed for a moment as traffic starts,
+     * then reached straight: told online, then straight a read later, which tells both, as its
+     * notice takes the place of the first; relayed again a minute on, that alone. */
+    device(&s, "nRouter5CNTRL")->online = FALSE;
+    CHECK_READ(w, ACCOUNT, &s, watched, 1300, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1360,
+               "nRouter5CNTRL: home-router Is Offline / home-router, a device you watch, went "
+               "offline.\n");
+    connect_device(&s, "nRouter5CNTRL", NULL, NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1400, "");
+    connect_device(&s, "nRouter5CNTRL", "192.0.2.5:41641", NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1405, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1460,
+               "nRouter5CNTRL: home-router Is Online / home-router, a device you watch, came "
+               "online.\n");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1465,
+               "nRouter5CNTRL: home-router Is Online / home-router, a device you watch, came "
+               "online. Traffic to it goes straight to it.\n");
+    connect_device(&s, "nRouter5CNTRL", NULL, NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1500, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1560,
+               "nRouter5CNTRL: Relayed Connection to home-router / Traffic to home-router, a device "
+               "you watch, is relayed through DERP fra now.\n");
+
     /* One no longer watched is forgotten, and watched again, taken as it is then. */
     device(&s, "nBackup4CNTRL")->online = FALSE;
     CHECK_READ(w, ACCOUNT, &s, watched, 2000, "");
