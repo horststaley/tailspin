@@ -728,6 +728,7 @@ static void test_format(void)
 {
     check_bytes(-5, "0 B");
     check_bytes(0, "0 B");
+    check_bytes(18, "18 B"); /* a received file's, in its notification as on this device's page */
     check_bytes(999, "999 B");
     check_bytes(1000, "1.0 kB");
     check_bytes(1049, "1.0 kB");

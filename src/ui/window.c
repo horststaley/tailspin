@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/format.h"
 #include "core/notices.h"
 #include "core/pins.h"
 #include "core/sidebar.h"
@@ -547,6 +548,8 @@ void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value)
 {
     ts_policy_item item = flag_item(flag);
 
+    if (flag == TS_PREF_WANT_RUNNING)
+        return;
     if (item != TS_POLICY_N_ITEMS && !allowed(self, item, "Couldn't change the setting"))
         return;
     send_edit(self, ts_prefs_edit_flag(flag, value), "Couldn't change the setting");
@@ -2231,11 +2234,11 @@ gboolean ts_window_connection_notice(const ts_notices *notices, const char **sum
 void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body)
 {
     if (n == 1) {
-        char *size = g_format_size((guint64)MAX(first->size, 0));
+        char size[32];
 
+        ts_format_bytes(first->size, size, sizeof size); /* as this device's page has it */
         *summary = g_strdup("File Received");
         *body = g_strdup_printf("“%s” (%s) waits on this device's page.", first->name, size);
-        g_free(size);
     } else {
         *summary = g_strdup_printf("%zu Files Received", n);
         *body = g_strdup_printf("“%s” and %zu more wait on this device's page.", first->name,

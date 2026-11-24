@@ -3,11 +3,10 @@
  * on a D-Bus daemon of the test's own. Run as `notifier DBUS_CONFIG`.
  */
 #include <gio/gio.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
 
+#include "bus.h"
 #include "check.h"
 #include "ui/notifier.h"
 
@@ -49,65 +48,6 @@ static void settle(void)
         g_main_context_iteration(NULL, TRUE);
     if (!timed_out)
         g_source_remove(timeout);
-}
-
-static void end_with_test(gpointer data)
-{
-    (void)data;
-    prctl(PR_SET_PDEATHSIG, SIGTERM);
-}
-
-/* Starts dbus-daemon with the test's config; NULL, and *missing if it isn't installed. */
-static GSubprocess *start_bus(const char *config, char **address, gboolean *missing)
-{
-    GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE);
-    char *option = g_strconcat("--config-file=", config, NULL);
-    GError *error = NULL;
-    GDataInputStream *out;
-    GSubprocess *bus;
-
-    g_subprocess_launcher_set_child_setup(launcher, end_with_test, NULL, NULL);
-    bus = g_subprocess_launcher_spawn(launcher, &error, "dbus-daemon", option, "--nofork",
-                                      "--print-address=1", NULL);
-    g_object_unref(launcher);
-    g_free(option);
-    *address = NULL;
-    *missing = FALSE;
-    if (bus == NULL) {
-        *missing = g_error_matches(error, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
-        if (!*missing)
-            fprintf(stderr, "notifier: can't start dbus-daemon: %s\n", error->message);
-        g_error_free(error);
-        return NULL;
-    }
-    out = g_data_input_stream_new(g_subprocess_get_stdout_pipe(bus));
-    g_filter_input_stream_set_close_base_stream(G_FILTER_INPUT_STREAM(out), FALSE);
-    *address = g_data_input_stream_read_line(out, NULL, NULL, NULL);
-    g_object_unref(out);
-    if (*address == NULL) {
-        fprintf(stderr, "notifier: dbus-daemon gave no address\n");
-        g_subprocess_force_exit(bus);
-        g_subprocess_wait(bus, NULL, NULL);
-        g_object_unref(bus);
-        return NULL;
-    }
-    return bus;
-}
-
-static GDBusConnection *connect_bus(const char *address)
-{
-    GError *error = NULL;
-    GDBusConnection *connection = g_dbus_connection_new_for_address_sync(
-        address,
-        G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
-            G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
-        NULL, NULL, &error);
-
-    if (connection == NULL) {
-        fprintf(stderr, "notifier: can't connect to the test's bus: %s\n", error->message);
-        g_error_free(error);
-    }
-    return connection;
 }
 
 /* Stands in for the server, reading markup in bodies or not, and showing actions or not: what it
@@ -202,7 +142,7 @@ static gboolean server_start(Server *s, const char *address, gboolean markup,
     memset(s, 0, sizeof *s);
     s->markup = markup;
     s->shows_actions = shows_actions;
-    s->connection = connect_bus(address);
+    s->connection = test_bus_connect("notifier", address);
     if (s->connection != NULL)
         s->registration = g_dbus_connection_register_object(
             s->connection, "/org/freedesktop/Notifications", info->interfaces[0], &vtable, s, NULL,
@@ -429,7 +369,7 @@ int main(int argc, char **argv)
     markup = ts_notifier_body_markup("a&b<c>d\"e'");
     CHECK_STR(markup, "a&amp;b&lt;c&gt;d\"e'");
     g_free(markup);
-    daemon = start_bus(argv[1], &address, &missing);
+    daemon = test_bus_start("notifier", argv[1], &address, &missing);
     if (daemon == NULL && missing && getenv("TAILSPIN_REQUIRE_DBUS") == NULL) {
         printf("notifier: skipped the tests on a bus: dbus-daemon isn't installed\n");
         return check_report("notifier");
@@ -437,7 +377,7 @@ int main(int argc, char **argv)
     CHECK(daemon != NULL);
     if (daemon == NULL)
         return check_report("notifier");
-    bus = connect_bus(address);
+    bus = test_bus_connect("notifier", address);
     CHECK(bus != NULL);
     if (bus != NULL) {
         test_show(bus, address);
@@ -446,9 +386,7 @@ int main(int argc, char **argv)
         g_dbus_connection_close_sync(bus, NULL, NULL);
         g_object_unref(bus);
     }
-    g_subprocess_force_exit(daemon);
-    g_subprocess_wait(daemon, NULL, NULL);
-    g_object_unref(daemon);
+    test_bus_stop(daemon);
     g_free(address);
     return check_report("notifier");
 }

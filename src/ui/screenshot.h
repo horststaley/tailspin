@@ -22,7 +22,8 @@
  * replies. With policy, it saves instead the pages that show what the
  * administrator's policy and tailscaled's lock or hide, their names starting
  * with policy, checks each shows that, and that what Tailspin's policy locks
- * or hides is refused, asking tailscaled nothing. With control_server, while
+ * or hides is refused, asking tailscaled nothing, as is a change of WantRunning
+ * through ts_window_set_flag. With control_server, while
  * this device is logged out, it saves instead one page, so named: the window
  * once it changed the control server to CHANGED_CONTROL_URL through Change…'s
  * dialog, typing it and pressing Use This Server, which leaves tailscaled on

@@ -168,7 +168,8 @@ ts_item_state ts_window_get_item_state(TsWindow *self, ts_policy_item item);
 const char *ts_window_get_item_reason(TsWindow *self, ts_policy_item item);
 
 /* Changes one of this device's settings, unless the administrator's policy locks it: then it
- * says why, and shows the setting as it is. */
+ * says why, and shows the setting as it is. It leaves WantRunning as it is: the actions connect and
+ * disconnect, as Tailspin's own change, which no notification tells of. */
 void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value);
 
 /* Uses the peer with this stable ID as exit node; NULL stops using one, which
