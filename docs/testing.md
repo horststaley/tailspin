@@ -67,7 +67,21 @@ answered the actions it was asked for, though its last window closes meanwhile. 
 bus without `dbus-daemon`. The notifier's test, on a bus of its own too, stands in for the
 desktop's notification server: it checks what each notification is sent as, each of a kind in place
 of the one before, its body as markup only for a server that reads it, and that a click on one
-hands its kind back. `build/test/tailspin` is Tailspin built to read the administrator's policy
+hands its kind back. The networks' test, on a bus of its own too, stands in for NetworkManager
+there, with `tests/networkmanager.c`: it checks the networks Preferences lists, from the stand-in's
+connections as they're added, renamed and removed, and, against the fake, the exit node each
+network's mark turns on or off as the computer joins it, and what each says: a network in neither
+list, an exit node chosen by hand, which stands till the computer joins another network, marks made
+on the network it's on, which act at once, and on the one it was on, off it or on another network a
+moment, which act as it joins it again, networks joined and marks made while a rule runs, which wait
+for it, the last network's rule going next, a rule whose network is marked anew before it acts,
+which leaves the exit node be, a VPN over the network, a connection that comes up after the others,
+with a primary connection or none, NetworkManager going and coming back, Tailspin started on a
+network marked, and stopped, as the window stops it, the policies that keep the marks from acting,
+and failures, a rule that failed as `tailscaled` wasn't ready tried again, a third of a second apart
+rather than 10 seconds, after a moment off the network too, but not once the exit node is chosen
+meanwhile. It skips without `dbus-daemon` too. The tests never talk to a real NetworkManager.
+`build/test/tailspin` is Tailspin built to read the administrator's policy
 from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
 missing, unreadable and malformed policies among valid ones in a folder of its own. The core's test
 makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
@@ -169,8 +183,9 @@ make check-window
 ```
 
 This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of
-its own, where `tests/notifications.c` stands in for the desktop's notification server, with the
-tray icon off, but for four runs, in settings of its own. It asks Tailspin to connect, as
+its own, which Tailspin takes for the system bus too, where `tests/notifications.c` stands in for
+the desktop's notification server, with the tray icon off, but for five runs, in settings of its
+own. It asks Tailspin to connect, as
 `gapplication` does, and closes the last window, as Quit does, while the action still reads
 `tailscaled`'s state, which the fake answers slowly: Tailspin must run on till the fake has had the
 change, and then exit. Run again, with the fake refusing the change, Tailspin must say why in a
@@ -193,13 +208,17 @@ the tray's menu, given the focus and closed into the tray again, which GTK befor
 active: This Device, in the tray's menu, must show the window and copy the address once the window
 has the focus, not before; and, closed again, a connect from the tray's menu that fails must show
 the window again to say why; and once more, the window manager not saying which window has the
-focus, as Openbox doesn't. Last, hidden in the tray again, its window taken for active, watching
+focus, as Openbox doesn't. Then, hidden in the tray again, its window taken for active, watching
 three devices the fake changes, `build/test/tailspin` telling a change once it has lasted 4 seconds,
-not a minute, it must tell of a device going offline, of another reached straight, no longer
-relayed by DERP, and of the first coming online again, through a peer relay, but not of one online
-for a moment only, nor of one relayed while this device is out of touch with the control server,
-as without its own network, but of it relayed once it's back. It needs an X display that no window
-manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+not a minute, it must tell of a device going offline, of another reached straight, no longer relayed
+by DERP, and of the first coming online again, through a peer relay, but not of one online for a
+moment only, nor of one relayed while this device is out of touch with the control server, as
+without its own network, but of it relayed once it's back. And last, hidden in the tray, a network
+called Home marked trusted and one called Cafe untrusted in its settings, as
+`tests/networkmanager_main.c` stands in for NetworkManager on the bus: as the computer joins Home,
+Tailspin must turn the exit node in use off, and as it joins Cafe, turn Automatic on, telling of
+each in a notification. It needs an X display that no window manager runs on, such as Xvfb's, as
+some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install
@@ -229,8 +248,9 @@ to prove about Tailspin's code, and the results.
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
-  config for the tray icon's, the notifier's, the actions' and the window's tests, the helpers the
-  first three start it and connect to it with, and the window test's stand-in for the desktop's
-  notification server.
+  config for the tray icon's, the notifier's, the actions', the networks' and the window's tests,
+  the helpers the first four start it and connect to it with, the window test's stand-in for the
+  desktop's notification server, and the stand-in for NetworkManager that the networks' and the
+  window's tests use.
 - `data/`: the desktop file, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by
   the app's ID.

@@ -6,6 +6,7 @@
 #include <adwaita.h>
 
 #include "core/localapi.h"
+#include "core/netrules.h"
 #include "core/notices.h"
 #include "core/pins.h"
 #include "core/policy.h"
@@ -22,6 +23,7 @@ G_DECLARE_FINAL_TYPE(TsWindow, ts_window, TS, WINDOW, AdwApplicationWindow)
 typedef struct _TsActions TsActions;   /* ui/actions.h */
 typedef struct _TsFiles TsFiles;       /* ui/files.h */
 typedef struct _TsMiniWindow TsMiniWindow; /* ui/mini-window.h */
+typedef struct _TsNetworks TsNetworks; /* ui/networks.h */
 typedef struct _TsSettings TsSettings; /* ui/settings.h */
 
 /* A window talking to tailscaled at addr; settings outlive it. Its switches
@@ -291,6 +293,27 @@ gboolean ts_window_connection_notice(const ts_notices *notices, const char **sum
 
 /* What the notification of files received says, first among them, n in all; g_free both. */
 void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body);
+
+/*
+ * Follows the network the computer is on through NetworkManager, on the system
+ * bus, while the window lives, hidden in the tray or not, for exit node by
+ * network: as a rule turns the exit node on or off, or fails to, a toast says
+ * so in the window in use while it shows, and a notification while no Tailspin
+ * window is active, which tells of a rule's change only while the settings let
+ * notifications tell of changes, and of its failure always, standing in for
+ * the window.
+ */
+void ts_window_follow_networks(TsWindow *self);
+
+/* Exit node by network, once the window follows NetworkManager; NULL before, or without a system
+ * bus. */
+TsNetworks *ts_window_get_networks(TsWindow *self);
+
+/* Marks a network trusted or untrusted, or neither, or chooses the exit node for untrusted
+ * networks, as Preferences does, unless the administrator's policy, read again, locks or hides
+ * the marks, as ts_window_set_flag; a change that couldn't be kept is told with a toast. */
+void ts_window_set_network_trust(TsWindow *self, const char *key, ts_trust trust);
+void ts_window_set_untrusted_exit_node(TsWindow *self, const char *id);
 
 /* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is. */
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);

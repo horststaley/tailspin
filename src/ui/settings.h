@@ -4,6 +4,8 @@
 
 #include <glib.h>
 
+#include "core/netrules.h"
+
 typedef struct _TsSettings TsSettings;
 
 /* Where the settings are kept: tailspin/settings.ini in the user's configuration folder. */
@@ -103,5 +105,33 @@ gboolean ts_settings_drop_watched(TsSettings *settings, const char *account, TsP
 /* Whether the mini window, not the full one, is the window Tailspin shows: the one open last. */
 gboolean ts_settings_get_mini_window(TsSettings *settings);
 gboolean ts_settings_set_mini_window(TsSettings *settings, gboolean mini, GError **error);
+
+/*
+ * Exit node by network: the networks marked trusted, or untrusted, by their keys
+ * (ts_network_key), in the order marked, NULL-terminated, empty for none. A key
+ * the file holds otherwise, as written by hand, counts as ts_network_key writes
+ * it; one that can't be read, or listed before, is left out, and one in both
+ * lists counts as untrusted.
+ */
+const char *const *ts_settings_get_networks(TsSettings *settings, ts_trust trust);
+
+/* How the network with this key is marked: TS_TRUST_NONE when it's in neither list. */
+ts_trust ts_settings_get_trust(TsSettings *settings, const char *key);
+
+/*
+ * Marks the network with this key trusted or untrusted, after those marked
+ * before, or neither, taking it out of the other list, and writes the settings
+ * as ts_settings_set_pinned does: the lists of the file as it is now, read
+ * again, with this one change. A list the file holds that GLib can't read as a
+ * list, as with an escape it doesn't know, is left as it is, and the mark
+ * fails, saying so.
+ */
+gboolean ts_settings_set_trust(TsSettings *settings, const char *key, ts_trust trust,
+                               GError **error);
+
+/* The exit node joining an untrusted network turns on: TS_AUTO_EXIT_NODE, for tailscaled to choose
+ * it itself, unless the file holds a node's stable ID. */
+const char *ts_settings_get_untrusted_exit_node(TsSettings *settings);
+gboolean ts_settings_set_untrusted_exit_node(TsSettings *settings, const char *id, GError **error);
 
 #endif

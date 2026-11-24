@@ -25,6 +25,8 @@ typedef enum {
     TS_POLICY_SUBNET_ROUTES, /* this device's page: using the subnet routes other devices offer */
     TS_POLICY_TAILSCALE_DNS, /* this device's page: using the tailnet's DNS settings */
     TS_POLICY_CONTROL_SERVER, /* the login page: changing the control server Log In uses */
+    /* Preferences: marking networks trusted or untrusted, and the exit node for untrusted ones */
+    TS_POLICY_TRUSTED_NETWORKS,
     TS_POLICY_N_ITEMS,
 } ts_policy_item;
 

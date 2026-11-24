@@ -291,6 +291,7 @@ static TsWindow *show_window(GApplication *app, Show how)
         ts_window_present(created);
         return created;
     }
+    ts_window_follow_networks(created);
     if (connection != NULL) {
         char *bus = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, NULL, NULL);
 
