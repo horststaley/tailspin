@@ -808,7 +808,9 @@ that `self` is the process's `TsActions`. It lists the 21 as Aristotle states th
   most one fetch and one change, and at most one "sent", before the change's request. The row adds
   that each call the `g_return_if_fail` checks let through queues exactly one action, with the
   action, target and platform data it was given, and that a call they stop queues nothing and
-  changes nothing.
+  changes nothing. It makes no claim about the order of the tasks' callbacks, nor that one action's
+  whole "done" emission comes before the next one's start: an action ends, as the request puts it,
+  when `finish` pops it, just before its "done".
 - The policy's refusal, as the request gave it: `allowed` reads no policy for connect and
   disconnect; for an action a policy item covers, `start_next` calls it once, after "started" and
   before any request to tailscaled, and it reads the policy once and asks it once of the action's
