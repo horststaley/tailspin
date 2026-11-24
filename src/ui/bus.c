@@ -132,14 +132,20 @@ static gboolean deliver(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/* Hands an event to the main loop, which takes it. */
+/* Hands an event to the main loop, which takes it: as a source of its own, as
+ * g_main_context_invoke would call deliver on this thread while no thread owns the context. */
 static void post(Shared *s, EventKind kind, Event *e)
 {
+    GSource *source = g_idle_source_new();
+
     if (e == NULL)
         e = g_new0(Event, 1);
     e->shared = shared_ref(s);
     e->kind = kind;
-    g_main_context_invoke_full(s->context, G_PRIORITY_DEFAULT, deliver, e, event_free);
+    g_source_set_priority(source, G_PRIORITY_DEFAULT);
+    g_source_set_callback(source, deliver, e, event_free);
+    g_source_attach(source, s->context);
+    g_source_unref(source);
 }
 
 static gboolean stopping(Shared *s)
@@ -205,6 +211,7 @@ static gpointer watch_thread(gpointer data)
 {
     Shared *s = data;
     unsigned failures = 0;
+    gboolean limited = TRUE; /* it asks for tailscaled's rate limit, till tailscaled refuses it */
 
     while (!stopping(s)) {
         Watch w = {s, FALSE, NULL};
@@ -212,13 +219,17 @@ static gpointer watch_thread(gpointer data)
         gint64 started = g_get_monotonic_time();
         int wait_ms;
 
-        ts_localapi_watch(&s->addr, TS_IPNBUS_PATH, TS_LOCALAPI_TIMEOUT_MS, s->stop[0], on_message,
-                          &w, &e->failure);
-        if (stopping(s)) {
+        ts_localapi_watch(&s->addr, limited ? TS_IPNBUS_LIMITED_PATH : TS_IPNBUS_PATH,
+                          TS_LOCALAPI_TIMEOUT_MS, s->stop[0], on_message, &w, &e->failure);
+        /* Freed; or tailscaled 1.104 or newer, which refuses the rate limit: watched again at once
+         * without it. */
+        if (stopping(s) ||
+            (limited && e->failure.error == TS_LOCALAPI_OK && e->failure.status == 400)) {
+            limited = FALSE;
             ts_localapi_response_free(&e->failure);
             g_free(e);
             g_free(w.error);
-            break;
+            continue;
         }
         e->too_old = e->failure.error == TS_LOCALAPI_OK && e->failure.status == 404;
         e->error = w.error;

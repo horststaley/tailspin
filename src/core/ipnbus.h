@@ -2,17 +2,21 @@
  * tailscaled's IPN bus, the stream of events `tailscale status --watch` reads: GET
  * /localapi/v0/watch-ipn-bus answers 200, then sends each ipn.Notify as a line of JSON, in a
  * chunked body that lasts as long as the watch does. tailscaled 1.34 added it; older ones answer
- * 404. What it tells, and what it doesn't, so that it's read instead:
+ * 404, and 1.34 to 1.42 answer 403 to a user who isn't root or its operator. What it tells, and
+ * what it doesn't, so that it's read instead:
  *
  * - tailscaled's state, its prefs, a login finished or awaiting the user, problems it reports,
  *   the files it receives, the exit node it recommends, and, from 1.102 on, its system policy;
- * - this device's and the others' changes, joining and leaving: until 1.98, as its whole network
- *   map; from 1.100 on, on Linux, as this device's own node and each device that changed, only to
- *   a watch that asks for them, as Tailspin's does;
+ * - this device's and the others' changes, joining and leaving: until 1.96, as its whole network
+ *   map; in 1.98, as that, or for a watch that asks for them, as Tailspin's does, as each device's
+ *   changes but for whole network maps; from 1.100 on, on Linux, as this device's own node, and
+ *   each device that changed, only to a watch that asks for them;
  * - never which way traffic to each device goes, nor whether any goes, nor the bytes counted for
  *   it, nor what this device shares (its serve configuration), nor the Tailscale Services this
- *   device can reach, nor a file another app deleted: the status, the serve configuration, the
- *   services and the files are read for those, as a message says they changed, and every so often.
+ *   device can reach, nor a file another app deleted, nor an account another app removed but the
+ *   one in use. The status, the serve configuration and the files are read every so often, the
+ *   services as the devices change, and everything once a minute, which also covers a message
+ *   tailscaled dropped: before 1.104, it drops those a watch's queue has no room for.
  *
  * Reading the stream is pure here: the reader takes the answer's bytes as they come, in whatever
  * pieces, and hands on each message; ts_notify_parse says what one tells of.
@@ -29,23 +33,37 @@
 
 /*
  * The ipn.NotifyWatchOpt bits Tailspin asks for: the first message carries tailscaled's state and
- * its prefs; each device's changes come too (1.98), as small patches where they fit (1.100); and so
- * does tailscaled's system policy, first and as it changes (1.102). A tailscaled takes the bits it
- * knows and passes over the others. Never asked for: the initial network map and the rate limit,
- * which 1.104 refuses, and engine updates, which have tailscaled read its own counters every 2
- * seconds, and send them, even while nothing moves.
+ * its prefs; no private keys, which 1.54 to 1.90 refuse to stream to a user who isn't root or its
+ * operator, unless asked; each device's changes too (1.98), as small patches where they fit (1.100);
+ * and tailscaled's system policy, first and as it changes (1.102). A tailscaled takes the bits it
+ * knows and passes over the others. Never asked for: the initial network map, which 1.104 refuses,
+ * and engine updates, which have tailscaled read its own counters every 2 seconds, and send them,
+ * even while nothing moves.
  */
 #define TS_IPNBUS_INITIAL_STATE (UINT64_C(1) << 1)
 #define TS_IPNBUS_INITIAL_PREFS (UINT64_C(1) << 2)
+#define TS_IPNBUS_NO_PRIVATE_KEYS (UINT64_C(1) << 4)
 #define TS_IPNBUS_PEER_CHANGES (UINT64_C(1) << 12)
 #define TS_IPNBUS_PEER_PATCHES (UINT64_C(1) << 15)
 #define TS_IPNBUS_POLICY (UINT64_C(1) << 17)
 #define TS_IPNBUS_MASK                                                                             \
-    (TS_IPNBUS_INITIAL_STATE | TS_IPNBUS_INITIAL_PREFS | TS_IPNBUS_PEER_CHANGES |                  \
-     TS_IPNBUS_PEER_PATCHES | TS_IPNBUS_POLICY)
+    (TS_IPNBUS_INITIAL_STATE | TS_IPNBUS_INITIAL_PREFS | TS_IPNBUS_NO_PRIVATE_KEYS |               \
+     TS_IPNBUS_PEER_CHANGES | TS_IPNBUS_PEER_PATCHES | TS_IPNBUS_POLICY)
 
 /* The request, with that mask in decimal. */
-#define TS_IPNBUS_PATH "/localapi/v0/watch-ipn-bus?mask=167942"
+#define TS_IPNBUS_PATH "/localapi/v0/watch-ipn-bus?mask=167958"
+
+/*
+ * The same, with tailscaled's rate limit too, which 1.80 to 1.102 take, sending a busy tailnet's
+ * network maps and device changes at most every 3 seconds, and 1.104 refuses with 400: Tailspin
+ * asks for it first, and asks without it once refused.
+ */
+#define TS_IPNBUS_RATE_LIMIT (UINT64_C(1) << 8)
+#define TS_IPNBUS_LIMITED_PATH "/localapi/v0/watch-ipn-bus?mask=168214"
+
+/* While the stream is up, how long apart Tailspin reads everything, in microseconds: what the
+ * stream never tells, such as an account another app removed, and what tailscaled dropped. */
+#define TS_IPNBUS_FULL_READ_US (INT64_C(60) * 1000000)
 
 /* The most of the answer's head the reader takes. */
 #define TS_IPNBUS_MAX_HEAD (64u * 1024u)
@@ -120,7 +138,7 @@ enum {
     TS_NOTIFY_PREFS = 1u << 1,      /* Prefs */
     TS_NOTIFY_LOGGED_IN = 1u << 2,  /* LoginFinished */
     TS_NOTIFY_LOGIN_URL = 1u << 3,  /* BrowseToURL: a login awaits the user */
-    TS_NOTIFY_DEVICES = 1u << 4,    /* NetMap, SelfChange, PeersChanged, PeersRemoved,
+    TS_NOTIFY_DEVICES = 1u << 4,    /* NetMap, SelfChange, PeerChanges, PeersChanged, PeersRemoved,
                                      * PeerChangedPatch, UserProfiles or InitialStatus */
     TS_NOTIFY_FILES = 1u << 5,      /* FilesWaiting or IncomingFiles */
     TS_NOTIFY_HEALTH = 1u << 6,     /* Health: the problems it reports */

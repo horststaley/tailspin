@@ -87,9 +87,12 @@ struct _TsWindow {
     guint soon_id;        /* reads what the stream said changed, at soon_when */
     unsigned soon_reads;
     gint64 soon_when;
-    gint64 event_read_at; /* when the last read the stream's messages called for began */
+    gboolean soon_devices; /* messages of devices alone called for some of soon_reads */
+    gint64 devices_read_at; /* when the last read messages of devices alone called for began */
+    unsigned stale_reads; /* what messages said changed since the read under way began */
     gint64 read_at;       /* when the last read began */
     gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
+    gint64 full_at;       /* when the last read of everything began */
     guint watch_due_id;   /* reads again as a watched device's change will have lasted */
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
@@ -2853,8 +2856,13 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     self = TS_WINDOW(source);
     self->fetching = FALSE;
     /* A fetch begun before an edit was sent or answered may predate the edit.
-     * The refresh each edit's answer asks for shows the result instead. */
-    dropped = self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes;
+     * The refresh each edit's answer asks for shows the result instead. So does one that would
+     * keep a part a message of the event stream said changed since it began, which would show a
+     * mix of before and after, such as one account's prefs with another's status: the read the
+     * message called for comes soon. The exit node recommended is asked for only as it's due, and
+     * kept between. */
+    dropped = self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes ||
+              (self->stale_reads & ~snapshot->reads & ~(unsigned)TS_READ_SUGGESTION) != 0;
     /* A read of some parts goes with the snapshot shown, which has the rest, and its prefs; one
      * dropped samples the traffic too: its counters were as it read them all the same. */
     if (snapshot->ok && self->traffic != NULL)
@@ -2893,9 +2901,10 @@ static gboolean refresh_due(TsWindow *self, gint64 then, gint64 now)
 
 /*
  * Reads tailscaled's status, and the other parts reads names (TS_READ_*), keeping the rest from
- * the snapshot shown: everything without one; and, while the event stream is up, what it doesn't
- * carry, once Refresh Every's seconds have gone by since it was read. A read under way reads again
- * once it ends.
+ * the snapshot shown: everything without one, or once TS_IPNBUS_FULL_READ_US has gone by since it
+ * was read while the event stream is up; what the stream doesn't carry, once Refresh Every's
+ * seconds have; and what the stream's messages called for that's still to be read. A read under
+ * way reads again once it ends.
  */
 static void read_parts(TsWindow *self, unsigned reads)
 {
@@ -2907,13 +2916,25 @@ static void read_parts(TsWindow *self, unsigned reads)
         self->again_reads |= reads;
         return;
     }
-    if (self->snapshot == NULL)
+    if (self->soon_id != 0) {
+        g_clear_handle_id(&self->soon_id, g_source_remove);
+        reads |= self->soon_reads;
+        if (self->soon_devices)
+            self->devices_read_at = now;
+        self->soon_reads = 0;
+        self->soon_devices = FALSE;
+    }
+    if (self->snapshot == NULL ||
+        (self->live && now - self->full_at >= TS_IPNBUS_FULL_READ_US - POLL_SLACK_US))
         reads = TS_READ_ALL;
-    if (self->live && refresh_due(self, self->unstreamed_at, now))
+    else if (self->live && refresh_due(self, self->unstreamed_at, now))
         reads |= unstreamed;
+    if (reads == TS_READ_ALL)
+        self->full_at = now;
     if ((reads & unstreamed) == unstreamed)
         self->unstreamed_at = now;
     self->read_at = now;
+    self->stale_reads = 0;
     /* The window asks which exit node tailscaled recommends only as often as it may have changed:
      * each answer can cost a line in tailscaled's log. */
     if ((reads & TS_READ_SUGGESTION) != 0 && self->snapshot != NULL &&
@@ -2958,20 +2979,23 @@ static gboolean on_read_soon(gpointer data)
 
     self->soon_id = 0;
     self->soon_reads = 0;
-    self->event_read_at = g_get_monotonic_time();
+    if (self->soon_devices)
+        self->devices_read_at = g_get_monotonic_time();
+    self->soon_devices = FALSE;
     read_parts(self, reads);
     return G_SOURCE_REMOVE;
 }
 
 /* Each message of tailscaled's event stream: what it says changed is read soon, or, for devices
- * alone (ts_notify_spaced), once Refresh Every's seconds have gone by since the last read messages
- * called for began, those that come meanwhile read together then, so that devices that change all
- * the time are read no more often than the poll would read them. */
+ * alone (ts_notify_spaced), once Refresh Every's seconds have gone by since the last read such
+ * messages called for began, those that come meanwhile read together then, so that devices that
+ * change all the time are read no more often than the poll would read them. */
 static void on_bus_notified(const ts_notify *notify, gpointer data)
 {
     TsWindow *self = data;
     gint64 now = g_get_monotonic_time();
     gint64 when = now + READ_SOON_MS * 1000;
+    gboolean spaced = ts_notify_spaced(notify->tells);
     unsigned reads;
 
     if ((notify->tells & TS_NOTIFY_POLICY) != 0)
@@ -2981,11 +3005,14 @@ static void on_bus_notified(const ts_notify *notify, gpointer data)
         ts_suggestion_asked_clear(&self->suggestion_asked);
     if (!ts_notify_reads(notify->tells, &reads))
         return;
-    if (ts_notify_spaced(notify->tells) && self->event_read_at != 0)
-        when = MAX(when, self->event_read_at +
+    if (self->fetching)
+        self->stale_reads |= reads;
+    if (spaced && self->devices_read_at != 0)
+        when = MAX(when, self->devices_read_at +
                              (gint64)ts_settings_get_refresh_seconds(self->settings) *
                                  G_USEC_PER_SEC);
     self->soon_reads |= reads;
+    self->soon_devices |= spaced;
     if (self->soon_id != 0 && self->soon_when <= when)
         return;
     g_clear_handle_id(&self->soon_id, g_source_remove);

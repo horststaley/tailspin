@@ -7586,6 +7586,7 @@ static void test_notify_parse(void)
             {"{\"LoginFinished\":{}}", TS_NOTIFY_LOGGED_IN},
             {"{\"BrowseToURL\":\"https://login.example/a/1\"}", TS_NOTIFY_LOGIN_URL},
             {"{\"SelfChange\":{\"ID\":1}}", TS_NOTIFY_DEVICES},
+            {"{\"PeerChanges\":[{\"NodeID\":3,\"Online\":true}]}", TS_NOTIFY_DEVICES},
             {"{\"PeersChanged\":[]}", TS_NOTIFY_DEVICES},
             {"{\"PeersRemoved\":[3,4]}", TS_NOTIFY_DEVICES},
             {"{\"PeerChangedPatch\":[{\"NodeID\":3,\"Online\":false}]}", TS_NOTIFY_DEVICES},
@@ -7720,15 +7721,21 @@ static void test_notify_reads(void)
         CHECK(ts_ipnbus_backoff_ms(1000) == 60000 && ts_ipnbus_backoff_ms(UINT_MAX) == 60000);
     }
 
-    /* The request asks for the mask, in decimal, and never for the bits tailscaled 1.104 refuses,
-     * the initial network map's and the rate limit's, nor for engine updates. */
+    /* The request asks for the mask, in decimal, no private keys among it, as 1.54 to 1.90 ask of
+     * a user who isn't the operator; never for the initial network map, which 1.104 refuses, nor for
+     * engine updates; and the rate limit, which 1.104 refuses too, only in the request asked first. */
     {
         char path[64];
 
         snprintf(path, sizeof path, "/localapi/v0/watch-ipn-bus?mask=%llu",
                  (unsigned long long)TS_IPNBUS_MASK);
         CHECK_STR(TS_IPNBUS_PATH, path);
-        CHECK((TS_IPNBUS_MASK & ((UINT64_C(1) << 3) | (UINT64_C(1) << 8) | UINT64_C(1))) == 0);
+        snprintf(path, sizeof path, "/localapi/v0/watch-ipn-bus?mask=%llu",
+                 (unsigned long long)(TS_IPNBUS_MASK | TS_IPNBUS_RATE_LIMIT));
+        CHECK_STR(TS_IPNBUS_LIMITED_PATH, path);
+        CHECK((TS_IPNBUS_MASK & ((UINT64_C(1) << 3) | TS_IPNBUS_RATE_LIMIT | UINT64_C(1))) == 0);
+        CHECK((TS_IPNBUS_MASK & TS_IPNBUS_NO_PRIVATE_KEYS) == (UINT64_C(1) << 4));
+        CHECK(TS_IPNBUS_RATE_LIMIT == (UINT64_C(1) << 8));
     }
 }
 

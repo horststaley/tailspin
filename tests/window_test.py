@@ -65,13 +65,22 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
 - run a thirteenth time hidden in the tray, as the sixth, with Home marked trusted and Cafe
   untrusted in its settings: as the stand-in for NetworkManager says the computer joins Home, the
   exit node in use goes off, and as it joins Cafe, Automatic goes on, each told in a notification.
+- run a fourteenth time hidden in the tray, as the sixth, watching the laptop, exit-amsterdam and
+  the phone, reading on its own only once a minute, against a tailscaled 1.104: it watches
+  tailscaled's event stream, and reads within seconds as the stream says the laptop went offline,
+  and as the change has lasted 4 seconds, though no message says so, which tells of it; and as the
+  stream says another app disconnected, which tells of that.
+- run a fifteenth time hidden in the tray, reading every second, against a tailscaled 1.32, which
+  has no event stream: it asks for it, and reads all the same, which tells of another app's
+  disconnect.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
 needed, then the disconnect, then the connect, then the laptop offline and the file the mini
 window doesn't show, then the disconnect beside the mini window, then the laptop offline,
 exit-amsterdam reached straight, the laptop online again, and exit-amsterdam relayed,
-then the exit node turned off and on as the networks change.
+then the exit node turned off and on as the networks change, then the laptop offline and the
+disconnect the event stream told of, then the disconnect without it.
 """
 
 import codecs
@@ -104,6 +113,13 @@ SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
 # For the thirteenth, with the tray icon on, Home marked trusted and Cafe untrusted.
 SETTINGS_NETWORKS = ("[General]\nTrayIcon=true\nRefreshSeconds=1\n"
                      "[Networks]\nTrusted=wifi:Home;\nUntrusted=wifi:Cafe;\n")
+# For the fourteenth, with the tray icon on, reading on its own once a minute, so that each read
+# the test sees after a change is one tailscaled's event stream called for.
+SETTINGS_LIVE = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
+# How soon a read comes after a message of the stream that calls for one, with room to spare.
+LIVE_SECONDS = 3
+# The tests' build's watch hold, which a watched device's change lasts before it's told.
+WATCH_HOLD_SECONDS = 4
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
@@ -902,6 +918,65 @@ def check_watched(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def watching(address):
+    """Whether Tailspin watches the fake's event stream."""
+    status, body = request(address, "GET", "/fake/watchers")
+    return status == 200 and len(json.loads(body)) == 1
+
+
+def settled_reads(address, quiet=1.5):
+    """Waits till the window has read nothing for quiet seconds; returns how many reads it made."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    reads, since = status_reads(address), time.monotonic()
+    while time.monotonic() - since < quiet:
+        if time.monotonic() > deadline:
+            raise Failed("the window kept reading tailscaled's state")
+        time.sleep(0.25)
+        now = status_reads(address)
+        if now != reads:
+            reads, since = now, time.monotonic()
+    return reads
+
+
+def check_live(bus, address, tailspin):
+    """The test, Tailspin run a fourteenth time, hidden in the tray, its window taken for active as
+    in the sixth, watching the laptop, exit-amsterdam and the phone, and reading on its own only
+    once a minute, against a tailscaled 1.104: it watches the event stream, and reads within
+    seconds as it says the laptop went offline; as that has lasted, though no message says so,
+    which tells of it; and as it says another app disconnected, which tells of that."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads: as it starts, as the stream's first message says the state, and as the ways
+    # traffic goes to the laptop and exit-amsterdam, first known, have lasted; then none.
+    wait_until("the window's first reads", lambda: status_reads(address) >= 3,
+               WATCH_HOLD_SECONDS + LIVE_SECONDS)
+    reads = settled_reads(address)
+    change_peer(address, {"id": "nLaptop2CNTRL", "online": False})
+    wait_until("the read the laptop's going offline calls for",
+               lambda: status_reads(address) > reads, LIVE_SECONDS)
+    wait_until("the read as the laptop's going offline has lasted",
+               lambda: status_reads(address) > reads + 1, WATCH_HOLD_SECONDS + LIVE_SECONDS)
+    reads = status_reads(address)
+    status, _ = request(address, *EDIT, json.dumps({"WantRunning": False, "WantRunningSet": True}))
+    if status != 200:
+        raise Failed("the fake refused the test's change: status %d" % status)
+    wait_until("the read another app's disconnect calls for",
+               lambda: status_reads(address) > reads, LIVE_SECONDS)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_too_old(bus, address, tailspin):
+    """The test, Tailspin run a fifteenth time, hidden in the tray, reading every second, against a
+    tailscaled 1.32, which has no event stream: it asks for it, and reads all the same, which tells
+    of another app's disconnect."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    if not any(r["path"].startswith("/localapi/v0/watch-ipn-bus") for r in requests_made(address)):
+        raise Failed("Tailspin didn't ask for tailscaled's event stream")
+    another_app(address, False)
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1050,6 +1125,12 @@ def main():
             networkmanager = start_networkmanager(network_manager, bus)
             check_networks(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"),
                            networkmanager)
+            set_state(address, {"state": "running", "version": "1.104.7"})
+            write_settings(SETTINGS_LIVE + WATCHED)
+            check_live(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.32.3"})
+            write_settings(SETTINGS_TRAY)
+            check_too_old(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -1084,9 +1165,11 @@ def main():
     # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
     # which the window says; then, hidden in the tray, the devices watched, but for the phone's
     # change, undone too soon, and exit-amsterdam's while this device was out of touch; then,
-    # hidden in the tray again, the exit node turned off and on as the computer joins networks.
+    # hidden in the tray again, the exit node turned off and on as the computer joins networks; then
+    # the laptop offline and another app's disconnect, which the event stream told of; then another
+    # app's disconnect, which a tailscaled without the stream didn't.
     if not problems and (
-        len(shown) != 18
+        len(shown) != 21
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
@@ -1095,14 +1178,16 @@ def main():
                                       RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
                                       LAPTOP_OFFLINE, RECEIVED_MINI, DISCONNECTED, LAPTOP_OFFLINE,
                                       EXIT_DIRECT, LAPTOP_ONLINE, EXIT_RELAYED, TRUSTED_OFF,
-                                      UNTRUSTED_ON)]
+                                      UNTRUSTED_ON, LAPTOP_OFFLINE, DISCONNECTED, DISCONNECTED)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
                         "and the login needed, then the disconnect, then the connect, then the "
                         "laptop offline and the file the mini window doesn't show, then the "
                         "disconnect beside it, then the laptop offline, exit-amsterdam reached "
                         "straight, the laptop online again and exit-amsterdam relayed, then the "
-                        "exit node off and on as the networks changed" % shown)
+                        "exit node off and on as the networks changed, then the laptop offline "
+                        "and the disconnect the event stream told of, then the disconnect "
+                        "without it" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
@@ -1119,7 +1204,10 @@ def main():
           "and told the changes of the devices it watched that lasted, hidden in the tray, and "
           "beside the mini window, but not beside the full window; and, hidden in the tray "
           "again, it told of the exit node it turned off and on as the computer joined a "
-          "trusted network and an untrusted one")
+          "trusted network and an untrusted one; and, reading on its own once a minute, it read "
+          "as tailscaled's event stream told of a device and a disconnect, and as the device's "
+          "change lasted, and told of them; and, without the stream, it read and told all the "
+          "same")
     return 0
 
 

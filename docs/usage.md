@@ -9,10 +9,10 @@ Tailspin is not made by or affiliated with Tailscale.
 ## What it does
 
 - Shows whether Tailscale is connected, and connects or disconnects it with a switch.
-- Shows a change as it happens, as `tailscaled` 1.34 and newer tell of it: in the window, the mini
-  window, the tray and the notifications. It reads every few seconds what `tailscaled` doesn't tell
-  of as it changes, such as each device's connection and traffic; with an older `tailscaled`, all
-  of its state.
+- Shows a change as it happens, as `tailscaled` tells of it, from 1.34 on, or from 1.44 on for a
+  user who isn't root or Tailscale's operator: in the window, the mini window, the tray and the
+  notifications. It reads every few seconds what `tailscaled` doesn't tell of as it changes, such
+  as each device's connection and traffic; with an older `tailscaled`, all of its state.
 - Lists this device and the other devices of the tailnet, grouped into exit nodes, online
   devices and offline devices. A search finds devices by name, host name, DNS name or
   Tailscale address, and the Offline Devices section can be hidden.
@@ -166,8 +166,8 @@ it still holds one, as when its key expired or a logout failed partway. Log it o
 an account on the other server.
 
 Tailspin follows `tailscaled`'s event stream, as `tailscale status --watch` does, from `tailscaled`
-1.34 on, so the window, the mini window, the tray and the notifications show a change as it
-happens: `tailscaled`'s state and settings, a login needed or finished, the devices that join or
+1.34 on, or from 1.44 on for a user who isn't root or Tailscale's operator, so the window, the mini
+window, the tray and the notifications show a change as it happens: `tailscaled`'s state and settings, a login needed or finished, the devices that join or
 leave the tailnet, or come online or go offline, the files that come, the problems it reports, the
 exit node it recommends, and, from 1.102 on, its system policy. Devices that change all the time, as
 on a large tailnet, show their first change at once, and the changes that come after it every 5
@@ -175,8 +175,10 @@ seconds, unless Refresh Every, in Preferences, says otherwise, so that Tailspin 
 often than that. What the stream doesn't carry, Tailspin reads that often too, or as it reads what
 the stream says changed meanwhile: which way traffic to each device goes, whether any goes, and the
 bytes counted for it, which the traffic graph samples; what this device shares; the files waiting,
-as another app may save or delete one unsaid; and, before 1.102, `tailscaled`'s system policy. With
-an older `tailscaled`, or while the stream is down, as while `tailscaled` restarts, Tailspin reads
+as another app may save or delete one unsaid; and, before 1.102, `tailscaled`'s system policy. It
+reads all of `tailscaled`'s state once a minute too, for what the stream never tells, such as an
+account another app removed, or a message `tailscaled` dropped. With an older `tailscaled`, or while
+the stream is down, as while `tailscaled` restarts, Tailspin reads
 all of its state that often instead, as Refresh Every's subtitle says, with why, and tries the
 stream again a second later, then twice as long each time, up to a minute, or at once as
 `tailscaled` answers again.

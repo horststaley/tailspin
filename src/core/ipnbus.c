@@ -445,10 +445,10 @@ static char *string_of(const char *s, size_t start, size_t end)
     }
 }
 
-/* The fields that tell of devices, as each tailscaled has them. */
+/* The fields that tell of devices, as each tailscaled has them: PeerChanges is 1.98's alone. */
 static const char *const device_fields[] = {
-    "NetMap", "SelfChange", "PeersChanged", "PeersRemoved", "PeerChangedPatch", "UserProfiles",
-    "InitialStatus",
+    "NetMap",           "SelfChange",   "PeerChanges",  "PeersChanged", "PeersRemoved",
+    "PeerChangedPatch", "UserProfiles", "InitialStatus",
 };
 
 /* What a field, not null, tells of: 0 for one Tailspin passes over. */

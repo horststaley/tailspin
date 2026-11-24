@@ -2705,6 +2705,8 @@ typedef struct {
     const char *then_method; /* a request to make after it, or NULL */
     const char *then_path;
     const char *then_body;
+    const char *has;   /* text the message must hold, or NULL */
+    const char *lacks; /* text it mustn't, or NULL */
 } watch_step;
 
 typedef struct {
@@ -2714,6 +2716,16 @@ typedef struct {
     size_t at;      /* the steps whose messages came */
     char *error;    /* the last message's ErrMessage, if it had one */
 } watch_script;
+
+/* Whether a message holds text. */
+static bool holds(const char *json, size_t len, const char *text)
+{
+    char *copy = json != NULL ? strndup(json, len) : NULL;
+    bool found = copy != NULL && strstr(copy, text) != NULL;
+
+    free(copy);
+    return found;
+}
 
 static bool on_script_message(const char *json, size_t len, void *data)
 {
@@ -2730,6 +2742,10 @@ static bool on_script_message(const char *json, size_t len, void *data)
                     json != NULL ? json : "(unread)");
         CHECK(n.tells == step->tells);
         CHECK((n.tells & TS_NOTIFY_STATE) == 0 || n.state == step->state);
+        if (step->has != NULL)
+            CHECK(holds(json, len, step->has));
+        if (step->lacks != NULL)
+            CHECK(json != NULL && !holds(json, len, step->lacks));
         if (step->pause_ms > 0) {
             struct timespec pause = {step->pause_ms / 1000, (step->pause_ms % 1000) * 1000000L};
             nanosleep(&pause, NULL);
@@ -2839,7 +2855,17 @@ static void test_bus_connect(const fake_daemon *fake)
 #define NO_EXIT_NODE "{\"ExitNodeID\":\"\",\"ExitNodeIDSet\":true}"
 static void test_bus_devices(const fake_daemon *fake)
 {
-    static const char *const versions[] = {"1.104.7", "1.100.2", "1.98.1", "1.90.6"};
+    /* How each version says a device went offline: 1.98, to a watch that asks for devices'
+     * changes, as PeerChanges, its alone; from 1.100 on, as a patch; before, as a network map. */
+    static const struct {
+        const char *version;
+        const char *has, *lacks;
+    } versions[] = {
+        {"1.104.7", "\"PeerChangedPatch\"", "\"NetMap\""},
+        {"1.100.2", "\"PeerChangedPatch\"", "\"NetMap\""},
+        {"1.98.1", "\"PeerChanges\"", "\"NetMap\""},
+        {"1.90.6", "\"NetMap\"", "\"PeerChange"},
+    };
     watch_script w;
     ts_localapi_response r;
 
@@ -2851,11 +2877,11 @@ static void test_bus_devices(const fake_daemon *fake)
              .method = "POST", .path = "/fake/peer", .body = PATH_CHANGE, .then_method = "POST",
              .then_path = "/fake/peer", .then_body = GOES_OFFLINE},
             {.tells = TS_NOTIFY_DEVICES, .method = "PATCH", .path = "/localapi/v0/prefs",
-             .body = NO_EXIT_NODE},
+             .body = NO_EXIT_NODE, .has = versions[i].has, .lacks = versions[i].lacks},
             {.tells = TS_NOTIFY_PREFS},
         };
 
-        snprintf(json, sizeof json, "{\"version\":\"%s\"}", versions[i]);
+        snprintf(json, sizeof json, "{\"version\":\"%s\"}", versions[i].version);
         scenario(fake, json);
         CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
               w.at == N_STEPS(steps));
@@ -3072,6 +3098,57 @@ static void test_bus_fallback(const fake_daemon *fake)
     free(w.error);
 }
 
+/* A user who isn't root or tailscaled's operator: refused before 1.44; from 1.54 to 1.90, refused
+ * unless the watch asks for no private keys, as Tailspin's does; and the rate limit, which 1.80 to
+ * 1.102 take, and 1.104 refuses (see test_bus_fallback). */
+static void test_bus_not_operator(const fake_daemon *fake)
+{
+    static const struct {
+        const char *version;
+        const char *path;
+        int status;
+        const char *says;
+    } cases[] = {
+        {"1.42.0", TS_IPNBUS_PATH, 403, "denied\n"},
+        {"1.44.0", "/localapi/v0/watch-ipn-bus?mask=6", 200, NULL},
+        {"1.54.0", TS_IPNBUS_PATH, 200, NULL},
+        {"1.54.0", "/localapi/v0/watch-ipn-bus?mask=6", 403,
+         "watch IPN bus access denied, must set ipn.NotifyNoPrivateKeys when not running as "
+         "admin/root or operator\n"},
+        {"1.90.6", TS_IPNBUS_LIMITED_PATH, 200, NULL},
+        {"1.90.6", "/localapi/v0/watch-ipn-bus?mask=6", 403, NULL},
+        {"1.92.0", "/localapi/v0/watch-ipn-bus?mask=6", 200, NULL},
+    };
+    static const watch_step first[] = {{.tells = INITIAL, .state = TS_BACKEND_RUNNING}};
+    watch_script w;
+    ts_localapi_response r;
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char json[96];
+
+        snprintf(json, sizeof json, "{\"version\":\"%s\",\"deny_writes\":true}",
+                 cases[i].version);
+        scenario(fake, json);
+        CHECK(run_watch_at(fake, cases[i].path, TIMEOUT_MS, first, 1, &w, &r) == TS_LOCALAPI_OK);
+        if (r.status != cases[i].status)
+            fprintf(stderr, "watch as no operator, %s, %s: status %d\n", cases[i].version,
+                    cases[i].path, r.status);
+        CHECK(r.status == cases[i].status && w.at == (cases[i].status == 200 ? 1u : 0u));
+        if (cases[i].says != NULL)
+            CHECK(r.body != NULL && strcmp(r.body, cases[i].says) == 0);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+    /* Root may watch any of them without. */
+    scenario(fake, "{\"version\":\"1.54.0\",\"deny_writes\":true,\"root\":true}");
+    CHECK(run_watch_at(fake, "/localapi/v0/watch-ipn-bus?mask=6", TIMEOUT_MS, first, 1, &w, &r) ==
+              TS_LOCALAPI_OK &&
+          r.status == 200 && w.at == 1);
+    ts_localapi_response_free(&r);
+    free(w.error);
+    scenario(fake, "{}");
+}
+
 static void test_bus_unreachable(void)
 {
     ts_localapi_addr addr;
@@ -3150,6 +3227,7 @@ int main(int argc, char **argv)
     test_bus_files_and_policy(&fake);
     test_bus_drop_and_resume(&fake);
     test_bus_fallback(&fake);
+    test_bus_not_operator(&fake);
     fake_stop(&fake);
     test_bus_unreachable();
 

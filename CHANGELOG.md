@@ -16,7 +16,7 @@
 
 ### Changed
 
-- **Live updates:** with `tailscaled` 1.34 or newer, the window, the mini window, the tray and the notifications follow its event stream, and show a change as it happens; Refresh Every now sets how often Tailspin reads what the stream doesn't carry, each device's connection and traffic and what this device shares, and devices that change all the time, and how often it reads everything only while the stream is down or `tailscaled` is older, as its subtitle says, with why.
+- **Live updates:** with `tailscaled` 1.34 or newer, or 1.44 or newer for a user who isn't root or its operator, the window, the mini window, the tray and the notifications follow its event stream, and show a change as it happens; Refresh Every now sets how often Tailspin reads what the stream doesn't carry, each device's connection and traffic and what this device shares, and devices that change all the time, and how often it reads everything only while the stream is down or `tailscaled` is older, as its subtitle says, with why.
 - **Notifications:** a file received gives its size as this device's page does, as in "18 B", not
   "18 bytes".
 - **Network check:** port mapping shows as unknown, not as none found, when no router was asked, as when this device's gateway isn't a private address, as a home router's is.

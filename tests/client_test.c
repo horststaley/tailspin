@@ -2602,6 +2602,24 @@ static guint watches_asked(const fake_daemon *fake)
     return n;
 }
 
+/* Whether the fake has one watch, with this mask. */
+static gboolean watching_with(const fake_daemon *fake, guint64 mask)
+{
+    char *watchers = NULL, *want = g_strdup_printf("\"mask\": %" G_GUINT64_FORMAT "\n", mask);
+    guint n = 0;
+    gboolean found = FALSE;
+
+    if (fake_control_body(fake, "GET", "/fake/watchers", NULL, &watchers) == 200 &&
+        watchers != NULL) {
+        for (const char *p = watchers; (p = strstr(p, "\"mask\"")) != NULL; p++)
+            n++;
+        found = n == 1 && strstr(watchers, want) != NULL;
+    }
+    free(watchers);
+    g_free(want);
+    return found;
+}
+
 #define CHECK_EVENTS(log, from, want)                                                              \
     do {                                                                                           \
         char *got_ = bus_events(log, from);                                                        \
@@ -2625,6 +2643,8 @@ static void test_bus(const fake_daemon *fake)
     CHECK(bus_wait(&log, 2, 5000));
     CHECK_EVENTS(&log, 0, "up | 0x103 6"); /* state, prefs and policy; running */
     CHECK(ts_bus_is_up(bus));
+    /* It asked for the rate limit, which 1.104 refuses, then without it, saying nothing of that. */
+    CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
 
     /* Disconnected by another app: told at once. */
     CHECK(fake_control(fake, "PATCH", "/localapi/v0/prefs",
@@ -2647,12 +2667,22 @@ static void test_bus(const fake_daemon *fake)
     /* Freed: nothing more, and the watch goes. */
     ts_bus_free(bus);
     n = log.events->len;
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.104.7\"}") == 200);
     CHECK(fake_control(fake, "PATCH", "/localapi/v0/prefs",
                        "{\"WantRunning\":true,\"WantRunningSet\":true}") == 200);
     CHECK(!bus_wait(&log, n + 1, 500));
     CHECK(fake_control_body(fake, "GET", "/fake/watchers", NULL, &watchers) == 200);
     CHECK(watchers != NULL && strstr(watchers, "mask") == NULL);
     free(watchers);
+
+    /* tailscaled 1.90 takes the rate limit. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.90.6\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 2, 5000));
+    CHECK_EVENTS(&log, n, "up | 0x3 6");
+    CHECK(watches_asked(fake) == 1 && watching_with(fake, TS_IPNBUS_MASK | TS_IPNBUS_RATE_LIMIT));
+    ts_bus_free(bus);
 
     /* Too old: down, saying why, and not tried again for a minute, a tenth of that here, unless
      * asked to. */

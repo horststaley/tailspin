@@ -795,6 +795,7 @@ IPN_STATES = {"NoState": 0, "InUseOtherUser": 1, "NeedsLogin": 2, "NeedsMachineA
 NOTIFY_INITIAL_STATE = 1 << 1
 NOTIFY_INITIAL_PREFS = 1 << 2
 NOTIFY_INITIAL_NETMAP = 1 << 3  # refused from 1.104
+NOTIFY_NO_PRIVATE_KEYS = 1 << 4  # needed, from 1.54 to 1.90, by a user who isn't root or the operator
 NOTIFY_RATE_LIMIT = 1 << 8  # refused from 1.104
 NOTIFY_PEER_CHANGES = 1 << 12  # from 1.98
 NOTIFY_PEER_PATCHES = 1 << 15  # from 1.100
@@ -1647,34 +1648,53 @@ class Daemon:
         removed = [i for i in before["peers"] if i not in seen["peers"]]
         peers = {p["ID"]: p for p in (self.status.get("Peer") or {}).values()}
         policy_changed = seen["policy"] != before["policy"]
+        def patch_of(i):
+            """A device's change as a patch, as tailscaled's deltas carry one, or None for one that
+            isn't: a device that's new, or a change of another field."""
+            old, new = before["peers"].get(i), seen["peers"][i]
+            if old is None or any(old.get(k) != new.get(k) for k in set(old) | set(new)
+                                  if k not in PATCHED_FIELDS):
+                return None
+            patch = {"NodeID": self.node_id(i)}
+            for key, field in (("Online", "Online"), ("LastSeen", "LastSeen"), ("Relay", "DERPRegion")):
+                if old.get(key) != new.get(key):
+                    patch[field] = new.get(key)
+            return patch
+
+        patches = {i: patch_of(i) for i in changed_ids}
+        # What isn't a delta comes as a whole network map: this device's change, a device removed,
+        # or one that's new or whose other fields changed.
+        whole = self_changed or bool(removed) or None in patches.values()
         for w in list(self.watchers):
             mine = dict(fields)
-            if release < (1, 100) and (self_changed or changed_ids or removed):
-                mine["NetMap"] = self.network_map()
-            if release >= (1, 98) and self_changed:
-                mine["SelfChange"] = self.node(self.status.get("Self"))
-            if release >= (1, 98) and w.mask & (NOTIFY_PEER_CHANGES | NOTIFY_PEER_PATCHES):
-                patches, changed = [], []
-                for i in changed_ids:
-                    old = before["peers"].get(i)
-                    new = seen["peers"][i]
-                    patchable = old is not None and all(
-                        old.get(k) == new.get(k) for k in set(old) | set(new) if k not in PATCHED_FIELDS)
-                    if patchable and release >= (1, 100) and w.mask & NOTIFY_PEER_PATCHES:
-                        patch = {"NodeID": self.node_id(i)}
-                        for key, field in (("Online", "Online"), ("LastSeen", "LastSeen"),
-                                           ("Relay", "DERPRegion")):
-                            if old.get(key) != new.get(key):
-                                patch[field] = new.get(key)
-                        patches.append(patch)
-                    else:
-                        changed.append(self.node(peers[i]))
-                if patches:
-                    mine["PeerChangedPatch"] = patches
-                if changed:
-                    mine["PeersChanged"] = changed
-                if removed:
-                    mine["PeersRemoved"] = [self.node_id(i) for i in removed]
+            wants_peers = w.mask & (NOTIFY_PEER_CHANGES | NOTIFY_PEER_PATCHES)
+            if release < (1, 98) or (release < (1, 100) and not wants_peers):
+                # Before 1.98, and for a 1.98 watch that didn't ask for devices' changes, every
+                # change as a whole network map, as 1.98's own with this device's node.
+                if self_changed or changed_ids or removed:
+                    mine["NetMap"] = self.network_map()
+                if release >= (1, 98) and whole:
+                    mine["SelfChange"] = self.node(self.status.get("Self"))
+            elif release < (1, 100):
+                # 1.98, to a watch that asked for them: deltas as PeerChanges, the rest whole.
+                if whole:
+                    mine["NetMap"] = self.network_map()
+                    mine["SelfChange"] = self.node(self.status.get("Self"))
+                elif changed_ids:
+                    mine["PeerChanges"] = list(patches.values())
+            else:
+                if self_changed:
+                    mine["SelfChange"] = self.node(self.status.get("Self"))
+                if wants_peers:
+                    narrow = [p for p in patches.values() if p is not None] if w.mask & NOTIFY_PEER_PATCHES else []
+                    full = [self.node(peers[i]) for i in changed_ids
+                            if patches[i] is None or not w.mask & NOTIFY_PEER_PATCHES]
+                    if narrow:
+                        mine["PeerChangedPatch"] = narrow
+                    if full:
+                        mine["PeersChanged"] = full
+                    if removed:
+                        mine["PeersRemoved"] = [self.node_id(i) for i in removed]
             if policy_changed and release >= (1, 102) and w.mask & NOTIFY_POLICY:
                 mine["Policy"] = self.policy_snapshot()
             # While files wait, every message says so, as tailscaled's Taildrop adds it to each.
@@ -1690,12 +1710,18 @@ class Daemon:
         release = self.release()
         if release < (1, 34):
             return (404, "404 page not found\n"), None
+        # Before 1.44, a user who isn't root or the operator can't watch at all.
+        if self.denied() and release < (1, 44):
+            return (403, "denied\n"), None
         if self.bus == "refuse":
             return (403, "watch ipn bus access denied\n"), None
         text = parse_qs(query).get("mask", [""])[0]
         if text and not re.fullmatch(r"[0-9]+", text) or text and int(text) >= 1 << 64:
             return (400, "bad mask\n"), None
         mask = int(text or "0")
+        if self.denied() and (1, 54) <= release < (1, 92) and not mask & NOTIFY_NO_PRIVATE_KEYS:
+            return (403, "watch IPN bus access denied, must set ipn.NotifyNoPrivateKeys when not running as "
+                         "admin/root or operator\n"), None
         if release >= (1, 102) and mask & NOTIFY_IN_PROCESS:
             return (400, "NotifyInProcessNoDisconnect is only valid for in-process IPN bus subscribers\n"), None
         if release >= (1, 104) and mask & NOTIFY_RATE_LIMIT:

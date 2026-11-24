@@ -1,8 +1,9 @@
 /*
  * tailscaled's event stream (core/ipnbus.h), watched on a thread of its own, which watches again
  * after the stream fails or ends, a second later, then twice as long each time, up to a minute
- * (ts_ipnbus_backoff_ms), or a minute later for a tailscaled too old for it. What the stream tells,
- * and its coming up and going down, come to the main loop. GLib alone.
+ * (ts_ipnbus_backoff_ms), or a minute later for a tailscaled too old for it. It asks for
+ * tailscaled's rate limit, and without it once tailscaled refuses it, as from 1.104 on. What the
+ * stream tells, and its coming up and going down, come to the main loop. GLib alone.
  */
 #ifndef TAILSPIN_BUS_H
 #define TAILSPIN_BUS_H
