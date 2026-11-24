@@ -72,6 +72,12 @@ Tailspin is not made by or affiliated with Tailscale.
   `make install` installs it, since GNOME hands a click's activation token only to an app whose
   desktop file it finds. Tailspin finds these as it reads `tailscaled`'s state, so one may come a
   few seconds late.
+- Watches the devices you choose, with the Watch switch on their pages, and tells, in the desktop's
+  notifications, when one comes online, goes offline, or its connection changes between direct,
+  through a peer relay, and relayed by a DERP server, once the change has lasted a minute: one
+  undone sooner isn't told. It does while only the tray icon shows Tailspin, and while the mini
+  window is the active one, but not while the full window is. Each account keeps its own devices
+  watched.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
   whether that address varies with the server, which port mapping protocols the router offers
@@ -207,18 +213,20 @@ started. Preferences has the same switch, Save Received Files as They Come.
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
 change: in its `General` group, `TrayIcon`, `ShowOfflineDevices` and `Notifications`, true unless
 set to false, `MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless
-set; in its `Taildrop` group, `ReceiveFolder`; and in a `Pins ACCOUNT` group for each account,
-`Pinned`, a list of the pinned devices' stable IDs and services' names, in the order pinned.
+set; in its `Taildrop` group, `ReceiveFolder`; in a `Pins ACCOUNT` group for each account,
+`Pinned`, a list of the pinned devices' stable IDs and services' names, in the order pinned; and in
+a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable IDs of the devices
+watched, in the order watched.
 `ACCOUNT` is the account's user ID and its tailnet's name, as `tailscaled`'s status gives them,
 then, for a control server other than Tailscale's, the server's URL without a slash at its end,
 each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
 `%XX`. It reads the file as it starts, and a value it can't read is as if unset. Each change reads
-the file again and writes that setting alone, a pin its account's list with that one change, so two
-Tailspins, or your own edits to the file, don't undo each other's; a file that's a symbolic link,
-as dotfiles kept elsewhere are, stays one, and its target is written, keeping its mode. A change
-that can't be written, as to a file Tailspin can't read, which it leaves as it is, doesn't happen,
-and a message says why; Show Offline Devices still shows or hides them, and Mini Window still shows
-the mini window, till Tailspin ends.
+the file again and writes that setting alone, a pin, or a device watched, its account's list with
+that one change, so two Tailspins, or your own edits to the file, don't undo each other's; a file
+that's a symbolic link, as dotfiles kept elsewhere are, stays one, and its target is written,
+keeping its mode. A change that can't be written, as to a file Tailspin can't read, which it leaves
+as it is, doesn't happen, and a message says why; Show Offline Devices still shows or hides them,
+and Mini Window still shows the mini window, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
@@ -234,6 +242,34 @@ written; one of Mullvad's exit nodes, which the list shows only while it's in us
 keeps its pin while the tailnet has it. While a search has a word in it, the pinned devices and
 services it finds come first, under Pinned, above the sections, in the order they were pinned,
 and the others it finds follow in their sections.
+
+Watch This Device, on another device's page, watches it, but for Mullvad's exit nodes, which the
+list shows only while one is in use or recommended: a notification tells when it comes online or
+goes offline, as the tailnet's control server sees it, and when its connection changes between the
+three ways traffic to it can go: straight to it, through a peer relay, or relayed by one of the
+tailnet's DERP servers, as the page's Connection says. `tailscaled` says which way traffic goes
+only while some goes, so the way told last stands while the device is idle or offline. A device
+that comes online again reached another way is told of with both, in one notification, and so is a
+way still awaited as its coming online was told, whose notification then takes that one's place. A
+change is told once it has lasted a minute, in every read of `tailscaled`'s state, so a device that
+goes offline and back within a minute isn't told at all. Another way must show in every read for
+that minute, so an idle read between starts the count again; and the first way known after Tailspin
+starts watching a device is taken without a word once it has lasted too, so that a moment relayed
+as traffic starts, before it goes straight, isn't taken for its way. Each notification comes a
+minute or more after its change: Tailspin sees a change as it reads `tailscaled`'s state, every 5
+seconds unless set otherwise, and tells it at the read a minute on from the one that showed it
+first, or the first read after that. Tailspin follows the devices watched while this device is
+connected, and in touch with its tailnet's control server, as `tailscaled` says it is, with its
+window open or only its icon in the tray: without its own network, `tailscaled` sends what went
+straight to a device through DERP, though nothing of the device's changed. A change awaited as this
+device disconnects, or loses touch, or as Tailspin can't read `tailscaled`'s state, is counted
+again from the first read that shows it once connected again, and isn't told if undone by then;
+after a switch to another account, the devices are taken as they are, with nothing told of what
+changed meanwhile. Notifications tell of the devices watched while Show Notifications, in
+Preferences, is on, and the full window isn't the active one, as it shows them itself; the mini
+window doesn't, so they're told while it's active too. Clicking one shows the device's page, in the
+full window. A device keeps its watch by its stable ID, and each account its own devices watched,
+as for pins; one that leaves the tailnet is no longer watched, without a word.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
 does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP

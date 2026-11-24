@@ -103,9 +103,9 @@
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/notifications-dark.png">
-        <img src="docs/images/notifications-light.png" width="380" alt="Notifications of a login needed and of files received">
+        <img src="docs/images/notifications-light.png" width="380" alt="Notifications of a login needed, of files received, and of a watched device coming online">
       </picture>
-      <p><b>Notifications.</b> Hear when another app connects or disconnects this device, when it must log in again, and when files come.</p>
+      <p><b>Notifications.</b> Hear when another app connects or disconnects this device, when it must log in again, when files come, and when a device you watch comes online, goes offline or is relayed.</p>
     </td>
   </tr>
   <tr>

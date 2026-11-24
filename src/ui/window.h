@@ -225,13 +225,29 @@ void ts_window_change_control_server(TsWindow *self, const char *text);
 void ts_window_set_tray_icon(TsWindow *self, gboolean shown);
 
 /* Has the desktop's notifications tell what changed while no Tailspin window is active, and files
- * received while the mini window is the active one too, or not, as the preferences window does,
- * and keeps the setting, or says it couldn't with a toast. */
+ * received and the devices watched while the mini window is the active one too, or not, as the
+ * preferences window does, and keeps the setting, or says it couldn't with a toast. */
 void ts_window_set_notifications(TsWindow *self, gboolean shown);
 
 /* Whether notifications tell of files received: while Taildrop shows, and they aren't saved as
  * they come. */
 gboolean ts_window_tells_of_files(TsWindow *self);
+
+/* Whether notifications tell of the devices watched: while the settings let notifications tell. */
+gboolean ts_window_tells_of_watched(TsWindow *self);
+
+/* Whether the window knows the account whose devices it shows, on which they're watched (see
+ * ts_pins_account), as it does once it has shown them. */
+gboolean ts_window_can_watch(TsWindow *self);
+
+/* Whether the device with this stable ID is watched, on the account whose devices the window
+ * shows. */
+gboolean ts_window_is_watched(TsWindow *self, const char *id);
+
+/* Watches the device with this stable ID, on the account whose devices the window shows, or stops,
+ * as its page's Watch switch does, and keeps that in the settings, or says it couldn't with a
+ * toast. */
+void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched);
 
 /* What the notification that tells of a change of the connection says, the one of notices's
  * connected, disconnected and login_needed it tells of first: FALSE if it tells of none. */

@@ -1041,12 +1041,20 @@ class Daemon:
             prefs["ExitNodeID"] = self.last_suggested or prefs.get("ExitNodeID") or "auto:any"
         prefs["ExitNodeIP"] = ""
 
-    def change_peer(self, stable_id, online):
-        """A peer comes online or goes offline, as the control server tells tailscaled."""
-        peer = next((p for p in (self.status.get("Peer") or {}).values() if p["ID"] == stable_id), None)
+    def change_peer(self, stable_id, change):
+        """A peer comes online or goes offline, as the control server tells tailscaled, or traffic to
+        it goes another way, as tailscaled finds it: change sets its Online, Active, CurAddr and
+        PeerRelay, from "online", "active", "cur_addr" and "peer_relay", each if given. This device's
+        own Online says whether tailscaled is in touch with the control server."""
+        nodes = [self.status["Self"]] if self.status.get("Self") else []
+        nodes += list((self.status.get("Peer") or {}).values())
+        peer = next((p for p in nodes if p["ID"] == stable_id), None)
         if peer is None:
             raise KeyError("no peer %s" % stable_id)
-        peer["Online"] = online
+        for key, field, kind in (("online", "Online", bool), ("active", "Active", bool),
+                                 ("cur_addr", "CurAddr", str), ("peer_relay", "PeerRelay", str)):
+            if key in change:
+                peer[field] = kind(change[key])
         self.sync()
 
     def taildrop_target(self, peer):
@@ -1779,11 +1787,14 @@ class Handler(BaseHTTPRequestHandler):
                 d.restart()
             self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/peer":
-            # A peer comes online or goes offline: {"id": STABLE_ID, "online": BOOL}.
+            # A peer comes online or goes offline, or traffic to it goes another way, or this device
+            # loses touch with the control server: {"id": STABLE_ID, "online": BOOL, "active":
+            # BOOL, "cur_addr": ADDRESS, "peer_relay": ADDRESS}, each but the ID optional, an address
+            # "" for none.
             try:
                 change = json.loads(body or b"{}")
                 with d.lock:
-                    d.change_peer(change["id"], bool(change["online"]))
+                    d.change_peer(change["id"], change)
             except (ValueError, TypeError, KeyError) as e:
                 self.send_text(400, "%s\n" % e)
                 return

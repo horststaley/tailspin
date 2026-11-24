@@ -40,7 +40,7 @@ gboolean ts_settings_get_tray_icon(TsSettings *settings);
 gboolean ts_settings_set_tray_icon(TsSettings *settings, gboolean shown, GError **error);
 
 /* Whether the desktop's notifications tell what changed while no Tailspin window is active, and
- * files received while the mini window is the active one too. */
+ * files received and the devices watched while the mini window is the active one too. */
 gboolean ts_settings_get_notifications(TsSettings *settings);
 gboolean ts_settings_set_notifications(TsSettings *settings, gboolean shown, GError **error);
 
@@ -82,6 +82,23 @@ gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const
 typedef gboolean (*TsPinListed)(const char *id, gconstpointer data);
 gboolean ts_settings_drop_pins(TsSettings *settings, const char *account, TsPinListed listed,
                                gconstpointer data);
+
+/*
+ * The devices watched on an account, whose changes notifications tell, kept
+ * as its pins are, apart from them: by their stable IDs, in the order watched,
+ * NULL-terminated, empty for none.
+ */
+const char *const *ts_settings_get_watched(TsSettings *settings, const char *account);
+
+/* Watches the device id on the account, or stops, and writes the settings, as
+ * ts_settings_set_pinned does for a pin. */
+gboolean ts_settings_set_watched(TsSettings *settings, const char *account, const char *id,
+                                 gboolean watched, GError **error);
+
+/* Stops watching quietly, on the account, the devices listed says are no longer listed, as
+ * ts_settings_drop_pins unpins them. */
+gboolean ts_settings_drop_watched(TsSettings *settings, const char *account, TsPinListed listed,
+                                  gconstpointer data);
 
 /* Whether the mini window, not the full one, is the window Tailspin shows: the one open last. */
 gboolean ts_settings_get_mini_window(TsSettings *settings);

@@ -1726,6 +1726,79 @@ static void test_pins_settings(void)
     g_free(path);
 }
 
+/* Devices watched, in the settings file: by account, as pins are, apart from them, in the order
+ * watched, kept across restarts; those that left the tailnet dropped; and pins and devices watched
+ * read from one file, each from their own groups. */
+static void test_watched_settings(void)
+{
+    static const char *const none[] = {NULL};
+    char *dir = g_dir_make_tmp("tailspin-watched-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+
+    /* None in a missing file; watching makes it, and stopping takes the device out; watched again,
+     * one keeps its place. */
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), none));
+    CHECK(ts_settings_set_watched(s, "1 a.example", "nA", TRUE, NULL) &&
+          ts_settings_set_watched(s, "1 a.example", "nB", TRUE, NULL) &&
+          ts_settings_set_watched(s, "1 a.example", "nA", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nA", "nB")));
+    CHECK(file_has(path, "[Watch 1 a.example]\nWatched=nA;nB;\n"));
+    CHECK(ts_settings_set_watched(s, "1 a.example", "nA", FALSE, NULL) &&
+          ts_settings_set_watched(s, "1 a.example", "nZ", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nB")) &&
+          file_has(path, "Watched=nB;\n"));
+    /* Apart from the pins, and from another account's, which the same escaping names. */
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nC", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nB")));
+    CHECK(ts_settings_set_watched(s, "2 a.example [x]", "nD", TRUE, NULL));
+    CHECK(file_has(path, "[Watch 2 a.example %5Bx%5D]\nWatched=nD;\n"));
+    CHECK(pins_are(ts_settings_get_watched(s, "2 a.example [x]"), PINS("nD")) &&
+          pins_are(ts_settings_get_pins(s, "2 a.example [x]"), none));
+    ts_settings_free(s);
+
+    /* Kept across restarts, beside the pins; two Tailspins on one file keep each other's. */
+    s = ts_settings_new(path);
+    other = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nB")) &&
+          pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nC")) &&
+          pins_are(ts_settings_get_watched(s, "2 a.example [x]"), PINS("nD")));
+    CHECK(ts_settings_set_watched(s, "1 a.example", "nE", TRUE, NULL));
+    CHECK(ts_settings_set_watched(other, "1 a.example", "nF", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_watched(other, "1 a.example"), PINS("nB", "nE", "nF")));
+    CHECK(file_has(path, "[Pins 1 a.example]\nPinned=nC;\n"));
+    ts_settings_free(other);
+
+    /* Those that left the tailnet are dropped, in the file too, and the pins stay as they are. */
+    CHECK(ts_settings_set_watched(s, "1 a.example", "goneG", TRUE, NULL) &&
+          ts_settings_set_pinned(s, "1 a.example", "goneH", TRUE, NULL));
+    CHECK(ts_settings_drop_watched(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nB", "nE", "nF")) &&
+          file_has(path, "Watched=nB;nE;nF;\n"));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nC", "goneH")));
+    CHECK(!ts_settings_drop_watched(s, "1 a.example", listed_unless_gone, NULL));
+    ts_settings_free(s);
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_watched(s, "1 a.example", "nA", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nA")) &&
+          pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+}
+
 /*
  * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
  * is loopback, slow.fake.invalid is never answered, until the lookup is
@@ -1929,6 +2002,7 @@ int main(int argc, char **argv)
     test_settings();
     test_general_settings();
     test_pins_settings();
+    test_watched_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);

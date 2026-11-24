@@ -148,10 +148,12 @@ void ts_preferences_update(AdwDialog *dialog)
                                 ts_window_tells_of_files(p->window)
                                     ? "When another app or tailscaled connects or disconnects, or "
                                       "a login is needed again, while no Tailspin window is "
-                                      "active; and when files come, while the full window isn't"
+                                      "active; and when files come, or a device you watch "
+                                      "changes, while the full window isn't"
                                     : "When another app or tailscaled connects or disconnects, or "
                                       "a login is needed again, while no Tailspin window is "
-                                      "active");
+                                      "active; and when a device you watch changes, while the "
+                                      "full window isn't");
     /* Set only when it changed, as setting it rewrites what the user may be typing in it. */
     if (adw_spin_row_get_value(ADW_SPIN_ROW(p->refresh)) != ts_settings_get_refresh_seconds(p->settings))
         adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));

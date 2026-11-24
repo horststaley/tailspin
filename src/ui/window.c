@@ -9,6 +9,7 @@
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/taildrop.h"
+#include "core/watch.h"
 #include "ui/about.h"
 #include "ui/accounts.h"
 #include "ui/actions.h"
@@ -28,6 +29,7 @@
 #include "ui/settings.h"
 #include "ui/tray-status.h"
 #include "ui/tray.h"
+#include "ui/watcher.h"
 
 #define LOGIN_POLL_SECONDS 1
 #define LOGIN_WAIT_SECONDS 30
@@ -46,6 +48,17 @@
 /* How long a window started hidden waits for a tray to show the icon, as one
  * may come up after Tailspin, at login, before it shows itself. */
 #define START_HIDDEN_WAIT_SECONDS 10
+/* How long a watched device's change lasts before a notification tells it; the tests' build makes
+ * it shorter. */
+#ifndef TS_WATCH_HOLD_SECONDS
+#define TS_WATCH_HOLD_SECONDS 60
+#endif
+/* Taken off that, as reads a minute apart are timed by when tailscaled answers, which may come a
+ * little sooner after a read's start than the read before's did: the read a minute on still tells
+ * a change. */
+#define WATCH_SLACK_US (G_USEC_PER_SEC / 2)
+/* The notifications of a watched device are of this kind, then its stable ID. */
+#define WATCH_KIND "watch "
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -67,6 +80,7 @@ struct _TsWindow {
     gboolean login_told;  /* the connection's notification shown last tells of a login needed */
     TsNotifier *notifier; /* once one is to be shown, while the application has a bus */
     GPtrArray *files_told; /* the names the notification of files tells of */
+    TsWatcher *watcher;    /* the devices watched, followed from read to read */
     gboolean updating;
     gboolean login_pending;
     gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
@@ -147,7 +161,8 @@ struct _TsWindow {
     GtkStack *content_stack; /* a device's page, the Automatic choice, Mullvad's exit nodes, or a
                               * service's page */
     GtkWidget *pin_button;   /* pins the device or service shown */
-    char *pins_account;      /* whose pins the pin buttons change (see update_pins), or NULL */
+    char *pins_account;      /* whose pins, and devices watched, the pages change (see update_pins),
+                              * or NULL */
     TsPeerPage *page;
     TsAutomaticPage *automatic_page;
     TsMullvadPage *mullvad_page;
@@ -1831,14 +1846,24 @@ static gboolean pin_listed(const char *id, gconstpointer data)
                           id);
 }
 
-/* Reads whose pins to show, and unpins quietly the devices that left the tailnet, and the
- * services tailscaled no longer lists. */
+/* Whether a device watched as id may stay watched (ts_watch_listed). */
+static gboolean watch_listed(const char *id, gconstpointer data)
+{
+    const TsSnapshot *snapshot = data;
+
+    return ts_watch_listed(&snapshot->status, id);
+}
+
+/* Reads whose pins, and devices watched, to show, and unpins, or stops watching, quietly the
+ * devices that left the tailnet, and unpins the services tailscaled no longer lists. */
 static void update_pins(TsWindow *self)
 {
     g_free(self->pins_account);
     self->pins_account = ts_pins_account(&self->snapshot->status, &self->snapshot->prefs);
-    if (self->pins_account != NULL)
+    if (self->pins_account != NULL) {
         ts_settings_drop_pins(self->settings, self->pins_account, pin_listed, self->snapshot);
+        ts_settings_drop_watched(self->settings, self->pins_account, watch_listed, self->snapshot);
+    }
 }
 
 static void show_peers(TsWindow *self)
@@ -2125,8 +2150,10 @@ static void on_notification_clicked(const char *kind, const char *token, gpointe
 {
     TsWindow *self = data;
     gboolean files = strcmp(kind, "files") == 0;
-    /* What the mini window doesn't show: the files, and logging in. */
-    gboolean full = files || (strcmp(kind, "connection") == 0 && self->login_told);
+    const char *watched = g_str_has_prefix(kind, WATCH_KIND) ? kind + strlen(WATCH_KIND) : NULL;
+    /* What the mini window doesn't show: the files, logging in, and the devices' pages. */
+    gboolean full =
+        files || watched != NULL || (strcmp(kind, "connection") == 0 && self->login_told);
 
     if (full && self->mini_in_use && !self->quitting)
         switch_window(self, FALSE);
@@ -2138,6 +2165,12 @@ static void on_notification_clicked(const char *kind, const char *token, gpointe
         ts_window_show_peer(self, "");
         if (self->page != NULL)
             ts_peer_page_show_received(self->page);
+    }
+    if (watched != NULL) {
+        char *id = g_strdup(watched); /* the notifier's, which may go */
+
+        ts_window_show_peer(self, id);
+        g_free(id);
     }
 }
 
@@ -2304,6 +2337,45 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
     }
 }
 
+/*
+ * Follows the devices watched on the account a fetch read, and tells what changed of them in the
+ * desktop's notifications, while the settings let it, and the full window isn't active, as it
+ * shows them; the mini window doesn't. A fetch that failed, or that doesn't show the devices as they
+ * are (ts_watch_shows), as while this device is disconnected, drops the changes awaited. Only
+ * while the application has a bus.
+ */
+static void watch_devices(TsWindow *self, const TsSnapshot *snapshot)
+{
+    GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
+    GDBusConnection *bus =
+        app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
+    char *account = snapshot->ok ? ts_pins_account(&snapshot->status, &snapshot->prefs) : NULL;
+    GPtrArray *notices;
+
+    if (account == NULL) {
+        ts_watcher_pause(self->watcher);
+        return;
+    }
+    notices = ts_watcher_read(self->watcher, account, &snapshot->status,
+                              ts_settings_get_watched(self->settings, account),
+                              g_get_monotonic_time(),
+                              TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC - WATCH_SLACK_US);
+    if (notices->len > 0 && bus != NULL && ts_settings_get_notifications(self->settings) &&
+        (self->mini_in_use || !window_active(self))) {
+        if (self->notifier == NULL)
+            self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+        for (guint i = 0; i < notices->len; i++) {
+            TsWatchNotice *notice = g_ptr_array_index(notices, i);
+            char *kind = g_strconcat(WATCH_KIND, notice->id, NULL);
+
+            ts_notifier_show(self->notifier, kind, notice->summary, notice->body);
+            g_free(kind);
+        }
+    }
+    g_ptr_array_unref(notices);
+    g_free(account);
+}
+
 /* Shows what a fetch found; takes the snapshot. */
 static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 {
@@ -2312,6 +2384,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 
     if (snapshot->ok)
         notify_changes(self, self->snapshot, snapshot);
+    watch_devices(self, snapshot);
     self->tailspin_changed = FALSE;
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
     /* Fetches are only shown once every change is answered, so this one shows
@@ -3255,12 +3328,49 @@ gboolean ts_window_tells_of_files(TsWindow *self)
            self->item_states[TS_POLICY_TAILDROP] != TS_ITEM_HIDDEN;
 }
 
+/* Shows the page of the device shown again, while it shows, for its Watch switch. */
+static void update_watch(TsWindow *self)
+{
+    if (self->snapshot != NULL &&
+        g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") == 0)
+        update_content(self);
+}
+
 void ts_window_set_notifications(TsWindow *self, gboolean shown)
 {
     GError *error = NULL;
 
     if (!ts_settings_set_notifications(self->settings, shown, &error))
         toast_error(self, "Couldn't keep the setting", error);
+    update_watch(self); /* a device's page says whether its Watch switch tells anything */
+}
+
+gboolean ts_window_tells_of_watched(TsWindow *self)
+{
+    return ts_settings_get_notifications(self->settings);
+}
+
+gboolean ts_window_can_watch(TsWindow *self)
+{
+    return self->pins_account != NULL;
+}
+
+gboolean ts_window_is_watched(TsWindow *self, const char *id)
+{
+    return self->pins_account != NULL &&
+           g_strv_contains(ts_settings_get_watched(self->settings, self->pins_account), id);
+}
+
+void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched)
+{
+    GError *error = NULL;
+
+    if (self->pins_account == NULL || id[0] == '\0')
+        return;
+    if (!ts_settings_set_watched(self->settings, self->pins_account, id, watched, &error)) {
+        toast_error(self, watched ? "Couldn't watch it" : "Couldn't stop watching it", error);
+        update_watch(self); /* the switch as the setting is */
+    }
 }
 
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
@@ -3714,6 +3824,7 @@ static void ts_window_finalize(GObject *object)
         g_free(self->item_reasons[i]);
     g_free(self->menus_shown);
     g_ptr_array_unref(self->files_told);
+    ts_watcher_free(self->watcher);
     g_free(self->banner);
     g_free(self->fetch_error);
     g_clear_object(&self->accounts);
@@ -3786,6 +3897,7 @@ static void ts_window_init(TsWindow *self)
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->files_told = g_ptr_array_new_with_free_func(g_free);
+    self->watcher = ts_watcher_new();
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
     gtk_window_set_default_size(GTK_WINDOW(self), 900, 640);
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);

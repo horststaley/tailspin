@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Watched devices:** Watch This Device, on another device's page, has the desktop's
+  notifications tell when it comes online or goes offline, and when its connection changes between
+  direct, a peer relay and DERP, once the change has lasted a minute, so that one undone sooner
+  isn't told; with only the tray icon shown too. Each account keeps its own devices watched, in
+  `~/.config/tailspin/settings.ini`.
+
 ### Changed
 
 - **Notifications:** a file received gives its size as this device's page does, as in "18 B", not
