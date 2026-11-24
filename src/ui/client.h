@@ -11,6 +11,7 @@
 #include "core/policy.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/serve.h"
 #include "core/services.h"
 #include "core/status.h"
 #include "core/suggest.h"
@@ -40,6 +41,14 @@ typedef struct {
      * has a network map: none before, or when it answers otherwise. */
     gboolean have_services; /* it listed them */
     ts_services services;
+    /* What this device shares, as tailscaled's serve configuration says, which it shows to any
+     * user from 1.36 on, and to root and its operator alone before: have_shares once that's
+     * read; serve_missing when tailscaled answered 404, as one before 1.34, or built without
+     * Serve, does. */
+    gboolean have_shares;
+    gboolean serve_missing;
+    gboolean serve_refused; /* it answered 403, as before 1.36 to all but root and its operator */
+    ts_shares shares;
     /* What tailscaled's own system policy sets of what Tailspin's policy can lock, which
      * tailscaled enforces: nothing when it has no policy, or doesn't say. */
     ts_daemon_policy daemon_policy;
@@ -58,9 +67,10 @@ void ts_snapshot_free(TsSnapshot *snapshot);
  * are timed by; else GLib's monotonic clock's. */
 gint64 ts_client_boot_time(void);
 
-/* Reads status and prefs, then the profiles, the files, the services,
- * tailscaled's system policy and the exit node recommended, whose absence
- * isn't a failure. source is the GTask's source object. */
+/* Reads status and prefs, then the profiles, the files, the services, what
+ * this device shares, tailscaled's system policy and the exit node
+ * recommended, whose absence isn't a failure. source is the GTask's source
+ * object. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
 
@@ -95,6 +105,40 @@ void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result);
 
 void ts_client_response_free(ts_localapi_response *resp);
+
+/* What a change to what this device shares came to. */
+typedef struct {
+    ts_serve_edit edit; /* TS_SERVE_EDITED, else why the configuration read couldn't be changed */
+    ts_localapi_response response; /* tailscaled's last answer, to the read or to the change */
+} TsShareChange;
+
+void ts_share_change_free(TsShareChange *change);
+
+/* A copy of share, its strings copied too, as the page keeps for a share it lists; free it with
+ * ts_client_share_free, which takes NULL. */
+ts_share *ts_client_share_copy(const ts_share *share);
+void ts_client_share_free(gpointer share);
+
+/*
+ * Shares local_port with the tailnet, and the internet too if funnel, over HTTPS at port, at host,
+ * this device's MagicDNS name, as ts_serve_share_port does: reads tailscaled's serve configuration,
+ * changes it, and sends it back If-Match its ETag, which tailscaled refuses once another client
+ * changed it meanwhile; then reads it again and changes that, up to 3 times in all. Finish with
+ * ts_client_share_finish.
+ */
+void ts_client_share_port_async(const ts_localapi_addr *addr, const char *host, guint16 port,
+                                guint16 local_port, gboolean funnel, gpointer source,
+                                GCancellable *cancellable, GAsyncReadyCallback callback,
+                                gpointer user_data);
+
+/* Stops a share, as ts_serve_stop_share does, as ts_client_share_port_async changes the
+ * configuration. Finish with ts_client_share_finish. */
+void ts_client_stop_share_async(const ts_localapi_addr *addr, const ts_share *share,
+                                gpointer source, GCancellable *cancellable,
+                                GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if the change was cancelled. Free with ts_share_change_free. */
+TsShareChange *ts_client_share_finish(GAsyncResult *result);
 
 /* How far a transfer is: done of total bytes, total 0 when unknown. Called on
  * the main loop, a few times a second at most, and never after the transfer's

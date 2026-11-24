@@ -15,6 +15,7 @@
 #include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
+#include "core/serve.h"
 #include "core/services.h"
 #include "core/status.h"
 #include "ui/client.h"
@@ -157,6 +158,32 @@ static void test_services(const ts_status *status)
     ts_localapi_response_free(&r);
 }
 
+/* What a tailscaled that never logged in shares: nothing, as null, with an ETag, from 1.50 on, the
+ * SHA-256 of that answer, as the fake answers, and the core reads it. */
+static void test_serve_config(void)
+{
+    ts_localapi_response r;
+    ts_shares shares;
+    char *tag;
+
+    CHECK(get(TS_SERVE_CONFIG_PATH, &r) == TS_LOCALAPI_OK && ts_localapi_succeeded(&r));
+    if (!ts_localapi_succeeded(&r)) {
+        if (r.error == TS_LOCALAPI_OK)
+            fprintf(stderr, "daemon: tailscaled answered the serve configuration with status %d\n",
+                    r.status);
+        ts_localapi_response_free(&r);
+        return;
+    }
+    CHECK_STR(r.body, "null");
+    tag = g_compute_checksum_for_string(G_CHECKSUM_SHA256, r.body, (gssize)r.body_len);
+    CHECK_STR(r.etag, tag);
+    g_free(tag);
+    CHECK(ts_shares_parse(r.body, r.body_len, &shares) && shares.n_shares == 0 &&
+          shares.n_taken == 0);
+    ts_shares_clear(&shares);
+    ts_localapi_response_free(&r);
+}
+
 /* An error tailscaled answers with, as the core reads it. */
 static void test_not_found(void)
 {
@@ -234,8 +261,10 @@ static void test_client_fetch(void)
         /* and no other account to switch to */
         CHECK(w.snapshot->have_profiles && w.snapshot->n_profiles == 0);
         CHECK_STR(w.snapshot->profile.id, "");
-        /* nor services */
+        /* nor services, and it shares nothing */
         CHECK(w.snapshot->services.n_services == 0);
+        CHECK(w.snapshot->have_shares && !w.snapshot->serve_missing &&
+              w.snapshot->shares.n_shares == 0);
     }
     ts_snapshot_free(w.snapshot);
 }
@@ -305,6 +334,7 @@ int main(int argc, char **argv)
     ts_status_clear(&status);
     test_prefs();
     test_profiles();
+    test_serve_config();
     test_not_found();
     test_ping();
     test_client_fetch();

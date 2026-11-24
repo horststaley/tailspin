@@ -241,6 +241,21 @@ void ts_window_stop_offering_route(TsWindow *self, const char *route);
  * was answered: the routes' edits go only then. */
 gboolean ts_window_shows_last_change(TsWindow *self);
 
+/*
+ * Shares local_port over HTTPS at port, with the tailnet, and the internet too if funnel, as the
+ * dialog from the Sharing page's Share a Port… asks: unless Tailscale left account, the profile ID
+ * tailscaled showed as the dialog opened (any, if NULL), is logging out or switching accounts, or
+ * can't be reached, or the administrator's policy, read again, locks sharing, or sharing with the
+ * internet, as a toast says; as one says why it didn't happen, if it didn't.
+ */
+void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboolean funnel,
+                          const char *account);
+
+/* Stops a share the Sharing page lists, unless Tailscale is logging out or switching accounts, or
+ * can't be reached, or the administrator's policy, read again, locks sharing, or sharing with the
+ * internet, for one it shares with: as ts_window_share_port. */
+void ts_window_stop_share(TsWindow *self, const ts_share *share);
+
 /* Has tailscaled choose the exit node itself, the one it recommends; FALSE stops using an exit
  * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */
 void ts_window_set_auto_exit_node(TsWindow *self, gboolean on);
@@ -329,6 +344,10 @@ void ts_window_show_mullvad(TsWindow *self);
 /* Shows the page of the Automatic choice, while the sidebar lists exit nodes,
  * and selects its row unless the search leaves it out of the sidebar. */
 void ts_window_show_automatic(TsWindow *self);
+
+/* Shows the Sharing page, while the sidebar lists it, and selects its row unless the search leaves
+ * it out of the sidebar. */
+void ts_window_show_sharing(TsWindow *self);
 
 /* Shows the page of the service with this name, and selects its row unless
  * the search leaves it out of the sidebar; FALSE if the window doesn't list

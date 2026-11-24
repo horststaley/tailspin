@@ -10,6 +10,7 @@ standard input closes.
 
 import argparse
 import copy
+import hashlib
 import ipaddress
 import json
 import math
@@ -83,6 +84,145 @@ def go_json(value):
                        ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
         text = text.replace(c, escaped)
     return (text + "\n").encode("utf-8")
+
+
+def serve_etag(serve):
+    """The serve configuration as tailscaled's json.Marshal writes it, without the newline its
+    encoder adds, and its ETag, the SHA-256 of that, as tailscaled from 1.50 on sends it."""
+    data = go_json(serve)[:-1]
+    return data, hashlib.sha256(data).hexdigest()
+
+
+# The capability that lists the ports Funnel can take, before "?ports=".
+FUNNEL_PORTS_CAP = "https://tailscale.com/cap/funnel-ports"
+
+
+class GoDecodeError(ValueError):
+    """What Go's JSON decoder can't read into the type it's given."""
+
+
+def go_uint16(key):
+    """A map key as Go's decoder reads one into a uint16."""
+    if not re.fullmatch(r"[0-9]+", key) or int(key) > 65535:
+        raise GoDecodeError("json: cannot unmarshal number %s into Go value of type uint16" % key)
+    return int(key)
+
+
+def go_field(value, kind, name):
+    """A field as Go reads it: its type's zero value for null, else it must be of its type."""
+    if value is None:
+        return kind()
+    if type(value) is not kind or (kind is int and isinstance(value, bool)):
+        raise GoDecodeError("json: cannot unmarshal into Go struct field %s" % name)
+    return value
+
+
+def go_object(value, name):
+    """An object Go reads into a struct or a map, or None for null."""
+    if value is not None and not isinstance(value, dict):
+        raise GoDecodeError("json: cannot unmarshal into Go struct field %s" % name)
+    return value
+
+
+def go_tcp_handler(value):
+    """An ipn.TCPPortHandler, as Go reads it and writes it again: its zero fields left out."""
+    value = go_object(value, "TCPPortHandler")
+    if value is None:
+        return None
+    out = {}
+    for key, kind in (("HTTPS", bool), ("HTTP", bool), ("TCPForward", str), ("TerminateTLS", str),
+                      ("ProxyProtocol", int)):
+        field = go_field(value.get(key), kind, "TCPPortHandler." + key)
+        if field:
+            out[key] = field
+    return out
+
+
+def go_web_server(value):
+    """An ipn.WebServerConfig: its handlers by path, null when it has none, as Go writes a nil map."""
+    value = go_object(value, "WebServerConfig")
+    if value is None:
+        return None
+    handlers = go_object(value.get("Handlers"), "WebServerConfig.Handlers")
+    if handlers is None:
+        return {"Handlers": None}
+    out = {}
+    for mount, handler in handlers.items():
+        handler = go_object(handler, "HTTPHandler")
+        if handler is None:
+            out[mount] = None
+            continue
+        kept = {}
+        for key in ("Path", "Proxy", "Text"):
+            field = go_field(handler.get(key), str, "HTTPHandler." + key)
+            if field:
+                kept[key] = field
+        caps = handler.get("AcceptAppCaps")
+        if caps:
+            kept["AcceptAppCaps"] = caps
+        field = go_field(handler.get("Redirect"), str, "HTTPHandler.Redirect")
+        if field:
+            kept["Redirect"] = field
+        out[mount] = kept
+    return {"Handlers": dict(sorted(out.items()))}
+
+
+def go_serve_config(value, nested=False):
+    """value, decoded JSON, as tailscaled keeps it: decoded into an ipn.ServeConfig, which leaves out
+    the fields it doesn't know, then written as Go writes it, its fields in their order, its maps'
+    keys sorted, empty ones left out. A terminal's configuration, nested, has no terminals' of its
+    own. Raises GoDecodeError for what Go couldn't decode."""
+    value = go_object(value, "ServeConfig")
+    if value is None:
+        return {}
+    out = {}
+    tcp = go_object(value.get("TCP"), "ServeConfig.TCP")
+    if tcp:
+        # Go sorts a map's keys as it writes them, as strings: "10000" before "443".
+        ports = {str(go_uint16(key)): go_tcp_handler(handler) for key, handler in tcp.items()}
+        out["TCP"] = dict(sorted(ports.items()))
+    web = go_object(value.get("Web"), "ServeConfig.Web")
+    if web:
+        out["Web"] = {hp: go_web_server(server) for hp, server in sorted(web.items())}
+    services = go_object(value.get("Services"), "ServeConfig.Services")
+    if services:
+        out["Services"] = dict(sorted(services.items()))
+    funnel = go_object(value.get("AllowFunnel"), "ServeConfig.AllowFunnel")
+    if funnel:
+        out["AllowFunnel"] = {hp: go_field(on, bool, "ServeConfig.AllowFunnel") for hp, on in sorted(funnel.items())}
+    foreground = go_object(value.get("Foreground"), "ServeConfig.Foreground")
+    if foreground and not nested:
+        out["Foreground"] = {
+            session: None if config is None else go_serve_config(config, nested=True)
+            for session, config in sorted(foreground.items())
+        }
+    return out
+
+
+def needs_local_admin(config):
+    """Whether a serve configuration serves a file or folder, or forwards to a Unix socket, which
+    tailscaled lets root alone set, as its HasPathHandler and IsServingUnixAny say: in its own web
+    servers and handlers, a terminal's or a service's."""
+    configs = [config] + [c for c in (config.get("Foreground") or {}).values() if isinstance(c, dict)]
+    configs += [s for s in (config.get("Services") or {}).values() if isinstance(s, dict)]
+    for c in configs:
+        for handler in (c.get("TCP") or {}).values():
+            if isinstance(handler, dict) and str(handler.get("TCPForward") or "").startswith("unix:"):
+                return True
+        for server in (c.get("Web") or {}).values():
+            handlers = server.get("Handlers") if isinstance(server, dict) else None
+            for handler in (handlers or {}).values():
+                if isinstance(handler, dict) and (
+                    handler.get("Path") or str(handler.get("Proxy") or "").startswith("unix:")
+                ):
+                    return True
+    return False
+
+
+def funnel_on(config):
+    """Whether a serve configuration, or a terminal's in it, lets Funnel reach anything."""
+    return any((config.get("AllowFunnel") or {}).values()) or any(
+        funnel_on(c) for c in (config.get("Foreground") or {}).values() if c)
 
 
 def go_time(text):
@@ -759,6 +899,20 @@ class Daemon:
         self.services = copy.deepcopy(options.get("services", self.base_services))
         if state == "no-state":
             self.services = None
+        # What this device shares, as tailscaled keeps its serve configuration for the current
+        # profile: None till something sets it, which tailscaled answers as null; else as
+        # go_serve_config has it.
+        self.serve = None if options.get("serve") is None else go_serve_config(options["serve"])
+        # Its answer is cut short, as one that can't be read.
+        self.broken_serve = bool(options.get("broken_serve", False))
+        # Once each GET's answer is sent, another client changes the configuration to the next of
+        # these, as the tailscale command might, before the next request: see serve_config.
+        self.serve_meanwhile = list(options.get("serve_meanwhile") or [])
+        # tailscaled before 1.34 has no serve configuration; before 1.36, it shows it to root and
+        # its operator alone; before 1.50, it sends no ETag, and doesn't check If-Match.
+        self.pre_serve = release < (1, 34)
+        self.pre_serve_read = release < (1, 36)
+        self.pre_etag = release < (1, 50)
         peers = self.status["Peer"]
         for i in range(int(options.get("extra_peers", 0))):
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
@@ -768,6 +922,18 @@ class Daemon:
                     peer["CapMap"] = {"suggest-exit-node": None}
                 else:
                     peer.pop("CapMap", None)
+        # The capabilities the control server gives this device, which the fixture has as a
+        # tailnet with HTTPS certificates and Funnel on: a scenario takes away "https" or "funnel",
+        # with false, or gives the ports Funnel can take, "443" or the like, or none, with null.
+        cap_map = self.status["Self"].setdefault("CapMap", {})
+        for cap in ("https", "funnel"):
+            if options.get(cap, True) is False:
+                cap_map.pop(cap, None)
+        if "funnel_ports" in options:
+            for cap in [c for c in cap_map if c.startswith(FUNNEL_PORTS_CAP)]:
+                del cap_map[cap]
+            if options["funnel_ports"] is not None:
+                cap_map[FUNNEL_PORTS_CAP + "?ports=" + options["funnel_ports"]] = None
         # Host names for peers, by stable ID: two devices may go by the same one.
         host_names = options.get("host_names", {})
         for peer in peers.values():
@@ -929,6 +1095,7 @@ class Daemon:
             "prefs": prefs,
             "deny_writes": not self.work_operator,
             "services": {},
+            "serve": None,
         }
 
     def capture(self):
@@ -939,6 +1106,7 @@ class Daemon:
             "prefs": self.prefs,
             "deny_writes": self.deny_writes,
             "services": self.services,
+            "serve": self.serve,
         }
 
     def switch_profile(self, pid):
@@ -958,6 +1126,7 @@ class Daemon:
         self.login_server = self.prefs.get("ControlURL", "")
         self.deny_writes = loaded["deny_writes"]
         self.services = loaded["services"]
+        self.serve = loaded["serve"]
         self.profile = target
         self.control_client_keyless = False
         self.sync()
@@ -1365,6 +1534,7 @@ class Handler(BaseHTTPRequestHandler):
                     "referer": self.headers.get("Referer"),
                     "connection": self.headers.get("Connection"),
                     "content_type": self.headers.get("Content-Type"),
+                    "if_match": self.headers.get("If-Match"),
                     "body": body.decode("utf-8", "replace"),
                 }
             )
@@ -1617,6 +1787,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 services = go_json(dict(sorted(d.services.items())))
                 self.send_bytes(200, "application/json", services, chunked=d.chunked)
+        elif path == "/localapi/v0/serve-config" and d.pre_serve:
+            self.send_text(404, "404 page not found\n")
+        elif path == "/localapi/v0/serve-config":
+            self.serve_config(method, body)
         elif path.startswith("/localapi/v0/profiles/"):
             self.profiles_api(method, path[len("/localapi/v0/profiles/") :])
         elif path.startswith("/localapi/v0/files/"):
@@ -1737,6 +1911,59 @@ class Handler(BaseHTTPRequestHandler):
             d.sent.append({"peer": peer_id, "name": name, "data": bytes(data)})
         self.send_json(200, {})
 
+    def serve_config(self, method, body):
+        """What this device shares, as tailscaled's serveServeConfig answers: GET shows it to any
+        user from 1.36 on, with its ETag from 1.50 on; POST sets it for root and the operator
+        alone, as does GET before 1.36, refusing one that serves a file or folder, or a Unix
+        socket, unless the client is root, and, from 1.50 on, one sent If-Match an ETag that's no
+        longer the configuration's. Called with the lock held."""
+        d = self.daemon
+        if method == "GET":
+            if d.pre_serve_read and d.denied():
+                self.send_text(403, "serve config denied\n")
+                return
+            if d.broken_serve:
+                self.send_bytes(200, "application/json", b'{"TCP":{"443":{"HTTPS":tr')
+                return
+            if d.pre_etag:
+                self.send_bytes(200, "application/json", go_json(d.serve))
+            else:
+                data, tag = serve_etag(d.serve)
+                self.send_bytes(200, "application/json", data, etag=tag)
+            if d.serve_meanwhile:
+                d.serve = go_serve_config(d.serve_meanwhile.pop(0))
+            return
+        if method != "POST":
+            self.send_text(405, "method not allowed\n")
+            return
+        if d.denied():
+            self.send_text(403, "serve config denied\n")
+            return
+        try:
+            config = go_serve_config(json.loads(body))
+        except (ValueError, TypeError) as e:
+            self.send_bytes(500, "application/json", go_json({"error": "decoding config: %s" % e}))
+            return
+        if needs_local_admin(config) and not d.root:
+            self.send_text(401, "must be root, or be an operator and able to run 'sudo tailscale' to "
+                                "serve a path or Unix socket\n")
+            return
+        if funnel_on(config) and d.prefs.get("ShieldsUp"):
+            error = "Unable to turn on Funnel while shields-up is enabled"
+        elif d.state in ("needs-login", "no-state"):
+            error = "netMap is nil"
+        else:
+            error = None
+        if error is not None:
+            self.send_bytes(500, "application/json", go_json({"error": "updating config: " + error}))
+            return
+        tag = self.headers.get("If-Match") or ""
+        if tag and not d.pre_etag and tag != serve_etag(d.serve)[1]:
+            self.send_text(412, "etag mismatch\n")
+            return
+        d.serve = config
+        self.send_empty(200)
+
     def profiles_api(self, method, suffix):
         """The accounts, as tailscaled serves them: only to root and its operator."""
         d = self.daemon
@@ -1851,9 +2078,11 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_text(404, "no such control\n")
 
-    def send_bytes(self, code, content_type, data, chunked=False):
+    def send_bytes(self, code, content_type, data, chunked=False, etag=None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
+        if etag is not None:  # as tailscaled sends its serve configuration
+            self.send_header("Etag", etag)
         self.send_header("Connection", "close")
         if chunked:
             self.send_header("Transfer-Encoding", "chunked")

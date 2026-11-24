@@ -75,6 +75,10 @@ typedef struct {
     size_t n_health;
     bool have_self;
     ts_peer self;
+    /* This device's capabilities, as the control server gives them: the names in its CapMap,
+     * then those in its Capabilities, as tailscaled lists both, such as "https" and "funnel". */
+    char **self_caps;
+    size_t n_self_caps;
     ts_peer *peers; /* without nodes tailscaled hides: see ts_status_parse */
     size_t n_peers;
     ts_peer *mullvad; /* Mullvad's exit nodes, the one in use among them: see ts_status_parse */

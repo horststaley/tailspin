@@ -33,14 +33,20 @@
  * once it changed the control server to CHANGED_CONTROL_URL through Change…'s
  * dialog, typing it and pressing Use This Server, which leaves tailscaled on
  * that server unless a login came meanwhile; it checks the server stayed
- * changed only if none did. With height, the window is that many pixels high;
- * with 0, it's 1100. With connection, which needs netcheck, while connected,
- * it saves instead one page, so named: the last device listed online's, once
- * its Connection's Check has checked the connection, the network's probes
- * going where netcheck's do.
+ * changed only if none did. With sharing, while connected, it saves instead the
+ * Sharing page, so named, checking it shows what tailscaled shares, or why it
+ * can't share, and, while it can, Share a Port's dialog, named sharing and
+ * "-share-port", with port 3000 typed and the internet chosen, checking it
+ * refuses what isn't a port, and enables Share as the tailnet's policy lets
+ * this device share with the internet. With height, the window is that many
+ * pixels high; with 0, it's 1100. With connection, which needs netcheck, while
+ * connected, it saves instead one page, so named: the last device listed
+ * online's, once its Connection's Check has checked the connection, the
+ * network's probes going where netcheck's do.
  */
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
-                         const char *policy, const char *control_server, int height, int *status);
+                         const char *policy, const char *control_server, const char *sharing,
+                         int height, int *status);
 
 #endif

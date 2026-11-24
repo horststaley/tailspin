@@ -104,6 +104,7 @@ void ts_snapshot_free(TsSnapshot *snapshot)
     ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
     ts_waiting_files_free(snapshot->files, snapshot->n_files);
     ts_services_clear(&snapshot->services);
+    ts_shares_clear(&snapshot->shares);
     ts_suggestion_clear(&snapshot->suggestion);
     g_free(snapshot);
 }
@@ -171,6 +172,20 @@ static void fetch_services(const ts_localapi_addr *addr, TsSnapshot *snapshot)
 
     snapshot->have_services = get(addr, TS_SERVICES_PATH, &resp) &&
                               ts_services_parse(resp.body, resp.body_len, &snapshot->services);
+    ts_localapi_response_free(&resp);
+}
+
+/* Reads what this device shares; tailscaled before 1.34 answers 404, as does one built without
+ * Serve, and before 1.36 403 to all but root and its operator, which leave the snapshot without
+ * any, as does an answer that can't be read. */
+static void fetch_shares(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+
+    snapshot->have_shares = get(addr, TS_SERVE_CONFIG_PATH, &resp) &&
+                            ts_shares_parse(resp.body, resp.body_len, &snapshot->shares);
+    snapshot->serve_missing = resp.error == TS_LOCALAPI_OK && resp.status == 404;
+    snapshot->serve_refused = resp.error == TS_LOCALAPI_OK && resp.status == 403;
     ts_localapi_response_free(&resp);
 }
 
@@ -250,6 +265,7 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
                     fetch_profiles(&request->addr, snapshot);
                     fetch_files(&request->addr, snapshot);
                     fetch_services(&request->addr, snapshot);
+                    fetch_shares(&request->addr, snapshot);
                     fetch_daemon_policy(&request->addr, snapshot);
                     fetch_suggestion(request, snapshot);
                 }
@@ -372,6 +388,143 @@ void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms
 }
 
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result)
+{
+    return g_task_propagate_pointer(G_TASK(result), NULL);
+}
+
+/* ---- What this device shares ---- */
+
+/* How many times a change to what this device shares reads the configuration, as another client
+ * may change it between the read and the change. */
+#define SHARE_ATTEMPTS 3
+
+/* A change to what this device shares: sharing a port, or stopping share. */
+typedef struct {
+    ts_localapi_addr addr;
+    char *host;
+    guint16 port;
+    guint16 local_port;
+    gboolean funnel;
+    ts_share *share; /* the share to stop, owned; NULL sharing a port */
+} ShareRequest;
+
+ts_share *ts_client_share_copy(const ts_share *share)
+{
+    ts_share *copy = g_new(ts_share, 1);
+
+    *copy = *share;
+    copy->host = g_strdup(share->host);
+    copy->mount = g_strdup(share->mount);
+    copy->target = g_strdup(share->target);
+    return copy;
+}
+
+void ts_client_share_free(gpointer data)
+{
+    ts_share *share = data;
+
+    if (share == NULL)
+        return;
+    g_free(share->host);
+    g_free(share->mount);
+    g_free(share->target);
+    g_free(share);
+}
+
+static void share_request_free(gpointer data)
+{
+    ShareRequest *request = data;
+
+    g_free(request->host);
+    ts_client_share_free(request->share);
+    g_free(request);
+}
+
+void ts_share_change_free(TsShareChange *change)
+{
+    ts_localapi_response_free(&change->response);
+    g_free(change);
+}
+
+static void share_change_free(gpointer data)
+{
+    ts_share_change_free(data);
+}
+
+static void share_thread(GTask *task, gpointer source, gpointer task_data,
+                         GCancellable *cancellable)
+{
+    ShareRequest *request = task_data;
+    TsShareChange *change = g_new0(TsShareChange, 1);
+
+    (void)source;
+    change->edit = TS_SERVE_EDITED;
+    for (int attempt = 0; attempt < SHARE_ATTEMPTS && !g_cancellable_is_cancelled(cancellable);
+         attempt++) {
+        ts_localapi_response read;
+        char *config = NULL;
+
+        ts_localapi_response_free(&change->response);
+        if (!get(&request->addr, TS_SERVE_CONFIG_PATH, &read)) {
+            change->response = read;
+            break;
+        }
+        change->edit = request->share != NULL
+                           ? ts_serve_stop_share(read.body, read.body_len, request->share, &config)
+                           : ts_serve_share_port(read.body, read.body_len, request->host,
+                                                 request->port, request->local_port,
+                                                 request->funnel, &config);
+        if (change->edit == TS_SERVE_EDITED)
+            ts_localapi_request_if_match(&request->addr, "POST", TS_SERVE_CONFIG_PATH, read.etag,
+                                         config, strlen(config), TS_LOCALAPI_TIMEOUT_MS,
+                                         TS_LOCALAPI_MAX_RESPONSE, &change->response);
+        free(config);
+        ts_localapi_response_free(&read);
+        /* Another client changed it since the read: the change goes again, on the change made. */
+        if (change->edit != TS_SERVE_EDITED || change->response.error != TS_LOCALAPI_OK ||
+            change->response.status != 412)
+            break;
+    }
+    g_task_return_pointer(task, change, share_change_free);
+}
+
+static void run_share(ShareRequest *request, gpointer source, GCancellable *cancellable,
+                      GAsyncReadyCallback callback, gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+
+    g_task_set_task_data(task, request, share_request_free);
+    g_task_run_in_thread(task, share_thread);
+    g_object_unref(task);
+}
+
+void ts_client_share_port_async(const ts_localapi_addr *addr, const char *host, guint16 port,
+                                guint16 local_port, gboolean funnel, gpointer source,
+                                GCancellable *cancellable, GAsyncReadyCallback callback,
+                                gpointer user_data)
+{
+    ShareRequest *request = g_new0(ShareRequest, 1);
+
+    request->addr = *addr;
+    request->host = g_strdup(host);
+    request->port = port;
+    request->local_port = local_port;
+    request->funnel = funnel;
+    run_share(request, source, cancellable, callback, user_data);
+}
+
+void ts_client_stop_share_async(const ts_localapi_addr *addr, const ts_share *share,
+                                gpointer source, GCancellable *cancellable,
+                                GAsyncReadyCallback callback, gpointer user_data)
+{
+    ShareRequest *request = g_new0(ShareRequest, 1);
+
+    request->addr = *addr;
+    request->share = ts_client_share_copy(share);
+    run_share(request, source, cancellable, callback, user_data);
+}
+
+TsShareChange *ts_client_share_finish(GAsyncResult *result)
 {
     return g_task_propagate_pointer(G_TASK(result), NULL);
 }

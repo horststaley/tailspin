@@ -18,6 +18,8 @@ static const char *const keys[TS_POLICY_N_ITEMS] = {
     [TS_POLICY_TAILSCALE_DNS] = "TailscaleDNS",
     [TS_POLICY_CONTROL_SERVER] = "ControlServer",
     [TS_POLICY_TRUSTED_NETWORKS] = "TrustedNetworks",
+    [TS_POLICY_SERVE] = "Serve",
+    [TS_POLICY_FUNNEL] = "Funnel",
 };
 
 const char *ts_policy_key(ts_policy_item item)

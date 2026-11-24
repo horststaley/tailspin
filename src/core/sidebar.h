@@ -30,6 +30,9 @@ typedef enum {
 /* ts_sidebar_entry.peer of the row of one of Mullvad's exit nodes the status lists apart, when
  * tailscaled recommends it. */
 #define TS_SIDEBAR_MULLVAD_NODE (SIZE_MAX - 4)
+/* ts_sidebar_entry.peer of the Sharing page's row, which the window puts under this device's:
+ * ts_sidebar_build writes none. */
+#define TS_SIDEBAR_SHARING (SIZE_MAX - 5)
 
 /* How many rows ts_sidebar_build may write besides the peers' and the services'. */
 #define TS_SIDEBAR_EXTRA_ROWS 4
@@ -37,7 +40,7 @@ typedef enum {
 typedef struct {
     ts_section section;
     /* index into status->peers, or TS_SIDEBAR_SELF, TS_SIDEBAR_MULLVAD, TS_SIDEBAR_SERVICE,
-     * TS_SIDEBAR_AUTOMATIC or TS_SIDEBAR_MULLVAD_NODE */
+     * TS_SIDEBAR_AUTOMATIC, TS_SIDEBAR_MULLVAD_NODE or TS_SIDEBAR_SHARING */
     size_t peer;
     size_t service; /* a service's row: the service's index in its list */
     size_t pin; /* a pinned peer's or service's place among the pinned, else TS_PINS_NONE */

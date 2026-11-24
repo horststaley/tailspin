@@ -28,6 +28,8 @@
 #include "ui/search.h"
 #include "ui/service-page.h"
 #include "ui/settings.h"
+#include "ui/share-port.h"
+#include "ui/sharing-page.h"
 #include "ui/tray-status.h"
 #include "ui/tray.h"
 #include "ui/watcher.h"
@@ -120,6 +122,7 @@ struct _TsWindow {
     AdwDialog *preferences; /* the preferences window, while it's open */
     AdwDialog *about;       /* the About window, while it's open */
     AdwDialog *offer_route; /* the dialog that offers a subnet route, while it's open */
+    AdwDialog *share_port;  /* the dialog that shares a port, while it's open */
     AdwDialog *control_server_dialog; /* the dialog that changes the control server, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
     TsNetworks *networks; /* exit node by network: see ts_window_follow_networks */
@@ -174,12 +177,15 @@ struct _TsWindow {
     TsAutomaticPage *automatic_page;
     TsMullvadPage *mullvad_page;
     TsServicePage *service_page;
+    TsSharingPage *sharing_page;
     char *selected_id; /* "" for this device */
     GHashTable *rows;  /* stable ID ("" for this device) to sidebar row */
     GtkListBoxRow *automatic_row; /* leads to the Automatic choice, while there are exit nodes */
     gboolean automatic_shown;     /* the content shows the Automatic choice, not selected_id's page */
     GtkListBoxRow *mullvad_row; /* leads to Mullvad's exit nodes, while the status lists any */
     gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
+    GtkListBoxRow *sharing_row; /* leads to the Sharing page, unless the policies hide sharing */
+    gboolean sharing_shown;     /* the content shows the Sharing page, not selected_id's page */
     GHashTable *service_rows;   /* service name to sidebar row */
     char *service_shown; /* the service whose page the content shows, not selected_id's, or NULL */
 };
@@ -703,6 +709,138 @@ static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gp
     ts_window_present_dialog(self, self->offer_route);
 }
 
+/* Says why a change to what this device shares didn't happen, what being what didn't: tailscaled's
+ * refusal, as one for not being root or its operator, or why the configuration read couldn't be
+ * changed. Nothing for one that went, or a share stopped already, as by another app. */
+static void report_share_change(TsWindow *self, const TsShareChange *change, const char *what)
+{
+    const ts_localapi_response *resp = &change->response;
+    const char *why;
+    char *text;
+
+    switch (change->edit) {
+    case TS_SERVE_EDITED:
+        if (ts_localapi_succeeded(resp))
+            return;
+        if (resp->error == TS_LOCALAPI_OK && resp->status == 403) {
+            show_operator_dialog(self, "Permission Needed",
+                                 "Only root and Tailscale's operator can share ports, and each "
+                                 "account on this device names its own operator. To make your "
+                                 "user the operator of the account in use, run this command in a "
+                                 "terminal:");
+            return;
+        }
+        if (resp->error != TS_LOCALAPI_OK || resp->status != 412) {
+            tell_failure(self, resp, what);
+            return;
+        }
+        why = "another app kept changing what this device shares. Try again.";
+        break;
+    case TS_SERVE_GONE:
+        return;
+    case TS_SERVE_CHANGED:
+        why = "another app changed it meanwhile.";
+        break;
+    case TS_SERVE_TAKEN:
+        why = "something else took the HTTPS port meanwhile.";
+        break;
+    case TS_SERVE_HELD:
+        why = "a tailscale command that runs in a terminal holds it.";
+        break;
+    case TS_SERVE_MALFORMED:
+        why = "tailscaled's answer couldn't be read.";
+        break;
+    case TS_SERVE_INVALID:
+        why = "this device has no MagicDNS name.";
+        break;
+    case TS_SERVE_NOMEM:
+    default:
+        why = "out of memory.";
+        break;
+    }
+    reveal(self);
+    text = g_strdup_printf("%s: %s", what, why);
+    ts_window_toast(self, text);
+    g_free(text);
+}
+
+static void on_share_changed(GObject *source, GAsyncResult *result, gpointer data)
+{
+    char *what = data;
+    TsShareChange *change = ts_client_share_finish(result);
+
+    if (change != NULL) { /* NULL: cancelled, as the window is closing */
+        report_share_change(TS_WINDOW(source), change, what);
+        ts_share_change_free(change);
+        change_answered(TS_WINDOW(source));
+    }
+    g_free(what);
+}
+
+void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboolean funnel,
+                          const char *account)
+{
+    const TsSnapshot *snapshot = self->snapshot;
+    char *what;
+
+    /* Tailscale may have switched accounts, begun logging out, or gone out of reach since the
+     * dialog opened, and the port was meant for the account it showed then. */
+    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+        !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
+        ts_window_toast(self, "Didn't share the port: Tailscale's state changed meanwhile.");
+        return;
+    }
+    what = g_strdup_printf("Couldn't share port %u at HTTPS port %u", (unsigned)local_port,
+                           (unsigned)port);
+    if (allowed(self, TS_POLICY_SERVE, what) && (!funnel || allowed(self, TS_POLICY_FUNNEL, what))) {
+        change_sent(self);
+        ts_client_share_port_async(&self->addr, snapshot->status.self.dns_name, port, local_port,
+                                   funnel, self, self->cancellable, on_share_changed, what);
+        return;
+    }
+    g_free(what);
+}
+
+void ts_window_stop_share(TsWindow *self, const ts_share *share)
+{
+    char *link, *what;
+
+    /* The page listed the share as the account it read had it, which a logout or a switch under
+     * way, or done but not yet shown, changes: another account's share at the port would go. */
+    if (self->snapshot == NULL || self->logout_pending || self->switch_pending) {
+        ts_window_toast(self, "Didn't stop sharing: Tailscale's state changed meanwhile.");
+        return;
+    }
+    link = ts_share_link(share, self->snapshot->status.self.dns_name);
+    what = g_strdup_printf("Couldn't stop sharing %s", link != NULL ? link : "it");
+    free(link);
+    if (allowed(self, TS_POLICY_SERVE, what) &&
+        (!share->funnel || allowed(self, TS_POLICY_FUNNEL, what))) {
+        change_sent(self);
+        ts_client_stop_share_async(&self->addr, share, self, self->cancellable, on_share_changed,
+                                   what);
+        return;
+    }
+    g_free(what);
+}
+
+static void on_share_port_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)action;
+    (void)parameter;
+    /* The policy may lock it since the action was last enabled: see allowed. */
+    if (!allowed(self, TS_POLICY_SERVE, "Couldn't share a port"))
+        return;
+    /* One at a time: asked again while it's open, it stays as it is. */
+    if (self->share_port == NULL) {
+        self->share_port = ts_share_port_dialog_new(self);
+        g_object_add_weak_pointer(G_OBJECT(self->share_port), (gpointer *)&self->share_port);
+    }
+    ts_window_present_dialog(self, self->share_port);
+}
+
 static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data)
 {
     TsWindow *self = data;
@@ -1197,6 +1335,21 @@ static GtkListBoxRow *mullvad_row_new(void)
     return row;
 }
 
+/* The row that leads to the Sharing page, under this device's. */
+static GtkListBoxRow *sharing_row_new(void)
+{
+    GtkListBoxRow *row = sidebar_row_new(NULL);
+    SidebarRow *data = sidebar_row_data(row);
+
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "emblem-shared-symbolic");
+    gtk_label_set_text(GTK_LABEL(data->label), "Sharing");
+    gtk_widget_set_visible(data->check, FALSE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row),
+                                "What this device shares with the tailnet or the internet");
+    data->search_text = ts_search_fold("Sharing");
+    return row;
+}
+
 /* A service's row. */
 static GtkListBoxRow *service_row_new(const char *name)
 {
@@ -1352,7 +1505,8 @@ static void sync_row(GtkListBoxRow *row)
 
 static void sync_rows(TsWindow *self)
 {
-    GtkListBoxRow *row = self->mullvad_shown     ? self->mullvad_row
+    GtkListBoxRow *row = self->sharing_shown     ? self->sharing_row
+                         : self->mullvad_shown   ? self->mullvad_row
                          : self->automatic_shown ? self->automatic_row
                          : self->service_shown != NULL
                              ? g_hash_table_lookup(self->service_rows, self->service_shown)
@@ -1377,18 +1531,20 @@ static void sync_rows(TsWindow *self)
         sync_row(self->mullvad_row);
     if (self->automatic_row != NULL)
         sync_row(self->automatic_row);
+    if (self->sharing_row != NULL)
+        sync_row(self->sharing_row);
     if (row != NULL && selected != row)
         gtk_list_box_select_row(self->sidebar, row);
     self->updating = was_updating;
 }
 
 /* The device or service whose page shows, which the Pin button pins: none on this device's page,
- * Mullvad's or the Automatic choice's, while the window shows a message in the pages' stead, or
- * while the account isn't known. */
+ * Mullvad's, the Automatic choice's or the Sharing page, while the window shows a message in the
+ * pages' stead, or while the account isn't known. */
 static gboolean shown_pin(TsWindow *self, const char **id)
 {
     if (self->snapshot == NULL || self->pins_account == NULL || self->mullvad_shown ||
-        self->automatic_shown ||
+        self->automatic_shown || self->sharing_shown ||
         g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") != 0)
         return FALSE;
     *id = self->service_shown != NULL ? self->service_shown : self->selected_id;
@@ -1417,10 +1573,10 @@ static void update_content(TsWindow *self)
     gboolean is_self = peer == NULL;
 
     update_pin(self);
-    /* The ping's page closes as another device's, this device's, Mullvad's, the Automatic choice's
-     * or a service's shows. */
-    if (service != NULL || self->mullvad_shown || self->automatic_shown || is_self ||
-        g_strcmp0(self->ping_peer, self->selected_id) != 0)
+    /* The ping's page closes as another device's, this device's, Mullvad's, the Automatic choice's,
+     * a service's or the Sharing page shows. */
+    if (service != NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
+        is_self || g_strcmp0(self->ping_peer, self->selected_id) != 0)
         drop_ping(self);
     if (service != NULL) {
         adw_navigation_page_set_title(self->content, service->label);
@@ -1429,6 +1585,15 @@ static void update_content(TsWindow *self)
         self->updating = FALSE;
         gtk_stack_set_visible_child(self->content_stack,
                                     ts_service_page_get_widget(self->service_page));
+        return;
+    }
+    if (self->sharing_shown) {
+        adw_navigation_page_set_title(self->content, "Sharing");
+        self->updating = TRUE;
+        ts_sharing_page_update(self->sharing_page, self->snapshot);
+        self->updating = FALSE;
+        gtk_stack_set_visible_child(self->content_stack,
+                                    ts_sharing_page_get_widget(self->sharing_page));
         return;
     }
     if (self->automatic_shown) {
@@ -1540,7 +1705,7 @@ static void on_ping_changed(TsPingRun *run, gpointer data)
 
 void ts_window_ping(TsWindow *self, const char *ip)
 {
-    if (self->page == NULL || self->mullvad_shown || self->automatic_shown ||
+    if (self->page == NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
         self->service_shown != NULL ||
         self->selected_id[0] == '\0' ||
         (self->ping != NULL && ts_ping_run_get_state(self->ping) == TS_PING_RUNNING))
@@ -1679,14 +1844,16 @@ static void update_sidebar(TsWindow *self)
     const ts_peer *recommended = ts_suggestion_find(&self->snapshot->suggestion, status);
     ts_item_state exit_nodes = self->item_states[TS_POLICY_EXIT_NODES];
     const char *exit_why = self->item_reasons[TS_POLICY_EXIT_NODES];
-    size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS;
+    /* And the Sharing row. */
+    size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS + 1;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t *search_places = g_new(size_t, cap);
     ts_pins pins = ts_window_get_pins(self);
     size_t n;
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     GHashTable *services_seen = g_hash_table_new(g_str_hash, g_str_equal);
-    gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE, automatic_listed = FALSE;
+    gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE, automatic_listed = FALSE,
+             sharing_listed = FALSE;
     GHashTableIter iter;
     gpointer key, value;
     GtkListBoxRow *row;
@@ -1694,7 +1861,15 @@ static void update_sidebar(TsWindow *self)
     /* Hidden, choosing the exit node keeps the list, but not the Automatic choice, whose page only
      * chooses it. */
     n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL,
-                         exit_nodes != TS_ITEM_HIDDEN, entries, cap);
+                         exit_nodes != TS_ITEM_HIDDEN, entries, cap - 1);
+    /* The Sharing row, under this device's, unless the policies hide sharing. */
+    if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
+        self->item_states[TS_POLICY_SERVE] != TS_ITEM_HIDDEN) {
+        memmove(&entries[2], &entries[1], (n - 1) * sizeof *entries);
+        entries[1] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SHARING, 0, TS_PINS_NONE, 0,
+                                        false};
+        n++;
+    }
     ts_sidebar_search_order(entries, n, search_places);
     self->updating = TRUE;
     for (size_t i = 0; i < n; i++) {
@@ -1707,6 +1882,13 @@ static void update_sidebar(TsWindow *self)
 
         if (entries[i].peer == TS_SIDEBAR_MULLVAD && exit_nodes == TS_ITEM_HIDDEN) {
             continue; /* its page only chooses an exit node */
+        } else if (entries[i].peer == TS_SIDEBAR_SHARING) {
+            if (self->sharing_row == NULL) {
+                self->sharing_row = sharing_row_new();
+                added = TRUE;
+            }
+            row = self->sharing_row;
+            sharing_listed = TRUE;
         } else if (entries[i].peer == TS_SIDEBAR_MULLVAD) {
             if (self->mullvad_row == NULL) {
                 self->mullvad_row = mullvad_row_new();
@@ -1799,6 +1981,17 @@ static void update_sidebar(TsWindow *self)
             self->selected_id = g_strdup("");
         }
     }
+    if (!sharing_listed && self->sharing_row != NULL) {
+        gtk_list_box_remove(self->sidebar, GTK_WIDGET(self->sharing_row));
+        self->sharing_row = NULL;
+        reorder = TRUE;
+        /* The policies hide sharing now: this device's page shows. */
+        if (self->sharing_shown) {
+            self->sharing_shown = FALSE;
+            g_free(self->selected_id);
+            self->selected_id = g_strdup("");
+        }
+    }
     g_hash_table_iter_init(&iter, self->service_rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
         if (!g_hash_table_contains(services_seen, key)) {
@@ -1842,10 +2035,11 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
         return;
     self->mullvad_shown = row == self->mullvad_row;
     self->automatic_shown = row == self->automatic_row;
+    self->sharing_shown = row == self->sharing_row;
     g_clear_pointer(&self->service_shown, g_free);
     if (sidebar_row_data(row)->service != NULL) {
         self->service_shown = g_strdup(sidebar_row_data(row)->service);
-    } else if (!self->mullvad_shown && !self->automatic_shown) {
+    } else if (!self->mullvad_shown && !self->automatic_shown && !self->sharing_shown) {
         g_free(self->selected_id);
         self->selected_id = g_strdup(sidebar_row_data(row)->id);
     }
@@ -1867,6 +2061,7 @@ void ts_window_show_peer(TsWindow *self, const char *id)
         return;
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
+    self->sharing_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
@@ -1881,6 +2076,7 @@ void ts_window_show_mullvad(TsWindow *self)
         return;
     self->mullvad_shown = TRUE;
     self->automatic_shown = FALSE;
+    self->sharing_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     update_content(self);
     sync_rows(self);
@@ -1893,6 +2089,20 @@ void ts_window_show_automatic(TsWindow *self)
         return;
     self->automatic_shown = TRUE;
     self->mullvad_shown = FALSE;
+    self->sharing_shown = FALSE;
+    g_clear_pointer(&self->service_shown, g_free);
+    update_content(self);
+    sync_rows(self);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
+}
+
+void ts_window_show_sharing(TsWindow *self)
+{
+    if (self->snapshot == NULL || self->sharing_row == NULL)
+        return;
+    self->sharing_shown = TRUE;
+    self->mullvad_shown = FALSE;
+    self->automatic_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     update_content(self);
     sync_rows(self);
@@ -1905,6 +2115,7 @@ gboolean ts_window_show_service(TsWindow *self, const char *name)
         return FALSE;
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
+    self->sharing_shown = FALSE;
     g_free(self->service_shown);
     self->service_shown = g_strdup(name);
     update_content(self);
@@ -1992,6 +2203,10 @@ static void update_actions(TsWindow *self)
         g_variant_new_string(ts_exit_node_choice(snapshot)));
     set_action_enabled(self, "offer-route", snapshot != NULL && !changing &&
                                                 states[TS_POLICY_OFFER_ROUTES] == TS_ITEM_SHOWN);
+    set_action_enabled(self, "share-port", snapshot != NULL && !changing &&
+                                               states[TS_POLICY_SERVE] == TS_ITEM_SHOWN &&
+                                               ts_sharing_unavailable(snapshot) ==
+                                                   TS_SHARING_AVAILABLE);
     set_action_enabled(self, "control-server", can_change_control_server(self));
 }
 
@@ -3968,11 +4183,13 @@ static GtkWidget *build_peers_view(TsWindow *self)
     self->automatic_page = ts_automatic_page_new(self);
     self->mullvad_page = ts_mullvad_page_new(self);
     self->service_page = ts_service_page_new(self);
+    self->sharing_page = ts_sharing_page_new(self);
     self->content_stack = GTK_STACK(gtk_stack_new());
     gtk_stack_add_child(self->content_stack, ts_peer_page_get_widget(self->page));
     gtk_stack_add_child(self->content_stack, ts_automatic_page_get_widget(self->automatic_page));
     gtk_stack_add_child(self->content_stack, ts_mullvad_page_get_widget(self->mullvad_page));
     gtk_stack_add_child(self->content_stack, ts_service_page_get_widget(self->service_page));
+    gtk_stack_add_child(self->content_stack, ts_sharing_page_get_widget(self->sharing_page));
     adw_header_bar_pack_end(ADW_HEADER_BAR(content_header), pin_button(self));
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(content_view), content_header);
     self->content_banner = policy_banner();
@@ -3993,10 +4210,12 @@ static void ts_window_dispose(GObject *object)
         self->toasts = NULL;
         self->mullvad_row = NULL;
         self->automatic_row = NULL;
+        self->sharing_row = NULL;
         g_clear_pointer(&self->page, ts_peer_page_free);
         g_clear_pointer(&self->automatic_page, ts_automatic_page_free);
         g_clear_pointer(&self->mullvad_page, ts_mullvad_page_free);
         g_clear_pointer(&self->service_page, ts_service_page_free);
+        g_clear_pointer(&self->sharing_page, ts_sharing_page_free);
     }
     G_OBJECT_CLASS(ts_window_parent_class)->dispose(object);
 }
@@ -4077,6 +4296,8 @@ static void ts_window_init(TsWindow *self)
         {"add-account", on_add_account_action, NULL, NULL, NULL, {0}},
         /* This device's page's Offer… */
         {"offer-route", on_offer_route_action, NULL, NULL, NULL, {0}},
+        /* The Sharing page's Share a Port… */
+        {"share-port", on_share_port_action, NULL, NULL, NULL, {0}},
         /* For the tray's menu; Use Exit Node is in the main menu too. */
         {"present", on_present_action, NULL, NULL, NULL, {0}},
         {"connected", NULL, NULL, "false", on_connected_changed, {0}},

@@ -37,14 +37,17 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 | `TailscaleDNS` | Use Tailscale DNS, on this device's page |
 | `ControlServer` | Change…, on the login page, which changes the control server Log In uses |
 | `TrustedNetworks` | Preferences' Networks page, which marks networks trusted or untrusted, and chooses the exit node for untrusted ones: locked, the marks still act as they are; hidden, none acts |
+| `Serve` | Sharing a port, and stopping a share, on the Sharing page, which still lists what's shared while they're locked; hidden, the page goes from the list too |
+| `Funnel` | Sharing with the internet, through Funnel: Share a Port…'s choice of the internet, and stopping a share the internet reaches |
 
 `ExitNodesPicker`, `AdminConsole` and `RunExitNode` are the names of Tailscale's own system
 policies for the same parts of its apps, and `show` and `hide` mean what they mean there; `lock`
 is Tailspin's. Tailscale has none for accounts, logging out, Taildrop, offering subnet routes,
-changing the control server or marking networks: their keys, `OfferRoutes`, `ControlServer` and
-`TrustedNetworks` too, are Tailspin's own. A network's mark changes the exit node only while
-`ExitNodesPicker` is shown, and while `tailscaled`'s own policy doesn't set the exit node, as below,
-so locking or hiding it keeps the marks from changing the exit node too. For local network
+changing the control server, marking networks or sharing: their keys, `OfferRoutes`,
+`ControlServer`, `TrustedNetworks`, `Serve` and `Funnel` too, are Tailspin's own. A network's
+mark changes the exit node only while `ExitNodesPicker` is shown, and while `tailscaled`'s own
+policy doesn't set the exit node, as below, so locking or hiding it keeps the marks from changing
+the exit node too. For local network
 access, subnet routes and DNS, its policies (`ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
 `UseTailscaleDNSSettings`) set the setting itself, which `tailscaled` enforces, as below, rather
 than show or hide a switch; so the keys for those switches are Tailspin's. A locked switch shows

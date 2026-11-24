@@ -33,7 +33,13 @@
     "InNetworkMap": true,
     "InMagicSock": false,
     "InEngine": false,
-    "KeyExpiry": "2026-09-01T00:00:00Z"
+    "KeyExpiry": "2026-09-01T00:00:00Z",
+    "CapMap": {
+      "funnel": null,
+      "https": null,
+      "https://tailscale.com/cap/file-sharing": null,
+      "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000": null
+    }
   },
   "Health": [],
   "MagicDNSSuffix": "example-tailnet.ts.net",
@@ -42,7 +48,7 @@
     "MagicDNSSuffix": "example-tailnet.ts.net",
     "MagicDNSEnabled": true
   },
-  "CertDomains": null,
+  "CertDomains": ["workstation.example-tailnet.ts.net"],
   "Peer": {
     "nodekey:2222222222222222222222222222222222222222222222222222222222222222": {
       "ID": "nLaptop2CNTRL",

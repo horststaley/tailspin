@@ -225,6 +225,40 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
     return true;
 }
 
+/* A node's capabilities: its CapMap's names, then its Capabilities' strings; names holding U+0000
+ * are left out. False only when memory runs out. */
+static bool parse_caps(const ts_json_doc *doc, size_t node, char ***out, size_t *n)
+{
+    size_t map = ts_json_object_get(doc, node, "CapMap");
+    size_t count = ts_json_type_at(doc, map) == TS_JSON_OBJECT ? ts_json_count(doc, map) : 0;
+    char **listed = NULL, **caps;
+    size_t n_listed = 0;
+
+    *out = NULL;
+    *n = 0;
+    if (!ts_field_strings(doc, node, "Capabilities", &listed, &n_listed))
+        return false;
+    if (count + n_listed == 0)
+        return true;
+    caps = calloc(count + n_listed, sizeof *caps);
+    if (caps == NULL) {
+        ts_strings_free(listed, n_listed);
+        return false;
+    }
+    for (size_t m = 0, k = ts_json_first(doc, map); m < count && k != TS_JSON_NONE;
+         m++, k = ts_json_skip(doc, k + 1)) {
+        char *name = ts_json_get_string(doc, k);
+
+        if (name != NULL) /* NULL: U+0000, or memory ran out */
+            caps[(*n)++] = name;
+    }
+    for (size_t i = 0; i < n_listed; i++)
+        caps[(*n)++] = listed[i];
+    free(listed);
+    *out = caps;
+    return true;
+}
+
 bool ts_status_parse(const char *json, size_t len, ts_status *out)
 {
     ts_json_doc doc;
@@ -251,7 +285,8 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out)
     if (ok)
         out->backend_state = ts_backend_state_from_string(out->backend_state_text);
     if (ok && ts_json_type_at(&doc, self) == TS_JSON_OBJECT) {
-        ok = parse_peer(&doc, self, users, &out->self);
+        ok = parse_peer(&doc, self, users, &out->self) &&
+             parse_caps(&doc, self, &out->self_caps, &out->n_self_caps);
         out->have_self = ok;
     }
     if (ok)
@@ -272,6 +307,7 @@ void ts_status_clear(ts_status *status)
     free(status->magic_dns_suffix);
     ts_strings_free(status->health, status->n_health);
     peer_clear(&status->self);
+    ts_strings_free(status->self_caps, status->n_self_caps);
     for (size_t i = 0; i < status->n_peers; i++)
         peer_clear(&status->peers[i]);
     free(status->peers);

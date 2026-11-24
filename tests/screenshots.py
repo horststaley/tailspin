@@ -14,33 +14,36 @@ Automatic choice; the tray icon; connected, a network check against the fake's
 DERP, router and HTTP servers, exit nodes, with the one recommended under
 Automatic, a device's replies to a ping, the same device's traffic over the
 hour the first reads made up, Mullvad's exit nodes, the Automatic choice, a
-service, a peer, the same peer watched, its Watch switch turned on, a device
-and an exit node pinned, a search that finds them, listed as Pinned, a search,
-the main menu, the Add an Account dialog, the preferences window, the About
-window, the dialog that offers a subnet route, the tray icon's menu, the
-notifications Tailspin sends as a login is needed, files come and the device
-watched comes online, as GTK draws them, and the mini window, with its exit
-node picker and its account switcher open; connected again with
---screenshot-switch, which also switches to another account; a device's
-connection, checked with its page's Check, relayed for each likely reason the
-fake's STUN servers and router stage, and for none, and direct; disconnected, the
-mini window; logged out, and the dialog that changes the control server;
-holding a login whose key expired; needs login. Then, with
---screenshot-policy, the pages that show what the administrator's policy
-locks, hides, or locks all of as it's malformed, and what tailscaled's own
-policy sets, the mini window's and the login page's among them; Tailspin
-checks they show it, this device's page listing the subnet route it offers,
-with the buttons that offer a route and stop offering it hidden or locked as
-the policy has them, and tries what's locked, offering a route and stopping
-offering one among it, and a connect or disconnect as one of this device's
-settings, which only the actions make. With Run as Exit Node locked alone,
-while this device offers 0.0.0.0/1, the dialog that offers a route refuses
-128.0.0.0/1, which would make it an exit node all the same, saying why, as does
-the window. It fails if Tailspin fails, logs a GLib warning or critical, leaves
-out a page, or asks tailscaled for anything but reads, the pings
---screenshot-ping and --screenshot-connection send, the switch
---screenshot-switch makes, and the changes --screenshot-control-server makes,
-which it checks are those Use This Server makes.
+service, the Sharing page, a peer, the same peer watched, its Watch switch
+turned on, a device and an exit node pinned, a search that finds them, listed
+as Pinned, a search, the main menu, the Add an Account dialog, the preferences
+window, the About window, the dialog that offers a subnet route, Share a Port's
+dialog, the tray icon's menu, the notifications Tailspin sends as a login is
+needed, files come and the device watched comes online, as GTK draws them, and
+the mini window, with its exit node picker and its account switcher open;
+connected again with --screenshot-switch, which also switches to another
+account; a device's connection, checked with its page's Check, relayed for each
+likely reason the fake's STUN servers and router stage, and for none, and
+direct; disconnected, the mini window; with --screenshot-sharing, the Sharing
+page alone where this device can't share, saying why, and where the tailnet
+doesn't let it use Funnel, with Share a Port's dialog saying so; logged out,
+and the dialog that changes the control server; holding a login whose key
+expired; needs login. Then, with --screenshot-policy, the pages that show what
+the administrator's policy locks, hides, or locks all of as it's malformed, and
+what tailscaled's own policy sets, the mini window's, the login page's and the
+Sharing page among them; Tailspin checks they show it, this device's page
+listing the subnet route it offers, with the buttons that offer a route and
+stop offering it hidden or locked as the policy has them, and tries what's
+locked, offering a route and stopping offering one among it, sharing a port and
+stopping a share, and a connect or disconnect as one of this device's settings,
+which only the actions make. With Run as Exit Node locked alone, while this
+device offers 0.0.0.0/1, the dialog that offers a route refuses 128.0.0.0/1,
+which would make it an exit node all the same, saying why, as does the window.
+It fails if Tailspin fails, logs a GLib warning or critical, leaves out a page,
+or asks tailscaled for anything but reads, the pings --screenshot-ping and
+--screenshot-connection send, the switch --screenshot-switch makes, and the
+changes --screenshot-control-server makes, which it checks are those Use This
+Server makes.
 """
 
 import hashlib
@@ -72,25 +75,51 @@ LOGGED_OUT_LOGIN_URL = [
     ("POST", "/fake/scenario", '{"state": "needs-login", "syspolicy": {"LoginURL": "https://headscale.example.com"}}'),
 ] + LOGGED_OUT[1:]
 
+# What this device shares while connected, as tailscaled keeps it: a web server on port 3000, with
+# the tailnet, and the files in /srv/docs, as the tailscale command shares a folder; one on port
+# 8080, with the internet, through Funnel; and one on port 5173, which a `tailscale serve` that runs
+# in a terminal shares till it ends. HTTPS port 10000 is left free for Share a Port's dialog.
+SELF_DNS_NAME = "workstation.example-tailnet.ts.net"
+SERVE = {
+    "TCP": {"443": {"HTTPS": True}, "8443": {"HTTPS": True}},
+    "Web": {
+        SELF_DNS_NAME + ":443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"},
+                                              "/docs": {"Path": "/srv/docs"}}},
+        SELF_DNS_NAME + ":8443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8080"}}},
+    },
+    "AllowFunnel": {SELF_DNS_NAME + ":8443": True},
+    "Foreground": {
+        "8f2e61c0b9d4": {
+            "TCP": {"5173": {"HTTPS": True}},
+            "Web": {SELF_DNS_NAME + ":5173": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:5173"}}}},
+        },
+    },
+}
+
 # Connected, with a second account saved, whose settings don't name the client
-# its operator, and two files received for this device; the laptop, the last
-# device listed online, answers its first ping through Frankfurt's DERP server,
-# its home region, the others straight from the endpoint its status gives. Each
-# device online with a connection makes up a minute of traffic between each of
-# the first 61 reads, which Tailspin's --screenshot makes before it shows a page,
-# timing them a minute apart, so that each device's graph has an hour of it. A
-# connected state needs that traffic: Tailspin checks the traffic page has it.
+# its operator, two files received for this device, and SERVE shared; the
+# laptop, the last device listed online, answers its first ping through
+# Frankfurt's DERP server, its home region, the others straight from the
+# endpoint its status gives. Each device online with a connection makes up a
+# minute of traffic between each of the first 61 reads, which Tailspin's
+# --screenshot makes before it shows a page, timing them a minute apart, so that
+# each device's graph has an hour of it. A connected state needs that traffic:
+# Tailspin checks the traffic page has it.
 CONNECTED = [
     (
         "POST",
         "/fake/scenario",
-        '{"traffic": 61, "work_operator": false,'
-        ' "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
-        ' {"name": "notes.txt", "data": "Bring the charger."}],'
-        ' "pings": {"100.100.2.2": [{"derp": 1, "latency": 0.0418},'
-        ' {"endpoint": "198.51.100.7:41641", "latency": 0.0123},'
-        ' {"endpoint": "198.51.100.7:41641", "latency": 0.0117},'
-        ' {"endpoint": "198.51.100.7:41641", "latency": 0.0121}]}}',
+        json.dumps({
+            "traffic": 61,
+            "work_operator": False,
+            "waiting": [{"name": "holiday photos.zip", "size": 2400000},
+                        {"name": "notes.txt", "data": "Bring the charger."}],
+            "pings": {"100.100.2.2": [{"derp": 1, "latency": 0.0418},
+                                      {"endpoint": "198.51.100.7:41641", "latency": 0.0123},
+                                      {"endpoint": "198.51.100.7:41641", "latency": 0.0117},
+                                      {"endpoint": "198.51.100.7:41641", "latency": 0.0121}]},
+            "serve": SERVE,
+        }),
     )
 ]
 # Connected as above, with tailscaled's own system policy, which it enforces: it picks the exit
@@ -112,19 +141,22 @@ DAEMON_POLICY = [
 # show, but the exit node, which another locks; one that hides it all; one with a typo, which
 # locks it all, the exit node too; and one that locks Run as Exit Node alone.
 POLICY_KEYS = ["ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop", "RunExitNode",
-               "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS", "ControlServer"]
+               "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS", "ControlServer",
+               "Serve", "Funnel"]
 POLICY_LOCKED = "[Policy]\nExitNodesPicker = show\n" + "".join("%s=lock\n" % k for k in POLICY_KEYS[1:])
 POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k in POLICY_KEYS)
 POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
 POLICY_EXIT_LOCKED = "[Policy]\nRunExitNode=lock\n"
 
 
-def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True):
+def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True, sharing=True):
     """The pages --screenshot-policy=NAME saves: Mullvad's and the Automatic choice's while the
-    policies lock the exit node; and the mini window's last, with its menus as they lock or hide
-    them, as each of these policies does one or the other."""
+    policies lock the exit node; the Sharing page while they lock sharing; and the mini window's
+    last, with its menus as they lock or hide them, as each of these policies does one or the
+    other."""
     return [name, name + "-peer"] + ([name + "-mullvad", name + "-automatic"] if exit_node_locked else []) + \
-        [name + "-menu"] + ([name + "-preferences"] if preferences else []) + \
+        ([name + "-sharing"] if sharing else []) + [name + "-menu"] + \
+        ([name + "-preferences"] if preferences else []) + \
         ([name + "-tray-menu"] if tray_menu else []) + [name + "-mini"]
 
 
@@ -187,6 +219,19 @@ OLD_TAILSCALED = [("POST", "/fake/scenario", '{"traffic": 61, "version": "1.64.2
 
 # Disconnected, as after `tailscale down`: logged in, not wanting to run.
 DISCONNECTED = [("POST", "/fake/scenario", '{"state": "stopped"}')]
+
+# Where this device can't share: a tailnet without HTTPS certificates, where a share over plain
+# HTTP, as `tailscale serve --bg --http=80 3000` makes, can still be stopped; a client that isn't
+# root nor the operator, which still sees what's shared; a tailscaled before 1.34, without a serve
+# configuration; and a tailnet whose policy doesn't give this device the funnel attribute.
+HTTPS_OFF = [("POST", "/fake/scenario", json.dumps({
+    "https": False,
+    "serve": {"TCP": {"80": {"HTTP": True}},
+              "Web": {SELF_DNS_NAME + ":80": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:3000"}}}}},
+}))]
+NOT_OPERATOR = [("POST", "/fake/scenario", json.dumps({"deny_writes": True, "serve": SERVE}))]
+PRE_SERVE = [("POST", "/fake/scenario", '{"version": "1.32.0"}')]
+NO_FUNNEL = [("POST", "/fake/scenario", '{"funnel": false}')]
 
 # What --screenshot-control-server asks tailscaled for, besides reads: the edit to its server, then
 # the login started again, or, with a login come meanwhile, the server put back, Tailscale's, as the
@@ -258,6 +303,7 @@ STATES = [
             "mullvad",
             "automatic",
             "services",
+            "sharing",
             "peer",
             "watched",
             "pinned",
@@ -266,6 +312,7 @@ STATES = [
             "menu",
             "add-account",
             "preferences",
+            "share-port",
             "offer-route",
             "about",
             "send-to",
@@ -298,6 +345,14 @@ STATES = [
      {PING}),
     (DIRECT, [NETCHECK, "--screenshot-connection=connection-direct"], ["connection-direct"], {PING}),
     (DISCONNECTED, [], ["mini-disconnected"], set()),
+    # The Sharing page alone, where this device can't share, saying why: then Share a Port… can't be
+    # pressed, but where the tailnet doesn't let it use Funnel, whose dialog says so as the internet
+    # is chosen.
+    (HTTPS_OFF, ["--screenshot-sharing=sharing-https-off"], ["sharing-https-off"], set()),
+    (NOT_OPERATOR, ["--screenshot-sharing=sharing-not-operator"], ["sharing-not-operator"], set()),
+    (PRE_SERVE, ["--screenshot-sharing=sharing-unsupported"], ["sharing-unsupported"], set()),
+    (NO_FUNNEL, ["--screenshot-sharing=sharing-no-funnel"],
+     ["sharing-no-funnel", "sharing-no-funnel-share-port"], set()),
     (LOGGED_OUT, [], ["logged-out", "control-server"], set()),
     (KEY_EXPIRED, [], ["login-expired"], set()),
     # Changing the control server through Change…'s dialog, typing the address and pressing Use
@@ -312,11 +367,12 @@ STATES = [
     (CONNECTED, ["--screenshot-policy=policy-locked"],
      policy_pages("policy-locked", exit_node_locked=False, tray_menu=False), set(), POLICY_LOCKED),
     (CONNECTED, ["--screenshot-policy=policy-hidden"],
-     policy_pages("policy-hidden", exit_node_locked=False), set(), POLICY_HIDDEN),
+     policy_pages("policy-hidden", exit_node_locked=False, sharing=False), set(), POLICY_HIDDEN),
     (CONNECTED, ["--screenshot-policy=policy-malformed"], policy_pages("policy-malformed"), set(),
      POLICY_MALFORMED),
     (DAEMON_POLICY, ["--screenshot-policy=policy-tailscaled"],
-     policy_pages("policy-tailscaled", preferences=False, tray_menu=False), set(), None),
+     policy_pages("policy-tailscaled", preferences=False, tray_menu=False, sharing=False), set(),
+     None),
     # Run as Exit Node locked alone, while this device offers half of every IPv4 address: Offer…'s
     # dialog refuses the other half, which would make it an exit node all the same, and so does
     # the window, asking tailscaled nothing. Nothing else is locked, so no other page shows more.
