@@ -21,6 +21,7 @@ typedef struct {
     gboolean ok;
     char *error; /* for people, when !ok */
     ts_status status;
+    gint64 read_at; /* when the status came, on ts_client_boot_time's clock */
     ts_prefs prefs;
     /* Whether tailscaled showed its profiles, which it shows only to root and
      * its operator: then the current one, and those it saved. */
@@ -52,6 +53,10 @@ typedef struct {
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
+
+/* Microseconds since the computer started, the time it slept included, as the traffic's samples
+ * are timed by; else GLib's monotonic clock's. */
+gint64 ts_client_boot_time(void);
 
 /* Reads status and prefs, then the profiles, the files, the services,
  * tailscaled's system policy and the exit node recommended, whose absence

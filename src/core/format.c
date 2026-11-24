@@ -111,6 +111,19 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
     snprintf(buf, size, "%" PRIu64 ".%" PRIu64 " %s", tenths / 10, tenths % 10, units[u]);
 }
 
+void ts_format_rate(double bytes_per_second, char *buf, size_t size)
+{
+    char bytes[32];
+    int64_t n = 0;
+
+    if (bytes_per_second >= 9.2e18)
+        n = INT64_MAX;
+    else if (bytes_per_second >= 0.5)
+        n = (int64_t)(bytes_per_second + 0.5);
+    ts_format_bytes(n, bytes, sizeof bytes);
+    snprintf(buf, size, "%s/s", bytes);
+}
+
 void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
 {
     int64_t elapsed, count;

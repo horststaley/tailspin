@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -33,6 +34,7 @@
 #include "core/suggest.h"
 #include "core/taildrop.h"
 #include "core/tar.h"
+#include "core/traffic.h"
 #include "core/watch.h"
 
 static const char *fixtures;
@@ -725,6 +727,14 @@ static void check_ago(ts_time then, ts_time now, const char *want)
     CHECK_STR(text, want);
 }
 
+static void check_rate(double rate, const char *want)
+{
+    char text[32];
+
+    ts_format_rate(rate, text, sizeof text);
+    CHECK_STR(text, want);
+}
+
 static void test_format(void)
 {
     check_bytes(-5, "0 B");
@@ -740,6 +750,16 @@ static void test_format(void)
     check_bytes(123456789, "123.5 MB");
     check_bytes(5000000000LL, "5.0 GB");
     check_bytes(INT64_MAX, "9.2 EB");
+
+    check_rate(0, "0 B/s");
+    check_rate(0.49, "0 B/s");
+    check_rate(0.5, "1 B/s");
+    check_rate(-3, "0 B/s");
+    check_rate(NAN, "0 B/s");
+    check_rate(999.4, "999 B/s");
+    check_rate(1500, "1.5 kB/s");
+    check_rate(2.5e6, "2.5 MB/s");
+    check_rate(1e300, "9.2 EB/s");
 
     check_ago(TS_TIME_NONE, 1000, "Never");
     check_ago(1000, 1000, "Just now");
@@ -5482,6 +5502,609 @@ static void test_policy_item_state(void)
     CHECK(ts_policy_item_state(&failed, &daemon, TS_POLICY_OFFER_ROUTES, &prefs) == TS_ITEM_LOCKED);
 }
 
+/* Seconds, as the traffic's clock counts them, in microseconds. */
+#define SECONDS(s) ((int64_t)(s) * 1000000)
+
+/* Whether two rates are the same but for rounding. */
+static bool near(double a, double b)
+{
+    return a - b < 1e-6 && b - a < 1e-6;
+}
+
+/* The device's hour; one the history doesn't have ends the run. */
+static void hour_of(const ts_traffic *t, const char *id, ts_traffic_hour *hour)
+{
+    if (!ts_traffic_get_hour(t, id, hour)) {
+        fprintf(stderr, "the traffic has no samples of %s\n", id);
+        exit(1);
+    }
+}
+
+/* The slice of the hour that holds time. */
+static const ts_traffic_slice *slice_at(const ts_traffic_hour *hour, int64_t time)
+{
+    for (size_t i = 0; i < hour->n_slices; i++) {
+        if (hour->slices[i].start <= time && time < hour->slices[i].end)
+            return &hour->slices[i];
+    }
+    fprintf(stderr, "no slice of the hour holds %lld\n", (long long)time);
+    exit(1);
+}
+
+static void check_scale(double scale, const char *want)
+{
+    char text[32];
+
+    ts_traffic_format_scale(scale, text, sizeof text);
+    CHECK_STR(text, want);
+}
+
+static void check_description(const ts_traffic_hour *hour, const char *want)
+{
+    char *text = ts_traffic_describe(hour);
+
+    CHECK_STR(text, want);
+    free(text);
+}
+
+static void test_traffic_sampling(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+
+    /* Before any read: no hour, no slices. */
+    CHECK(!ts_traffic_get_hour(t, "nLaptop", &hour));
+    CHECK(hour.end == INT64_MIN && hour.n_slices == 0 && hour.since == hour.end);
+    check_description(&hour, "No traffic measured yet.");
+
+    /* One sample is no rate yet, though it makes the hour's slices. */
+    CHECK(ts_traffic_sample(t, "nLaptop", SECONDS(1000), 5000, 2000));
+    hour_of(t, "nLaptop", &hour);
+    CHECK(hour.end == SECONDS(1000) && hour.n_slices == TS_TRAFFIC_SLICES);
+    CHECK(hour.since == hour.end && !hour.have_now && hour.rx_total == 0 && hour.tx_total == 0);
+    check_description(&hour, "No traffic measured yet.");
+    /* Another device has none of its own. */
+    CHECK(!ts_traffic_get_hour(t, "nRouter", &hour) && hour.since == hour.end && hour.n_slices > 0);
+
+    /* 10 seconds on: 1000 bytes received and 500 sent, 100 and 50 a second. */
+    CHECK(ts_traffic_sample(t, "nLaptop", SECONDS(1010), 6000, 2500));
+    hour_of(t, "nLaptop", &hour);
+    CHECK(hour.end == SECONDS(1010) && hour.since == SECONDS(1000));
+    CHECK(near(hour.rx_total, 1000) && near(hour.tx_total, 500));
+    CHECK(near(hour.rx_peak, 100) && near(hour.tx_peak, 50));
+    CHECK(hour.have_now && near(hour.rx_now, 100) && near(hour.tx_now, 50));
+    check_description(&hour, "Over the last 10 seconds, received 1.0 kB, at most 100 B/s, and sent "
+                             "500 B, at most 50 B/s. Now receiving 100 B/s and sending 50 B/s.");
+
+    /* A minute on, 3000 bytes received, 50 a second: spread over the three slices the step
+     * crosses, [990 s, 1020 s), [1020 s, 1050 s) and [1050 s, 1070 s), as long as it's in each. */
+    CHECK(ts_traffic_sample(t, "nLaptop", SECONDS(1070), 9000, 2500));
+    hour_of(t, "nLaptop", &hour);
+    CHECK(near(slice_at(&hour, SECONDS(1015))->rx, 1000 + 500));
+    CHECK(near(slice_at(&hour, SECONDS(1015))->tx, 500));
+    CHECK(slice_at(&hour, SECONDS(1015))->covered == SECONDS(20));
+    CHECK(near(slice_at(&hour, SECONDS(1035))->rx, 1500) && near(slice_at(&hour, SECONDS(1035))->tx, 0));
+    CHECK(slice_at(&hour, SECONDS(1035))->covered == SECONDS(30));
+    CHECK(near(slice_at(&hour, SECONDS(1065))->rx, 1000));
+    CHECK(slice_at(&hour, SECONDS(1065))->covered == SECONDS(20));
+    CHECK(slice_at(&hour, SECONDS(1065))->end == SECONDS(1070));
+    CHECK(near(ts_traffic_slice_rate(slice_at(&hour, SECONDS(1065)), false), 50));
+    CHECK(near(ts_traffic_slice_rate(slice_at(&hour, SECONDS(1035)), true), 0));
+    CHECK(ts_traffic_slice_rate(slice_at(&hour, SECONDS(985)), false) == 0);
+    /* The first slice: 10 seconds at 100 a second, then 10 at 50, which make 75. */
+    CHECK(near(ts_traffic_slice_rate(slice_at(&hour, SECONDS(1005)), false), 75));
+    CHECK(near(ts_traffic_slice_rate(slice_at(&hour, SECONDS(1005)), true), 25));
+    CHECK(near(hour.rx_total, 4000) && near(hour.tx_total, 500));
+    CHECK(near(hour.rx_peak, 75) && near(hour.tx_peak, 25));
+    CHECK(hour.have_now && near(hour.rx_now, 50) && near(hour.tx_now, 0));
+    check_description(&hour, "Over the last minute, received 4.0 kB, at most 75 B/s, and sent 500 B, "
+                             "at most 25 B/s. Now receiving 50 B/s and sending 0 B/s.");
+    ts_traffic_free(t);
+    ts_traffic_free(NULL);
+}
+
+static void test_traffic_slices(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+
+    /* An hour that ends on a slice's edge has 120 whole slices; else it cuts one at each end. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(7200), 0, 0));
+    hour_of(t, "a", &hour);
+    CHECK(hour.n_slices == TS_TRAFFIC_SLICES - 1);
+    CHECK(ts_traffic_sample(t, "a", SECONDS(7210), 0, 0));
+    hour_of(t, "a", &hour);
+    CHECK(hour.n_slices == TS_TRAFFIC_SLICES);
+    CHECK(hour.slices[0].start == SECONDS(7210) - TS_TRAFFIC_SPAN);
+    CHECK(hour.slices[0].end == SECONDS(3630) && hour.slices[1].start == SECONDS(3630));
+    CHECK(hour.slices[hour.n_slices - 1].start == SECONDS(7200));
+    CHECK(hour.slices[hour.n_slices - 1].end == SECONDS(7210));
+    for (size_t i = 1; i < hour.n_slices; i++)
+        CHECK(hour.slices[i].start == hour.slices[i - 1].end && hour.slices[i].start < hour.slices[i].end);
+    /* An hour that begins before the clock's 0, early after the computer starts, as the time since
+     * boot counts. */
+    ts_traffic_free(t);
+    t = ts_traffic_new();
+    CHECK(ts_traffic_sample(t, "a", SECONDS(5), 0, 0) && ts_traffic_sample(t, "a", SECONDS(65), 600, 60));
+    hour_of(t, "a", &hour);
+    CHECK(hour.n_slices == TS_TRAFFIC_SLICES && hour.slices[0].start == SECONDS(65) - TS_TRAFFIC_SPAN);
+    CHECK(hour.slices[0].end == SECONDS(-3510) && hour.since == SECONDS(5));
+    CHECK(slice_at(&hour, SECONDS(-1))->covered == 0 && slice_at(&hour, SECONDS(0))->start == 0);
+    CHECK(slice_at(&hour, SECONDS(5))->covered == SECONDS(25) && near(slice_at(&hour, SECONDS(5))->rx, 250));
+    CHECK(near(hour.rx_total, 600) && near(hour.tx_total, 60));
+
+    CHECK(ts_traffic_scale(0) == 1000 && ts_traffic_scale(-5) == 1000 && ts_traffic_scale(NAN) == 1000);
+    CHECK(ts_traffic_scale(1000) == 1000 && ts_traffic_scale(1000.5) == 2000);
+    CHECK(ts_traffic_scale(2000) == 2000 && ts_traffic_scale(2001) == 5000);
+    CHECK(ts_traffic_scale(5001) == 10000 && ts_traffic_scale(19999) == 20000);
+    CHECK(ts_traffic_scale(1.5e6) == 2e6 && ts_traffic_scale(4.2e8) == 5e8);
+    CHECK(ts_traffic_scale(1e300) >= 1e18 && ts_traffic_scale(1e300) < 1e19);
+    check_scale(1000, "1 kB/s");
+    check_scale(2000, "2 kB/s");
+    check_scale(500000, "500 kB/s");
+    check_scale(1e6, "1 MB/s");
+    check_scale(2e9, "2 GB/s");
+    check_scale(ts_traffic_scale(1e300), "1 EB/s");
+    check_scale(5, "1 kB/s");
+    check_scale(NAN, "1 kB/s");
+    ts_traffic_free(t);
+}
+
+static void test_traffic_burst(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+
+    /* Idle for 20 seconds, read every 5, then 10 MB in the last 5: the slice averages 400 kB/s,
+     * but the summary's at most, and the graph's scale, are never under the rate now. */
+    for (int64_t s = 3600; s <= 3620; s += 5)
+        CHECK(ts_traffic_sample(t, "a", SECONDS(s), 0, 0));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(3625), 10000000, 0));
+    hour_of(t, "a", &hour);
+    CHECK(near(ts_traffic_slice_rate(slice_at(&hour, SECONDS(3620)), false), 400000));
+    CHECK(hour.have_now && near(hour.rx_now, 2000000) && near(hour.rx_peak, 2000000));
+    CHECK(ts_traffic_scale(hour.rx_peak) >= hour.rx_now);
+    check_description(&hour, "Over the last 25 seconds, received 10.0 MB, at most 2.0 MB/s, and "
+                             "sent 0 B, at most 0 B/s. Now receiving 2.0 MB/s and sending 0 B/s.");
+    /* Once it's past, the slices alone say how fast it went. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(3630), 10000000, 0));
+    hour_of(t, "a", &hour);
+    CHECK(near(hour.rx_now, 0) && near(hour.rx_peak, 10000000.0 / 30));
+    ts_traffic_free(t);
+}
+
+static void test_traffic_now(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+    int64_t at = SECONDS(1000), rx = 0, tx = 0;
+
+    /* An hour of reads 5 seconds apart, 1 kB/s received and 250 B/s sent. */
+    for (int i = 0; i <= 720; i++) {
+        CHECK(ts_traffic_sample(t, "a", at, rx, tx));
+        at += SECONDS(5);
+        rx += 5000;
+        tx += 1250;
+    }
+    at -= SECONDS(5);
+    rx -= 5000;
+    tx -= 1250;
+    hour_of(t, "a", &hour);
+    CHECK(hour.have_now && near(hour.rx_now, 1000) && near(hour.tx_now, 250));
+    CHECK(near(hour.rx_peak, 1000) && ts_traffic_scale(hour.rx_peak) == 1000);
+    /* A read 30 ms later, as an edit's answer or a poll brings one, with a 1500-byte packet: the
+     * rate now is the last 5 seconds', not the packet's over 30 ms, and the scale stays near. */
+    CHECK(ts_traffic_sample(t, "a", at + 30000, rx + 1500, tx));
+    hour_of(t, "a", &hour);
+    CHECK(hour.have_now && near(hour.rx_now, (1500 + 5000 * 4.97 / 5) / 5));
+    CHECK(near(hour.tx_now, 1250 * 4.97 / 5 / 5));
+    CHECK(ts_traffic_scale(hour.rx_peak) == 2000);
+    check_description(&hour, "Over the last hour, received 3.6 MB, at most 1.3 kB/s, and sent "
+                             "900.0 kB, at most 250 B/s. Now receiving 1.3 kB/s and sending 249 B/s.");
+
+    /* A run under a second long has no rate yet: the counters dropped, and the next read came
+     * 30 ms on. */
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(5), 100, 100));
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(5) + 30000, 1600, 100));
+    hour_of(t, "a", &hour);
+    CHECK(!hour.have_now && hour.rx_now == 0 && ts_traffic_scale(hour.rx_peak) == 2000);
+    /* A second on, it has: over the whole run, as it's shorter than 5 seconds. */
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(6), 2100, 100));
+    hour_of(t, "a", &hour);
+    CHECK(hour.have_now && near(hour.rx_now, 2000) && near(hour.tx_now, 0));
+    ts_traffic_free(t);
+}
+
+static void test_traffic_short_slices(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+    int64_t at = SECONDS(1020) + 20000, rx = 0;
+    const ts_traffic_slice *newest;
+
+    /* An hour of reads 5 seconds apart at 1 kB/s, the last 20 ms into a slice, then one 30 ms on
+     * with a 1500-byte packet: the newest slice, covered for 50 ms, has no rate of its own, so the
+     * packet makes neither the peak nor the scale. */
+    for (int i = 0; i <= 720; i++) {
+        CHECK(ts_traffic_sample(t, "a", at, rx, 0));
+        at += SECONDS(5);
+        rx += 5000;
+    }
+    at -= SECONDS(5);
+    rx -= 5000;
+    CHECK(ts_traffic_sample(t, "a", at + 30000, rx + 1500, 0));
+    hour_of(t, "a", &hour);
+    newest = &hour.slices[hour.n_slices - 1];
+    CHECK(newest->covered == 50000 && !ts_traffic_slice_has_rate(newest));
+    CHECK(ts_traffic_slice_rate(newest, false) == 0);
+    CHECK(ts_traffic_slice_has_rate(&hour.slices[hour.n_slices - 2]));
+    CHECK(hour.have_now && near(hour.rx_peak, hour.rx_now) && ts_traffic_scale(hour.rx_peak) == 2000);
+    /* All but the first step's first 30 ms, which the hour ends 30 ms past. */
+    CHECK(near(hour.rx_total, 3600000 - 30 + 1500));
+    ts_traffic_free(t);
+
+    /* A run that starts 100 ms before a slice's edge, with 1500 bytes in its first 30 ms, then
+     * ten idle minutes: the slice it starts in has no rate, and the summary's at most is the
+     * average, never 0 under bytes received. */
+    t = ts_traffic_new();
+    at = SECONDS(3600) - 100000;
+    CHECK(ts_traffic_sample(t, "a", at, 0, 0));
+    CHECK(ts_traffic_sample(t, "a", at + 30000, 1500, 0));
+    for (int i = 1; i <= 120; i++)
+        CHECK(ts_traffic_sample(t, "a", at + 30000 + SECONDS(5) * i, 1500, 0));
+    hour_of(t, "a", &hour);
+    CHECK(!ts_traffic_slice_has_rate(slice_at(&hour, SECONDS(3599))));
+    CHECK(slice_at(&hour, SECONDS(3599))->covered == 100000);
+    CHECK(ts_traffic_slice_has_rate(slice_at(&hour, SECONDS(3600))));
+    CHECK(near(hour.rx_total, 1500) && near(hour.rx_peak, 1500.0 / 600.03));
+    CHECK(ts_traffic_scale(hour.rx_peak) == 1000 && hour.have_now && hour.rx_now == 0);
+    check_description(&hour, "Over the last 10 minutes, received 1.5 kB, at most 2 B/s, and sent "
+                             "0 B, at most 0 B/s. Now receiving 0 B/s and sending 0 B/s.");
+    ts_traffic_free(t);
+
+    /* A device whose samples cover 30 ms in all, as two first reads that close do: the average
+     * is over a second, as any rate, so the packet is no 50 kB/s. */
+    t = ts_traffic_new();
+    CHECK(ts_traffic_sample(t, "a", SECONDS(100), 0, 0));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(100) + 30000, 1500, 0));
+    hour_of(t, "a", &hour);
+    CHECK(!hour.have_now && near(hour.rx_peak, 1500) && ts_traffic_scale(hour.rx_peak) == 2000);
+    check_description(&hour, "Over the last second, received 1.5 kB, at most 1.5 kB/s, and sent "
+                             "0 B, at most 0 B/s.");
+    ts_traffic_free(t);
+}
+
+static void test_traffic_gaps(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+    int64_t at = SECONDS(1000);
+
+    /* An idle device read every 5 seconds, then the computer slept 8 hours: the first read after,
+     * 3 seconds after it woke, with 15 MB received meanwhile, starts a new run, rather than spread
+     * the bytes over the sleep. */
+    for (int i = 0; i < 60; i++, at += SECONDS(5))
+        CHECK(ts_traffic_sample(t, "a", at, 5000, 7000));
+    at += SECONDS(8 * 3600);
+    CHECK(ts_traffic_sample(t, "a", at, 5000 + 15000000, 7000 + 148));
+    hour_of(t, "a", &hour);
+    CHECK(hour.since == hour.end && !hour.have_now && hour.rx_total == 0 && hour.rx_peak == 0);
+    check_description(&hour, "No traffic measured yet.");
+    /* Then on, as the run goes; the idle step before the sleep doesn't fold into it. */
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(5), 5000 + 15000000 + 5000, 7000 + 148));
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(10), 5000 + 15000000 + 5000, 7000 + 148));
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(15), 5000 + 15000000 + 5000, 7000 + 148));
+    hour_of(t, "a", &hour);
+    /* The 5000 bytes share their slice with 10 idle seconds. */
+    CHECK(hour.since == at && near(hour.rx_total, 5000) && near(hour.rx_peak, 5000.0 / 15));
+    CHECK(hour.have_now && near(hour.rx_now, 0));
+
+    /* A sleep shorter than the hour: the time before it still shows, the sleep counts nothing. */
+    CHECK(ts_traffic_sample(t, "a", at + SECONDS(15) + SECONDS(20 * 60), 5000 + 15000000 + 9000,
+                            7000 + 148));
+    hour_of(t, "a", &hour);
+    CHECK(hour.since == at && near(hour.rx_total, 5000) && !hour.have_now);
+    CHECK(slice_at(&hour, at + SECONDS(10 * 60))->covered == 0);
+
+    /* A gap no longer than TS_TRAFFIC_GAP_MAX is a step like any other, its bytes spread over it. */
+    ts_traffic_free(t);
+    t = ts_traffic_new();
+    CHECK(ts_traffic_sample(t, "a", SECONDS(1000), 0, 0));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(1000) + TS_TRAFFIC_GAP_MAX, 300000, 0));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(1000) + TS_TRAFFIC_GAP_MAX + 1 + TS_TRAFFIC_GAP_MAX, 600000, 0));
+    hour_of(t, "a", &hour);
+    CHECK(hour.since == SECONDS(1000) && near(hour.rx_total, 300000) && near(hour.rx_peak, 1000));
+    CHECK(!hour.have_now);
+    ts_traffic_free(t);
+}
+
+static void test_traffic_resets(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+
+    /* tailscaled restarted between the second read and the third: its counters started again
+     * from nothing, which starts a new run of samples, with nothing between the runs, not a
+     * negative rate. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(100), 50000, 9000));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(110), 60000, 9500));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(120), 300, 100));
+    hour_of(t, "a", &hour);
+    CHECK(!hour.have_now && hour.rx_now == 0 && hour.tx_now == 0);
+    CHECK(near(hour.rx_total, 10000) && near(hour.tx_total, 500) && hour.since == SECONDS(100));
+    CHECK(slice_at(&hour, SECONDS(105))->covered == SECONDS(10));
+    for (size_t i = 0; i < hour.n_slices; i++)
+        CHECK(hour.slices[i].rx >= 0 && hour.slices[i].tx >= 0);
+    check_description(&hour, "Over the last 20 seconds, received 10.0 kB, at most 1.0 kB/s, and "
+                             "sent 500 B, at most 50 B/s.");
+    /* The new run goes on from its first sample. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(130), 2300, 600));
+    hour_of(t, "a", &hour);
+    CHECK(hour.have_now && near(hour.rx_now, 200) && near(hour.tx_now, 50));
+    CHECK(near(hour.rx_total, 12000) && near(hour.tx_total, 1000));
+    CHECK(slice_at(&hour, SECONDS(125))->covered == SECONDS(10));
+    /* The time between the runs is no step: [90 s, 120 s) has only the first run's 10 seconds. */
+    CHECK(slice_at(&hour, SECONDS(115))->covered == SECONDS(10));
+
+    /* One counter dropping is enough, though the other grew: the device reconnected, and sent
+     * more since than before. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(140), 9000, 10));
+    hour_of(t, "a", &hour);
+    CHECK(!hour.have_now && near(hour.rx_total, 12000));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(150), 9000, 15));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(160), 9100, 1));
+    hour_of(t, "a", &hour);
+    CHECK(!hour.have_now && near(hour.rx_total, 12000) && near(hour.tx_total, 1005));
+
+    /* A counter given as negative counts as 0: from 0, the next sample's are a rate. */
+    CHECK(ts_traffic_sample(t, "b", SECONDS(200), -40, 70));
+    CHECK(ts_traffic_sample(t, "b", SECONDS(210), 1000, -1));
+    CHECK(ts_traffic_sample(t, "b", SECONDS(220), 2000, 100));
+    hour_of(t, "b", &hour);
+    CHECK(near(hour.rx_total, 1000) && near(hour.tx_total, 100) && hour.since == SECONDS(210));
+    CHECK(hour.have_now && near(hour.rx_now, 100) && near(hour.tx_now, 10));
+    ts_traffic_free(t);
+}
+
+static void test_traffic_times(void)
+{
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+
+    /* A sample not after the device's last is left out, as is one at a time out of range. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(100), 1000, 1000));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(110), 2000, 1000));
+    CHECK(!ts_traffic_sample(t, "a", SECONDS(110), 9000, 9000));
+    CHECK(!ts_traffic_sample(t, "a", SECONDS(105), 9000, 9000));
+    CHECK(!ts_traffic_sample(t, "a", -1, 9000, 9000));
+    CHECK(!ts_traffic_sample(t, "a", TS_TRAFFIC_TIME_MAX + 1, 9000, 9000));
+    CHECK(!ts_traffic_sample(t, "b", INT64_MIN, 0, 0) && !ts_traffic_get_hour(t, "b", &hour));
+    hour_of(t, "a", &hour);
+    CHECK(hour.end == SECONDS(110) && near(hour.rx_total, 1000) && near(hour.rx_now, 100));
+    /* Another device's later read is the latest read: the hour ends there for each. */
+    CHECK(ts_traffic_sample(t, "c", SECONDS(130), 0, 0));
+    hour_of(t, "a", &hour);
+    CHECK(hour.end == SECONDS(130) && !hour.have_now && near(hour.rx_total, 1000));
+    /* A device's sample at the earlier time still counts: its own last is earlier. */
+    CHECK(ts_traffic_sample(t, "a", SECONDS(120), 3000, 1000));
+    hour_of(t, "a", &hour);
+    CHECK(hour.end == SECONDS(130) && near(hour.rx_total, 2000) && !hour.have_now);
+
+    ts_traffic_free(t);
+
+    /* An hour on, the samples before it go, but for the last, whose step into the hour counts as
+     * far as it's in it: reads a minute apart from 100 s to 3820 s, then one at 3830 s, 100 B/s
+     * all along, make the hour start at 230 s, inside the step from 220 s. */
+    t = ts_traffic_new();
+    for (int64_t s = 100, rx = 0; s <= 3820; s += 60, rx += 6000)
+        CHECK(ts_traffic_sample(t, "a", SECONDS(s), rx, 0));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(3830), 62 * 6000 + 1000, 0));
+    hour_of(t, "a", &hour);
+    CHECK(hour.end == SECONDS(3830) && hour.since == SECONDS(230));
+    CHECK(near(hour.rx_total, 360000) && near(hour.tx_total, 0));
+    check_description(&hour, "Over the last hour, received 360.0 kB, at most 100 B/s, and sent 0 B, "
+                             "at most 0 B/s. Now receiving 100 B/s and sending 0 B/s.");
+    ts_traffic_free(t);
+
+    /* However often samples come, a device keeps its last TS_TRAFFIC_MAX_SAMPLES, so that the step
+     * from the oldest kept begins its hour. */
+    t = ts_traffic_new();
+    for (int64_t i = 0; i < 5000; i++)
+        CHECK(ts_traffic_sample(t, "a", i * 1000, i, 0));
+    hour_of(t, "a", &hour);
+    CHECK(hour.since == (5000 - TS_TRAFFIC_MAX_SAMPLES) * 1000);
+    CHECK(near(hour.rx_total, TS_TRAFFIC_MAX_SAMPLES - 1) && near(hour.rx_now, 1000));
+    ts_traffic_free(t);
+
+    /* An idle device's samples are one step, so that it keeps its hour whatever the reads: as
+     * many as before, from the first. */
+    t = ts_traffic_new();
+    for (int64_t i = 0; i < 5000; i++)
+        CHECK(ts_traffic_sample(t, "a", i * 1000, 4242, 77));
+    CHECK(ts_traffic_sample(t, "a", SECONDS(5), 4242 + 10000, 77));
+    hour_of(t, "a", &hour);
+    CHECK(hour.since == 0 && hour.end == SECONDS(5) && near(hour.rx_total, 10000));
+    CHECK(slice_at(&hour, SECONDS(2))->covered == SECONDS(5));
+    /* The rate now is over the last 5 seconds, which the idle step reaches back over: not the
+     * last millisecond's. */
+    CHECK(hour.have_now && near(hour.rx_now, 2000) && near(hour.rx_peak, 2000));
+    CHECK(near(ts_traffic_slice_rate(slice_at(&hour, SECONDS(2)), false), 2000));
+    ts_traffic_free(t);
+}
+
+/* A status of the fixture's peers in state, but for those past n. */
+static ts_status listing(const ts_status *fixture, size_t n, ts_backend_state state, bool have_self)
+{
+    ts_status s = *fixture;
+
+    s.n_peers = n;
+    s.backend_state = state;
+    s.have_self = have_self;
+    return s;
+}
+
+static void test_traffic_devices(void)
+{
+    ts_status fixture, s;
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+    const ts_peer *laptop, *router;
+    const char *kept[2];
+
+    load_status(&fixture);
+    laptop = peer(&fixture, "nLaptop2CNTRL");
+    router = peer(&fixture, "nRouter5CNTRL");
+    CHECK(fixture.n_peers >= 3 && strcmp(fixture.peers[fixture.n_peers - 1].id, laptop->id) != 0);
+
+    /* Each read samples every device listed. */
+    CHECK(ts_traffic_read_status(t, &fixture, SECONDS(10)));
+    s = listing(&fixture, fixture.n_peers, TS_BACKEND_RUNNING, true);
+    for (size_t i = 0; i < s.n_peers; i++)
+        s.peers[i].rx_bytes += 1000 * (int64_t)(i + 1);
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(20)));
+    for (size_t i = 0; i < s.n_peers; i++) {
+        hour_of(t, s.peers[i].id, &hour);
+        CHECK(near(hour.rx_now, 100.0 * (double)(i + 1)) && hour.end == SECONDS(20));
+    }
+    hour_of(t, laptop->id, &hour);
+    CHECK(near(hour.tx_now, 0) && hour.since == SECONDS(10));
+
+    /* The last device left the tailnet: a read that lists the others forgets it. */
+    s = listing(&fixture, fixture.n_peers - 1, TS_BACKEND_RUNNING, true);
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(30)));
+    CHECK(!ts_traffic_get_hour(t, fixture.peers[fixture.n_peers - 1].id, &hour));
+    hour_of(t, laptop->id, &hour);
+    CHECK(hour.end == SECONDS(30) && hour.since == SECONDS(10));
+    /* Back, it starts again: nothing between the read it left in and the one it's back in. */
+    s = listing(&fixture, fixture.n_peers, TS_BACKEND_RUNNING, true);
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(40)));
+    hour_of(t, fixture.peers[fixture.n_peers - 1].id, &hour);
+    CHECK(hour.since == hour.end && hour.end == SECONDS(40) && !hour.have_now);
+
+    /* Reads that don't list the whole tailnet forget no one: stopped, or still starting, with no
+     * peers, or running without this device's details yet. */
+    s = listing(&fixture, 0, TS_BACKEND_STOPPED, true);
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(50)));
+    s = listing(&fixture, 0, TS_BACKEND_NO_STATE, false);
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(60)));
+    s = listing(&fixture, 1, TS_BACKEND_RUNNING, false);
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(70)));
+    for (size_t i = 0; i < fixture.n_peers; i++)
+        CHECK(ts_traffic_get_hour(t, fixture.peers[i].id, &hour) && hour.end == SECONDS(70));
+    hour_of(t, router->id, &hour);
+    CHECK(!hour.have_now && hour.since == SECONDS(10));
+
+    /* As an event stream would say which devices are in the tailnet. */
+    kept[0] = router->id;
+    kept[1] = "nGone99CNTRL";
+    ts_traffic_keep(t, kept, 2);
+    CHECK(ts_traffic_get_hour(t, router->id, &hour) && !ts_traffic_get_hour(t, laptop->id, &hour));
+    CHECK(!ts_traffic_get_hour(t, "nGone99CNTRL", &hour));
+    ts_traffic_keep(t, NULL, 0);
+    CHECK(!ts_traffic_get_hour(t, router->id, &hour) && hour.end == SECONDS(70));
+    /* Forgotten, a device's next sample starts it again. */
+    CHECK(ts_traffic_sample(t, router->id, SECONDS(80), router->rx_bytes, router->tx_bytes));
+    hour_of(t, router->id, &hour);
+    CHECK(hour.since == hour.end);
+    ts_status_clear(&fixture);
+    ts_traffic_free(t);
+}
+
+static void test_traffic_mullvad(void)
+{
+    ts_status fixture, s;
+    ts_traffic *t = ts_traffic_new();
+    ts_traffic_hour hour;
+    ts_peer *peers, *mullvad;
+
+    load_status(&fixture);
+    CHECK(fixture.n_mullvad >= 2 && !fixture.mullvad[0].exit_node);
+    /* Mullvad's exit nodes have pages too: each read samples them, and keeps them. */
+    CHECK(ts_traffic_read_status(t, &fixture, SECONDS(10)));
+    CHECK(ts_traffic_read_status(t, &fixture, SECONDS(20)));
+    hour_of(t, fixture.mullvad[0].id, &hour);
+    CHECK(hour.since == SECONDS(10) && hour.have_now && hour.rx_now == 0);
+    hour_of(t, fixture.mullvad[1].id, &hour);
+    CHECK(hour.since == SECONDS(10));
+
+    /* The one in use is among the peers too, and sampled once. */
+    peers = calloc(fixture.n_peers + 1, sizeof *peers);
+    mullvad = calloc(fixture.n_mullvad, sizeof *mullvad);
+    if (peers == NULL || mullvad == NULL)
+        exit(2);
+    memcpy(peers, fixture.peers, fixture.n_peers * sizeof *peers);
+    memcpy(mullvad, fixture.mullvad, fixture.n_mullvad * sizeof *mullvad);
+    mullvad[0].exit_node = true;
+    mullvad[0].rx_bytes += 3000;
+    peers[fixture.n_peers] = mullvad[0];
+    s = listing(&fixture, fixture.n_peers + 1, TS_BACKEND_RUNNING, true);
+    s.peers = peers;
+    s.mullvad = mullvad;
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(30)));
+    hour_of(t, fixture.mullvad[0].id, &hour);
+    CHECK(hour.have_now && near(hour.rx_now, 300) && near(hour.rx_total, 3000));
+    free(peers);
+    free(mullvad);
+
+    /* No longer listed, as when the tailnet drops Mullvad's add-on, they're forgotten. */
+    s = listing(&fixture, fixture.n_peers, TS_BACKEND_RUNNING, true);
+    s.n_mullvad = 0;
+    CHECK(ts_traffic_read_status(t, &s, SECONDS(40)));
+    CHECK(!ts_traffic_get_hour(t, fixture.mullvad[0].id, &hour));
+    CHECK(!ts_traffic_get_hour(t, fixture.mullvad[1].id, &hour));
+    CHECK(ts_traffic_get_hour(t, fixture.peers[0].id, &hour));
+    ts_status_clear(&fixture);
+    ts_traffic_free(t);
+}
+
+static void test_traffic_describe(void)
+{
+    ts_traffic_hour hour;
+
+    memset(&hour, 0, sizeof hour);
+    hour.end = SECONDS(5000);
+    hour.since = SECONDS(5000);
+    check_description(&hour, "No traffic measured yet.");
+    hour.since = SECONDS(4999);
+    check_description(&hour, "Nothing received or sent over the last second.");
+    hour.since = SECONDS(4998) + 400000;
+    check_description(&hour, "Nothing received or sent over the last 2 seconds.");
+    hour.since = SECONDS(4941);
+    check_description(&hour, "Nothing received or sent over the last 59 seconds.");
+    hour.since = SECONDS(4940);
+    check_description(&hour, "Nothing received or sent over the last minute.");
+    hour.since = SECONDS(4910);
+    check_description(&hour, "Nothing received or sent over the last 2 minutes.");
+    hour.since = SECONDS(5000 - 3569);
+    check_description(&hour, "Nothing received or sent over the last 59 minutes.");
+    hour.since = SECONDS(5000 - 3569) - 400000;
+    check_description(&hour, "Nothing received or sent over the last 59 minutes.");
+    /* Half a second short of 59 and a half minutes is as many, rounded: no "60 minutes". */
+    hour.since = SECONDS(5000 - 3569) - 600000;
+    check_description(&hour, "Nothing received or sent over the last hour.");
+    hour.since = SECONDS(5000 - 3570);
+    check_description(&hour, "Nothing received or sent over the last hour.");
+    /* An hour not made by ts_traffic_get_hour, since too far before end to subtract. */
+    hour.since = INT64_MIN;
+    hour.end = INT64_MAX;
+    check_description(&hour, "Nothing received or sent over the last hour.");
+    hour.since = -2;
+    hour.end = INT64_MAX - 1;
+    check_description(&hour, "Nothing received or sent over the last hour.");
+    hour.since = SECONDS(5000 - 3570);
+    hour.end = SECONDS(5000);
+    hour.rx_total = 0.4;
+    hour.have_now = true;
+    check_description(&hour, "Nothing received or sent over the last hour. Now receiving 0 B/s and "
+                             "sending 0 B/s.");
+    hour.tx_total = 123456789;
+    hour.tx_peak = 2.5e6;
+    hour.rx_peak = 0.25;
+    hour.tx_now = 1999.4;
+    check_description(&hour, "Over the last hour, received 0 B, at most 0 B/s, and sent 123.5 MB, "
+                             "at most 2.5 MB/s. Now receiving 0 B/s and sending 2.0 kB/s.");
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -5562,5 +6185,16 @@ int main(int argc, char **argv)
     test_policy_get();
     test_daemon_policy();
     test_policy_item_state();
+    test_traffic_sampling();
+    test_traffic_slices();
+    test_traffic_burst();
+    test_traffic_now();
+    test_traffic_short_slices();
+    test_traffic_gaps();
+    test_traffic_resets();
+    test_traffic_times();
+    test_traffic_devices();
+    test_traffic_mullvad();
+    test_traffic_describe();
     return check_report("unit");
 }

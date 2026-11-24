@@ -10,7 +10,12 @@
 
 /*
  * Once the window shows what it first reads from tailscaled, saves the pages
- * it can show as PNG files in folder, then closes the window. *status becomes
+ * it can show as PNG files in folder, then closes the window. Connected, it
+ * reads tailscaled's state again first, 61 times in all, the traffic of each
+ * read sampled as a minute after the read before, so that each device's page
+ * graphs an hour of the traffic the fake tailscaled makes up between reads;
+ * and it saves the page of the last device listed online, scrolled to its
+ * traffic, which its graph must tell screen readers. *status becomes
  * EXIT_SUCCESS only if every page was saved. It only reads tailscaled's state,
  * but for switch_account and control_server: with switch_account and another
  * account saved, it also switches tailscaled to it, as the menu does, and

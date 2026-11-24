@@ -12,11 +12,12 @@ use, the page of Mullvad's exit nodes and the mini window; with a tailscaled
 too old to recommend an exit node or choose one itself, the page of the
 Automatic choice; the tray icon; connected, a network check against the fake's
 DERP, router and HTTP servers, exit nodes, with the one recommended under
-Automatic, a device's replies to a ping, Mullvad's exit nodes, the Automatic
-choice, a service, a peer, the same peer watched, its Watch switch turned on, a
-device and an exit node pinned, a search that finds them, listed as Pinned, a
-search, the main menu, the Add an Account dialog, the preferences window, the
-About window, the dialog that offers a subnet route, the tray icon's menu, the
+Automatic, a device's replies to a ping, the same device's traffic over the
+hour the first reads made up, Mullvad's exit nodes, the Automatic choice, a
+service, a peer, the same peer watched, its Watch switch turned on, a device
+and an exit node pinned, a search that finds them, listed as Pinned, a search,
+the main menu, the Add an Account dialog, the preferences window, the About
+window, the dialog that offers a subnet route, the tray icon's menu, the
 notifications Tailspin sends as a login is needed, files come and the device
 watched comes online, as GTK draws them, and the mini window, with its exit
 node picker and its account switcher open; connected again with
@@ -72,12 +73,17 @@ LOGGED_OUT_LOGIN_URL = [
 # Connected, with a second account saved, whose settings don't name the client
 # its operator, and two files received for this device; the laptop, the last
 # device listed online, answers its first ping through Frankfurt's DERP server,
-# its home region, the others straight from the endpoint its status gives.
+# its home region, the others straight from the endpoint its status gives. Each
+# device online with a connection makes up a minute of traffic between each of
+# the first 61 reads, which Tailspin's --screenshot makes before it shows a page,
+# timing them a minute apart, so that each device's graph has an hour of it. A
+# connected state needs that traffic: Tailspin checks the traffic page has it.
 CONNECTED = [
     (
         "POST",
         "/fake/scenario",
-        '{"work_operator": false, "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
+        '{"traffic": 61, "work_operator": false,'
+        ' "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
         ' {"name": "notes.txt", "data": "Bring the charger."}],'
         ' "pings": {"100.100.2.2": [{"derp": 1, "latency": 0.0418},'
         ' {"endpoint": "198.51.100.7:41641", "latency": 0.0123},'
@@ -92,7 +98,8 @@ DAEMON_POLICY = [
     (
         "POST",
         "/fake/scenario",
-        '{"work_operator": false, "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
+        '{"traffic": 61, "work_operator": false,'
+        ' "waiting": [{"name": "holiday photos.zip", "size": 2400000},'
         ' {"name": "notes.txt", "data": "Bring the charger."}],'
         ' "syspolicy": {"ExitNodeID": "nExit3CNTRL", "AlwaysOn.Enabled": true,'
         ' "UseTailscaleDNSSettings": "always", "AdvertiseExitNode": "never"}}',
@@ -142,7 +149,7 @@ AUTOMATIC = CONNECTED + [
 ]
 
 # Connected to a tailscaled that recommends no exit node, nor chooses one itself.
-OLD_TAILSCALED = [("POST", "/fake/scenario", '{"version": "1.64.2-t1a2b3c4d5-g6e7f8a9b0"}')]
+OLD_TAILSCALED = [("POST", "/fake/scenario", '{"traffic": 61, "version": "1.64.2-t1a2b3c4d5-g6e7f8a9b0"}')]
 
 # Disconnected, as after `tailscale down`: logged in, not wanting to run.
 DISCONNECTED = [("POST", "/fake/scenario", '{"state": "stopped"}')]
@@ -213,6 +220,7 @@ STATES = [
             "network",
             "exit-nodes",
             "ping",
+            "traffic",
             "mullvad",
             "automatic",
             "services",
@@ -238,7 +246,7 @@ STATES = [
     # It saves those pages again, the network check's too, then switches to the
     # other account, whose picture shows the window saying the client isn't its
     # operator; Tailspin fails if the window still has the network check of the
-    # account it left.
+    # account it left, or the traffic of its devices.
     (
         CONNECTED,
         [NETCHECK, "--screenshot-switch"],

@@ -85,14 +85,15 @@ make screenshots
 
 This saves the window's pages as PNG files in `build/screenshots`, against the fake `tailscaled`:
 the tray icon, connected, with two files received, a network check, exit nodes, the one recommended
-under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use and with one
-in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a service, a peer,
-the same peer watched, an exit node and a device pinned, a search that finds them, listing them as
-Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the About
-window, the dialog that offers a subnet route from this device, the question of which device to
-send a file named on the command line to, the tray icon's menu as GTK draws it, the notifications
-Tailspin sends as a login is needed, files come and the device watched comes online, as GTK draws
-them too, the mini window, with its exit node menu and its
+under Automatic, a device's replies to a ping, the same device's traffic over the last hour,
+Mullvad's exit nodes, with none in use and with one in use, the Automatic choice, off, on, and with
+a `tailscaled` too old for it, a service, a peer, the same peer watched, an exit node and a device
+pinned, a search that finds them, listing them as Pinned, a search, the main menu, the Add an
+Account dialog, the preferences window, the About window, the dialog that offers a subnet route
+from this device, the question of which device to send a file named on the command line to, the
+tray icon's menu as GTK draws it, the notifications Tailspin sends as a login is needed, files come
+and the device watched comes online, as GTK draws them too, the mini window, with its exit node
+menu and its
 account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
 exit node itself, the switch to another account, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
@@ -102,8 +103,12 @@ which locks it all, and with `tailscaled`'s own policy, the pages that show what
 hides, the login page among them; and with one that locks Run as Exit Node alone, while this device
 offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
 `128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
-`tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
-menu, as it goes to the tray, in each state, and the main menu and the pages against the policies,
+`tailscaled`'s state is read, as Tailspin does when it was open last. Connected, it reads
+`tailscaled`'s state 61 times before it shows a page, sampling each read's traffic as a minute
+after the one before, while the fake makes up a minute of traffic between reads for each device
+online with a connection, so that each device's page graphs an hour of it; it checks that the
+graph gives screen readers its summary. It also checks the tray's menu, as it goes to the tray, in
+each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
 Tailspin's policy locks or hides, offering and stopping offering a route among it, and a connect or
 disconnect as one of this device's settings, which only the actions make, and, with Run as Exit Node

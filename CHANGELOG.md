@@ -9,6 +9,7 @@
   direct, a peer relay and DERP, once the change has lasted a minute, so that one undone sooner
   isn't told; with only the tray icon shown too. Each account keeps its own devices watched, in
   `~/.config/tailspin/settings.ini`.
+- **Traffic:** another device's page graphs the traffic received from it and sent to it over the last hour, sampled as Tailspin reads `tailscaled`'s state, with how fast each goes now and a summary that screen readers read. A counter that drops, as when `tailscaled` restarted or the device reconnected, and a read long after the last, as after the computer slept, start a new run of samples rather than going backwards or spreading over the sleep, and nothing of it is written to disk.
 
 ### Changed
 
