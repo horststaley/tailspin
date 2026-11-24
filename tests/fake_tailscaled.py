@@ -1044,8 +1044,11 @@ class Daemon:
     def change_peer(self, stable_id, change):
         """A peer comes online or goes offline, as the control server tells tailscaled, or traffic to
         it goes another way, as tailscaled finds it: change sets its Online, Active, CurAddr and
-        PeerRelay, from "online", "active", "cur_addr" and "peer_relay", each if given."""
-        peer = next((p for p in (self.status.get("Peer") or {}).values() if p["ID"] == stable_id), None)
+        PeerRelay, from "online", "active", "cur_addr" and "peer_relay", each if given. This device's
+        own Online says whether tailscaled is in touch with the control server."""
+        nodes = [self.status["Self"]] if self.status.get("Self") else []
+        nodes += list((self.status.get("Peer") or {}).values())
+        peer = next((p for p in nodes if p["ID"] == stable_id), None)
         if peer is None:
             raise KeyError("no peer %s" % stable_id)
         for key, field, kind in (("online", "Online", bool), ("active", "Active", bool),
@@ -1784,9 +1787,10 @@ class Handler(BaseHTTPRequestHandler):
                 d.restart()
             self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/peer":
-            # A peer comes online or goes offline, or traffic to it goes another way: {"id":
-            # STABLE_ID, "online": BOOL, "active": BOOL, "cur_addr": ADDRESS, "peer_relay": ADDRESS},
-            # each but the ID optional, an address "" for none.
+            # A peer comes online or goes offline, or traffic to it goes another way, or this device
+            # loses touch with the control server: {"id": STABLE_ID, "online": BOOL, "active":
+            # BOOL, "cur_addr": ADDRESS, "peer_relay": ADDRESS}, each but the ID optional, an address
+            # "" for none.
             try:
                 change = json.loads(body or b"{}")
                 with d.lock:

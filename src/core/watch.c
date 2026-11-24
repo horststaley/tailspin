@@ -1,5 +1,7 @@
 #include "watch.h"
 
+#include <string.h>
+
 ts_path ts_peer_path(const ts_peer *peer)
 {
     if (!peer->online || !peer->active)
@@ -11,6 +13,27 @@ ts_path ts_peer_path(const ts_peer *peer)
     if (peer->relay[0] != '\0')
         return TS_PATH_DERP;
     return TS_PATH_NONE;
+}
+
+bool ts_watch_shows(const ts_status *status)
+{
+    return status->backend_state == TS_BACKEND_RUNNING && status->have_self && status->self.online;
+}
+
+const ts_peer *ts_watch_find(const ts_status *status, const char *id)
+{
+    const ts_peer *peer = ts_status_find_peer(status, id);
+
+    return peer != NULL && !ts_peer_is_mullvad(peer) ? peer : NULL;
+}
+
+bool ts_watch_listed(const ts_status *status, const char *id)
+{
+    if (id == NULL || id[0] == '\0')
+        return false;
+    if (status->have_self && strcmp(status->self.id, id) == 0)
+        return true;
+    return ts_watch_find(status, id) != NULL;
 }
 
 /* Whether a change read first at since, and in each read since, has lasted hold by now. */
@@ -27,7 +50,7 @@ static bool lasted(int64_t since, int64_t now, int64_t hold)
 void ts_watch_start(ts_watch *watch, const ts_peer *peer)
 {
     watch->online = peer->online;
-    watch->path = ts_peer_path(peer);
+    watch->path = TS_PATH_NONE;
     watch->online_changing = false;
     watch->online_since = 0;
     watch->path_changing = TS_PATH_NONE;
@@ -59,15 +82,8 @@ unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_
         }
     }
 
-    if (!peer->online) {
-        /* The way traffic went ended with it. */
-        watch->path_changing = TS_PATH_NONE;
-    } else if (path == TS_PATH_NONE) {
-        /* Idle: the way isn't known, so the way awaited is neither undone nor lasted. */
-    } else if (watch->path == TS_PATH_NONE) {
-        watch->path = path;
-        watch->path_changing = TS_PATH_NONE;
-    } else if (path == watch->path) {
+    /* Offline or idle, no way is known, so none read before has lasted through this read. */
+    if (path == TS_PATH_NONE || path == watch->path) {
         watch->path_changing = TS_PATH_NONE;
     } else {
         if (path != watch->path_changing) {
@@ -75,9 +91,11 @@ unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_
             watch->path_since = now;
         }
         if (lasted(watch->path_since, now, hold)) {
+            /* The first way known is taken as told, with nothing to tell. */
+            if (watch->path != TS_PATH_NONE)
+                told |= TS_WATCH_PATH;
             watch->path = path;
             watch->path_changing = TS_PATH_NONE;
-            told |= TS_WATCH_PATH;
         }
     }
     return told;

@@ -6,7 +6,7 @@
 #include "core/status.h"
 #include "ui/watcher.h"
 
-#define SECOND G_USEC_PER_SEC
+#define SECOND ((gint64)G_USEC_PER_SEC)
 #define HOLD (60 * SECOND)
 #define ACCOUNT "1001 example-tailnet.ts.net"
 
@@ -98,9 +98,10 @@ static void test_watched(void)
     CHECK_READ(w, ACCOUNT, &s, watched, 0, "");
     CHECK_READ(w, ACCOUNT, &s, watched, 100, "");
 
-    /* Laptop offline, backup-exit online and reached straight, exit-amsterdam straight too,
-     * home-router through DERP, and one of Mullvad's online: each told a minute on, in watched's
-     * order; backup-exit's way is the first known, so only its coming online is told. */
+    /* Laptop offline, backup-exit online and reached straight, exit-amsterdam straight too, and
+     * home-router through DERP: each told a minute on, in watched's order; backup-exit's way is the
+     * first known, so only its coming online is told. One of Mullvad's exit nodes, which can't be
+     * watched, comes online, and isn't. */
     device(&s, "nLaptop2CNTRL")->online = FALSE;
     connect_device(&s, "nBackup4CNTRL", "192.0.2.4:41641", NULL);
     connect_device(&s, "nExit3CNTRL", "203.0.113.30:41641", NULL);
@@ -115,8 +116,6 @@ static void test_watched(void)
                "nRouter5CNTRL: Relayed Connection to home-router / Traffic to home-router, a device "
                "you watch, is relayed through DERP fra now.\n"
                "nBackup4CNTRL: backup-exit Is Online / backup-exit, a device you watch, came "
-               "online.\n"
-               "nMullvad10CNTRL: se-sto-wg-002 Is Online / se-sto-wg-002, a device you watch, came "
                "online.\n");
     CHECK_READ(w, ACCOUNT, &s, watched, 400, "");
 
@@ -144,35 +143,51 @@ static void test_watched(void)
     CHECK_READ(w, ACCOUNT, &s, watched, 920,
                "nExit3CNTRL: exit-amsterdam Is Offline / exit-amsterdam, a device you watch, went "
                "offline.\n");
+    /* Nor one made while this device is out of touch with the control server, as without its own
+     * network, when traffic that went straight to a device falls back to DERP: nothing of that is
+     * told, though it lasts. */
+    connect_device(&s, "nExit3CNTRL", "203.0.113.30:41641", NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 930, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 990,
+               "nExit3CNTRL: exit-amsterdam Is Online / exit-amsterdam, a device you watch, came "
+               "online.\n");
+    s.self.online = FALSE;
+    connect_device(&s, "nExit3CNTRL", NULL, NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1000, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1100, "");
+    s.self.online = TRUE;
+    connect_device(&s, "nExit3CNTRL", "203.0.113.30:41641", NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1110, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1200, "");
 
     /* One no longer watched is forgotten, and watched again, taken as it is then. */
     device(&s, "nBackup4CNTRL")->online = FALSE;
-    CHECK_READ(w, ACCOUNT, &s, watched, 1000, "");
-    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 1010, "");
-    CHECK_READ(w, ACCOUNT, &s, watched, 1100, "");
-    CHECK_READ(w, ACCOUNT, &s, watched, 1200, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2000, "");
+    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 2010, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2100, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2200, "");
 
     /* Another account's read takes them as they are, and so does a read of this one after it, as
      * Tailspin can't tell what changed while it showed the other. */
     device(&s, "nLaptop2CNTRL")->online = FALSE;
-    CHECK_READ(w, ACCOUNT, &s, watched, 1300, "");
-    CHECK_READ(w, "1002 other.example", &s, watched, 1310, "");
-    CHECK_READ(w, ACCOUNT, &s, watched, 1320, "");
-    CHECK_READ(w, ACCOUNT, &s, watched, 1400, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2300, "");
+    CHECK_READ(w, "1002 other.example", &s, watched, 2310, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2320, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2400, "");
 
     /* A device the status stops listing has its change awaited dropped, as a pause drops it. */
     connect_device(&s, "nLaptop2CNTRL", NULL, NULL);
-    CHECK_READ(w, ACCOUNT, &s, watched, 1500, "");
-    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 1510, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 2500, "");
+    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 2510, "");
     {
         char *id = device(&s, "nLaptop2CNTRL")->id;
 
         id[0] = 'x'; /* gone from the status, as far as the watcher can tell */
-        CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 1520, "");
+        CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 2520, "");
         id[0] = 'n';
     }
-    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 1570, "");
-    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 1630,
+    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 2570, "");
+    CHECK_READ(w, ACCOUNT, &s, IDS("nLaptop2CNTRL"), 2630,
                "nLaptop2CNTRL: laptop Is Online / laptop, a device you watch, came online.\n");
 
     ts_watcher_free(w);

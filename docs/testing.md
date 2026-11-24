@@ -166,7 +166,8 @@ open, nor for the command line's actions, which say why themselves. Run three ti
 window taken for inactive and reading every second, Tailspin must tell of another app's connect and
 disconnect, of the files that come, those still waiting with each while its notification shows, and
 of the node's key expiring, but not of its own disconnect or connect, nor of a file saved as it
-comes, nor of anything with Show Notifications off; and once more, hidden in a tray the stand-in
+comes, nor of anything with Show Notifications off, a device it watches going offline among it; and
+once more, hidden in a tray the stand-in
 also stands in for, its window taken for active as GTK before 4.18 keeps one that hid with the
 focus, it must tell of another app's connect; and once more, the mini window in use and taken for
 active, it must tell of a file that comes, and of a device it watches going offline, which the mini
@@ -183,8 +184,9 @@ focus, as Openbox doesn't. Last, hidden in the tray again, its window taken for 
 three devices the fake changes, `build/test/tailspin` telling a change once it has lasted 4 seconds,
 not a minute, it must tell of a device going offline, of another reached straight, no longer
 relayed by DERP, and of the first coming online again, through a peer relay, but not of one online
-for a moment only. It needs an X display that no window manager runs on, such as Xvfb's, as some
-of its runs act as one, and `dbus-daemon`.
+for a moment only, nor of one relayed while this device is out of touch with the control server,
+as without its own network. It needs an X display that no window manager runs on, such as Xvfb's,
+as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

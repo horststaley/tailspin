@@ -243,23 +243,31 @@ keeps its pin while the tailnet has it. While a search has a word in it, the pin
 services it finds come first, under Pinned, above the sections, in the order they were pinned,
 and the others it finds follow in their sections.
 
-Watch This Device, on another device's page, watches it: a notification tells when it comes online
-or goes offline, as the tailnet's control server sees it, and when its connection changes between
-the three ways traffic to it can go: straight to it, through a peer relay, or relayed by one of the
+Watch This Device, on another device's page, watches it, but for Mullvad's exit nodes, which the
+list shows only while one is in use or recommended: a notification tells when it comes online or
+goes offline, as the tailnet's control server sees it, and when its connection changes between the
+three ways traffic to it can go: straight to it, through a peer relay, or relayed by one of the
 tailnet's DERP servers, as the page's Connection says. `tailscaled` says which way traffic goes
 only while some goes, so the way told last stands while the device is idle or offline, and one that
 comes online again reached another way is told of with both. A change is told once it has lasted a
 minute, in every read of `tailscaled`'s state, so a device that goes offline and back within a
-minute isn't told at all, and each notification comes a minute or so after its change. Tailspin
-follows the devices watched while this device is connected, with its window open or only its icon
-in the tray. A change awaited as this device disconnects, or as Tailspin can't read `tailscaled`'s
-state, is counted again from the first read that shows it once connected again, and isn't told if
-undone by then; after a switch to another account, the devices are taken as they are, with nothing
-told of what changed meanwhile. Notifications tell of the devices watched while Show Notifications,
-in Preferences, is on, and the full window isn't the active one, as it shows them itself; the mini
-window doesn't, so they're told while it's active too. Clicking one shows the device's page, in the
-full window. A device keeps its watch by its stable ID, and each account its own devices watched,
-as for pins; one that leaves the tailnet is no longer watched, without a word.
+minute isn't told at all. Another way must show in every read for that minute, so an idle read
+between starts the count again; and the first way known after Tailspin starts watching a device is
+taken without a word once it has lasted too, so that a moment relayed as traffic starts, before it
+goes straight, isn't taken for its way. Each notification comes a minute or more after its change:
+Tailspin sees a change as it reads `tailscaled`'s state, every 5 seconds unless set otherwise, and
+tells it at the first read a minute or more after the one that showed it first. Tailspin follows
+the devices watched while this device is connected, and in touch with its tailnet's control server,
+as `tailscaled` says it is, with its window open or only its icon in the tray: without its own
+network, `tailscaled` sends what went straight to a device through DERP, though nothing of the
+device's changed. A change awaited as this device disconnects, or loses touch, or as Tailspin can't
+read `tailscaled`'s state, is counted again from the first read that shows it once connected again,
+and isn't told if undone by then; after a switch to another account, the devices are taken as they
+are, with nothing told of what changed meanwhile. Notifications tell of the devices watched while
+Show Notifications, in Preferences, is on, and the full window isn't the active one, as it shows
+them itself; the mini window doesn't, so they're told while it's active too. Clicking one shows the
+device's page, in the full window. A device keeps its watch by its stable ID, and each account its
+own devices watched, as for pins; one that leaves the tailnet is no longer watched, without a word.
 
 Check, in the Network group of this device's page, checks the network, as `tailscale netcheck`
 does, in at most about five seconds, after up to two seconds looking up, all at once, the DERP

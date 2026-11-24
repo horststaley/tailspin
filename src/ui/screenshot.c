@@ -1184,7 +1184,7 @@ static GtkWidget *show_notifications(Screenshots *s)
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
     const ts_notices login = {.login_needed = true};
     const ts_peer *watched = snapshot != NULL && s->watched_peer != NULL
-                                 ? ts_status_find_peer(&snapshot->status, s->watched_peer)
+                                 ? ts_watch_find(&snapshot->status, s->watched_peer)
                                  : NULL;
     GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     const char *summary, *body;

@@ -3321,17 +3321,57 @@ static void test_peer_path(void)
     CHECK(ts_peer_path(&p) == TS_PATH_NONE);
 }
 
+/* Which devices can be watched, and which reads show them as they are. */
+static void test_watch_listed(void)
+{
+    ts_status s;
+    ts_peer *exit;
+    char *dns_name;
+
+    load_status(&s);
+    /* Connected, and in touch with the control server; disconnected, or out of touch, as without
+     * its own network, not. */
+    CHECK(ts_watch_shows(&s));
+    s.self.online = false;
+    CHECK(!ts_watch_shows(&s));
+    s.self.online = true;
+    s.backend_state = TS_BACKEND_STOPPED;
+    CHECK(!ts_watch_shows(&s));
+    s.backend_state = TS_BACKEND_RUNNING;
+    s.have_self = false;
+    CHECK(!ts_watch_shows(&s));
+    s.have_self = true;
+
+    /* A peer, but none of Mullvad's exit nodes, in use or not; this device stays watched, as
+     * another computer sharing the settings may watch it, but isn't followed. */
+    CHECK(ts_watch_find(&s, "nLaptop2CNTRL") == peer(&s, "nLaptop2CNTRL"));
+    CHECK(ts_watch_find(&s, "nMullvad9CNTRL") == NULL && ts_watch_find(&s, "nSelf1CNTRL") == NULL);
+    CHECK(ts_watch_listed(&s, "nLaptop2CNTRL") && ts_watch_listed(&s, "nSelf1CNTRL"));
+    CHECK(!ts_watch_listed(&s, "nMullvad9CNTRL") && !ts_watch_listed(&s, "nSharee8CNTRL"));
+    CHECK(!ts_watch_listed(&s, "nGone9CNTRL") && !ts_watch_listed(&s, "") &&
+          !ts_watch_listed(&s, NULL));
+    exit = (ts_peer *)peer(&s, "nExit3CNTRL");
+    dns_name = exit->dns_name;
+    exit->dns_name = "nl-ams-wg-001.mullvad.ts.net"; /* one of Mullvad's, in use */
+    CHECK(ts_watch_find(&s, "nExit3CNTRL") == NULL && !ts_watch_listed(&s, "nExit3CNTRL"));
+    exit->dns_name = dns_name;
+    ts_status_clear(&s);
+}
+
 static void test_watch(void)
 {
     ts_watch w;
     ts_peer p;
 
-    /* Started online, reached directly: nothing to tell while it stays so. */
+    /* Started online, reached directly: the way is taken as told once it has lasted a minute, with
+     * nothing to tell, and nothing while it stays so. */
     p = watched_peer(true, TS_PATH_DIRECT);
     ts_watch_start(&w, &p);
-    CHECK(w.online && w.path == TS_PATH_DIRECT);
+    CHECK(w.online && w.path == TS_PATH_NONE);
     CHECK(watch_read(&w, true, TS_PATH_DIRECT, 0) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_NONE, 30) == 0); /* idle */
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 59) == 0 && w.path == TS_PATH_NONE);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 60) == 0 && w.path == TS_PATH_DIRECT);
+    CHECK(watch_read(&w, true, TS_PATH_NONE, 90) == 0); /* idle */
 
     /* Offline: told once it has lasted a minute, in every read, and once only. */
     CHECK(watch_read(&w, false, TS_PATH_NONE, 100) == 0);
@@ -3348,62 +3388,77 @@ static void test_watch(void)
     CHECK(watch_read(&w, true, TS_PATH_NONE, 515) == TS_WATCH_ONLINE);
     CHECK(w.online);
 
-    /* Reached the way told, then relayed: told after a minute, though idle meanwhile. */
+    /* Reached the way told, then relayed: told once every read for a minute has shown it. */
     CHECK(watch_read(&w, true, TS_PATH_DIRECT, 520) == 0);
     CHECK(watch_read(&w, true, TS_PATH_DERP, 600) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_NONE, 640) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 659) == 0);
     CHECK(watch_read(&w, true, TS_PATH_DERP, 660) == TS_WATCH_PATH);
     CHECK(w.path == TS_PATH_DERP);
 
-    /* Direct for half a minute, then relayed again: nothing. */
+    /* Direct for half a minute, then relayed again: nothing. Direct for a moment, idle, and direct
+     * for another an hour on: nothing either, as no read showed it lasting meanwhile. */
     CHECK(watch_read(&w, true, TS_PATH_DIRECT, 700) == 0);
     CHECK(watch_read(&w, true, TS_PATH_DERP, 730) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 800) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 800) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_NONE, 805) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 4400) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 4405) == 0 && w.path == TS_PATH_DERP);
+
     /* Through a peer relay: another way, counted from its first read. */
-    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 810) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 840) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 899) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 900) == TS_WATCH_PATH && w.path == TS_PATH_DIRECT);
-    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 1000) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 1060) == TS_WATCH_PATH);
+    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 4410) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 4440) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 4499) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 4500) == TS_WATCH_PATH && w.path == TS_PATH_DIRECT);
+    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 4600) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 4660) == TS_WATCH_PATH);
     CHECK(w.path == TS_PATH_PEER_RELAY);
 
     /* A way awaited ends as the device is read offline, though only for a moment. */
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1100) == 0);
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1110) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1120) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1170) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1180) == TS_WATCH_PATH && w.path == TS_PATH_DERP);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 4700) == 0);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 4710) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 4720) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 4770) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 4780) == TS_WATCH_PATH && w.path == TS_PATH_DERP);
 
     /* Offline, then back online another way: the way told last is kept meanwhile, and both are
      * told together, as both began with the same read. */
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1200) == 0);
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1260) == TS_WATCH_OFFLINE);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 4800) == 0);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 4860) == TS_WATCH_OFFLINE);
     CHECK(w.path == TS_PATH_DERP);
-    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 1300) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 1360) == (TS_WATCH_ONLINE | TS_WATCH_PATH));
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 4900) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 4960) == (TS_WATCH_ONLINE | TS_WATCH_PATH));
     CHECK(w.online && w.path == TS_PATH_DIRECT);
 
     /* A read that doesn't show the device, as while this device is disconnected: the change
      * awaited starts again with the next read. */
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1400) == 0);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 5000) == 0);
     ts_watch_pause(&w);
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1450) == 0);
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1500) == 0);
-    CHECK(watch_read(&w, false, TS_PATH_NONE, 1510) == TS_WATCH_OFFLINE);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1600) == 0);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 5050) == 0);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 5100) == 0);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 5110) == TS_WATCH_OFFLINE);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 5200) == 0);
     ts_watch_pause(&w);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1660) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_DERP, 1720) == (TS_WATCH_ONLINE | TS_WATCH_PATH));
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 5260) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 5320) == (TS_WATCH_ONLINE | TS_WATCH_PATH));
 
-    /* Started offline, or idle: no way known yet, and the first read while online is taken as
-     * told, with nothing to tell of it. */
+    /* Started offline: no way known yet; the first way that lasts while it's online is taken as
+     * told, with nothing to tell, not one read for a moment as traffic starts, before it goes
+     * straight. */
     p = watched_peer(false, TS_PATH_NONE);
     ts_watch_start(&w, &p);
     CHECK(!w.online && w.path == TS_PATH_NONE);
     CHECK(watch_read(&w, true, TS_PATH_NONE, 0) == 0);
-    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 30) == 0 && w.path == TS_PATH_PEER_RELAY);
-    CHECK(watch_read(&w, true, TS_PATH_PEER_RELAY, 60) == TS_WATCH_ONLINE);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 10) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 15) == 0);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 60) == TS_WATCH_ONLINE && w.path == TS_PATH_NONE);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 75) == 0 && w.path == TS_PATH_DIRECT);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 200) == 0);
+    /* With a hold of 0, the first way is taken at once, and another told at once. */
+    p = watched_peer(true, TS_PATH_DIRECT);
+    ts_watch_start(&w, &p);
+    CHECK(ts_watch_read(&w, &p, 0, 0) == 0 && w.path == TS_PATH_DIRECT);
+    p = watched_peer(true, TS_PATH_DERP);
+    CHECK(ts_watch_read(&w, &p, 1, 0) == TS_WATCH_PATH && w.path == TS_PATH_DERP);
 
     /* A clock read before a change began doesn't tell it; a hold of 0, or less, tells it at once;
      * times far apart don't overflow. */
@@ -5479,6 +5534,7 @@ int main(int argc, char **argv)
     test_sidebar_recommended_pins();
     test_pins();
     test_peer_path();
+    test_watch_listed();
     test_watch();
     test_services_fixture();
     test_services_variants();

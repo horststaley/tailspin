@@ -30,8 +30,8 @@ D-Bus, as `gapplication action` does:
   though the third still waits; and so is the node's key expiring, which the fake stands in for;
 - run a fourth time, the same, saving received files as they come: another app's disconnect is
   told, but not its own connect, nor a file that comes, once saved;
-- run a fifth time, the same, with Show Notifications off: another app's disconnect and a file
-  that comes are told in no notification;
+- run a fifth time, the same, with Show Notifications off, watching the laptop: its going offline,
+  another app's disconnect and a file that comes are told in no notification;
 - run a sixth time with the tray icon on, the stand-in standing in for a tray too, and --hidden,
   so that its window stays hidden in the tray, with TAILSPIN_TEST_ACTIVE=1, as GTK before 4.18
   keeps a window that hid with the focus active: another app's connect is told;
@@ -57,7 +57,8 @@ D-Bus, as `gapplication action` does:
   build telling a change once it has lasted 4 seconds: the laptop going offline is told; the phone
   coming online for a second, then offline again, isn't; exit-amsterdam reached straight, no
   longer relayed by DERP, is told; and the laptop coming online again, through a peer relay, is
-  told with that.
+  told with that; then, while this device is out of touch with the control server, as without its
+  own network, exit-amsterdam relayed by DERP again isn't, nor reached straight once it's back.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -97,8 +98,8 @@ SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
 SETTINGS_TRAY_SLOW = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
-# The devices watched on the fake's account, for the seventh run on: the laptop, reached straight,
-# exit-amsterdam, relayed by DERP, and the phone, offline.
+# The devices watched on the fake's account, in the fifth, seventh, eighth, ninth and twelfth runs:
+# the laptop, reached straight, exit-amsterdam, relayed by DERP, and the phone, offline.
 WATCHED = "[Watch 1001 example-tailnet.ts.net]\nWatched=nLaptop2CNTRL;nExit3CNTRL;nPhone6CNTRL;\n"
 # Reads a second apart past the 4 seconds the tests' build waits for a watched device's change to
 # last, with room for the read that shows it first.
@@ -667,10 +668,12 @@ def check_saved(bus, address, tailspin, folder):
 
 
 def check_quiet(bus, address, tailspin):
-    """The test, Tailspin run a fifth time, with Show Notifications off: another app's disconnect,
-    and a file that comes, are told of in no notification."""
+    """The test, Tailspin run a fifth time, with Show Notifications off: the laptop, watched, going
+    offline, another app's disconnect, and a file that comes, are told of in no notification."""
     app_id = wait_for_window(bus, tailspin)
     wait_for_reads(address, "the window's first reads")
+    watched_change(address, {"id": "nLaptop2CNTRL", "online": False})
+    change_peer(address, {"id": "nLaptop2CNTRL", "online": True})  # as the runs after have it
     another_app(address, False)
     file_comes(address, "quiet.txt", 7)
     wait_for_reads(address, "the reads after the file came")
@@ -820,9 +823,12 @@ def check_watched(bus, address, tailspin):
     """The test, Tailspin run a twelfth time, hidden in the tray, its window taken for active as GTK
     before 4.18 has it, watching the laptop, exit-amsterdam and the phone: the laptop going offline
     is told of; the phone online for a moment, then offline again, isn't; exit-amsterdam reached
-    straight is; and the laptop online again, through a peer relay, is, with the way."""
+    straight is; and the laptop online again, through a peer relay, is, with the way; then
+    exit-amsterdam relayed while this device is out of touch with the control server isn't, nor
+    reached straight once it's back."""
     app_id = wait_for_window(bus, tailspin)
-    wait_for_reads(address, "the window's first reads")
+    # The way traffic goes to each device is taken as told once it has lasted, with nothing told.
+    wait_for_reads(address, "the window's first reads, as the devices' ways last", WATCH_HOLD_READS)
     watched_change(address, {"id": "nLaptop2CNTRL", "online": False})
     # Online for the read that shows it, which starts the change, and then offline again, far
     # sooner than the change would be told.
@@ -832,6 +838,12 @@ def check_watched(bus, address, tailspin):
     watched_change(address, {"id": "nExit3CNTRL", "cur_addr": "203.0.113.30:41641"})
     watched_change(address, {"id": "nLaptop2CNTRL", "online": True, "cur_addr": "",
                              "peer_relay": "203.0.113.9:7777:vni:3"})
+    # Out of touch with the control server, as this device is without its own network, when
+    # tailscaled falls back to DERP for traffic that went straight: no change of exit-amsterdam's.
+    change_peer(address, {"id": "nSelf1CNTRL", "online": False})
+    watched_change(address, {"id": "nExit3CNTRL", "cur_addr": ""})
+    change_peer(address, {"id": "nExit3CNTRL", "cur_addr": "203.0.113.30:41641"})
+    watched_change(address, {"id": "nSelf1CNTRL", "online": True})
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -947,7 +959,7 @@ def main():
             os.mkdir(received)
             write_settings(SETTINGS_SAVE % received)
             check_saved(bus, address, start(TAILSPIN_TEST_ACTIVE="0"), received)
-            write_settings(SETTINGS_QUIET)
+            write_settings(SETTINGS_QUIET + WATCHED)
             check_quiet(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
             write_settings(SETTINGS_TRAY)
             check_tray(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))

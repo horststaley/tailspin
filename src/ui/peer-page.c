@@ -1192,8 +1192,9 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
                                ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) !=
                                    TS_ITEM_HIDDEN);
     gtk_widget_set_visible(GTK_WIDGET(page->ping_group), !is_self);
-    gtk_widget_set_visible(GTK_WIDGET(page->watch_group),
-                           !is_self && ts_window_can_watch(page->window));
+    /* Not Mullvad's exit nodes, which the list shows only while one is in use or recommended. */
+    gtk_widget_set_visible(GTK_WIDGET(page->watch_group), !is_self && !ts_peer_is_mullvad(peer) &&
+                                                              ts_window_can_watch(page->window));
     page->peer_online = peer->online;
     g_free(page->ping_ip);
     /* Mullvad's servers have no disco key, so tailscaled sends them no ping, and waits forever. */

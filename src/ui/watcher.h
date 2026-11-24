@@ -27,10 +27,12 @@ typedef struct {
  * Follows the devices watched on account, by their stable IDs in watched,
  * through a read of status made at now, and returns the notices of what
  * changed of them for hold, as ts_watch_read tells it, in watched's order:
- * a GPtrArray of TsWatchNotice, empty for none, which frees them. A device
- * newly watched is taken as it's read, with nothing to tell; so is each after
- * a read of another account, as a switch changes them all; one no longer
- * watched is forgotten; one status doesn't list keeps its changes awaited
+ * a GPtrArray of TsWatchNotice, empty for none, which frees them. A read that
+ * doesn't show them as they are (ts_watch_shows) is as ts_watcher_pause. A
+ * device newly watched is taken as it's read, with nothing to tell; so is each
+ * after a read of another account, as a switch changes them all; one no longer
+ * watched is forgotten; one ts_watch_find doesn't find, as one that left the
+ * tailnet, or one of Mullvad's exit nodes, is passed over, its changes awaited
  * dropped (ts_watch_pause). now and hold are in microseconds, from
  * g_get_monotonic_time.
  */

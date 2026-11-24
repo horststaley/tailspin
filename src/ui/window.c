@@ -9,6 +9,7 @@
 #include "core/sidebar.h"
 #include "core/status.h"
 #include "core/taildrop.h"
+#include "core/watch.h"
 #include "ui/about.h"
 #include "ui/accounts.h"
 #include "ui/actions.h"
@@ -1841,6 +1842,14 @@ static gboolean pin_listed(const char *id, gconstpointer data)
                           id);
 }
 
+/* Whether a device watched as id may stay watched (ts_watch_listed). */
+static gboolean watch_listed(const char *id, gconstpointer data)
+{
+    const TsSnapshot *snapshot = data;
+
+    return ts_watch_listed(&snapshot->status, id);
+}
+
 /* Reads whose pins, and devices watched, to show, and unpins, or stops watching, quietly the
  * devices that left the tailnet, and unpins the services tailscaled no longer lists. */
 static void update_pins(TsWindow *self)
@@ -1849,7 +1858,7 @@ static void update_pins(TsWindow *self)
     self->pins_account = ts_pins_account(&self->snapshot->status, &self->snapshot->prefs);
     if (self->pins_account != NULL) {
         ts_settings_drop_pins(self->settings, self->pins_account, pin_listed, self->snapshot);
-        ts_settings_drop_watched(self->settings, self->pins_account, pin_listed, self->snapshot);
+        ts_settings_drop_watched(self->settings, self->pins_account, watch_listed, self->snapshot);
     }
 }
 
@@ -2325,20 +2334,18 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
 }
 
 /*
- * Follows the devices watched on the account a fetch read, while it's connected, and tells what
- * changed of them in the desktop's notifications, while the settings let it, and the full window
- * isn't active, as it shows them; the mini window doesn't. A fetch that failed, or that doesn't
- * show the devices as they are, as while this device is disconnected, drops the changes awaited.
- * Only while the application has a bus.
+ * Follows the devices watched on the account a fetch read, and tells what changed of them in the
+ * desktop's notifications, while the settings let it, and the full window isn't active, as it
+ * shows them; the mini window doesn't. A fetch that failed, or that doesn't show the devices as they
+ * are (ts_watch_shows), as while this device is disconnected, drops the changes awaited. Only
+ * while the application has a bus.
  */
 static void watch_devices(TsWindow *self, const TsSnapshot *snapshot)
 {
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
     GDBusConnection *bus =
         app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
-    char *account = snapshot->ok && snapshot->status.backend_state == TS_BACKEND_RUNNING
-                        ? ts_pins_account(&snapshot->status, &snapshot->prefs)
-                        : NULL;
+    char *account = snapshot->ok ? ts_pins_account(&snapshot->status, &snapshot->prefs) : NULL;
     GPtrArray *notices;
 
     if (account == NULL) {

@@ -1,7 +1,5 @@
 #include "ui/watcher.h"
 
-#include <string.h>
-
 struct _TsWatcher {
     char *account;       /* whose devices these are, or NULL before a read */
     GHashTable *watches; /* stable ID to its ts_watch */
@@ -74,18 +72,6 @@ void ts_watcher_notice(const ts_peer *peer, unsigned changes, ts_path path, char
     g_free(went);
 }
 
-/* The device with this stable ID among the peers, or Mullvad's exit nodes, or NULL. */
-static const ts_peer *find_device(const ts_status *status, const char *id)
-{
-    const ts_peer *peer = ts_status_find_peer(status, id);
-
-    for (size_t i = 0; peer == NULL && i < status->n_mullvad; i++) {
-        if (strcmp(status->mullvad[i].id, id) == 0)
-            peer = &status->mullvad[i];
-    }
-    return peer;
-}
-
 static gboolean unwatched(gpointer key, gpointer value, gpointer data)
 {
     (void)value;
@@ -97,6 +83,10 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
 {
     GPtrArray *notices = g_ptr_array_new_with_free_func(notice_free);
 
+    if (!ts_watch_shows(status)) {
+        ts_watcher_pause(watcher);
+        return notices;
+    }
     if (g_strcmp0(watcher->account, account) != 0) {
         g_hash_table_remove_all(watcher->watches);
         g_free(watcher->account);
@@ -104,7 +94,7 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
     }
     g_hash_table_foreach_remove(watcher->watches, unwatched, (gpointer)watched);
     for (const char *const *id = watched; *id != NULL; id++) {
-        const ts_peer *peer = find_device(status, *id);
+        const ts_peer *peer = ts_watch_find(status, *id);
         ts_watch *watch = g_hash_table_lookup(watcher->watches, *id);
         TsWatchNotice *notice;
         unsigned changes;
@@ -118,7 +108,6 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
             watch = g_new(ts_watch, 1);
             ts_watch_start(watch, peer);
             g_hash_table_insert(watcher->watches, g_strdup(*id), watch);
-            continue;
         }
         changes = ts_watch_read(watch, peer, now, hold);
         if (changes == 0)
