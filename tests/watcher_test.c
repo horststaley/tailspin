@@ -183,6 +183,22 @@ static void test_watched(void)
     CHECK_READ(w, ACCOUNT, &s, watched, 1560,
                "nRouter5CNTRL: Relayed Connection to home-router / Traffic to home-router, a device "
                "you watch, is relayed through DERP fra now.\n");
+    /* The same with reads a minute apart, as with Refresh Every at 60 seconds: the way, awaited as
+     * its coming online was told, is told with it a read later. */
+    device(&s, "nRouter5CNTRL")->online = FALSE;
+    CHECK_READ(w, ACCOUNT, &s, watched, 1600, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1660,
+               "nRouter5CNTRL: home-router Is Offline / home-router, a device you watch, went "
+               "offline.\n");
+    connect_device(&s, "nRouter5CNTRL", NULL, NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1700, "");
+    connect_device(&s, "nRouter5CNTRL", "192.0.2.5:41641", NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 1760,
+               "nRouter5CNTRL: home-router Is Online / home-router, a device you watch, came "
+               "online.\n");
+    CHECK_READ(w, ACCOUNT, &s, watched, 1820,
+               "nRouter5CNTRL: home-router Is Online / home-router, a device you watch, came "
+               "online. Traffic to it goes straight to it.\n");
 
     /* One no longer watched is forgotten, and watched again, taken as it is then. */
     device(&s, "nBackup4CNTRL")->online = FALSE;

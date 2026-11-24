@@ -5,7 +5,7 @@ struct _TsWatcher {
     GHashTable *watches; /* stable ID to its Watched */
 };
 
-/* A device watched, and when its coming online was told last, for a way told soon after. */
+/* A device watched, and when its coming online was told last, for a way awaited then. */
 typedef struct {
     ts_watch watch;
     gboolean came_online; /* told at came_online_at, and its going offline not since */
@@ -122,9 +122,10 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
             w->came_online_at = now;
         } else if ((changes & TS_WATCH_OFFLINE) != 0) {
             w->came_online = FALSE;
-        } else if ((changes & TS_WATCH_PATH) != 0 && w->came_online && now >= w->came_online_at &&
-                   now - w->came_online_at < hold) {
-            /* Its notice takes the place of the one that told it came online: it tells both. */
+        } else if ((changes & TS_WATCH_PATH) != 0 && w->came_online &&
+                   w->watch.path_since <= w->came_online_at) {
+            /* A way awaited as its coming online was told: its notice takes the place of that one,
+             * so it tells both. */
             changes |= TS_WATCH_ONLINE;
         }
         if (changes == 0)

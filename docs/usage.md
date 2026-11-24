@@ -250,10 +250,10 @@ three ways traffic to it can go: straight to it, through a peer relay, or relaye
 tailnet's DERP servers, as the page's Connection says. `tailscaled` says which way traffic goes
 only while some goes, so the way told last stands while the device is idle or offline. A device
 that comes online again reached another way is told of with both, in one notification, and so is a
-way told within a minute of its coming online, whose notification takes that one's place. A change
-is told once it has lasted a minute, in every read of `tailscaled`'s state, so a device that goes
-offline and back within a minute isn't told at all. Another way must show in every read for that
-minute, so an idle read between starts the count again; and the first way known after Tailspin
+way still awaited as its coming online was told, whose notification then takes that one's place. A
+change is told once it has lasted a minute, in every read of `tailscaled`'s state, so a device that
+goes offline and back within a minute isn't told at all. Another way must show in every read for
+that minute, so an idle read between starts the count again; and the first way known after Tailspin
 starts watching a device is taken without a word once it has lasted too, so that a moment relayed
 as traffic starts, before it goes straight, isn't taken for its way. Each notification comes a
 minute or more after its change: Tailspin sees a change as it reads `tailscaled`'s state, every 5
