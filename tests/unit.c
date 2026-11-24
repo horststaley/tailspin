@@ -7696,6 +7696,15 @@ static void test_notify_reads(void)
     CHECK(!ts_notify_reads(TS_NOTIFY_ENGINE, &reads) && reads == 0);
     CHECK(!ts_notify_reads(0, &reads) && reads == 0);
 
+    /* Spaced: devices alone, or a message unread; not with anything else, nor engine updates. */
+    CHECK(ts_notify_spaced(TS_NOTIFY_DEVICES) && ts_notify_spaced(TS_NOTIFY_UNREAD));
+    CHECK(ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_ENGINE));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_STATE));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_FILES));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_PREFS | TS_NOTIFY_POLICY));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_LOGIN_URL) && !ts_notify_spaced(TS_NOTIFY_HEALTH));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_ENGINE) && !ts_notify_spaced(0));
+
     /* What a read every so often reads, the policy too before tailscaled streams it. */
     CHECK(ts_ipnbus_unstreamed_reads(true) ==
           (TS_READ_SHARES | TS_READ_FILES | TS_READ_SUGGESTION));

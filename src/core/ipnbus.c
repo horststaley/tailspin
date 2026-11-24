@@ -569,6 +569,13 @@ bool ts_notify_reads(unsigned tells, unsigned *reads)
     return read;
 }
 
+bool ts_notify_spaced(unsigned tells)
+{
+    unsigned others = tells & ~(unsigned)(TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD | TS_NOTIFY_ENGINE);
+
+    return others == 0 && (tells & (TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD)) != 0;
+}
+
 unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed)
 {
     unsigned reads = TS_READ_SHARES | TS_READ_FILES | TS_READ_SUGGESTION;

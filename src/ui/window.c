@@ -66,6 +66,8 @@
 /* How long the window waits after a message of tailscaled's event stream to read what it says
  * changed, so that messages that come together, as a switch's, are read together. */
 #define READ_SOON_MS 100
+/* Taken off Refresh Every's seconds, as a read just before the poll's time reads what it would. */
+#define POLL_SLACK_US (G_USEC_PER_SEC / 2)
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -82,8 +84,12 @@ struct _TsWindow {
     gboolean live;        /* the stream is up: the window reads what it says changed, as it says it */
     gboolean policy_streamed; /* it says as tailscaled's system policy changes, from 1.102 on */
     char *live_error;     /* why it's down, for people, once it went down, or couldn't come up */
-    guint soon_id;        /* reads what the stream said changed, READ_SOON_MS after */
+    guint soon_id;        /* reads what the stream said changed, at soon_when */
     unsigned soon_reads;
+    gint64 soon_when;
+    gint64 event_read_at; /* when the last read the stream's messages called for began */
+    gint64 read_at;       /* when the last read began */
+    gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
     guint watch_due_id;   /* reads again as a watched device's change will have lasted */
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
@@ -2878,12 +2884,24 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     }
 }
 
+/* Whether Refresh Every's seconds have gone by since a read began at then, or nearly. */
+static gboolean refresh_due(TsWindow *self, gint64 then, gint64 now)
+{
+    return now - then >= (gint64)ts_settings_get_refresh_seconds(self->settings) * G_USEC_PER_SEC -
+                             POLL_SLACK_US;
+}
+
 /*
  * Reads tailscaled's status, and the other parts reads names (TS_READ_*), keeping the rest from
- * the snapshot shown: everything without one. A read under way reads again once it ends.
+ * the snapshot shown: everything without one; and, while the event stream is up, what it doesn't
+ * carry, once Refresh Every's seconds have gone by since it was read. A read under way reads again
+ * once it ends.
  */
 static void read_parts(TsWindow *self, unsigned reads)
 {
+    gint64 now = g_get_monotonic_time();
+    unsigned unstreamed = ts_ipnbus_unstreamed_reads(self->policy_streamed);
+
     if (self->fetching) {
         self->fetch_again = TRUE;
         self->again_reads |= reads;
@@ -2891,11 +2909,16 @@ static void read_parts(TsWindow *self, unsigned reads)
     }
     if (self->snapshot == NULL)
         reads = TS_READ_ALL;
+    if (self->live && refresh_due(self, self->unstreamed_at, now))
+        reads |= unstreamed;
+    if ((reads & unstreamed) == unstreamed)
+        self->unstreamed_at = now;
+    self->read_at = now;
     /* The window asks which exit node tailscaled recommends only as often as it may have changed:
      * each answer can cost a line in tailscaled's log. */
     if ((reads & TS_READ_SUGGESTION) != 0 && self->snapshot != NULL &&
         !ts_suggestion_due(&self->suggestion_asked, &self->snapshot->status,
-                           &self->snapshot->suggestion, g_get_monotonic_time()))
+                           &self->snapshot->suggestion, now))
         reads &= ~(unsigned)TS_READ_SUGGESTION;
     self->fetching = TRUE;
     ts_client_fetch_some_async(&self->addr, reads, self, self->cancellable, on_fetched,
@@ -2915,15 +2938,16 @@ void ts_window_changed(TsWindow *self)
 
 /* While tailscaled's event stream is up, the poll reads only what the stream doesn't say as it
  * changes (ts_ipnbus_unstreamed_reads), each device's connection and traffic among it, in the
- * status; while it's down, or a login link is awaited, everything. */
+ * status, unless a read meanwhile, as the stream's messages make, read the status already; while
+ * it's down, or a login link is awaited, everything. */
 static gboolean on_poll(gpointer data)
 {
     TsWindow *self = data;
 
-    if (self->live && !self->login_pending)
-        read_parts(self, ts_ipnbus_unstreamed_reads(self->policy_streamed));
-    else
+    if (!self->live || self->login_pending)
         ts_window_refresh(self);
+    else if (refresh_due(self, self->read_at, g_get_monotonic_time()))
+        read_parts(self, 0);
     return G_SOURCE_CONTINUE;
 }
 
@@ -2934,14 +2958,20 @@ static gboolean on_read_soon(gpointer data)
 
     self->soon_id = 0;
     self->soon_reads = 0;
+    self->event_read_at = g_get_monotonic_time();
     read_parts(self, reads);
     return G_SOURCE_REMOVE;
 }
 
-/* Each message of tailscaled's event stream: what it says changed is read soon. */
+/* Each message of tailscaled's event stream: what it says changed is read soon, or, for devices
+ * alone (ts_notify_spaced), once Refresh Every's seconds have gone by since the last read messages
+ * called for began, those that come meanwhile read together then, so that devices that change all
+ * the time are read no more often than the poll would read them. */
 static void on_bus_notified(const ts_notify *notify, gpointer data)
 {
     TsWindow *self = data;
+    gint64 now = g_get_monotonic_time();
+    gint64 when = now + READ_SOON_MS * 1000;
     unsigned reads;
 
     if ((notify->tells & TS_NOTIFY_POLICY) != 0)
@@ -2951,9 +2981,16 @@ static void on_bus_notified(const ts_notify *notify, gpointer data)
         ts_suggestion_asked_clear(&self->suggestion_asked);
     if (!ts_notify_reads(notify->tells, &reads))
         return;
+    if (ts_notify_spaced(notify->tells) && self->event_read_at != 0)
+        when = MAX(when, self->event_read_at +
+                             (gint64)ts_settings_get_refresh_seconds(self->settings) *
+                                 G_USEC_PER_SEC);
     self->soon_reads |= reads;
-    if (self->soon_id == 0)
-        self->soon_id = g_timeout_add(READ_SOON_MS, on_read_soon, self);
+    if (self->soon_id != 0 && self->soon_when <= when)
+        return;
+    g_clear_handle_id(&self->soon_id, g_source_remove);
+    self->soon_when = when;
+    self->soon_id = g_timeout_add((guint)((when - now + 999) / 1000), on_read_soon, self);
 }
 
 /* The stream came up, its first message, which says tailscaled's state, read as it comes; or it

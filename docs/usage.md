@@ -169,14 +169,17 @@ Tailspin follows `tailscaled`'s event stream, as `tailscale status --watch` does
 1.34 on, so the window, the mini window, the tray and the notifications show a change as it
 happens: `tailscaled`'s state and settings, a login needed or finished, the devices that join or
 leave the tailnet, or come online or go offline, the files that come, the problems it reports, the
-exit node it recommends, and, from 1.102 on, its system policy. What the stream doesn't carry,
-Tailspin reads every 5 seconds, unless Refresh Every, in Preferences, says otherwise: which way
-traffic to each device goes, whether any goes, and the bytes counted for it, which the traffic graph
-samples; what this device shares; the files waiting, as another app may save or delete one unsaid;
-and, before 1.102, `tailscaled`'s system policy. With an older `tailscaled`, or while the stream is
-down, as while `tailscaled` restarts, Tailspin reads all of its state that often instead, as Refresh
-Every's subtitle says, with why, and tries the stream again a second later, then twice as long each
-time, up to a minute, or at once as `tailscaled` answers again.
+exit node it recommends, and, from 1.102 on, its system policy. Devices that change all the time, as
+on a large tailnet, show their first change at once, and the changes that come after it every 5
+seconds, unless Refresh Every, in Preferences, says otherwise, so that Tailspin reads them no more
+often than that. What the stream doesn't carry, Tailspin reads that often too, or as it reads what
+the stream says changed meanwhile: which way traffic to each device goes, whether any goes, and the
+bytes counted for it, which the traffic graph samples; what this device shares; the files waiting,
+as another app may save or delete one unsaid; and, before 1.102, `tailscaled`'s system policy. With
+an older `tailscaled`, or while the stream is down, as while `tailscaled` restarts, Tailspin reads
+all of its state that often instead, as Refresh Every's subtitle says, with why, and tries the
+stream again a second later, then twice as long each time, up to a minute, or at once as
+`tailscaled` answers again.
 
 With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
 the icon, with a click in KDE's tray or a double click in GNOME's, shows the window again, the

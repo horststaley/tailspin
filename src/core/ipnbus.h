@@ -171,6 +171,13 @@ enum {
  */
 bool ts_notify_reads(unsigned tells, unsigned *reads);
 
+/* Whether the read a message that tells this calls for may wait, spaced from the read before it,
+ * as a large tailnet's tailscaled sends such messages many times a second, as its own rate limit
+ * for watches once spaced them (NotifyRateLimit, which 1.104 dropped): one that tells of devices
+ * alone, or is unread, as an old tailscaled's network map too long to keep is. Engine updates
+ * aside, as they call for none. */
+bool ts_notify_spaced(unsigned tells);
+
 /*
  * What the stream doesn't tell, which a read every so often keeps up to date besides the status,
  * which has each device's connection and traffic: what this device shares; the files waiting, one of
