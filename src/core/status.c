@@ -225,32 +225,19 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
     return true;
 }
 
-/* Whether string token i holds U+0000, which JSON writes only as "\u0000", and which
- * ts_json_get_string refuses: then it's no lack of memory that it gave nothing. */
-static bool holds_nul(const ts_json_doc *doc, size_t i)
-{
-    const char *s = doc->src;
-    size_t end = doc->tokens[i].end;
-
-    for (size_t p = doc->tokens[i].start; p + 1 < end; p++) {
-        if (s[p] != '\\')
-            continue;
-        if (s[p + 1] == 'u' && end - p >= 6 && memcmp(s + p + 2, "0000", 4) == 0)
-            return true;
-        p++; /* past the escaped character, as in "\\u0000": a backslash, then text */
-    }
-    return false;
-}
-
 /* Adds the capability string token names to caps, but for one that holds U+0000, which Tailspin's
  * strings can't, and which is left out. False when memory runs out. */
 static bool add_cap(const ts_json_doc *doc, size_t token, char **caps, size_t *n)
 {
-    char *cap = ts_json_get_string(doc, token);
+    char *cap;
 
-    if (cap != NULL)
-        caps[(*n)++] = cap;
-    return cap != NULL || holds_nul(doc, token);
+    if (ts_json_string_holds_nul(doc, token))
+        return true;
+    cap = ts_json_get_string(doc, token);
+    if (cap == NULL)
+        return false;
+    caps[(*n)++] = cap;
+    return true;
 }
 
 /* A node's capabilities: its CapMap's names, then its Capabilities' strings; names holding U+0000

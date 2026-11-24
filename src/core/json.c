@@ -620,6 +620,21 @@ char *ts_json_get_string(const ts_json_doc *doc, size_t i)
     return out;
 }
 
+bool ts_json_string_holds_nul(const ts_json_doc *doc, size_t i)
+{
+    const ts_json_token *t = string_token(doc, i);
+    size_t pos;
+
+    if (t == NULL)
+        return false;
+    /* As ts_json_get_string decodes it; each character moves pos on. */
+    for (pos = t->start; pos < t->end;) {
+        if (decode_char(doc->src, &pos, t->end) == 0)
+            return true;
+    }
+    return false;
+}
+
 bool ts_json_string_equals(const ts_json_doc *doc, size_t i, const char *s)
 {
     const ts_json_token *t = string_token(doc, i);

@@ -231,6 +231,8 @@ static void check_string(const char *json, const char *expected)
 
     CHECK(ts_json_parse(&doc, json, strlen(json)) == TS_JSON_OK);
     s = ts_json_get_string(&doc, 0);
+    /* Memory aside, the copy fails exactly when the string holds U+0000. */
+    CHECK(ts_json_string_holds_nul(&doc, 0) == (s == NULL));
     if (expected == NULL)
         CHECK(s == NULL);
     else
@@ -261,6 +263,9 @@ static void test_json_strings(void)
     check_string("\"\xed\x95\x9c\"", "\xed\x95\x9c");
     check_string("\"\\u0000\"", NULL);
     check_string("\"a\\u0000b\"", NULL);
+    check_string("\"\\\\u0000\"", "\\u0000");
+    check_string("\"\\\\\\u0000\"", NULL);
+    check_string("\"\\ud83d\\u0000\"", NULL);
 
     CHECK(ts_json_parse(&doc, "\"ab\\u0063\"", 10) == TS_JSON_OK);
     CHECK(ts_json_string_equals(&doc, 0, "abc"));
@@ -275,6 +280,7 @@ static void test_json_strings(void)
     CHECK(ts_json_parse(&doc, "1", 1) == TS_JSON_OK);
     CHECK(!ts_json_string_equals(&doc, 0, "1"));
     CHECK(ts_json_get_string(&doc, 0) == NULL);
+    CHECK(!ts_json_string_holds_nul(&doc, 0));
     ts_json_free(&doc);
 }
 
