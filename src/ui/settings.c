@@ -4,6 +4,8 @@
 #include <glib/gstdio.h>
 #include <string.h>
 
+#include "core/suggest.h"
+
 #define TAILDROP "Taildrop"
 #define RECEIVE_FOLDER "ReceiveFolder"
 #define GENERAL "General"
@@ -12,6 +14,11 @@
 #define SHOW_OFFLINE "ShowOfflineDevices"
 #define NOTIFICATIONS "Notifications"
 #define MINI_WINDOW "MiniWindow"
+/* Exit node by network. */
+#define NETWORKS "Networks"
+#define TRUSTED "Trusted"
+#define UNTRUSTED "Untrusted"
+#define UNTRUSTED_EXIT_NODE "UntrustedExitNode"
 
 /* A list kept for each account, in a group of its own: the group's name is prefix, then the
  * account; key holds the list. */
@@ -32,6 +39,9 @@ struct _TsSettings {
     gboolean notifications;
     GHashTable *lists; /* group name to its account's pins, or devices watched, NULL-terminated */
     gboolean mini_window;
+    char **trusted;   /* the networks marked trusted, by key: see ts_settings_get_networks */
+    char **untrusted; /* and those marked untrusted */
+    char *untrusted_exit_node; /* a node's stable ID, or NULL for TS_AUTO_EXIT_NODE */
 };
 
 char *ts_settings_default_path(void)
@@ -137,6 +147,61 @@ static void read_all_pins(TsSettings *settings, GKeyFile *keys)
     g_strfreev(groups);
 }
 
+/* A network's key as ts_network_key writes it, from one as the file holds it, spaces before it
+ * left out; NULL if it can't be read. */
+static char *network_key(const char *text)
+{
+    unsigned char id[TS_CONNECTION_ID_MAX];
+    char key[TS_NETWORK_KEY_SIZE];
+    ts_network_kind kind;
+    size_t len;
+
+    while (g_ascii_isspace(*text))
+        text++;
+    if (!ts_network_key_parse(text, &kind, id, &len) || !ts_network_key(kind, id, len, key))
+        return NULL;
+    return g_strdup(key);
+}
+
+/* A list of networks as the file holds it, by their keys as ts_network_key writes them, in their
+ * order: those that can't be read, those listed before, and those in except, which may be NULL,
+ * left out. */
+static char **read_networks(GKeyFile *keys, const char *list, char *const *except)
+{
+    char **items = g_key_file_get_string_list(keys, NETWORKS, list, NULL, NULL);
+    GPtrArray *networks = g_ptr_array_new();
+
+    for (char **item = items; item != NULL && *item != NULL; item++) {
+        char *key = network_key(*item);
+
+        if (key != NULL && !has_pin(networks, key) &&
+            (except == NULL || !g_strv_contains((const char *const *)except, key)))
+            g_ptr_array_add(networks, key);
+        else
+            g_free(key);
+    }
+    g_ptr_array_add(networks, NULL);
+    g_strfreev(items);
+    return (char **)g_ptr_array_free(networks, FALSE);
+}
+
+/* Both lists of networks, one in both counting as untrusted alone. */
+static void read_both_networks(GKeyFile *keys, char ***trusted, char ***untrusted)
+{
+    *untrusted = read_networks(keys, UNTRUSTED, NULL);
+    *trusted = read_networks(keys, TRUSTED, *untrusted);
+}
+
+/* The exit node for untrusted networks, as the file holds it: NULL for Automatic. */
+static char *read_untrusted_exit_node(GKeyFile *keys)
+{
+    char *value = g_key_file_get_string(keys, NETWORKS, UNTRUSTED_EXIT_NODE, NULL);
+
+    if (value != NULL && (g_strstrip(value)[0] == '\0' || ts_is_auto_exit_node(value)))
+        g_clear_pointer(&value, g_free);
+    return value;
+}
+
 TsSettings *ts_settings_new(const char *path)
 {
     TsSettings *settings = g_new0(TsSettings, 1);
@@ -148,6 +213,8 @@ TsSettings *ts_settings_new(const char *path)
     settings->refresh_seconds = TS_SETTINGS_REFRESH_DEFAULT;
     settings->show_offline = TRUE;
     settings->notifications = TRUE;
+    settings->trusted = g_new0(char *, 1);
+    settings->untrusted = g_new0(char *, 1);
     /* Missing: the defaults. There but unreadable, as with a line that isn't a
      * key's: the defaults too, and the file isn't written over while it can't be
      * read (see write_edit), so what it holds isn't lost. */
@@ -170,6 +237,10 @@ TsSettings *ts_settings_new(const char *path)
             g_free(value);
             read_general(settings, keys);
             read_all_pins(settings, keys);
+            g_strfreev(settings->trusted);
+            g_strfreev(settings->untrusted);
+            read_both_networks(keys, &settings->trusted, &settings->untrusted);
+            settings->untrusted_exit_node = read_untrusted_exit_node(keys);
         }
         g_key_file_unref(keys);
     }
@@ -183,6 +254,9 @@ void ts_settings_free(TsSettings *settings)
     g_free(settings->path);
     g_free(settings->receive_folder);
     g_hash_table_unref(settings->lists);
+    g_strfreev(settings->trusted);
+    g_strfreev(settings->untrusted);
+    g_free(settings->untrusted_exit_node);
     g_free(settings);
 }
 
@@ -258,8 +332,9 @@ static gboolean save(GKeyFile *keys, const char *path, GError **error)
     return ok;
 }
 
-/* Changes one key of the settings, as the file holds them now. */
-typedef void (*Edit)(GKeyFile *keys, gpointer data);
+/* Changes one key of the settings, as the file holds them now: FALSE, with error set, if it
+ * mustn't, leaving the file as it is. */
+typedef gboolean (*Edit)(GKeyFile *keys, gpointer data, GError **error);
 
 /*
  * Makes an edit to the settings file: to the file as it is now, read again,
@@ -285,7 +360,10 @@ static gboolean write_edit(TsSettings *settings, Edit edit, gpointer data, GErro
         return FALSE;
     }
     g_clear_error(&unreadable);
-    edit(keys, data);
+    if (!edit(keys, data, error)) {
+        g_key_file_unref(keys);
+        return FALSE;
+    }
     dir = g_path_get_dirname(settings->path);
     if (g_mkdir_with_parents(dir, 0700) != 0) {
         int err = errno;
@@ -306,11 +384,13 @@ typedef struct {
     const char *value;
 } KeyEdit;
 
-static void edit_key(GKeyFile *keys, gpointer data)
+static gboolean edit_key(GKeyFile *keys, gpointer data, GError **error)
 {
     const KeyEdit *e = data;
 
+    (void)error;
     set_or_remove(keys, e->group, e->key, e->value);
+    return TRUE;
 }
 
 /* Sets a key's value in the settings file, or takes the key out when value is NULL: see
@@ -460,11 +540,12 @@ static char **change_pins(char *const *before, const PinEdit *e)
     return (char **)g_ptr_array_free(after, FALSE);
 }
 
-static void edit_pins(GKeyFile *keys, gpointer data)
+static gboolean edit_pins(GKeyFile *keys, gpointer data, GError **error)
 {
     PinEdit *e = data;
     char **before = read_pins(keys, e->group, e->key);
 
+    (void)error;
     e->after = change_pins(before, e);
     if (e->after[0] != NULL)
         g_key_file_set_string_list(keys, e->group, e->key, (const char *const *)e->after,
@@ -472,6 +553,7 @@ static void edit_pins(GKeyFile *keys, gpointer data)
     else
         g_key_file_remove_key(keys, e->group, e->key, NULL);
     g_strfreev(before);
+    return TRUE;
 }
 
 /* Makes the change to an account's list, and writes it: FALSE, with error set, if it couldn't be
@@ -556,5 +638,146 @@ gboolean ts_settings_set_mini_window(TsSettings *settings, gboolean mini, GError
     if (!write_key(settings, GENERAL, MINI_WINDOW, mini ? "true" : "false", error))
         return FALSE;
     settings->mini_window = mini;
+    return TRUE;
+}
+
+const char *const *ts_settings_get_networks(TsSettings *settings, ts_trust trust)
+{
+    static const char *const none[] = {NULL};
+
+    if (trust == TS_TRUST_TRUSTED)
+        return (const char *const *)settings->trusted;
+    if (trust == TS_TRUST_UNTRUSTED)
+        return (const char *const *)settings->untrusted;
+    return none;
+}
+
+ts_trust ts_settings_get_trust(TsSettings *settings, const char *key)
+{
+    if (g_strv_contains((const char *const *)settings->untrusted, key))
+        return TS_TRUST_UNTRUSTED;
+    if (g_strv_contains((const char *const *)settings->trusted, key))
+        return TS_TRUST_TRUSTED;
+    return TS_TRUST_NONE;
+}
+
+/* A change to the networks' lists: the network with key marked trust, or neither. */
+typedef struct {
+    const char *key;
+    ts_trust trust;
+    char **trusted, **untrusted; /* the lists it made, as ts_settings_get_networks gives them */
+} TrustEdit;
+
+/* A list as the file holds it, with key in it as listed says: the items as they are, those that
+ * stand for the key gone, but the first, put in its place as ts_network_key writes it, if it's to
+ * stay; else at the end. Items that can't be read stay, as they were written. */
+static void edit_network_list(GKeyFile *keys, const char *list, const char *key, gboolean listed)
+{
+    char **items = g_key_file_get_string_list(keys, NETWORKS, list, NULL, NULL);
+    GPtrArray *after = g_ptr_array_new();
+    gboolean placed = FALSE;
+
+    for (char **item = items; item != NULL && *item != NULL; item++) {
+        char *as_key = network_key(*item);
+
+        if (as_key == NULL || strcmp(as_key, key) != 0)
+            g_ptr_array_add(after, *item);
+        else if (listed && !placed)
+            g_ptr_array_add(after, (gpointer)key);
+        placed = placed || (as_key != NULL && strcmp(as_key, key) == 0 && listed);
+        g_free(as_key);
+    }
+    if (listed && !placed)
+        g_ptr_array_add(after, (gpointer)key);
+    if (after->len > 0)
+        g_key_file_set_string_list(keys, NETWORKS, list, (const char *const *)after->pdata, after->len);
+    else
+        g_key_file_remove_key(keys, NETWORKS, list, NULL);
+    g_ptr_array_unref(after);
+    g_strfreev(items);
+}
+
+/* Whether a list of networks can be read, as GLib reads a list, or isn't there; else says why. One
+ * that can't be read, as with an escape GLib doesn't know, is never written over, as what it holds
+ * would be lost. */
+static gboolean list_readable(GKeyFile *keys, const char *list, GError **error)
+{
+    GError *unreadable = NULL;
+    char **items = g_key_file_get_string_list(keys, NETWORKS, list, NULL, &unreadable);
+
+    g_strfreev(items);
+    if (unreadable == NULL ||
+        g_error_matches(unreadable, G_KEY_FILE_ERROR, G_KEY_FILE_ERROR_KEY_NOT_FOUND) ||
+        g_error_matches(unreadable, G_KEY_FILE_ERROR, G_KEY_FILE_ERROR_GROUP_NOT_FOUND)) {
+        g_clear_error(&unreadable);
+        return TRUE;
+    }
+    g_propagate_prefixed_error(error, unreadable,
+                               "the settings' %s list couldn't be read, so it's left as it is: ",
+                               list);
+    return FALSE;
+}
+
+static gboolean edit_trust(GKeyFile *keys, gpointer data, GError **error)
+{
+    TrustEdit *e = data;
+
+    if (!list_readable(keys, UNTRUSTED, error) || !list_readable(keys, TRUSTED, error))
+        return FALSE;
+    edit_network_list(keys, UNTRUSTED, e->key, e->trust == TS_TRUST_UNTRUSTED);
+    edit_network_list(keys, TRUSTED, e->key, e->trust == TS_TRUST_TRUSTED);
+    read_both_networks(keys, &e->trusted, &e->untrusted);
+    return TRUE;
+}
+
+gboolean ts_settings_set_trust(TsSettings *settings, const char *key, ts_trust trust,
+                               GError **error)
+{
+    TrustEdit edit = {key, trust, NULL, NULL};
+    gboolean ok = TRUE;
+
+    g_return_val_if_fail(key != NULL && key[0] != '\0', FALSE);
+    if (settings->path != NULL) {
+        ok = write_edit(settings, edit_trust, &edit, error);
+    } else { /* in memory alone: the edit, made to the lists as they are */
+        GKeyFile *keys = g_key_file_new();
+
+        if (settings->untrusted[0] != NULL)
+            g_key_file_set_string_list(keys, NETWORKS, UNTRUSTED,
+                                       (const char *const *)settings->untrusted,
+                                       g_strv_length(settings->untrusted));
+        if (settings->trusted[0] != NULL)
+            g_key_file_set_string_list(keys, NETWORKS, TRUSTED,
+                                       (const char *const *)settings->trusted,
+                                       g_strv_length(settings->trusted));
+        ok = edit_trust(keys, &edit, error);
+        g_key_file_unref(keys);
+    }
+    if (!ok) {
+        g_strfreev(edit.trusted);
+        g_strfreev(edit.untrusted);
+        return FALSE;
+    }
+    g_strfreev(settings->trusted);
+    g_strfreev(settings->untrusted);
+    settings->trusted = edit.trusted;
+    settings->untrusted = edit.untrusted;
+    return TRUE;
+}
+
+const char *ts_settings_get_untrusted_exit_node(TsSettings *settings)
+{
+    return settings->untrusted_exit_node != NULL ? settings->untrusted_exit_node : TS_AUTO_EXIT_NODE;
+}
+
+gboolean ts_settings_set_untrusted_exit_node(TsSettings *settings, const char *id, GError **error)
+{
+    gboolean automatic = id == NULL || id[0] == '\0' || ts_is_auto_exit_node(id);
+
+    if (!write_key(settings, NETWORKS, UNTRUSTED_EXIT_NODE, automatic ? TS_AUTO_EXIT_NODE : id,
+                   error))
+        return FALSE;
+    g_free(settings->untrusted_exit_node);
+    settings->untrusted_exit_node = automatic ? NULL : g_strdup(id);
     return TRUE;
 }

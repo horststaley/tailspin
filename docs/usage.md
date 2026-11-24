@@ -28,6 +28,11 @@ Tailspin is not made by or affiliated with Tailscale.
 - Offers an Automatic choice, at the top of the exit nodes, which has `tailscaled` choose the exit
   node itself: the one it recommends, which it changes as conditions change. That needs
   `tailscaled` 1.86 or newer; with an older one, its page says so where its switch would be.
+- Turns the exit node on as the computer joins a network you don't trust, and off as it joins
+  one you trust, following NetworkManager while Tailspin runs, with only its icon in the tray too:
+  Preferences marks the networks, Wi-Fi networks by name and wired ones by connection, and chooses
+  the exit node untrusted ones turn on, Automatic unless you choose another. It says what it did in
+  the window and in a notification.
 - For a tailnet with Mullvad's add-on, lists Mullvad's exit nodes by country and city, on a page
   of their own; turning a city on uses one of its servers as the exit node.
 - Lists the Tailscale Services this device can reach, between the exit nodes and the devices,
@@ -64,12 +69,14 @@ Tailspin is not made by or affiliated with Tailscale.
   saved or deleted, or are saved as they come into a folder you choose.
 - A preferences window, in the main menu, sets whether the icon goes in the desktop's tray,
   how many seconds apart Tailspin reads `tailscaled`'s state, whether changes are told in
-  notifications, and saving received files as they come. Tailspin remembers whether the Offline Devices section is
-  hidden.
+  notifications, and saving received files as they come; and, on its Networks page, which
+  networks you trust, and the exit node for those you don't. Tailspin remembers whether the
+  Offline Devices section is hidden.
 - Tells, in the desktop's notifications, while no Tailspin window is active: when another app, or
   `tailscaled` itself, connects or disconnects this device; when it needs to log in to its tailnet
-  again, as when its key expires; and when files come for it with Taildrop, unless they're saved as
-  they come, and these while the mini window is the active one too, as it doesn't show them.
+  again, as when its key expires; when a network's mark turns the exit node on or off, or fails
+  to; and when files come for it with Taildrop, unless they're saved as they come, and these while
+  the mini window is the active one too, as it doesn't show them.
   Clicking one shows the window, the full window at the files received for those, and for a login
   needed; on GNOME, the click brings it forward only once Tailspin's desktop file is installed, as
   `make install` installs it, since GNOME hands a click's activation token only to an app whose
@@ -221,20 +228,24 @@ started. Preferences has the same switch, Save Received Files as They Come.
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
 change: in its `General` group, `TrayIcon`, `ShowOfflineDevices` and `Notifications`, true unless
 set to false, `MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless
-set; in its `Taildrop` group, `ReceiveFolder`; in a `Pins ACCOUNT` group for each account,
-`Pinned`, a list of the pinned devices' stable IDs and services' names, in the order pinned; and in
-a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable IDs of the devices
-watched, in the order watched.
-`ACCOUNT` is the account's user ID and its tailnet's name, as `tailscaled`'s status gives them,
-then, for a control server other than Tailscale's, the server's URL without a slash at its end,
-each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
-`%XX`. It reads the file as it starts, and a value it can't read is as if unset. Each change reads
-the file again and writes that setting alone, a pin, or a device watched, its account's list with
-that one change, so two Tailspins, or your own edits to the file, don't undo each other's; a file
-that's a symbolic link, as dotfiles kept elsewhere are, stays one, and its target is written,
-keeping its mode. A change that can't be written, as to a file Tailspin can't read, which it leaves
-as it is, doesn't happen, and a message says why; Show Offline Devices still shows or hides them,
-and Mini Window still shows the mini window, till Tailspin ends.
+set; in its `Taildrop` group, `ReceiveFolder`; in its `Networks` group, `Trusted` and `Untrusted`,
+lists of the networks marked, each `wifi:` and a Wi-Fi network's name, or `wired:` and a wired
+connection's UUID, as NetworkManager has them, with `%` and the bytes outside printable ASCII
+written as `%XX`, one in both lists untrusted, and `UntrustedExitNode`, the stable ID of the exit
+node untrusted networks turn on, or `auto:any`, for Automatic, as unless set; in a `Pins ACCOUNT`
+group for each account, `Pinned`, a list of the pinned devices' stable IDs and services' names, in
+the order pinned; and in a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable
+IDs of the devices watched, in the order watched. `ACCOUNT` is the account's user ID and its
+tailnet's name, as `tailscaled`'s status gives them, then, for a control server other than
+Tailscale's, the server's URL without a slash at its end, each after a space, with `[`, `]`, `%`,
+control characters and characters past ASCII written as `%XX`. It reads the file as it starts, and a
+value it can't read is as if unset. Each change reads the file again and writes that setting alone,
+a pin or a device watched, its account's list, or a network's mark, the networks' lists, with that
+one change, so two Tailspins, or your own edits to the file, don't undo each other's; a file that's
+a symbolic link, as dotfiles kept elsewhere are, stays one, and its target is written, keeping its
+mode. A change that can't be written, as to a file Tailspin can't read, which it leaves as it is,
+doesn't happen, and a message says why; Show Offline Devices still shows or hides them, and Mini
+Window still shows the mini window, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
@@ -410,6 +421,40 @@ it. With an older `tailscaled`, Automatic's page says so where its switch would 
 administrator's policy that locks choosing exit nodes locks Automatic's switch and the Use button
 too, saying why; one that hides it hides them, and Automatic's row with them, but keeps the exit
 nodes listed, the one recommended still marked.
+
+Preferences' Networks page lists the Wi-Fi networks NetworkManager has connections for, by name, but
+for hotspots this computer makes, and its wired connections, by their names, each with a menu that
+marks it Trusted, Untrusted or No Rule; a network marked stays listed, though NetworkManager no
+longer has a connection for it. As the computer joins a network marked untrusted, Tailspin turns on
+the exit node chosen above them, in Exit Node on Untrusted Networks: Automatic, unless you choose
+one of the tailnet's exit nodes, or one of Mullvad's; as it joins one marked trusted, it turns the
+exit node off, which `tailscaled` then remembers for Use Exit Node. A network marked neither way
+changes nothing. The network the computer is on is NetworkManager's primary connection, else the
+first active one that's up, if it's a Wi-Fi network or a wired connection: behind a VPN, the network
+under it. Tailspin acts only as the computer joins another network, so an exit node you turn on or
+off meanwhile stays till then; leaving the network a moment and joining it again, as when the Wi-Fi
+drops or NetworkManager restarts, isn't joining another. It acts too as it starts on a network
+marked, as it can't tell whether the computer changed networks while it wasn't running, as you mark
+the network the computer is on, and as you choose another exit node while it's on an untrusted one;
+a mark, or that exit node, changed while the computer is off a network a moment, or on another, acts
+as it joins that network again. A rule that hasn't acted yet as you change its network's mark, or
+that exit node, leaves the exit node be, as the new mark acts in its place. While the exit node is
+as the mark wants already, it changes nothing and says nothing; else it says what it did, or why it
+couldn't, in a toast in the window in use, while that shows, and in a notification while no Tailspin
+window is active: one that tells of a change only while Show Notifications is on, and one that tells
+of a failure always, standing in for the window, which would have said why. A mark that couldn't act
+as `tailscaled` wasn't ready, as when it couldn't be reached, recommended no exit node yet, or
+didn't list the one chosen yet, is tried again every 10 seconds while the computer stays on the
+network, six times at most, saying nothing more till it works: but an exit node chosen meanwhile, by
+hand or by another app, stands, though `tailscaled` moving Automatic to another node itself doesn't
+count; one being chosen through Tailspin as a try reads `tailscaled`'s state makes the try wait, and
+go on only if that choice fails; and a try that comes while the computer is off the network a moment
+waits till it's back on it. It follows NetworkManager over D-Bus, on the system bus, while Tailspin
+runs, with only its icon in the tray too; without NetworkManager, the page says so, and no mark
+acts. An [administrator's policy](admin-policy.md) that locks or hides choosing exit nodes, or
+`tailscaled`'s own that sets the exit node, keeps every mark from changing it, as the page says; one
+that locks `TrustedNetworks` leaves the marks acting as they are, and one that hides it takes the
+page away, and no mark acts.
 
 This device's page offers one subnet route at a time, and keeps the routes it offers and the
 default routes of Run as Exit Node, where `tailscale set --advertise-routes` puts the routes it's

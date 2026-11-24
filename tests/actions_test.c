@@ -257,9 +257,10 @@ typedef struct {
     gboolean has_platform_data, reports; /* the last asked by one who says why it failed itself */
 } Watch;
 
-static void on_started(TsActions *actions, int action, gpointer data)
+static void on_started(TsActions *actions, int action, GVariant *platform_data, gpointer data)
 {
     (void)actions;
+    (void)platform_data;
     g_string_append_printf(((Watch *)data)->said, "started %s;", ts_action_get_name(action));
 }
 
@@ -991,12 +992,14 @@ static void on_held_activate(GApplication *app, gpointer data)
 }
 
 /* The last window closes as the first action starts, before it asks tailscaled anything. */
-static void on_held_started(TsActions *actions, int action, gpointer data)
+static void on_held_started(TsActions *actions, int action, GVariant *platform_data,
+                            gpointer data)
 {
     Held *h = data;
 
     (void)actions;
     (void)action;
+    (void)platform_data;
     if (h->started++ == 0)
         g_application_release(h->app);
 }

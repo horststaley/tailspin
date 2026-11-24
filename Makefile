@@ -27,9 +27,10 @@
 #                     changes while no window is active, or files while the mini one is, and
 #                     that the window, closed into the tray, shows again for This Device, which
 #                     copies the address once it has the focus, and when an action from the
-#                     tray's menu fails, against the fake tailscaled, with
-#                     build/test/tailspin too; it needs an X display that no window manager
-#                     runs on, such as Xvfb's, and dbus-daemon
+#                     tray's menu fails, and the notifications that tell of the exit node a
+#                     network's mark turns on or off, against the fake tailscaled and a
+#                     stand-in for NetworkManager, with build/test/tailspin too; it needs an X
+#                     display that no window manager runs on, such as Xvfb's, and dbus-daemon
 #   make clean        removes what the build made
 
 # Tailspin's version, which tailspin --version prints and the About window shows.
@@ -194,7 +195,8 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
-	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o
+	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o \
+	$(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/networkmanager.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -220,6 +222,10 @@ PING_TEST_DEFINES := -DTS_PING_INTERVAL_MS=250 -DTS_PING_TIMEOUT_MS=1000 -DTS_CO
 $(BUILD)/test/ui/ping-run.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 $(BUILD)/test/ui/connection-check.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 $(BUILD)/test/tests/ping_test.o: TEST_DEFINES := $(PING_TEST_DEFINES)
+# The networks' test tries a rule that failed again after 300 ms, not 10 seconds.
+NETWORKS_TEST_DEFINES := -DTS_NETWORKS_RETRY_MS=300
+$(BUILD)/test/ui/networks.o: TEST_DEFINES := $(NETWORKS_TEST_DEFINES)
+$(BUILD)/test/tests/networks_test.o: TEST_DEFINES := $(NETWORKS_TEST_DEFINES)
 # The tests read the administrator's policy from TEST_POLICY.
 $(BUILD)/test/ui/policy-file.o: TEST_DEFINES := $(TEST_POLICY_DEFINE)
 
@@ -288,6 +294,14 @@ $(BUILD)/test/notifier: $(BUILD)/test/tests/notifier_test.o $(BUILD)/test/tests/
 $(BUILD)/test/watcher: $(BUILD)/test/tests/watcher_test.o $(BUILD)/test/ui/watcher.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+# Exit node by network, with a stand-in for NetworkManager on the test's own bus.
+$(BUILD)/test/networks: $(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/networkmanager.o \
+		$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/fake.o $(BUILD)/test/ui/networks.o \
+		$(BUILD)/test/ui/actions.o \
+		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(BUILD)/test/ui/accounts.o \
+		$(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-file.o \
 		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
@@ -306,8 +320,15 @@ $(BUILD)/test/notifications: tests/notifications.c
 	$(CC) $(STD) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $< \
 		$(GIO_LIBS)
 
-# check builds the test against a real tailscaled too, and the window test's stand-in for the
-# desktop's notification server, but only check-daemon and check-window use them.
+# And for NetworkManager with this.
+$(BUILD)/test/networkmanager: tests/networkmanager_main.c tests/networkmanager.c tests/networkmanager.h \
+		tests/bus.c tests/bus.h
+	@mkdir -p $(@D)
+	$(CC) $(STD) $(WARNINGS) $(GIO_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) $(LDFLAGS) -o $@ \
+		tests/networkmanager_main.c tests/networkmanager.c tests/bus.c $(GIO_LIBS)
+
+# check builds the test against a real tailscaled too, and the window test's stand-ins for the
+# desktop's notification server and NetworkManager, but only check-daemon and check-window use them.
 # Every source, read without being built, and without _FORTIFY_SOURCE: an implicit declaration
 # the app's optimized build would let through is refused, in CI's check too.
 declarations:
@@ -319,7 +340,8 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
 		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
-		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher
+		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher \
+		$(BUILD)/test/networks $(BUILD)/test/networkmanager
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -336,6 +358,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/watcher tests/fixtures
 	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf $(BUILD)/test/tailspin \
 		data/io.github.horststaley.Tailspin.desktop
+	$(BUILD)/test/networks $(PYTHON) $(FAKE) tests/dbus.conf
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)
@@ -346,9 +369,9 @@ screenshots: $(BUILD)/test/tailspin
 readme-images: $(BUILD)/test/tailspin
 	$(PYTHON) tests/readme_images.py $(BUILD)/test/tailspin docs/images "$(TEST_POLICY)"
 
-check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications
+check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications $(BUILD)/test/networkmanager
 	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf \
-		$(BUILD)/test/notifications "$(TEST_POLICY)"
+		$(BUILD)/test/notifications $(BUILD)/test/networkmanager "$(TEST_POLICY)"
 
 clean:
 	rm -rf $(BUILD) tailspin

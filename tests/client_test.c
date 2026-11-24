@@ -12,6 +12,7 @@
 #include "check.h"
 #include "core/fields.h"
 #include "core/json.h"
+#include "core/suggest.h"
 #include "core/tar.h"
 #include "fake.h"
 #include "ui/client.h"
@@ -1989,6 +1990,151 @@ static void test_netcheck_lookups(const fake_daemon *fake)
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
 }
 
+/* Exit node by network, in the settings file: the networks marked trusted or untrusted, each in
+ * one list, the order marked, and the exit node for untrusted networks; written by hand too. */
+static void test_network_settings(void)
+{
+    static const char *const none[] = {NULL};
+    char *dir = g_dir_make_tmp("tailspin-networks-XXXXXX", NULL);
+    char *path = dir != NULL ? g_build_filename(dir, "settings.ini", NULL) : NULL;
+    GError *error = NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+
+    /* None marked in a missing file, and Automatic for untrusted networks. */
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), none));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED), none));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_NONE), none));
+    CHECK(ts_settings_get_trust(s, "wifi:Home") == TS_TRUST_NONE);
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), TS_AUTO_EXIT_NODE);
+
+    /* Marked, each in the order marked; marked again, in the other list alone. */
+    CHECK(ts_settings_set_trust(s, "wifi:Home", TS_TRUST_TRUSTED, NULL));
+    CHECK(ts_settings_set_trust(s, "wifi:Cafe; Bar", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(ts_settings_set_trust(s, "wired:5f1b", TS_TRUST_TRUSTED, NULL));
+    CHECK(ts_settings_set_trust(s, "wifi:Airport", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), PINS("wifi:Home", "wired:5f1b")));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
+                   PINS("wifi:Cafe; Bar", "wifi:Airport")));
+    CHECK(file_has(path, "[Networks]\n"));
+    CHECK(file_has(path, "Trusted=wifi:Home;wired:5f1b;\n"));
+    /* GLib escapes the list's separator in an item, and a space at an item's start. */
+    CHECK(file_has(path, "Untrusted=wifi:Cafe\\;\\sBar;wifi:Airport;\n"));
+    CHECK(ts_settings_set_trust(s, "wifi:Home", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(ts_settings_get_trust(s, "wifi:Home") == TS_TRUST_UNTRUSTED);
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), PINS("wired:5f1b")));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
+                   PINS("wifi:Cafe; Bar", "wifi:Airport", "wifi:Home")));
+    /* Marked as it is already: it keeps its place. Neither: in neither list. */
+    CHECK(ts_settings_set_trust(s, "wifi:Cafe; Bar", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
+                   PINS("wifi:Cafe; Bar", "wifi:Airport", "wifi:Home")));
+    CHECK(ts_settings_set_trust(s, "wifi:Airport", TS_TRUST_NONE, NULL));
+    CHECK(ts_settings_set_trust(s, "wired:5f1b", TS_TRUST_NONE, NULL));
+    CHECK(ts_settings_get_trust(s, "wifi:Airport") == TS_TRUST_NONE);
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), none));
+    CHECK(!file_has(path, "\nTrusted="));
+    CHECK(file_has(path, "Untrusted=wifi:Cafe\\;\\sBar;wifi:Home;\n"));
+
+    /* A node for untrusted networks, by its stable ID; Automatic, in any case, as Automatic. */
+    CHECK(ts_settings_set_untrusted_exit_node(s, "nExit3CNTRL", NULL));
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
+    CHECK(file_has(path, "UntrustedExitNode=nExit3CNTRL\n"));
+    ts_settings_free(s);
+    s = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
+                   PINS("wifi:Cafe; Bar", "wifi:Home")));
+    CHECK(ts_settings_set_untrusted_exit_node(s, "AUTO:ANY", NULL));
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), TS_AUTO_EXIT_NODE);
+    CHECK(file_has(path, "UntrustedExitNode=auto:any\n"));
+    ts_settings_free(s);
+
+    /* Written by hand: keys as ts_network_key writes them, spaces before them let be; one in
+     * both lists counts as untrusted; one listed twice, once; what can't be read is left out, but
+     * stays in the file as a change is written; an empty exit node is Automatic. */
+    CHECK(g_file_set_contents(path,
+                              "[Networks]\n"
+                              "Trusted=wifi:Home; wifi:caf%c3%a9;wired:x;Home;wifi:100%;wifi:Home;\n"
+                              "Untrusted= wired:x;wifi:caf\xc3\xa9\n"
+                              "UntrustedExitNode=  \n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), PINS("wifi:Home")));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
+                   PINS("wired:x", "wifi:caf%C3%A9")));
+    CHECK(ts_settings_get_trust(s, "wifi:caf%C3%A9") == TS_TRUST_UNTRUSTED);
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), TS_AUTO_EXIT_NODE);
+    CHECK(ts_settings_set_trust(s, "wifi:caf%C3%A9", TS_TRUST_TRUSTED, NULL));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), PINS("wifi:Home", "wifi:caf%C3%A9")));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED), PINS("wired:x")));
+    CHECK(file_has(path, "Trusted=wifi:Home;wifi:caf%C3%A9;wired:x;Home;wifi:100%;wifi:Home;\n"));
+    CHECK(file_has(path, "Untrusted=wired:x;\n"));
+
+    /* A list GLib can't read as a list, as with an escape it doesn't know, counts as none, and is
+     * never written over: a mark fails, saying so, through either list. */
+    CHECK(g_file_set_contents(path, "[Networks]\nTrusted=wifi:Home;wifi:My\\Net;\nUntrusted=wifi:Cafe;\n",
+                              -1, NULL));
+    other = ts_settings_new(path);
+    CHECK(ts_settings_get_trust(other, "wifi:Home") == TS_TRUST_NONE);
+    CHECK(ts_settings_get_trust(other, "wifi:Cafe") == TS_TRUST_UNTRUSTED);
+    CHECK(!ts_settings_set_trust(other, "wifi:Airport", TS_TRUST_TRUSTED, &error) && error != NULL &&
+          strstr(error->message, "Trusted list couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(!ts_settings_set_trust(other, "wifi:Cafe", TS_TRUST_NONE, &error) && error != NULL);
+    g_clear_error(&error);
+    CHECK(ts_settings_get_trust(other, "wifi:Airport") == TS_TRUST_NONE);
+    CHECK(ts_settings_get_trust(other, "wifi:Cafe") == TS_TRUST_UNTRUSTED);
+    CHECK(file_has(path, "[Networks]\nTrusted=wifi:Home;wifi:My\\Net;\nUntrusted=wifi:Cafe;\n"));
+    ts_settings_free(other);
+    CHECK(g_file_set_contents(path,
+                              "[Networks]\n"
+                              "Trusted=wifi:Home;wifi:caf%C3%A9;wired:x;Home;wifi:100%;wifi:Home;\n"
+                              "Untrusted=wired:x;\n",
+                              -1, NULL));
+
+    /* Two Tailspins: a mark keeps the other's, as the file holds it now. */
+    other = ts_settings_new(path);
+    CHECK(ts_settings_set_trust(other, "wifi:Library", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(ts_settings_set_trust(s, "wifi:Office", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
+                   PINS("wired:x", "wifi:Library", "wifi:Office")));
+    ts_settings_free(other);
+
+    /* A file that can't be read is left as it is, and the marks as they were. */
+    CHECK(g_file_set_contents(path, "[Networks]\nTrusted=wifi:Home;\nnot a pair\n", -1, NULL));
+    other = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_networks(other, TS_TRUST_TRUSTED), none));
+    CHECK(!ts_settings_set_trust(other, "wifi:Home", TS_TRUST_UNTRUSTED, &error) && error != NULL);
+    g_clear_error(&error);
+    CHECK(ts_settings_get_trust(other, "wifi:Home") == TS_TRUST_NONE);
+    CHECK(!ts_settings_set_untrusted_exit_node(other, "nExit3CNTRL", &error) && error != NULL);
+    g_clear_error(&error);
+    CHECK_STR(ts_settings_get_untrusted_exit_node(other), TS_AUTO_EXIT_NODE);
+    CHECK(file_has(path, "not a pair"));
+    ts_settings_free(other);
+    ts_settings_free(s);
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_trust(s, "wifi:Home", TS_TRUST_TRUSTED, NULL));
+    CHECK(ts_settings_set_trust(s, "wifi:Cafe", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(ts_settings_set_trust(s, "wifi:Home", TS_TRUST_UNTRUSTED, NULL));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_TRUSTED), none));
+    CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED), PINS("wifi:Cafe", "wifi:Home")));
+    CHECK(ts_settings_set_untrusted_exit_node(s, "nExit3CNTRL", NULL));
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(dir) == 0);
+    g_free(path);
+    g_free(dir);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -2017,6 +2163,7 @@ int main(int argc, char **argv)
     test_general_settings();
     test_pins_settings();
     test_watched_settings();
+    test_network_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);

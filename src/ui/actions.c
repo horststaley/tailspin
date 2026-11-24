@@ -623,7 +623,7 @@ static void start_next(TsActions *self)
         g_application_hold(g_object_ref(self->app));
     task = g_queue_peek_head(&self->runs);
     run = g_task_get_task_data(task);
-    g_signal_emit(self, signals[STARTED], 0, run->action);
+    g_signal_emit(self, signals[STARTED], 0, run->action, run->platform_data);
     if (!allowed(self, task))
         return;
     switch (run->action) {
@@ -732,7 +732,8 @@ static void ts_actions_class_init(TsActionsClass *klass)
 
     object_class->finalize = ts_actions_finalize;
     signals[STARTED] = g_signal_new("started", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
-                                    NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT);
+                                    NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_INT,
+                                    G_TYPE_VARIANT | G_SIGNAL_TYPE_STATIC_SCOPE);
     signals[SENT] = g_signal_new("sent", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                                  NULL, G_TYPE_NONE, 1, G_TYPE_INT);
     signals[DONE] = g_signal_new("done", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,

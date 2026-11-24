@@ -160,6 +160,8 @@ interface do, as of November 2026:
 - **A mini window,** in place of the full one.
 - **Automatic exit node:** Tailscale chooses the exit node itself, and moves to another as
   conditions change.
+- **Exit node by network:** the exit node turns on as the computer joins a Wi-Fi network or a
+  wired connection you don't trust, and off as it joins one you trust.
 - **An administrator's policy** that locks or hides parts of Tailspin for every user, and shows what
   `tailscaled`'s own system policy enforces.
 - **Scripting:** connect, disconnect, choose an exit node or switch accounts through D-Bus; and

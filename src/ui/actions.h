@@ -69,8 +69,9 @@ G_DECLARE_FINAL_TYPE(TsActions, ts_actions, TS, ACTIONS, GObject)
 
 /*
  * The actions, talking to tailscaled at addr. Signals:
- *   "started" (ts_action action): the action starts, as soon as it's asked
- *     for unless another runs; "done" follows.
+ *   "started" (ts_action action, GVariant *platform_data): the action starts,
+ *     as soon as it's asked for unless another runs; "done" follows;
+ *     platform_data is as for "done".
  *   "sent" (ts_action action): a change goes to tailscaled now for the action
  *     started, after it looked up its target or whether there's anything to do.
  *   "done" (ts_action action, gboolean sent, GError *error, GVariant
@@ -91,7 +92,10 @@ void ts_actions_run(TsActions *self, ts_action action, const char *target,
  * The same, for one who said something of itself, in platform_data (a{sv},
  * its floating reference taken), which "done" passes on, for showing how the
  * action went: "reports-failures" (b), TRUE if it says why the action failed
- * itself. NULL says nothing.
+ * itself; "network-rule" (b), TRUE for a network's rule (ui/networks.h), which
+ * the window tells of itself while it lives, and which the notification of a
+ * failure stands in for once no window is left, as for others. NULL says
+ * nothing.
  */
 void ts_actions_run_for(TsActions *self, ts_action action, const char *target,
                         GVariant *platform_data, GAsyncReadyCallback callback,

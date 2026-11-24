@@ -1,5 +1,6 @@
-/* The preferences window: the tray icon, how often the window reads tailscaled's state, and
- * saving received files as they come. */
+/* The preferences window: the tray icon, how often the window reads tailscaled's state, saving
+ * received files as they come, and, on a page of their own, the networks marked trusted or
+ * untrusted, and the exit node for untrusted ones. */
 #ifndef TAILSPIN_PREFERENCES_H
 #define TAILSPIN_PREFERENCES_H
 
@@ -9,6 +10,13 @@
 #include "ui/window.h"
 
 #define TS_PREFERENCES_TITLE "Preferences"
+/* Its page of networks, and the row there that chooses the exit node for untrusted ones. */
+#define TS_PREFERENCES_NETWORKS "Networks"
+#define TS_PREFERENCES_EXIT_NODE "Exit Node on Untrusted Networks"
+/* What a network's row offers, by ts_trust. */
+#define TS_PREFERENCES_NO_RULE "No Rule"
+#define TS_PREFERENCES_TRUSTED "Trusted"
+#define TS_PREFERENCES_UNTRUSTED "Untrusted"
 
 /* A dialog showing settings as they are, for window to present; its changes go through the
  * window, which keeps them in settings. */

@@ -19,6 +19,7 @@
 #include "core/localapi.h"
 #include "core/mullvad.h"
 #include "core/netcheck.h"
+#include "core/netrules.h"
 #include "core/notices.h"
 #include "core/ping.h"
 #include "core/pins.h"
@@ -5432,7 +5433,7 @@ static void test_policy_names(void)
     static const char *const keys[TS_POLICY_N_ITEMS] = {
         "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
         "RunExitNode", "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
-        "ControlServer",
+        "ControlServer", "TrustedNetworks",
     };
     ts_policy_value value = TS_POLICY_LOCK;
     ts_policy_item item;
@@ -6257,6 +6258,191 @@ static void test_traffic_describe(void)
                              "at most 2.5 MB/s. Now receiving 0 B/s and sending 2.0 kB/s.");
 }
 
+/* ---- Exit node by network ---- */
+
+/* Checks the key a network goes by, then reads it back as that network. */
+static void check_network_key(ts_network_kind kind, const char *id, size_t len, const char *expected)
+{
+    char key[TS_NETWORK_KEY_SIZE];
+    unsigned char back[TS_CONNECTION_ID_MAX];
+    ts_network_kind back_kind = kind == TS_NETWORK_WIFI ? TS_NETWORK_WIRED : TS_NETWORK_WIFI;
+    size_t back_len = 0;
+
+    CHECK(ts_network_key(kind, (const unsigned char *)id, len, key));
+    CHECK_STR(key, expected);
+    CHECK(ts_network_key_parse(key, &back_kind, back, &back_len));
+    CHECK(back_kind == kind && back_len == len && memcmp(back, id, len) == 0);
+}
+
+static void test_network_keys(void)
+{
+    char key[TS_NETWORK_KEY_SIZE] = "untouched";
+    unsigned char id[TS_CONNECTION_ID_MAX], every[256], longest[TS_CONNECTION_ID_MAX];
+    ts_network_kind kind = TS_NETWORK_WIRED;
+    size_t len = 99;
+
+    /* An ID as a string literal: its bytes, a NUL among them too, without the one at its end. */
+#define CHECK_NETWORK_KEY(kind, id, expected) check_network_key(kind, id, sizeof id - 1, expected)
+    CHECK_NETWORK_KEY(TS_NETWORK_WIFI, "Home", "wifi:Home");
+    CHECK_NETWORK_KEY(TS_NETWORK_WIFI, "Joe's Caf\xc3\xa9 & Bar; 2", "wifi:Joe's Caf%C3%A9 & Bar; 2");
+    CHECK_NETWORK_KEY(TS_NETWORK_WIFI, " 100% \x7f\x00\t", "wifi: 100%25 %7F%00%09");
+    CHECK_NETWORK_KEY(TS_NETWORK_WIRED, "5f1b6a52-0c7d-4b8e-9b0a-2a5f0e4c3d21",
+                      "wired:5f1b6a52-0c7d-4b8e-9b0a-2a5f0e4c3d21");
+#undef CHECK_NETWORK_KEY
+    /* The longest IDs, every byte escaped: the key fills its room. */
+    memset(longest, 0xff, sizeof longest);
+    CHECK(ts_network_key(TS_NETWORK_WIRED, longest, TS_CONNECTION_ID_MAX, key));
+    CHECK(strlen(key) == TS_NETWORK_KEY_SIZE - 1);
+    CHECK(ts_network_key_parse(key, &kind, id, &len) && kind == TS_NETWORK_WIRED &&
+          len == TS_CONNECTION_ID_MAX && memcmp(id, longest, len) == 0);
+    CHECK(ts_network_key(TS_NETWORK_WIFI, longest, TS_SSID_MAX, key));
+    CHECK(strlen(key) == strlen(TS_NETWORK_WIFI_PREFIX) + 3 * TS_SSID_MAX);
+    /* Every byte, eight at a time, reads back as itself. */
+    for (int i = 0; i < 256; i++)
+        every[i] = (unsigned char)i;
+    for (size_t i = 0; i < sizeof every; i += 8) {
+        CHECK(ts_network_key(TS_NETWORK_WIFI, every + i, 8, key));
+        CHECK(ts_network_key_parse(key, &kind, id, &len) && kind == TS_NETWORK_WIFI && len == 8 &&
+              memcmp(id, every + i, 8) == 0);
+    }
+    /* None for an empty ID, one too long, or a kind out of range. */
+    CHECK(!ts_network_key(TS_NETWORK_WIFI, (const unsigned char *)"", 0, key) && key[0] == '\0');
+    strcpy(key, "untouched");
+    CHECK(!ts_network_key(TS_NETWORK_WIFI, longest, TS_SSID_MAX + 1, key) && key[0] == '\0');
+    CHECK(!ts_network_key(TS_NETWORK_WIRED, longest, TS_CONNECTION_ID_MAX + 1, key));
+    CHECK(!ts_network_key((ts_network_kind)7, (const unsigned char *)"x", 1, key));
+    CHECK(!ts_network_key(TS_NETWORK_WIFI, NULL, 1, key));
+
+    /* Written by hand: escapes in either case, other bytes as they are. */
+    CHECK(ts_network_key_parse("wifi:caf%c3%A9", &kind, id, &len) && kind == TS_NETWORK_WIFI &&
+          len == 5 && memcmp(id, "caf\xc3\xa9", 5) == 0);
+    CHECK(ts_network_key_parse("wifi:Caf\xc3\xa9 \x01", &kind, id, &len) && len == 7 &&
+          memcmp(id, "Caf\xc3\xa9 \x01", 7) == 0);
+    CHECK(ts_network_key_parse("wired:Office LAN", &kind, id, &len) && kind == TS_NETWORK_WIRED &&
+          len == 10);
+    /* Nothing set for what isn't a key. */
+    kind = TS_NETWORK_WIRED;
+    len = 99;
+    CHECK(!ts_network_key_parse("wifi:", &kind, id, &len));
+    CHECK(!ts_network_key_parse("wired:", &kind, id, &len));
+    CHECK(!ts_network_key_parse("Home", &kind, id, &len));
+    CHECK(!ts_network_key_parse("WIFI:Home", &kind, id, &len));
+    CHECK(!ts_network_key_parse(" wifi:Home", &kind, id, &len));
+    CHECK(!ts_network_key_parse("ethernet:Home", &kind, id, &len));
+    CHECK(!ts_network_key_parse("", &kind, id, &len));
+    CHECK(!ts_network_key_parse(NULL, &kind, id, &len));
+    CHECK(!ts_network_key_parse("wifi:100%", &kind, id, &len));
+    CHECK(!ts_network_key_parse("wifi:100%4", &kind, id, &len));
+    CHECK(!ts_network_key_parse("wifi:100%4g", &kind, id, &len));
+    CHECK(!ts_network_key_parse("wifi:%%41", &kind, id, &len));
+    CHECK(!ts_network_key_parse("wifi:123456789012345678901234567890123", &kind, id, &len));
+    CHECK(!ts_network_key_parse("wifi:%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41"
+                                "%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41%41",
+                                &kind, id, &len));
+    CHECK(kind == TS_NETWORK_WIRED && len == 99);
+    /* The longest a Wi-Fi network's name can be, and a wired connection's ID. */
+    CHECK(ts_network_key_parse("wifi:12345678901234567890123456789012", &kind, id, &len) &&
+          len == TS_SSID_MAX);
+    memset(key, 0, sizeof key);
+    memcpy(key, "wired:", 6);
+    memset(key + 6, 'a', TS_CONNECTION_ID_MAX);
+    CHECK(ts_network_key_parse(key, &kind, id, &len) && len == TS_CONNECTION_ID_MAX);
+    key[6 + TS_CONNECTION_ID_MAX] = 'a';
+    CHECK(!ts_network_key_parse(key, &kind, id, &len));
+}
+
+static void test_netrule_decide(void)
+{
+    char node[] = "nFriend1CNTRL", other[] = "nOther2CNTRL", none[] = "", automatic[] = "auto:any",
+         any[] = "any";
+    ts_prefs off = {0}, manual = {0}, other_node = {0}, chose = {0}, choosing = {0};
+
+    off.exit_node_id = none;
+    off.auto_exit_node = none;
+    manual = off;
+    manual.exit_node_id = node;
+    other_node = off;
+    other_node.exit_node_id = other;
+    /* tailscaled chooses it itself: before it has one, and once it chose this very node. */
+    choosing = off;
+    choosing.exit_node_id = automatic;
+    choosing.auto_exit_node = any;
+    chose = off;
+    chose.exit_node_id = node;
+    chose.auto_exit_node = any;
+
+    /* In neither list: nothing, whatever the exit node. */
+    CHECK(ts_netrule_decide(TS_TRUST_NONE, node, &off) == TS_NETRULE_NOTHING);
+    CHECK(ts_netrule_decide(TS_TRUST_NONE, TS_AUTO_EXIT_NODE, &manual) == TS_NETRULE_NOTHING);
+    /* Trusted: the exit node in use goes off, whichever it is. */
+    CHECK(ts_netrule_decide(TS_TRUST_TRUSTED, node, &off) == TS_NETRULE_NOTHING);
+    CHECK(ts_netrule_decide(TS_TRUST_TRUSTED, node, &manual) == TS_NETRULE_STOP_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_TRUSTED, NULL, &other_node) == TS_NETRULE_STOP_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_TRUSTED, TS_AUTO_EXIT_NODE, &choosing) ==
+          TS_NETRULE_STOP_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_TRUSTED, TS_AUTO_EXIT_NODE, &chose) ==
+          TS_NETRULE_STOP_EXIT_NODE);
+    /* Untrusted, Automatic: on, unless tailscaled chooses it itself already. */
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, TS_AUTO_EXIT_NODE, &off) == TS_NETRULE_USE_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, "AUTO:ANY", &off) == TS_NETRULE_USE_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, TS_AUTO_EXIT_NODE, &manual) ==
+          TS_NETRULE_USE_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, TS_AUTO_EXIT_NODE, &choosing) == TS_NETRULE_NOTHING);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, TS_AUTO_EXIT_NODE, &chose) == TS_NETRULE_NOTHING);
+    /* Untrusted, a node: on, unless it's the exit node chosen by hand already. */
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, node, &off) == TS_NETRULE_USE_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, node, &manual) == TS_NETRULE_NOTHING);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, node, &other_node) == TS_NETRULE_USE_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, node, &chose) == TS_NETRULE_USE_EXIT_NODE);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, node, &choosing) == TS_NETRULE_USE_EXIT_NODE);
+    /* No choice, or a mark out of range: nothing. */
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, NULL, &off) == TS_NETRULE_NOTHING);
+    CHECK(ts_netrule_decide(TS_TRUST_UNTRUSTED, "", &off) == TS_NETRULE_NOTHING);
+    CHECK(ts_netrule_decide((ts_trust)9, node, &manual) == TS_NETRULE_NOTHING);
+}
+
+static void test_netrule_exit_node_changed(void)
+{
+    char node[] = "nFriend1CNTRL", other[] = "nOther2CNTRL", none[] = "", automatic[] = "auto:any",
+         any[] = "any";
+    ts_prefs off = {0}, manual = {0}, choosing = {0}, chose = {0}, unset = {0};
+
+    off.exit_node_id = none;
+    off.auto_exit_node = none;
+    manual = off;
+    manual.exit_node_id = node;
+    choosing = off;
+    choosing.exit_node_id = automatic;
+    choosing.auto_exit_node = any;
+    chose = off;
+    chose.exit_node_id = other;
+    chose.auto_exit_node = any;
+
+    /* As they were: no change. */
+    CHECK(!ts_netrule_exit_node_changed("", "", &off));
+    CHECK(!ts_netrule_exit_node_changed(node, "", &manual));
+    CHECK(!ts_netrule_exit_node_changed(automatic, "any", &choosing));
+    /* Another node chosen, or one turned off or on: a change. */
+    CHECK(ts_netrule_exit_node_changed(other, "", &manual));
+    CHECK(ts_netrule_exit_node_changed("", "", &manual));
+    CHECK(ts_netrule_exit_node_changed(node, "", &off));
+    /* Automatic turned on or off: a change, whatever the node. */
+    CHECK(ts_netrule_exit_node_changed("", "", &choosing));
+    CHECK(ts_netrule_exit_node_changed(node, "", &chose));
+    CHECK(ts_netrule_exit_node_changed(other, "any", &manual));
+    CHECK(ts_netrule_exit_node_changed(automatic, "any", &off));
+    /* tailscaled choosing it itself both times, moving to another node on its own: no change. */
+    CHECK(!ts_netrule_exit_node_changed(automatic, "any", &chose));
+    CHECK(!ts_netrule_exit_node_changed(node, "any", &chose));
+    CHECK(!ts_netrule_exit_node_changed(other, "any", &choosing));
+    /* NULL as "". */
+    CHECK(!ts_netrule_exit_node_changed(NULL, NULL, &off));
+    CHECK(!ts_netrule_exit_node_changed(NULL, NULL, &unset));
+    CHECK(!ts_netrule_exit_node_changed("", "", &unset));
+    CHECK(ts_netrule_exit_node_changed(node, NULL, &unset));
+    CHECK(ts_netrule_exit_node_changed(NULL, "any", &unset));
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -6349,5 +6535,8 @@ int main(int argc, char **argv)
     test_traffic_devices();
     test_traffic_mullvad();
     test_traffic_describe();
+    test_network_keys();
+    test_netrule_decide();
+    test_netrule_exit_node_changed();
     return check_report("unit");
 }

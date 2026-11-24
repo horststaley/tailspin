@@ -17,6 +17,7 @@ static const char *const keys[TS_POLICY_N_ITEMS] = {
     [TS_POLICY_SUBNET_ROUTES] = "SubnetRoutes",
     [TS_POLICY_TAILSCALE_DNS] = "TailscaleDNS",
     [TS_POLICY_CONTROL_SERVER] = "ControlServer",
+    [TS_POLICY_TRUSTED_NETWORKS] = "TrustedNetworks",
 };
 
 const char *ts_policy_key(ts_policy_item item)
@@ -165,6 +166,7 @@ const char *ts_daemon_policy_sets(const ts_daemon_policy *daemon, ts_policy_item
     case TS_POLICY_ADMIN_CONSOLE:
     case TS_POLICY_TAILDROP:
     case TS_POLICY_OFFER_ROUTES:
+    case TS_POLICY_TRUSTED_NETWORKS:
     case TS_POLICY_N_ITEMS:
     default:
         return NULL;

@@ -20,6 +20,7 @@
 #include "ui/files.h"
 #include "ui/mini-window.h"
 #include "ui/mullvad-page.h"
+#include "ui/networks.h"
 #include "ui/notifier.h"
 #include "ui/offer-route.h"
 #include "ui/peer-page.h"
@@ -121,6 +122,7 @@ struct _TsWindow {
     AdwDialog *offer_route; /* the dialog that offers a subnet route, while it's open */
     AdwDialog *control_server_dialog; /* the dialog that changes the control server, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
+    TsNetworks *networks; /* exit node by network: see ts_window_follow_networks */
     TsNetcheck *netcheck; /* the last network check's result, or NULL */
     gboolean netchecking; /* a network check is under way */
     char *self_node;      /* this device's node ID, as the last fetch that had it said, or NULL */
@@ -2874,12 +2876,14 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
  * as a change, so fetches begun before its answer are dropped, as for the
  * window's own (see send_change).
  */
-static void on_action_started(TsActions *actions, int action, gpointer data)
+static void on_action_started(TsActions *actions, int action, GVariant *platform_data,
+                              gpointer data)
 {
     TsWindow *self = data;
 
     (void)actions;
     (void)action;
+    (void)platform_data;
     self->action_running = TRUE; /* the actions run one at a time: "done" ends this one */
     change_sent(self);
 }
@@ -2925,14 +2929,17 @@ static void on_action_done(TsActions *actions, int action, gboolean sent, const 
                            GVariant *platform_data, gpointer data)
 {
     TsWindow *self = data;
-    gboolean reported = FALSE;
+    gboolean reported = FALSE, ruled = FALSE;
 
     (void)actions;
-    if (platform_data != NULL)
+    if (platform_data != NULL) {
         g_variant_lookup(platform_data, "reports-failures", "b", &reported);
+        /* A network's rule, which the window tells of as the networks say: see on_network_ruled. */
+        g_variant_lookup(platform_data, "network-rule", "b", &ruled);
+    }
     if (sent && action == TS_ACTION_SWITCH_ACCOUNT)
         self->switched = TRUE;
-    if (error != NULL && !reported) {
+    if (error != NULL && !reported && !ruled) {
         if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR)) {
             show_permission_dialog(self);
         } else {
@@ -3361,6 +3368,12 @@ static void stop_work(TsWindow *self)
     g_clear_pointer(&self->tray, ts_tray_free);
     g_clear_pointer(&self->tray_bus, g_free); /* not made again */
     g_clear_pointer(&self->notifier, ts_notifier_free);
+    if (self->networks != NULL) {
+        /* It stops following NetworkManager now, though a request of its own may hold it. */
+        g_signal_handlers_disconnect_by_data(self->networks, self);
+        g_object_run_dispose(G_OBJECT(self->networks));
+        g_clear_object(&self->networks);
+    }
 }
 
 /*
@@ -3473,6 +3486,91 @@ void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched)
         toast_error(self, watched ? "Couldn't watch it" : "Couldn't stop watching it", error);
         update_watch(self); /* the switch as the setting is */
     }
+}
+
+/* A rule turned the exit node on or off, or failed to: see ts_window_follow_networks. */
+static void on_network_ruled(TsNetworks *networks, gboolean failed, const char *summary,
+                             const char *body, gpointer data)
+{
+    TsWindow *self = data;
+    GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
+    GDBusConnection *bus =
+        app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
+    /* Not front, which makes the mini window if it isn't yet. */
+    GtkWidget *shown = !self->mini_in_use ? GTK_WIDGET(self)
+                       : self->mini != NULL ? GTK_WIDGET(self->mini)
+                                            : NULL;
+
+    (void)networks;
+    if (shown != NULL && gtk_widget_get_visible(shown))
+        ts_window_toast(self, body);
+    if (bus == NULL || window_active(self) ||
+        (!failed && !ts_settings_get_notifications(self->settings)))
+        return;
+    if (self->notifier == NULL)
+        self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+    ts_notifier_show(self->notifier, "network", summary, body);
+}
+
+static void on_networks_changed(TsNetworks *networks, gpointer data)
+{
+    TsWindow *self = data;
+
+    (void)networks;
+    if (self->preferences != NULL)
+        ts_preferences_update(self->preferences);
+}
+
+static void on_system_bus(GObject *source, GAsyncResult *result, gpointer data)
+{
+    GDBusConnection *bus = g_bus_get_finish(result, NULL);
+    TsWindow *self = data;
+
+    (void)source;
+    /* None, or the window has left the application, cancelling it. */
+    if (bus != NULL && !g_cancellable_is_cancelled(self->cancellable) && self->networks == NULL) {
+        /* GIO's shared connection ends the process as it closes: the networks go without
+         * NetworkManager then instead, as when it stops. */
+        g_dbus_connection_set_exit_on_close(bus, FALSE);
+        self->networks = ts_networks_new(bus, self->settings, self->actions, &self->addr);
+        g_signal_connect(self->networks, "ruled", G_CALLBACK(on_network_ruled), self);
+        g_signal_connect(self->networks, "changed", G_CALLBACK(on_networks_changed), self);
+        on_networks_changed(self->networks, self);
+    }
+    g_clear_object(&bus);
+    g_object_unref(self);
+}
+
+void ts_window_follow_networks(TsWindow *self)
+{
+    g_bus_get(G_BUS_TYPE_SYSTEM, self->cancellable, on_system_bus, g_object_ref(self));
+}
+
+TsNetworks *ts_window_get_networks(TsWindow *self)
+{
+    return self->networks;
+}
+
+void ts_window_set_network_trust(TsWindow *self, const char *key, ts_trust trust)
+{
+    GError *error = NULL;
+
+    if (self->networks == NULL ||
+        !allowed(self, TS_POLICY_TRUSTED_NETWORKS, "Couldn't keep the setting"))
+        return;
+    if (!ts_networks_set_trust(self->networks, key, trust, &error))
+        toast_error(self, "Couldn't keep the setting", error);
+}
+
+void ts_window_set_untrusted_exit_node(TsWindow *self, const char *id)
+{
+    GError *error = NULL;
+
+    if (self->networks == NULL ||
+        !allowed(self, TS_POLICY_TRUSTED_NETWORKS, "Couldn't keep the setting"))
+        return;
+    if (!ts_networks_set_exit_node(self->networks, id, &error))
+        toast_error(self, "Couldn't keep the setting", error);
 }
 
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)

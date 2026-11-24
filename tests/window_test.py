@@ -2,15 +2,17 @@
 """Tests that an action under way keeps Tailspin running, though its last window closes, and that
 Tailspin then says why one failed in a desktop notification.
 
-Run as `window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS POLICY` with an X display that no window
-manager runs on, such as CI's Xvfb, since the last runs act as one. It runs Tailspin with its
-window against tests/fake_tailscaled.py, never a real tailscaled, on a D-Bus daemon of its own
-started with DBUS_CONFIG, as the actions' test does, where NOTIFICATIONS, built from
-tests/notifications.c, stands in for the desktop's notification server; with settings of its own,
-in a temporary folder, that turn the tray icon off, but for the sixth and the last runs, so that
-closing the window ends Tailspin; and with no administrator's policy at POLICY, which TAILSPIN
-reads, as another test cut short may have left one there. Then it asks Tailspin for actions over
-D-Bus, as `gapplication action` does:
+Run as `window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS NETWORKMANAGER POLICY` with an X display
+that no window manager runs on, such as CI's Xvfb, since the last runs act as one. It runs Tailspin
+with its window against tests/fake_tailscaled.py, never a real tailscaled, on a D-Bus daemon of its
+own started with DBUS_CONFIG, as the actions' test does, which Tailspin takes for the system bus
+too, never reaching the real one's NetworkManager; there NOTIFICATIONS, built from
+tests/notifications.c, stands in for the desktop's notification server, and, for the thirteenth
+run, NETWORKMANAGER, built from tests/networkmanager_main.c, for NetworkManager. It gives Tailspin
+settings of its own, in a temporary folder, that turn the tray icon off, but for the sixth run and
+the last four, so that closing the window ends Tailspin; and no administrator's policy
+at POLICY, which TAILSPIN reads, as another test cut short may have left one there. Then it asks
+Tailspin for actions over D-Bus, as `gapplication action` does:
 
 - with the window open: once tailscaled has answered a connect, Tailspin and its window run on;
   an exit node no device goes by fails, which the window says itself;
@@ -60,12 +62,16 @@ D-Bus, as `gapplication action` does:
   told with that; then, while this device is out of touch with the control server, as without its
   own network, exit-amsterdam relayed by DERP again isn't, nor reached straight once it's back; and
   relayed by DERP once it's back, it is.
+- run a thirteenth time hidden in the tray, as the sixth, with Home marked trusted and Cafe
+  untrusted in its settings: as the stand-in for NetworkManager says the computer joins Home, the
+  exit node in use goes off, and as it joins Cafe, Automatic goes on, each told in a notification.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
 needed, then the disconnect, then the connect, then the laptop offline and the file the mini
 window doesn't show, then the disconnect beside the mini window, then the laptop offline,
-exit-amsterdam reached straight, the laptop online again, and exit-amsterdam relayed.
+exit-amsterdam reached straight, the laptop online again, and exit-amsterdam relayed,
+then the exit node turned off and on as the networks change.
 """
 
 import codecs
@@ -95,6 +101,9 @@ SETTINGS_QUIET = SETTINGS_NOTIFY + "Notifications=false\n"
 SETTINGS_TRAY = "[General]\nTrayIcon=true\nRefreshSeconds=1\n"
 # For the seventh, with the mini window in use.
 SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
+# For the thirteenth, with the tray icon on, Home marked trusted and Cafe untrusted.
+SETTINGS_NETWORKS = ("[General]\nTrayIcon=true\nRefreshSeconds=1\n"
+                     "[Networks]\nTrusted=wifi:Home;\nUntrusted=wifi:Cafe;\n")
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
@@ -137,6 +146,13 @@ LAPTOP_ONLINE = ("laptop Is Online",
                  "laptop, a device you watch, came online. Traffic to it goes through a peer relay.")
 EXIT_RELAYED = ("Relayed Connection to exit-amsterdam",
                 "Traffic to exit-amsterdam, a device you watch, is relayed through DERP ams now.")
+# What the thirteenth run's notifications say, as the computer joins Home, then Cafe.
+TRUSTED_OFF = ("Exit Node Turned Off",
+               "This computer joined \u201cHome\u201d, a network you trust, so Tailspin turned the "
+               "exit node off.")
+UNTRUSTED_ON = ("Exit Node Turned On",
+                "This computer joined \u201cCafe\u201d, a network you don't trust, so Tailspin "
+                "turned on the exit node: Automatic.")
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
 # state in five reads or more before it sends its change, which leaves the test seconds to close
 # the window.
@@ -735,6 +751,40 @@ def check_active(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def exit_node(address):
+    """The exit node the fake's prefs choose, and how it chooses it itself: "any", or ""."""
+    status, body = request(address, "GET", "/localapi/v0/prefs")
+    if status != 200:
+        raise Failed("the fake didn't give its prefs: status %d" % status)
+    prefs = json.loads(body)
+    return prefs.get("ExitNodeID", ""), prefs.get("AutoExitNode", "")
+
+
+def join(networkmanager, name):
+    """Has the stand-in for NetworkManager say the computer joined the network called name."""
+    networkmanager.stdin.write(name + "\n")
+    networkmanager.stdin.flush()
+    if networkmanager.stdout.readline() != "joined\n":
+        raise Failed("the stand-in for NetworkManager didn't join " + name)
+
+
+def check_networks(bus, address, tailspin, networkmanager):
+    """The test, Tailspin run a thirteenth time, hidden in the tray, with Home marked trusted and
+    Cafe untrusted: as the computer joins Home, the exit node in use goes off, and as it joins Cafe,
+    Automatic goes on, each told in a notification, as no window is active."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    if exit_node(address)[0] == "":
+        raise Failed("the fake uses no exit node to turn off")
+    join(networkmanager, "Home")
+    wait_until("the exit node off", lambda: exit_node(address) == ("", ""))
+    wait_for_reads(address, "the reads after the exit node went off")
+    join(networkmanager, "Cafe")
+    wait_until("Automatic on", lambda: exit_node(address)[1] == "any")
+    wait_for_reads(address, "the reads after Automatic went on")
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def tray_click(bus, pid, label):
     """Clicks the item of the tray icon's menu whose label starts with label, as a tray does: the
     icon goes by a name with Tailspin's process ID in it, on a connection of its own, and the
@@ -878,9 +928,20 @@ def stop_notifications(notifications):
             for line in out.splitlines()]
 
 
+def start_networkmanager(program, bus):
+    """Starts the stand-in for NetworkManager, once it owns its name, the computer on no network."""
+    networkmanager = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      text=True)
+    if networkmanager.stdout.readline() != "ready\n":
+        networkmanager.stdin.close()
+        networkmanager.wait()
+        raise Failed("the stand-in for NetworkManager didn't start")
+    return networkmanager
+
+
 def main():
-    if len(sys.argv) != 5:
-        sys.exit("usage: window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS POLICY")
+    if len(sys.argv) != 6:
+        sys.exit("usage: window_test.py TAILSPIN DBUS_CONFIG NOTIFICATIONS NETWORKMANAGER POLICY")
     if not os.environ.get("DISPLAY"):
         sys.exit("window_test: needs an X display, such as Xvfb's")
     try:
@@ -891,7 +952,7 @@ def main():
     x.close_display()
     if managed:  # whose root window's properties the last runs would take over
         sys.exit("window_test: needs an X display that no window manager runs on, such as Xvfb's")
-    command, config, notifier, policy = sys.argv[1:]
+    command, config, notifier, network_manager, policy = sys.argv[1:]
     sys.stdout.reconfigure(line_buffering=True)  # keep stdout in step with stderr in logs
     if os.path.exists(policy):  # one that locks exit nodes would refuse the second run's
         os.remove(policy)
@@ -920,6 +981,7 @@ def main():
             text=True,
         )
         notifications = None
+        networkmanager = None
         runs = []  # each Tailspin run, and the file its stderr goes to
         commands = []  # each command line run
         try:
@@ -931,8 +993,9 @@ def main():
             notifications = start_notifications(notifier, bus)
             set_state(address, {"state": "stopped"})
             env = dict(os.environ, **ENVIRONMENT)
-            env.update(DBUS_SESSION_BUS_ADDRESS=bus, GIO_USE_VFS="local",
-                       XDG_CONFIG_HOME=os.path.join(folder, "config"))
+            # The test's bus for the system's too, where no NetworkManager is but its stand-in.
+            env.update(DBUS_SESSION_BUS_ADDRESS=bus, DBUS_SYSTEM_BUS_ADDRESS=bus,
+                       GIO_USE_VFS="local", XDG_CONFIG_HOME=os.path.join(folder, "config"))
             for name in ("TAILSPIN_SOCKET", "WAYLAND_DISPLAY"):
                 env.pop(name, None)
 
@@ -982,6 +1045,11 @@ def main():
             set_state(address, {"state": "running"})
             write_settings(SETTINGS_TRAY + WATCHED)
             check_watched(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running"})  # the exit node the fixture's prefs use
+            write_settings(SETTINGS_NETWORKS)
+            networkmanager = start_networkmanager(network_manager, bus)
+            check_networks(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"),
+                           networkmanager)
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -989,6 +1057,9 @@ def main():
                 if process.poll() is None:
                     process.kill()
                     process.communicate()
+            if networkmanager is not None and networkmanager.poll() is None:
+                networkmanager.kill()
+                networkmanager.wait()
             if notifications is not None:
                 shown = stop_notifications(notifications)
             fake.stdin.close()
@@ -1012,9 +1083,10 @@ def main():
     # window active, the laptop offline and the file, alone; then, the mini window inactive, the
     # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
     # which the window says; then, hidden in the tray, the devices watched, but for the phone's
-    # change, undone too soon, and exit-amsterdam's while this device was out of touch.
+    # change, undone too soon, and exit-amsterdam's while this device was out of touch; then,
+    # hidden in the tray again, the exit node turned off and on as the computer joins networks.
     if not problems and (
-        len(shown) != 16
+        len(shown) != 18
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
@@ -1022,13 +1094,15 @@ def main():
                          for told in (CONNECTED, RECEIVED, RECEIVED_MORE, RECEIVED_AFTER,
                                       RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
                                       LAPTOP_OFFLINE, RECEIVED_MINI, DISCONNECTED, LAPTOP_OFFLINE,
-                                      EXIT_DIRECT, LAPTOP_ONLINE, EXIT_RELAYED)]
+                                      EXIT_DIRECT, LAPTOP_ONLINE, EXIT_RELAYED, TRUSTED_OFF,
+                                      UNTRUSTED_ON)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
                         "and the login needed, then the disconnect, then the connect, then the "
                         "laptop offline and the file the mini window doesn't show, then the "
                         "disconnect beside it, then the laptop offline, exit-amsterdam reached "
-                        "straight, the laptop online again and exit-amsterdam relayed" % shown)
+                        "straight, the laptop online again and exit-amsterdam relayed, then the "
+                        "exit node off and on as the networks changed" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
@@ -1043,7 +1117,9 @@ def main():
           "Device, which copied the address once the window had the focus, and to say why a "
           "connect from the tray's menu failed, whether the window manager told the focus or not; "
           "and told the changes of the devices it watched that lasted, hidden in the tray, and "
-          "beside the mini window, but not beside the full window")
+          "beside the mini window, but not beside the full window; and, hidden in the tray "
+          "again, it told of the exit node it turned off and on as the computer joined a "
+          "trusted network and an untrusted one")
     return 0
 
 
