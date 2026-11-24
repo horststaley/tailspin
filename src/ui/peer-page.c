@@ -12,6 +12,11 @@
 #include "ui/exit-node-menu.h"
 #include "ui/files.h"
 
+/* What another device's Watch switch does, under it, while notifications tell it. */
+#define WATCH_SUBTITLE                                                                             \
+    "Notify when it comes online or goes offline, or its connection changes between direct and "   \
+    "relayed"
+
 /* Rows of one group that are rebuilt together when their contents change. */
 typedef struct {
     AdwPreferencesGroup *group;
@@ -39,6 +44,9 @@ struct _TsPeerPage {
 
     AdwPreferencesGroup *exit_group;
     GtkWidget *use_exit;
+
+    AdwPreferencesGroup *watch_group;
+    GtkWidget *watch; /* another device's Watch switch */
 
     AdwPreferencesGroup *details;
     GtkWidget *online;
@@ -287,6 +295,17 @@ static void on_use_exit_toggled(GObject *row, GParamSpec *pspec, gpointer data)
                             adw_switch_row_get_active(ADW_SWITCH_ROW(row)) ? page->peer_id : NULL);
 }
 
+static void on_watch_toggled(GObject *row, GParamSpec *pspec, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    (void)pspec;
+    if (ts_window_is_updating(page->window) || page->peer_id == NULL)
+        return;
+    ts_window_set_watched(page->window, page->peer_id,
+                          adw_switch_row_get_active(ADW_SWITCH_ROW(row)));
+}
+
 static void on_exit_node_activated(AdwActionRow *row, gpointer data)
 {
     TsPeerPage *page = data;
@@ -340,6 +359,10 @@ static void build_details(TsPeerPage *page, GtkWidget *box)
     page->use_exit = switch_row(page, page->exit_group, "Use This Exit Node",
                                 "Send your internet traffic through this device",
                                 G_CALLBACK(on_use_exit_toggled));
+
+    page->watch_group = add_group(box, "Notifications");
+    page->watch = switch_row(page, page->watch_group, "Watch This Device", WATCH_SUBTITLE,
+                             G_CALLBACK(on_watch_toggled));
 
     page->details = add_group(box, "Details");
     value_row(page->details, "Status", &page->online);
@@ -1169,6 +1192,8 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
                                ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) !=
                                    TS_ITEM_HIDDEN);
     gtk_widget_set_visible(GTK_WIDGET(page->ping_group), !is_self);
+    gtk_widget_set_visible(GTK_WIDGET(page->watch_group),
+                           !is_self && ts_window_can_watch(page->window));
     page->peer_online = peer->online;
     g_free(page->ping_ip);
     /* Mullvad's servers have no disco key, so tailscaled sends them no ping, and waits forever. */
@@ -1185,6 +1210,12 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
         adw_switch_row_set_active(ADW_SWITCH_ROW(page->use_exit),
                                   peer->exit_node || strcmp(prefs->exit_node_id, peer->id) == 0);
         show_item(page, page->use_exit, TS_POLICY_EXIT_NODES);
+        adw_switch_row_set_active(ADW_SWITCH_ROW(page->watch),
+                                  ts_window_is_watched(page->window, peer->id));
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(page->watch),
+                                    ts_window_tells_of_watched(page->window)
+                                        ? WATCH_SUBTITLE
+                                        : "Show Notifications is off, in Preferences");
         update_routes(page, peer, peer->routes, peer->n_routes, FALSE);
     }
 }

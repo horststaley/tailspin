@@ -152,7 +152,8 @@ check-install: tailspin
 
 # Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its window, while shown,
 # takes itself for active or not as TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs
-# for notifications.
+# for notifications, and tells a watched device's change once it has lasted 4 seconds, not a
+# minute.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -160,7 +161,7 @@ $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 $(BUILD)/test-app/ui/window.o: src/ui/window.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_ACTIVE_ENV='"TAILSPIN_TEST_ACTIVE"' \
-		$(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+		-DTS_WATCH_HOLD_SECONDS=4 $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 TEST_APP_OBJ := $(BUILD)/test-app/ui/policy-file.o $(BUILD)/test-app/ui/window.o
 $(BUILD)/test/tailspin: $(filter-out $(TEST_APP_OBJ:$(BUILD)/test-app/%=$(BUILD)/app/%),$(APP_OBJ)) \
@@ -181,8 +182,9 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client, the pings, the search, the accounts' labels and commands, the tray icon, the actions
-# and the mini window's exit node picker are tested with GLib alone, and cairo for the icon.
+# The client, the pings, the search, the accounts' labels and commands, the tray icon, the actions,
+# the mini window's exit node picker and the devices watched are tested with GLib alone, and cairo
+# for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -192,7 +194,7 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
-	$(BUILD)/test/tests/bus.o
+	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -282,6 +284,9 @@ $(BUILD)/test/notifier: $(BUILD)/test/tests/notifier_test.o $(BUILD)/test/tests/
 		$(BUILD)/test/ui/notifier.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+$(BUILD)/test/watcher: $(BUILD)/test/tests/watcher_test.o $(BUILD)/test/ui/watcher.o $(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-file.o \
 		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
@@ -312,7 +317,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
 		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
-		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier
+		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -326,6 +331,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/notifier tests/dbus.conf
 	$(BUILD)/test/policy
 	$(BUILD)/test/exit-node-menu tests/fixtures
+	$(BUILD)/test/watcher tests/fixtures
 	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf $(BUILD)/test/tailspin \
 		data/io.github.horststaley.Tailspin.desktop
 

@@ -16,6 +16,7 @@
 #include "ui/preferences.h"
 #include "ui/tray-icon.h"
 #include "ui/tray-status.h"
+#include "ui/watcher.h"
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
@@ -58,6 +59,7 @@ typedef struct {
     char *service;              /* the service whose page to show, or NULL */
     char *pin[2]; /* devices to pin first, in order, with their pages' Pin button, or NULL */
     char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
+    gboolean watch;             /* turns the device's Watch switch on, as a click does */
     gboolean policy_rows;       /* checks its rows show what the policies lock or hide */
     gboolean login;             /* checks the login page's Change… is offered as it should be */
     gboolean try_addresses;     /* types addresses into the control server dialog it shows */
@@ -76,6 +78,7 @@ typedef struct {
     char *control_server;    /* the one page, after changing the control server: see ts_screenshot_start */
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
+    char *watched_peer;      /* the device watched, whose notification the notifications show */
     int *status;
     Page pages[MAX_PAGES];
     guint n_pages;
@@ -149,6 +152,7 @@ static void finish(Screenshots *s, gboolean saved_all)
         }
     }
     g_free(s->pinged_peer);
+    g_free(s->watched_peer);
     g_free(s->policy);
     g_free(s->control_server);
     g_ptr_array_unref(s->names);
@@ -1173,12 +1177,15 @@ static GtkWidget *notification_card(GtkWidget *window, const char *summary, cons
 }
 
 /* Shows, in a window of their own, the notification Tailspin sends as this device needs to log in
- * again, and, while files wait for it, the one it sends as they come, as a desktop stacks them;
- * returns what holds them, to save. */
+ * again, while files wait for it, the one it sends as they come, and, for the device watched, the
+ * one it sends as that comes online, as a desktop stacks them; returns what holds them, to save. */
 static GtkWidget *show_notifications(Screenshots *s)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
     const ts_notices login = {.login_needed = true};
+    const ts_peer *watched = snapshot != NULL && s->watched_peer != NULL
+                                 ? ts_status_find_peer(&snapshot->status, s->watched_peer)
+                                 : NULL;
     GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     const char *summary, *body;
 
@@ -1200,6 +1207,17 @@ static GtkWidget *show_notifications(Screenshots *s)
                        notification_card(s->side_window, files_summary, files_body));
         g_free(files_summary);
         g_free(files_body);
+    }
+    if (watched != NULL) {
+        ts_path path = ts_peer_path(watched);
+        char *watch_summary, *watch_body;
+
+        ts_watcher_notice(watched, TS_WATCH_ONLINE | (path != TS_PATH_NONE ? TS_WATCH_PATH : 0u),
+                          path, &watch_summary, &watch_body);
+        gtk_box_append(GTK_BOX(list),
+                       notification_card(s->side_window, watch_summary, watch_body));
+        g_free(watch_summary);
+        g_free(watch_body);
     }
     gtk_window_set_child(GTK_WINDOW(s->side_window), list);
     gtk_window_present(GTK_WINDOW(s->side_window));
@@ -2439,6 +2457,27 @@ static gboolean press_pin(Screenshots *s, const char *id)
     return pinned;
 }
 
+/* Watches the device shown as the user would, turning its page's Watch switch on, and checks the
+ * window keeps it watched. */
+static gboolean watch_device(Screenshots *s, const char *id)
+{
+    GtkWidget *row = find_row(GTK_WIDGET(s->window), "Watch This Device");
+
+    if (row == NULL || !gtk_widget_is_sensitive(row) ||
+        adw_switch_row_get_active(ADW_SWITCH_ROW(row))) {
+        fail(s, "the device's page has no Watch switch to turn on");
+        return FALSE;
+    }
+    adw_switch_row_set_active(ADW_SWITCH_ROW(row), TRUE);
+    if (!ts_window_is_watched(s->window, id)) {
+        fail(s, "turning Watch on didn't watch the device");
+        return FALSE;
+    }
+    g_free(s->watched_peer);
+    s->watched_peer = g_strdup(id);
+    return TRUE;
+}
+
 /* Pins the page's devices, and checks that each is now first in its section of the sidebar, but for
  * the Automatic choice and the recommended exit node, which stay above it, unless it's that one. */
 static gboolean pin_devices(Screenshots *s, const Page *page)
@@ -2482,6 +2521,8 @@ static void show_next(Screenshots *s)
         return;
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
+    if (page->watch && !watch_device(s, page->peer_id))
+        return;
     if (page->no_ping) {
         GtkWidget *button = find_button(GTK_WIDGET(s->window), "_Ping");
 
@@ -2817,8 +2858,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     if (snapshot->services.n_services > 0)
         add_page(s, (Page){.name = "services",
                            .service = g_strdup(snapshot->services.services[0].name)});
-    if (peer != NULL)
+    if (peer != NULL) {
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
+        add_page(s, (Page){.name = "watched", .peer_id = g_strdup(peer->id), .watch = TRUE});
+    }
     /* The exit node and the device online listed last, which pinning puts first. */
     pinned_exit = last_in_section(status, rows, n, TS_SECTION_EXIT_NODES);
     pinned = last_in_section(status, rows, n, TS_SECTION_ONLINE);

@@ -1,0 +1,142 @@
+#include "ui/watcher.h"
+
+#include <string.h>
+
+struct _TsWatcher {
+    char *account;       /* whose devices these are, or NULL before a read */
+    GHashTable *watches; /* stable ID to its ts_watch */
+};
+
+TsWatcher *ts_watcher_new(void)
+{
+    TsWatcher *watcher = g_new0(TsWatcher, 1);
+
+    watcher->watches = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    return watcher;
+}
+
+void ts_watcher_free(TsWatcher *watcher)
+{
+    if (watcher == NULL)
+        return;
+    g_free(watcher->account);
+    g_hash_table_unref(watcher->watches);
+    g_free(watcher);
+}
+
+static void notice_free(gpointer data)
+{
+    TsWatchNotice *notice = data;
+
+    g_free(notice->id);
+    g_free(notice->summary);
+    g_free(notice->body);
+    g_free(notice);
+}
+
+/* How traffic to peer goes along path, as said after "Traffic to it"; NULL if that isn't known. */
+static char *way(const ts_peer *peer, ts_path path)
+{
+    switch (path) {
+    case TS_PATH_DIRECT:
+        return g_strdup("goes straight to it");
+    case TS_PATH_PEER_RELAY:
+        return g_strdup("goes through a peer relay");
+    case TS_PATH_DERP:
+        return g_strdup_printf("is relayed through DERP %s", peer->relay);
+    case TS_PATH_NONE:
+    default:
+        return NULL;
+    }
+}
+
+void ts_watcher_notice(const ts_peer *peer, unsigned changes, ts_path path, char **summary,
+                       char **body)
+{
+    char *went = (changes & TS_WATCH_PATH) != 0 ? way(peer, path) : NULL;
+
+    if ((changes & TS_WATCH_OFFLINE) != 0) {
+        *summary = g_strdup_printf("%s Is Offline", peer->name);
+        *body = g_strdup_printf("%s, a device you watch, went offline.", peer->name);
+    } else if ((changes & TS_WATCH_ONLINE) != 0) {
+        *summary = g_strdup_printf("%s Is Online", peer->name);
+        *body = went != NULL ? g_strdup_printf("%s, a device you watch, came online. Traffic to it "
+                                               "%s.",
+                                               peer->name, went)
+                             : g_strdup_printf("%s, a device you watch, came online.", peer->name);
+    } else {
+        *summary = g_strdup_printf(path == TS_PATH_DIRECT ? "Direct Connection to %s"
+                                                          : "Relayed Connection to %s",
+                                   peer->name);
+        *body = g_strdup_printf("Traffic to %s, a device you watch, %s now.", peer->name,
+                                went != NULL ? went : "goes another way");
+    }
+    g_free(went);
+}
+
+/* The device with this stable ID among the peers, or Mullvad's exit nodes, or NULL. */
+static const ts_peer *find_device(const ts_status *status, const char *id)
+{
+    const ts_peer *peer = ts_status_find_peer(status, id);
+
+    for (size_t i = 0; peer == NULL && i < status->n_mullvad; i++) {
+        if (strcmp(status->mullvad[i].id, id) == 0)
+            peer = &status->mullvad[i];
+    }
+    return peer;
+}
+
+static gboolean unwatched(gpointer key, gpointer value, gpointer data)
+{
+    (void)value;
+    return !g_strv_contains(data, key);
+}
+
+GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_status *status,
+                           const char *const *watched, gint64 now, gint64 hold)
+{
+    GPtrArray *notices = g_ptr_array_new_with_free_func(notice_free);
+
+    if (g_strcmp0(watcher->account, account) != 0) {
+        g_hash_table_remove_all(watcher->watches);
+        g_free(watcher->account);
+        watcher->account = g_strdup(account);
+    }
+    g_hash_table_foreach_remove(watcher->watches, unwatched, (gpointer)watched);
+    for (const char *const *id = watched; *id != NULL; id++) {
+        const ts_peer *peer = find_device(status, *id);
+        ts_watch *watch = g_hash_table_lookup(watcher->watches, *id);
+        TsWatchNotice *notice;
+        unsigned changes;
+
+        if (peer == NULL) {
+            if (watch != NULL)
+                ts_watch_pause(watch);
+            continue;
+        }
+        if (watch == NULL) {
+            watch = g_new(ts_watch, 1);
+            ts_watch_start(watch, peer);
+            g_hash_table_insert(watcher->watches, g_strdup(*id), watch);
+            continue;
+        }
+        changes = ts_watch_read(watch, peer, now, hold);
+        if (changes == 0)
+            continue;
+        notice = g_new0(TsWatchNotice, 1);
+        notice->id = g_strdup(*id);
+        ts_watcher_notice(peer, changes, watch->path, &notice->summary, &notice->body);
+        g_ptr_array_add(notices, notice);
+    }
+    return notices;
+}
+
+void ts_watcher_pause(TsWatcher *watcher)
+{
+    GHashTableIter iter;
+    gpointer value;
+
+    g_hash_table_iter_init(&iter, watcher->watches);
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        ts_watch_pause(value);
+}

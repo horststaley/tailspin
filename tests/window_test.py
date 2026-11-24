@@ -36,11 +36,13 @@ D-Bus, as `gapplication action` does:
   so that its window stays hidden in the tray, with TAILSPIN_TEST_ACTIVE=1, as GTK before 4.18
   keeps a window that hid with the focus active: another app's connect is told;
 - run a seventh time with the mini window in use, the full one hidden, the mini one taken for
-  active: another app's disconnect and the key expiring are told in no notification, as the mini
-  window shows them, but a file that comes is, as it doesn't;
+  active, watching the laptop: its going offline is told, as the mini window doesn't show it;
+  another app's disconnect and the key expiring are told in no notification, as the mini window
+  shows them, but a file that comes is, as it doesn't;
 - run an eighth time, the same, the mini window not active: another app's disconnect is told;
-- run a ninth time with the full window shown and taken for active: another app's connect, and a
-  file that comes, are told in no notification, as the window shows them;
+- run a ninth time with the full window shown and taken for active: another app's connect, a
+  file that comes, and the laptop, watched, going offline, are told in no notification, as the
+  window shows them;
 - run a tenth time with the tray icon on, and --hidden, till a tray surely has the icon, the test
   acting, through the X server, as a window manager that gives the focus and says which window
   has it, as Xvfb has none: the window, shown from the tray's menu, given the focus, then closed
@@ -49,12 +51,19 @@ D-Bus, as `gapplication action` does:
   before; closed again, a connect from the tray's menu that fails, as tailscaled's settings can't
   be read, must show the window again to say why, and send no notification;
 - run an eleventh time, the same, the window manager not saying which window has the focus, as
-  Openbox doesn't, where GDK takes every window for focused.
+  Openbox doesn't, where GDK takes every window for focused;
+- run a twelfth time hidden in the tray, the window taken for active, as in the sixth run, watching
+  the laptop, exit-amsterdam and the phone, which tests/fake_tailscaled.py changes, the tests'
+  build telling a change once it has lasted 4 seconds: the laptop going offline is told; the phone
+  coming online for a second, then offline again, isn't; exit-amsterdam reached straight, no
+  longer relayed by DERP, is told; and the laptop coming online again, through a peer relay, is
+  told with that.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
-needed, then the disconnect, then the connect, then the file the mini window doesn't show, then
-the disconnect beside the mini window.
+needed, then the disconnect, then the connect, then the laptop offline and the file the mini
+window doesn't show, then the disconnect beside the mini window, then the laptop offline,
+exit-amsterdam reached straight, and the laptop online again.
 """
 
 import codecs
@@ -88,6 +97,12 @@ SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
 SETTINGS_TRAY_SLOW = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
+# The devices watched on the fake's account, for the seventh run on: the laptop, reached straight,
+# exit-amsterdam, relayed by DERP, and the phone, offline.
+WATCHED = "[Watch 1001 example-tailnet.ts.net]\nWatched=nLaptop2CNTRL;nExit3CNTRL;nPhone6CNTRL;\n"
+# Reads a second apart past the 4 seconds the tests' build waits for a watched device's change to
+# last, with room for the read that shows it first.
+WATCH_HOLD_READS = 8
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
 # window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the last runs, which read less often.
 HIDDEN_WAIT_READS = 12
@@ -112,6 +127,12 @@ RECEIVED_AFTER = ("File Received", "\u201creport.pdf\u201d (9 B) waits on this d
 RECEIVED_MINI = ("File Received", "\u201cmini.txt\u201d (6 B) waits on this device's page.")
 RECEIVED_ALONE = ("File Received", "\u201clate.txt\u201d (7 B) waits on this device's page.")
 LOGIN_NEEDED = ("Tailscale Needs a Login", "This device needs to log in to its tailnet again.")
+# What the notifications of the devices watched say.
+LAPTOP_OFFLINE = ("laptop Is Offline", "laptop, a device you watch, went offline.")
+EXIT_DIRECT = ("Direct Connection to exit-amsterdam",
+               "Traffic to exit-amsterdam, a device you watch, goes straight to it now.")
+LAPTOP_ONLINE = ("laptop Is Online",
+                 "laptop, a device you watch, came online. Traffic to it goes through a peer relay.")
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
 # state in five reads or more before it sends its change, which leaves the test seconds to close
 # the window.
@@ -572,6 +593,20 @@ def waiting(address):
     return json.loads(body)
 
 
+def change_peer(address, change):
+    """Changes a peer in the fake, as {"id": STABLE_ID, ...} says (see its /fake/peer)."""
+    status, _ = request(address, "POST", "/fake/peer", json.dumps(change))
+    if status != 200:
+        raise Failed("the fake didn't change the peer: status %d" % status)
+
+
+def watched_change(address, change):
+    """Changes a peer the window watches, and waits for the window's reads past the time a change
+    must last to be told."""
+    change_peer(address, change)
+    wait_for_reads(address, "the reads after a watched device changed", WATCH_HOLD_READS)
+
+
 def quit_tailspin(bus, app_id, tailspin):
     """Quits Tailspin, which no action holds, as Quit in its menu does."""
     activate(bus, app_id, "quit")
@@ -655,10 +690,12 @@ def check_tray(bus, address, tailspin):
 
 def check_mini(bus, address, tailspin):
     """The test, Tailspin run a seventh time with the mini window in use, taken for active, the
-    full window hidden: another app's disconnect is told of in no notification, as the mini window
-    shows it, nor the key expiring; a file that comes is, as it doesn't."""
+    full window hidden: the laptop, watched, going offline is told of, as the mini window doesn't
+    show it; another app's disconnect is told of in no notification, as the mini window shows it,
+    nor the key expiring; a file that comes is, as it doesn't."""
     app_id = wait_for_window(bus, tailspin)
     wait_for_reads(address, "the window's first reads")
+    watched_change(address, {"id": "nLaptop2CNTRL", "online": False})
     another_app(address, False)
     file_comes(address, "mini.txt", 6)
     wait_for_reads(address, "the reads after the file came")
@@ -681,12 +718,14 @@ def check_mini_inactive(bus, address, tailspin):
 
 def check_active(bus, address, tailspin):
     """The test, Tailspin run a ninth time, its full window shown and taken for active: another
-    app's connect, and a file that comes, are told of in no notification."""
+    app's connect, a file that comes, and the laptop, watched, going offline, are told of in no
+    notification."""
     app_id = wait_for_window(bus, tailspin)
     wait_for_reads(address, "the window's first reads")
     another_app(address, True)
     file_comes(address, "full.txt", 4)
     wait_for_reads(address, "the reads after the file came")
+    watched_change(address, {"id": "nLaptop2CNTRL", "online": False})
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -774,6 +813,25 @@ def check_tray_closed(bus, address, start_tailspin, tells_focus):
     if changes(address):
         raise Failed("the connect from the tray's menu sent a change, though it couldn't read "
                      "tailscaled's settings")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_watched(bus, address, tailspin):
+    """The test, Tailspin run a twelfth time, hidden in the tray, its window taken for active as GTK
+    before 4.18 has it, watching the laptop, exit-amsterdam and the phone: the laptop going offline
+    is told of; the phone online for a moment, then offline again, isn't; exit-amsterdam reached
+    straight is; and the laptop online again, through a peer relay, is, with the way."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_for_reads(address, "the window's first reads")
+    watched_change(address, {"id": "nLaptop2CNTRL", "online": False})
+    # Online for the read that shows it, which starts the change, and then offline again, far
+    # sooner than the change would be told.
+    change_peer(address, {"id": "nPhone6CNTRL", "online": True})
+    wait_for_reads(address, "the read that shows the phone online", 1)
+    watched_change(address, {"id": "nPhone6CNTRL", "online": False})
+    watched_change(address, {"id": "nExit3CNTRL", "cur_addr": "203.0.113.30:41641"})
+    watched_change(address, {"id": "nLaptop2CNTRL", "online": True, "cur_addr": "",
+                             "peer_relay": "203.0.113.9:7777:vni:3"})
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -893,17 +951,20 @@ def main():
             check_quiet(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
             write_settings(SETTINGS_TRAY)
             check_tray(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
-            write_settings(SETTINGS_MINI)
+            write_settings(SETTINGS_MINI + WATCHED)
             check_mini(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
             set_state(address, {"state": "running"})  # logged in again
             check_mini_inactive(bus, address, start(TAILSPIN_TEST_ACTIVE="0"))
-            write_settings(SETTINGS_NOTIFY)
+            write_settings(SETTINGS_NOTIFY + WATCHED)
             check_active(bus, address, start(TAILSPIN_TEST_ACTIVE="1"))
             write_settings(SETTINGS_TRAY_SLOW)
             set_state(address, {"state": "stopped"})
             check_tray_closed(bus, address, lambda: start("--hidden"), True)
             set_state(address, {"state": "stopped"})
             check_tray_closed(bus, address, lambda: start("--hidden"), False)
+            set_state(address, {"state": "running"})
+            write_settings(SETTINGS_TRAY + WATCHED)
+            check_watched(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -931,21 +992,26 @@ def main():
     # inactive, another app's connect, the files and the login needed, but not Tailspin's own
     # disconnect; then another app's disconnect, but not its own connect nor the file saved; then
     # nothing, notifications off; then, hidden in the tray, another app's connect; then, the mini
-    # window active, the file alone; then, the mini window inactive, the disconnect; then nothing,
-    # the full window active, nor for the tray's connects that failed, which the window says.
+    # window active, the laptop offline and the file, alone; then, the mini window inactive, the
+    # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
+    # which the window says; then, hidden in the tray, the devices watched, but for the phone's
+    # change, undone too soon.
     if not problems and (
-        len(shown) != 11
+        len(shown) != 15
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
         or shown[1:] != [("Tailspin",) + told + (BASE_ID,)
                          for told in (CONNECTED, RECEIVED, RECEIVED_MORE, RECEIVED_AFTER,
                                       RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
-                                      RECEIVED_MINI, DISCONNECTED)]
+                                      LAPTOP_OFFLINE, RECEIVED_MINI, DISCONNECTED, LAPTOP_OFFLINE,
+                                      EXIT_DIRECT, LAPTOP_ONLINE)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
                         "and the login needed, then the disconnect, then the connect, then the "
-                        "file the mini window doesn't show, then the disconnect beside it" % shown)
+                        "laptop offline and the file the mini window doesn't show, then the "
+                        "disconnect beside it, then the laptop offline, exit-amsterdam reached "
+                        "straight and the laptop online again" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
@@ -958,7 +1024,9 @@ def main():
           "or a login needed; and, the mini window inactive, a disconnect; nor anything while the "
           "full window is active; and, closed into the tray, it showed its window again for This "
           "Device, which copied the address once the window had the focus, and to say why a "
-          "connect from the tray's menu failed, whether the window manager told the focus or not")
+          "connect from the tray's menu failed, whether the window manager told the focus or not; "
+          "and told the changes of the devices it watched that lasted, hidden in the tray, and "
+          "beside the mini window, but not beside the full window")
     return 0
 
 

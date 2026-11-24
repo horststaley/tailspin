@@ -42,7 +42,8 @@ make check
 This first reads every source without `_FORTIFY_SOURCE`, which an optimizing compiler may define,
 refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
 everything, then runs unit tests of the core, of the search, of the accounts' menu labels and the
-commands the dialogs give, and of the mini window's menu of exit nodes, and tests that drive the
+commands the dialogs give, of the mini window's menu of exit nodes, and of the devices watched,
+followed from read to read, and what their notifications say, and tests that drive the
 core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
@@ -86,11 +87,12 @@ This saves the window's pages as PNG files in `build/screenshots`, against the f
 the tray icon, connected, with two files received, a network check, exit nodes, the one recommended
 under Automatic, a device's replies to a ping, Mullvad's exit nodes, with none in use and with one
 in use, the Automatic choice, off, on, and with a `tailscaled` too old for it, a service, a peer,
-an exit node and a device pinned, a search that finds them, listing them as Pinned, a search, the
-main menu, the Add an Account dialog, the preferences window, the About window, the dialog that
-offers a subnet route from this device, the question of which device to send a file named on the
-command line to, the tray icon's menu as GTK draws it, the notifications Tailspin sends as a login
-is needed and files come, as GTK draws them too, the mini window, with its exit node menu and its
+the same peer watched, an exit node and a device pinned, a search that finds them, listing them as
+Pinned, a search, the main menu, the Add an Account dialog, the preferences window, the About
+window, the dialog that offers a subnet route from this device, the question of which device to
+send a file named on the command line to, the tray icon's menu as GTK draws it, the notifications
+Tailspin sends as a login is needed, files come and the device watched comes online, as GTK draws
+them too, the mini window, with its exit node menu and its
 account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
 exit node itself, the switch to another account, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
@@ -113,7 +115,8 @@ the switch to another account is under way. It needs an X display, but no tray. 
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
 in memory, where it pins the exit node and the device online listed last, with their pages' pin
-buttons. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
+buttons, and watches the device online listed first, with its page's Watch switch. `--screenshot`
+needs `--socket`, so that it never saves your own tailnet's pages by
 mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
@@ -154,7 +157,7 @@ make check-window
 
 This runs `build/test/tailspin` with its window against the fake `tailscaled`, on a D-Bus daemon of
 its own, where `tests/notifications.c` stands in for the desktop's notification server, with the
-tray icon off, but for three runs, in settings of its own. It asks Tailspin to connect, as
+tray icon off, but for four runs, in settings of its own. It asks Tailspin to connect, as
 `gapplication` does, and closes the last window, as Quit does, while the action still reads
 `tailscaled`'s state, which the fake answers slowly: Tailspin must run on till the fake has had the
 change, and then exit. Run again, with the fake refusing the change, Tailspin must say why in a
@@ -166,17 +169,22 @@ of the node's key expiring, but not of its own disconnect or connect, nor of a f
 comes, nor of anything with Show Notifications off; and once more, hidden in a tray the stand-in
 also stands in for, its window taken for active as GTK before 4.18 keeps one that hid with the
 focus, it must tell of another app's connect; and once more, the mini window in use and taken for
-active, it must tell of a file that comes, which the mini window doesn't show, but not of another
-app's disconnect, nor of the key expiring; and once more, the mini window in use but not active, it
-must tell of another app's disconnect; and once more, the full window shown and taken for active,
-it must tell of nothing, another app's connect and a file that comes among it. Last, started
+active, it must tell of a file that comes, and of a device it watches going offline, which the mini
+window doesn't show, but not of another app's disconnect, nor of the key expiring; and once more,
+the mini window in use but not active, it must tell of another app's disconnect; and once more, the
+full window shown and taken for active, it must tell of nothing, another app's connect, a file that
+comes and a device watched going offline among it. Then, started
 hidden in the tray, the test acting as a window manager through the X server, its window shown from
 the tray's menu, given the focus and closed into the tray again, which GTK before 4.18 keeps
 active: This Device, in the tray's menu, must show the window and copy the address once the window
 has the focus, not before; and, closed again, a connect from the tray's menu that fails must show
 the window again to say why; and once more, the window manager not saying which window has the
-focus, as Openbox doesn't. It needs an X display that no window manager runs on, such as Xvfb's,
-as its last runs act as one, and `dbus-daemon`.
+focus, as Openbox doesn't. Last, hidden in the tray again, its window taken for active, watching
+three devices the fake changes, `build/test/tailspin` telling a change once it has lasted 4 seconds,
+not a minute, it must tell of a device going offline, of another reached straight, no longer
+relayed by DERP, and of the first coming online again, through a peer relay, but not of one online
+for a moment only. It needs an X display that no window manager runs on, such as Xvfb's, as some
+of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install
