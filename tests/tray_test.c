@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bus.h"
 #include "check.h"
 #include "ui/dbusmenu.h"
 #include "ui/tray-icon.h"
@@ -899,57 +900,6 @@ static gboolean activated_twice(gpointer data)
     return ((Events *)data)->activations == 2;
 }
 
-/* Starts dbus-daemon with the test's config; NULL and *missing if it isn't installed. */
-static GSubprocess *start_bus(const char *config, char **address, gboolean *missing)
-{
-    char *option = g_strconcat("--config-file=", config, NULL);
-    GError *error = NULL;
-    GSubprocess *bus = g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error, "dbus-daemon",
-                                        option, "--nofork", "--print-address=1", NULL);
-    GDataInputStream *out;
-
-    g_free(option);
-    *address = NULL;
-    *missing = FALSE;
-    if (bus == NULL) {
-        *missing = g_error_matches(error, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
-        if (!*missing)
-            fprintf(stderr, "tray: can't start dbus-daemon: %s\n", error->message);
-        g_error_free(error);
-        return NULL;
-    }
-    out = g_data_input_stream_new(g_subprocess_get_stdout_pipe(bus));
-    g_filter_input_stream_set_close_base_stream(G_FILTER_INPUT_STREAM(out), FALSE);
-    *address = g_data_input_stream_read_line(out, NULL, NULL, &error);
-    g_object_unref(out);
-    if (*address == NULL) {
-        fprintf(stderr, "tray: dbus-daemon gave no address: %s\n",
-                error != NULL ? error->message : "it ended");
-        g_clear_error(&error);
-        g_subprocess_force_exit(bus);
-        g_subprocess_wait(bus, NULL, NULL);
-        g_object_unref(bus);
-        return NULL;
-    }
-    return bus;
-}
-
-static GDBusConnection *connect_bus(const char *address)
-{
-    GError *error = NULL;
-    GDBusConnection *connection = g_dbus_connection_new_for_address_sync(
-        address,
-        G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
-            G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
-        NULL, NULL, &error);
-
-    if (connection == NULL) {
-        fprintf(stderr, "tray: can't connect to the test's bus: %s\n", error->message);
-        g_error_free(error);
-    }
-    return connection;
-}
-
 /* Checks the icon's properties, as a tray reads them when it takes the icon. */
 static void check_properties(GDBusConnection *desktop, const char *service)
 {
@@ -1714,7 +1664,7 @@ static void test_bus(const char *config)
         {"/MenuBar", "com.canonical.dbusmenu", "ItemsPropertiesUpdated"},
     };
 
-    bus = start_bus(config, &address, &missing);
+    bus = test_bus_start("tray", config, &address, &missing);
     if (bus == NULL && missing && getenv("TAILSPIN_REQUIRE_DBUS") == NULL) {
         printf("tray: skipped the tests on a bus: dbus-daemon isn't installed\n");
         return;
@@ -1722,9 +1672,9 @@ static void test_bus(const char *config)
     CHECK(bus != NULL);
     if (bus == NULL)
         return;
-    w.connection = connect_bus(address);
-    app = connect_bus(address);
-    other = connect_bus(address);
+    w.connection = test_bus_connect("tray", address);
+    app = test_bus_connect("tray", address);
+    other = test_bus_connect("tray", address);
     CHECK(w.connection != NULL && app != NULL && other != NULL);
     if (w.connection == NULL || app == NULL || other == NULL)
         goto out;
@@ -1932,9 +1882,7 @@ out:
         }
     }
     flush();
-    g_subprocess_force_exit(bus);
-    g_subprocess_wait(bus, NULL, NULL);
-    g_object_unref(bus);
+    test_bus_stop(bus);
     g_free(address);
 }
 

@@ -106,11 +106,11 @@ CONNECTED = ("Tailscale Connected",
              "Another app, or tailscaled itself, connected this device to its tailnet.")
 DISCONNECTED = ("Tailscale Disconnected",
                 "Another app, or tailscaled itself, disconnected this device from its tailnet.")
-RECEIVED = ("File Received", "\u201cnotes.txt\u201d (18 bytes) waits on this device's page.")
+RECEIVED = ("File Received", "\u201cnotes.txt\u201d (18 B) waits on this device's page.")
 RECEIVED_MORE = ("2 Files Received", "\u201cnotes.txt\u201d and 1 more wait on this device's page.")
-RECEIVED_AFTER = ("File Received", "\u201creport.pdf\u201d (9 bytes) waits on this device's page.")
-RECEIVED_MINI = ("File Received", "\u201cmini.txt\u201d (6 bytes) waits on this device's page.")
-RECEIVED_ALONE = ("File Received", "\u201clate.txt\u201d (7 bytes) waits on this device's page.")
+RECEIVED_AFTER = ("File Received", "\u201creport.pdf\u201d (9 B) waits on this device's page.")
+RECEIVED_MINI = ("File Received", "\u201cmini.txt\u201d (6 B) waits on this device's page.")
+RECEIVED_ALONE = ("File Received", "\u201clate.txt\u201d (7 B) waits on this device's page.")
 LOGIN_NEEDED = ("Tailscale Needs a Login", "This device needs to log in to its tailnet again.")
 # How long each of the fake's reads takes while the window closes: an action reads tailscaled's
 # state in five reads or more before it sends its change, which leaves the test seconds to close

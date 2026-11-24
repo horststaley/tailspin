@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "ui/accounts.h"
+#include "ui/client.h"
 #include "ui/notifier.h"
 
 /*
@@ -275,8 +276,7 @@ static void notify_failure(GDBusConnection *bus, ts_action action, const GError 
     g_free(advice);
     text = markup ? ts_notifier_body_markup(body->str) : g_strdup(body->str);
     g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&hints, "{sv}", "desktop-entry",
-                          g_variant_new_string("io.github.horststaley.Tailspin"));
+    g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(TS_APP_ID));
     reply = g_dbus_connection_call_sync(
         bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications", "Notify",

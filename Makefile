@@ -191,7 +191,8 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
 	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
-	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o
+	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
+	$(BUILD)/test/tests/bus.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -262,9 +263,9 @@ $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.
 $(BUILD)/test/accounts: $(BUILD)/test/tests/accounts_test.o $(BUILD)/test/ui/accounts.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
-$(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/ui/dbusmenu.o \
-		$(BUILD)/test/ui/tray.o $(BUILD)/test/ui/tray-icon.o $(BUILD)/test/ui/tray-status.o \
-		$(BUILD)/test/ui/accounts.o $(TEST_CORE_OBJ)
+$(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/bus.o \
+		$(BUILD)/test/ui/dbusmenu.o $(BUILD)/test/ui/tray.o $(BUILD)/test/ui/tray-icon.o \
+		$(BUILD)/test/ui/tray-status.o $(BUILD)/test/ui/accounts.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS) $(CAIRO_LIBS)
 
 $(BUILD)/test/exit-node-menu: $(BUILD)/test/tests/exit_node_menu_test.o \
@@ -272,12 +273,13 @@ $(BUILD)/test/exit-node-menu: $(BUILD)/test/tests/exit_node_menu_test.o \
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/actions: $(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/ui/actions.o $(BUILD)/test/ui/command-line.o $(BUILD)/test/ui/client.o \
-		$(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o \
-		$(BUILD)/test/ui/notifier.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/tests/bus.o $(BUILD)/test/ui/actions.o $(BUILD)/test/ui/command-line.o \
+		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o \
+		$(BUILD)/test/ui/policy-file.o $(BUILD)/test/ui/notifier.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
-$(BUILD)/test/notifier: $(BUILD)/test/tests/notifier_test.o $(BUILD)/test/ui/notifier.o
+$(BUILD)/test/notifier: $(BUILD)/test/tests/notifier_test.o $(BUILD)/test/tests/bus.o \
+		$(BUILD)/test/ui/notifier.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-file.o \

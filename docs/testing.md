@@ -103,8 +103,9 @@ offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet rout
 `tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
 menu, as it goes to the tray, in each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
-Tailspin's policy locks or hides, offering and stopping offering a route among it, and, with Run
-as Exit Node locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything;
+Tailspin's policy locks or hides, offering and stopping offering a route among it, and a connect or
+disconnect as one of this device's settings, which only the actions make, and, with Run as Exit Node
+locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything;
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
@@ -124,10 +125,10 @@ instead one page, named `NAME`, once it changed the control server to
 `https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
 on that server unless a login came meanwhile: don't use it on your own either. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
-named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides. With
-`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds
-Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About window and the
-notifications.
+named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides, and a
+connect or disconnect as one of this device's settings. With `--screenshot-height=PIXELS`, the
+window is that many pixels high, rather than 1100. It finds Tailspin's icons in `data/icons`, as an
+installed Tailspin finds them, for the About window and the notifications.
 
 ```sh
 make readme-images
@@ -205,7 +206,8 @@ to prove about Tailspin's code, and the results.
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
-  config for the tray icon's, the actions' and the window's tests, and the window test's stand-in
-  for the desktop's notification server.
+  config for the tray icon's, the notifier's, the actions' and the window's tests, the helpers the
+  first three start it and connect to it with, and the window test's stand-in for the desktop's
+  notification server.
 - `data/`: the desktop file, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by
   the app's ID.

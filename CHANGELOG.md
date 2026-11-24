@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Notifications:** a file received gives its size as this device's page does, as in "18 B", not
+  "18 bytes".
+
 ## 0.1.0 - 2026-11-23
 
 The first release of Tailspin, an unofficial app for the Tailscale daemon on the Linux desktop,

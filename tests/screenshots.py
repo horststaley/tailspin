@@ -28,12 +28,13 @@ policy sets, the mini window's and the login page's among them; Tailspin
 checks they show it, this device's page listing the subnet route it offers,
 with the buttons that offer a route and stop offering it hidden or locked as
 the policy has them, and tries what's locked, offering a route and stopping
-offering one among it. With Run as Exit Node locked alone, while this device
-offers 0.0.0.0/1, the dialog that offers a route refuses 128.0.0.0/1, which
-would make it an exit node all the same, saying why, as does the window. It
-fails if Tailspin fails, logs a GLib warning or critical, leaves out a page,
-or asks tailscaled for anything but reads, the pings --screenshot-ping sends,
-the switch --screenshot-switch makes, and the changes
+offering one among it, and a connect or disconnect as one of this device's
+settings, which only the actions make. With Run as Exit Node locked alone,
+while this device offers 0.0.0.0/1, the dialog that offers a route refuses
+128.0.0.0/1, which would make it an exit node all the same, saying why, as does
+the window. It fails if Tailspin fails, logs a GLib warning or critical, leaves
+out a page, or asks tailscaled for anything but reads, the pings
+--screenshot-ping sends, the switch --screenshot-switch makes, and the changes
 --screenshot-control-server makes, which it checks are those Use This Server
 makes.
 """

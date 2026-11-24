@@ -20,7 +20,8 @@
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
 #define MAX_PAGES 24
-/* Tall enough for the longest page, so that each picture shows a whole page. */
+/* The window's height in the pictures. This device's page can be taller, and its pictures then
+ * miss the page's end. */
 #define WINDOW_HEIGHT 1100
 /* Half of every IPv4 address, which this device offers in the policy run that locks Run as Exit
  * Node alone, and the other half, which that run tries, as with it this device would be an exit
@@ -1521,7 +1522,8 @@ static gboolean dialog_shown(TsWindow *window, const char *heading);
 
 /*
  * Tries, through the window, what Tailspin's policy locks or hides, as its
- * menus, switches and a file named on the command line would: the fake
+ * menus, switches and a file named on the command line would, and a change of
+ * WantRunning, which ts_window_set_flag leaves to the actions: the fake
  * tailscaled then shows that nothing was asked of it. What tailscaled's
  * policy sets, Tailspin leaves to tailscaled to refuse. Returns what wasn't
  * refused, or NULL.
@@ -1606,6 +1608,8 @@ static const char *refusals_fail(TsWindow *window)
         ts_window_set_flag(window, TS_PREF_ROUTE_ALL, !prefs->route_all);
     if (!ts_policy_allows(policy, TS_POLICY_TAILSCALE_DNS))
         ts_window_set_flag(window, TS_PREF_CORP_DNS, !prefs->corp_dns);
+    /* Whatever the policy, as only the actions connect and disconnect. */
+    ts_window_set_flag(window, TS_PREF_WANT_RUNNING, !prefs->want_running);
     if (!ts_policy_allows(policy, TS_POLICY_CONTROL_SERVER)) {
         g_action_group_activate_action(win, "control-server", NULL);
         if (dialog_shown(window, TS_CONTROL_SERVER_HEADING))

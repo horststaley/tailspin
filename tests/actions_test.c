@@ -10,13 +10,12 @@
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 #include <netinet/in.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "bus.h"
 #include "check.h"
 #include "core/fields.h"
 #include "core/json.h"
@@ -1301,68 +1300,6 @@ static void test_command_line(const fake_daemon *fake, const char *tailspin)
 
 /* ---- On a bus of the test's own ---- */
 
-/* In the bus's process, before it starts: it goes when the test does, however the test ends. */
-static void end_with_test(gpointer data)
-{
-    (void)data;
-    prctl(PR_SET_PDEATHSIG, SIGTERM);
-}
-
-/* Starts dbus-daemon with the test's config; NULL and *missing if it isn't installed. */
-static GSubprocess *start_bus(const char *config, char **address, gboolean *missing)
-{
-    GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE);
-    char *option = g_strconcat("--config-file=", config, NULL);
-    GError *error = NULL;
-    GDataInputStream *out;
-    GSubprocess *bus;
-
-    g_subprocess_launcher_set_child_setup(launcher, end_with_test, NULL, NULL);
-    bus = g_subprocess_launcher_spawn(launcher, &error, "dbus-daemon", option, "--nofork",
-                                      "--print-address=1", NULL);
-    g_object_unref(launcher);
-    g_free(option);
-    *address = NULL;
-    *missing = FALSE;
-    if (bus == NULL) {
-        *missing = g_error_matches(error, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
-        if (!*missing)
-            fprintf(stderr, "actions: can't start dbus-daemon: %s\n", error->message);
-        g_error_free(error);
-        return NULL;
-    }
-    out = g_data_input_stream_new(g_subprocess_get_stdout_pipe(bus));
-    g_filter_input_stream_set_close_base_stream(G_FILTER_INPUT_STREAM(out), FALSE);
-    *address = g_data_input_stream_read_line(out, NULL, NULL, &error);
-    g_object_unref(out);
-    if (*address == NULL) {
-        fprintf(stderr, "actions: dbus-daemon gave no address: %s\n",
-                error != NULL ? error->message : "it ended");
-        g_clear_error(&error);
-        g_subprocess_force_exit(bus);
-        g_subprocess_wait(bus, NULL, NULL);
-        g_object_unref(bus);
-        return NULL;
-    }
-    return bus;
-}
-
-static GDBusConnection *connect_bus(const char *address)
-{
-    GError *error = NULL;
-    GDBusConnection *connection = g_dbus_connection_new_for_address_sync(
-        address,
-        G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
-            G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
-        NULL, NULL, &error);
-
-    if (connection == NULL) {
-        fprintf(stderr, "actions: can't connect to the test's bus: %s\n", error->message);
-        g_error_free(error);
-    }
-    return connection;
-}
-
 typedef struct {
     gboolean done;
     GVariant *reply;
@@ -1461,7 +1398,7 @@ static gboolean notifications_start(Notifications *n, const char *address)
 
     memset(n, 0, sizeof *n);
     n->markup = TRUE;
-    n->connection = connect_bus(address);
+    n->connection = test_bus_connect("actions", address);
     if (n->connection != NULL)
         n->registration = g_dbus_connection_register_object(
             n->connection, "/org/freedesktop/Notifications", info->interfaces[0], &vtable, n, NULL,
@@ -1537,7 +1474,7 @@ static gboolean quitter_start(Quitter *q, const char *address, const char *app_i
     guint32 owned = 0;
 
     memset(q, 0, sizeof *q);
-    q->connection = connect_bus(address);
+    q->connection = test_bus_connect("actions", address);
     if (q->connection != NULL)
         q->registration = g_dbus_connection_register_object(q->connection, path, info->interfaces[0],
                                                             &vtable, q, NULL, NULL);
@@ -2136,7 +2073,7 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
         CHECK(!wants_running(fake) && p.watch.done == 0);
     }
     if (started && primary_answer(&p)) {
-        client = connect_bus(address);
+        client = test_bus_connect("actions", address);
         CHECK(client != NULL);
         if (client != NULL) {
             test_on_bus(fake, &p, client);
@@ -2188,7 +2125,7 @@ int main(int argc, char **argv)
      * any thread starts, as setenv isn't thread-safe. */
     g_log_set_always_fatal(G_LOG_FATAL_MASK | G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL);
     g_setenv("GIO_USE_VFS", "local", TRUE);
-    bus = start_bus(argv[3], &address, &missing);
+    bus = test_bus_start("actions", argv[3], &address, &missing);
     if (bus != NULL)
         g_setenv("DBUS_SESSION_BUS_ADDRESS", address, TRUE);
     /* None left by a run cut short: each test sets the one it needs. */
@@ -2214,11 +2151,8 @@ int main(int argc, char **argv)
     fake_stop(&fake);
     clear_policy();
     test_desktop_file_valid(argv[5]);
-    if (bus != NULL) {
-        g_subprocess_force_exit(bus);
-        g_subprocess_wait(bus, NULL, NULL);
-        g_object_unref(bus);
-    }
+    if (bus != NULL)
+        test_bus_stop(bus);
     g_free(address);
     return check_report("actions");
 }
