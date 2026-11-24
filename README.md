@@ -129,7 +129,7 @@ interface do, as of November 2026:
 
 - **Formal verification:** [Aristotle](https://aristotle.harmonic.fun)'s machine-checked proofs
   show, among other things, that Tailspin's HTTP and STUN parsers, and its JSON tokenizer, have no
-  undefined behaviour, such as a read outside their input, whatever tailscaled or the network
+  undefined behaviour, such as a read outside their input, whatever `tailscaled` or the network
   sends; that its tray menu has no undefined behaviour either, whatever it's sent over D-Bus, and
   that a click runs at most one action, the clicked item's; and that connecting, disconnecting,
   switching accounts and changing the exit node run one at a time, in the order asked. A proof
