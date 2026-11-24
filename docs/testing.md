@@ -261,9 +261,10 @@ once a minute, against a `tailscaled` 1.104 with a file waiting, which each of i
 Tailspin must watch its event stream, and read within seconds as the stream says the laptop went
 offline, but not as it says home-router went offline a moment later, again as the laptop's change
 has lasted 4 seconds, though no message says so, and as it says another app disconnected, telling
-of both; and, against a `tailscaled` 1.32, which has no event stream, reading every second, it must
-ask for the stream, and read everything all the same, never the status alone, as the poll reads and
-as the ways traffic goes to the devices watched have lasted, and tell of another app's disconnect;
+of both; and, against a `tailscaled` 1.32, which has no event stream, reading every 10 seconds, it
+must ask for the stream, and read everything all the same, never the status alone, as the ways
+traffic goes to the devices watched have lasted, which the watched devices' timer reads for before
+the poll does, and as the poll reads, and tell of another app's disconnect;
 and last, against a `tailscaled` 1.104 that takes half a second over each read, as the stream says
 the system policy changed while Tailspin reads what a device's change called for, it must drop that
 read, which would show the policy it had, and read the services again with the policy. It needs an

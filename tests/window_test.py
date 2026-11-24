@@ -72,10 +72,11 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   offline a moment later, as devices' changes are read no more often than Refresh Every says,
   though the file waits; but as the laptop's change has lasted 4 seconds, though no message says
   so, which tells of it; and as the stream says another app disconnected, which tells of that.
-- run a fifteenth time hidden in the tray, reading every second, watching the laptop,
+- run a fifteenth time hidden in the tray, reading every 10 seconds, watching the laptop,
   exit-amsterdam and the phone, against a tailscaled 1.32, which has no event stream: it asks for
-  it, and reads everything all the same, as the poll does and as the ways traffic goes to the
-  devices have lasted, which tells of another app's disconnect.
+  it, and reads everything all the same, as the ways traffic goes to the devices have lasted, which
+  the watched devices' timer reads for, before the poll, and as the poll does, which tells of
+  another app's disconnect.
 - run a sixteenth time hidden in the tray, reading on its own only once a minute, against a
   tailscaled 1.104 that takes half a second over each read: as the stream says home-router went
   offline, it reads the status and the services; as it says the system policy changed during that
@@ -127,6 +128,10 @@ SETTINGS_LIVE = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
 LIVE_SECONDS = 3
 # The tests' build's watch hold, which a watched device's change lasts before it's told.
 WATCH_HOLD_SECONDS = 4
+# For the fifteenth, with the tray icon on, reading every 10 seconds, longer than the hold, so that
+# the watched devices' timer reads as a change has lasted, before the poll, whose first read comes 9
+# seconds or more after the window's first.
+SETTINGS_TOO_OLD = "[General]\nTrayIcon=true\nRefreshSeconds=10\n"
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
@@ -1018,17 +1023,21 @@ def reads_whole(address):
 
 
 def check_too_old(bus, address, tailspin):
-    """The test, Tailspin run a fifteenth time, hidden in the tray, reading every second, watching
-    the laptop, exit-amsterdam and the phone, against a tailscaled 1.32, which has no event stream:
-    it asks for it, and reads everything all the same, as the poll does and as the ways traffic
-    goes to the devices, first known, have lasted, which tells of another app's disconnect."""
+    """The test, Tailspin run a fifteenth time, hidden in the tray, reading every 10 seconds,
+    watching the laptop, exit-amsterdam and the phone, against a tailscaled 1.32, which has no event
+    stream: it asks for it, and reads everything all the same, as the ways traffic goes to the
+    devices, first known, have lasted, which the watched devices' timer reads for, and as the poll
+    does, which tells of another app's disconnect."""
     app_id = wait_for_window(bus, tailspin)
-    wait_for_reads(address, "the window's first reads, as the devices' ways last", WATCH_HOLD_READS)
+    wait_until("the window's first read", lambda: status_reads(address) >= 1)
+    wait_until("the read as the ways traffic goes to the devices watched have lasted",
+               lambda: status_reads(address) >= 2, WATCH_HOLD_SECONDS + LIVE_SECONDS)
     if not any(r["path"].startswith("/localapi/v0/watch-ipn-bus") for r in requests_made(address)):
         raise Failed("Tailspin didn't ask for tailscaled's event stream")
+    # Two more reads, the poll's, so that each read before, the timer's too, has a read after it.
+    another_app(address, False)
     if not reads_whole(address):
         raise Failed("the window read tailscaled's status alone, though it has no event stream")
-    another_app(address, False)
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -1214,7 +1223,7 @@ def main():
             write_settings(SETTINGS_LIVE + WATCHED)
             check_live(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
             set_state(address, {"state": "running", "version": "1.32.3"})
-            write_settings(SETTINGS_TRAY + WATCHED)
+            write_settings(SETTINGS_TOO_OLD + WATCHED)
             check_too_old(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
             set_state(address, {"state": "running", "version": "1.104.7",
                                 "read_delay": SLOW_READ_SECONDS})
