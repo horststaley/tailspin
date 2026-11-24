@@ -138,6 +138,22 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
     return notices;
 }
 
+gint64 ts_watcher_due(TsWatcher *watcher, gint64 hold)
+{
+    GHashTableIter iter;
+    gpointer value;
+    gint64 due = G_MAXINT64;
+
+    g_hash_table_iter_init(&iter, watcher->watches);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        gint64 when = ts_watch_due(&((Watched *)value)->watch, hold);
+
+        if (when < due)
+            due = when;
+    }
+    return due;
+}
+
 void ts_watcher_pause(TsWatcher *watcher)
 {
     GHashTableIter iter;

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "http.h"
+#include "ipnbus.h"
 #include "json.h"
 
 static bool copy_bounded(char *dst, size_t size, const char *src, size_t n)
@@ -666,6 +667,80 @@ ssize_t ts_localapi_read_fd(void *data, char *buf, size_t n)
         if (got >= 0 || errno != EINTR)
             return got;
     }
+}
+
+/* Sets resp from how the stream's reader ended, whose refusal, if any, resp takes. */
+static void watch_ended(ts_ipnbus_reader *reader, ts_ipnbus_result result,
+                        ts_localapi_response *resp)
+{
+    switch (result) {
+    case TS_IPNBUS_ENDED:
+    case TS_IPNBUS_STOPPED:
+    case TS_IPNBUS_REFUSED:
+        resp->error = TS_LOCALAPI_OK;
+        resp->sys_errno = 0;
+        resp->status = reader->status;
+        if (result == TS_IPNBUS_REFUSED) {
+            resp->body = reader->refusal;
+            resp->body_len = reader->refusal_len;
+            reader->refusal = NULL;
+        }
+        break;
+    case TS_IPNBUS_ERR_NOMEM:
+        resp->error = TS_LOCALAPI_ERR_NOMEM;
+        break;
+    case TS_IPNBUS_ERR_MALFORMED:
+    case TS_IPNBUS_ERR_TRUNCATED:
+    case TS_IPNBUS_MORE:
+    default:
+        resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+        break;
+    }
+}
+
+ts_localapi_error ts_localapi_watch(const ts_localapi_addr *addr, const char *path, int timeout_ms,
+                                    int cancel_fd, ts_ipnbus_message_fn fn, void *data,
+                                    ts_localapi_response *resp)
+{
+    int64_t deadline = now_ms() + (timeout_ms > 0 ? timeout_ms : 0);
+    size_t request_len = 0;
+    char *request, *buf;
+    ts_ipnbus_reader reader;
+    int fd;
+
+    memset(resp, 0, sizeof *resp);
+    request = ts_http_build_request("GET", path, NULL, 0, &request_len);
+    buf = malloc(STREAM_CHUNK);
+    if (request == NULL || buf == NULL) {
+        resp->error = request == NULL ? TS_LOCALAPI_ERR_REQUEST : TS_LOCALAPI_ERR_NOMEM;
+        free(request);
+        free(buf);
+        return resp->error;
+    }
+    ts_ipnbus_reader_init(&reader);
+    fd = open_socket(addr, deadline, cancel_fd, resp);
+    if (fd >= 0 && send_all(fd, request, request_len, cancel_fd, deadline, 0, resp)) {
+        ts_ipnbus_result result = TS_IPNBUS_MORE;
+
+        while (result == TS_IPNBUS_MORE) {
+            /* The head within the timeout; then the stream may be quiet as long as it lasts. */
+            ssize_t got = recv_some(fd, buf, STREAM_CHUNK, cancel_fd,
+                                    reader.status == 0 ? deadline : INT64_MAX, 0, resp);
+
+            if (got < 0)
+                break;
+            result = got == 0 ? ts_ipnbus_reader_close(&reader)
+                              : ts_ipnbus_reader_feed(&reader, buf, (size_t)got, fn, data);
+        }
+        if (result != TS_IPNBUS_MORE)
+            watch_ended(&reader, result, resp);
+    }
+    if (fd >= 0)
+        close(fd);
+    ts_ipnbus_reader_free(&reader);
+    free(buf);
+    free(request);
+    return resp->error;
 }
 
 void ts_localapi_response_free(ts_localapi_response *resp)

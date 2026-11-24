@@ -63,6 +63,29 @@ void ts_watch_pause(ts_watch *watch)
     watch->path_changing = TS_PATH_NONE;
 }
 
+/* When a change awaited since since lasts hold: INT64_MAX if that's past it. */
+static int64_t lasts_at(int64_t since, int64_t hold)
+{
+    if (hold <= 0)
+        return since;
+    return since <= INT64_MAX - hold ? since + hold : INT64_MAX;
+}
+
+int64_t ts_watch_due(const ts_watch *watch, int64_t hold)
+{
+    int64_t due = INT64_MAX;
+
+    if (watch->online_changing)
+        due = lasts_at(watch->online_since, hold);
+    if (watch->path_changing != TS_PATH_NONE) {
+        int64_t path_due = lasts_at(watch->path_since, hold);
+
+        if (path_due < due)
+            due = path_due;
+    }
+    return due;
+}
+
 unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_t hold)
 {
     ts_path path = ts_peer_path(peer);

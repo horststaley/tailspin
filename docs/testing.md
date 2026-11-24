@@ -41,9 +41,12 @@ make check
 
 This first reads every source without `_FORTIFY_SOURCE`, which an optimizing compiler may define,
 refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
-everything, then runs unit tests of the core, of the search, of the accounts' menu labels and the
-commands the dialogs give, of the mini window's menu of exit nodes, and of the devices watched,
-followed from read to read, and what their notifications say, and tests that drive the
+everything, then runs unit tests of the core, `tailscaled`'s event stream among it, as its Go
+server sends it, whole, a byte at a time and cut at every point, refused, malformed, cut short, and
+with a message too long to keep, and what each of its messages tells, of the search, of the
+accounts' menu labels and the commands the dialogs give, of the mini window's menu of exit nodes,
+and of the devices watched, followed from read to read, and what their notifications say, and when
+a change awaited will have lasted, and tests that drive the
 core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
@@ -52,7 +55,22 @@ against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which ke
 device shares as `tailscaled` keeps its serve configuration, for each account: it shows it with its
 ETag, and takes a change from root and the operator alone, refusing one sent with an ETag no longer
 its own, as `tailscaled` 1.50 and newer do, and one that serves a file or folder, or a Unix socket,
-unless the client is root. The network check's tests run
+unless the client is root. The fake streams its event bus to each watch as its state changes, as the
+`tailscaled` of its version does: none before 1.34, which answers 404; whole network maps before
+1.100, and from then on each device that changed, as a patch where it fits, to a watch that asks for
+them; its policy, from 1.102 on; refusing the bits 1.104 no longer takes; and files that come, but
+not a file deleted, nor which way traffic goes, as `tailscaled` doesn't say. The core's tests watch
+it as another app connects and disconnects, the stream quiet meanwhile, as devices change, for each
+version, as a login is needed, asked for and finished, as files come, as its policy changes, and
+with another watch's engine updates; as the stream drops, ends, or is closed as fallen behind, and
+is watched again; and as it can't be watched, too old, refused, or malformed, or cancelled. The
+client's tests watch it through the thread that does so for the window: its coming up, each message,
+its going down and why, and its coming up again a tenth of a second later, the tests' build waiting
+ten times less than a second, or at once when asked; a `tailscaled` too old for it, which isn't
+watched again for a minute, a tenth of one there, unless asked; one that isn't there, tried again
+later each time; and nothing told once freed. They also read some parts of `tailscaled`'s state
+alone, checking which requests that makes, and lend the rest from the read before. The network
+check's tests run
 against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1),
 and look names up with a resolver of their own: they never probe your network's router or
 Tailscale's servers, nor ask DNS. With them, each likely reason a connection is relayed, UDP

@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "core/ipnbus.h"
 #include "core/tar.h"
 
 #ifdef TS_SAVE_FALLBACK
@@ -60,8 +61,7 @@ typedef struct {
     char *body;
     int timeout_ms;
     char *edit; /* a prefs edit to send instead if tailscaled answers 404, or NULL */
-    gboolean keep;     /* a fetch that keeps known rather than ask for the recommendation */
-    ts_suggestion known;
+    unsigned reads; /* a fetch's: what it reads besides the status (TS_READ_*) */
 } Request;
 
 /* Built on the worker thread; the message is written on the main thread,
@@ -81,7 +81,6 @@ static void request_free(gpointer data)
     g_free(request->path);
     g_free(request->body);
     free(request->edit);
-    ts_suggestion_clear(&request->known);
     g_free(request);
 }
 
@@ -97,16 +96,72 @@ static void fetched_free(gpointer data)
 
 void ts_snapshot_free(TsSnapshot *snapshot)
 {
+    unsigned owned = ~snapshot->lent;
+
     g_free(snapshot->error);
     ts_status_clear(&snapshot->status);
-    ts_prefs_clear(&snapshot->prefs);
-    ts_profile_clear(&snapshot->profile);
-    ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
-    ts_waiting_files_free(snapshot->files, snapshot->n_files);
-    ts_services_clear(&snapshot->services);
-    ts_shares_clear(&snapshot->shares);
-    ts_suggestion_clear(&snapshot->suggestion);
+    if ((owned & TS_READ_PREFS) != 0)
+        ts_prefs_clear(&snapshot->prefs);
+    if ((owned & TS_READ_PROFILES) != 0) {
+        ts_profile_clear(&snapshot->profile);
+        ts_profiles_free(snapshot->profiles, snapshot->n_profiles);
+    }
+    if ((owned & TS_READ_FILES) != 0)
+        ts_waiting_files_free(snapshot->files, snapshot->n_files);
+    if ((owned & TS_READ_SERVICES) != 0)
+        ts_services_clear(&snapshot->services);
+    if ((owned & TS_READ_SHARES) != 0)
+        ts_shares_clear(&snapshot->shares);
+    if ((owned & TS_READ_SUGGESTION) != 0)
+        ts_suggestion_clear(&snapshot->suggestion);
     g_free(snapshot);
+}
+
+/* Whether tailscaled can recommend an exit node in this state: in every one but those that need a
+ * login or an admin's approval. */
+static gboolean suggests_in(ts_backend_state state)
+{
+    return state != TS_BACKEND_NEEDS_LOGIN && state != TS_BACKEND_NEEDS_MACHINE_AUTH;
+}
+
+void ts_snapshot_keep_unread(TsSnapshot *snapshot, TsSnapshot *before)
+{
+    unsigned unread = TS_READ_ALL & ~snapshot->reads & ~before->lent;
+
+    if (!snapshot->ok || !before->ok)
+        return;
+    if (!suggests_in(snapshot->status.backend_state))
+        unread &= ~(unsigned)TS_READ_SUGGESTION;
+    if ((unread & TS_READ_PREFS) != 0)
+        snapshot->prefs = before->prefs;
+    if ((unread & TS_READ_PROFILES) != 0) {
+        snapshot->have_profiles = before->have_profiles;
+        snapshot->profiles_refused = before->profiles_refused;
+        snapshot->profile = before->profile;
+        snapshot->profiles = before->profiles;
+        snapshot->n_profiles = before->n_profiles;
+    }
+    if ((unread & TS_READ_FILES) != 0) {
+        snapshot->have_files = before->have_files;
+        snapshot->files_refused = before->files_refused;
+        snapshot->files = before->files;
+        snapshot->n_files = before->n_files;
+    }
+    if ((unread & TS_READ_SERVICES) != 0) {
+        snapshot->have_services = before->have_services;
+        snapshot->services = before->services;
+    }
+    if ((unread & TS_READ_SHARES) != 0) {
+        snapshot->have_shares = before->have_shares;
+        snapshot->serve_missing = before->serve_missing;
+        snapshot->serve_refused = before->serve_refused;
+        snapshot->shares = before->shares;
+    }
+    if ((unread & TS_READ_POLICY) != 0)
+        snapshot->daemon_policy = before->daemon_policy;
+    if ((unread & TS_READ_SUGGESTION) != 0)
+        snapshot->suggestion = before->suggestion;
+    before->lent |= unread;
 }
 
 void ts_client_response_free(ts_localapi_response *resp)
@@ -204,24 +259,19 @@ static void fetch_daemon_policy(const ts_localapi_addr *addr, TsSnapshot *snapsh
  * Asks which exit node tailscaled recommends, in every state the actions
  * change the exit node in (all but those that need a login or an admin's
  * approval: see in_tailnet in actions.c), as tailscaled keeps its network map
- * while disconnected and while connecting again; or, for a fetch that keeps
- * the one it was given, copies that. tailscaled before 1.66 answers 404, and
- * one that can't recommend one yet 500, as without a network map, which leave
- * the snapshot without one, as does an answer that can't be read.
+ * while disconnected and while connecting again. tailscaled before 1.66
+ * answers 404, and one that can't recommend one yet 500, as without a network
+ * map, which leave the snapshot without one, as does an answer that can't be
+ * read.
  */
-static void fetch_suggestion(const Request *request, TsSnapshot *snapshot)
+static void fetch_suggestion(const ts_localapi_addr *addr, TsSnapshot *snapshot)
 {
     ts_localapi_response resp;
 
-    snapshot->asked_suggestion = !request->keep;
-    if (snapshot->status.backend_state == TS_BACKEND_NEEDS_LOGIN ||
-        snapshot->status.backend_state == TS_BACKEND_NEEDS_MACHINE_AUTH)
+    snapshot->asked_suggestion = TRUE;
+    if (!suggests_in(snapshot->status.backend_state))
         return;
-    if (request->keep) {
-        ts_suggestion_copy(&request->known, &snapshot->suggestion);
-        return;
-    }
-    if (get(&request->addr, TS_SUGGEST_PATH, &resp))
+    if (get(addr, TS_SUGGEST_PATH, &resp))
         ts_suggestion_parse(resp.body, resp.body_len, &snapshot->suggestion);
     ts_localapi_response_free(&resp);
 }
@@ -235,42 +285,58 @@ gint64 ts_client_boot_time(void)
     return g_get_monotonic_time();
 }
 
+/* Reads the status, then the prefs unless they're to be kept: whether both are there. */
+static gboolean fetch_base(const Request *request, Fetched *fetched)
+{
+    TsSnapshot *snapshot = fetched->snapshot;
+    ts_localapi_response resp;
+
+    if (!get(&request->addr, "/localapi/v0/status", &resp)) {
+        fetched->failure = resp;
+        return FALSE;
+    }
+    /* The counters' time, which the rest of the fetch, slower some times than others, would
+     * blur. */
+    snapshot->read_at = ts_client_boot_time();
+    fetched->malformed = !ts_status_parse(resp.body, resp.body_len, &snapshot->status);
+    ts_localapi_response_free(&resp);
+    if (fetched->malformed || (request->reads & TS_READ_PREFS) == 0)
+        return !fetched->malformed;
+    if (!get(&request->addr, "/localapi/v0/prefs", &resp)) {
+        fetched->failure = resp;
+        return FALSE;
+    }
+    fetched->malformed = !ts_prefs_parse(resp.body, resp.body_len, &snapshot->prefs);
+    ts_localapi_response_free(&resp);
+    return !fetched->malformed;
+}
+
 static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
 {
     Request *request = task_data;
     Fetched *fetched = g_new0(Fetched, 1);
     TsSnapshot *snapshot = g_new0(TsSnapshot, 1);
-    ts_localapi_response resp;
+    unsigned reads = request->reads;
 
     (void)source;
     (void)cancellable;
     fetched->addr = request->addr;
     fetched->snapshot = snapshot;
-    if (!get(&request->addr, "/localapi/v0/status", &resp)) {
-        fetched->failure = resp;
-    } else {
-        /* The counters' time, which the rest of the fetch, slower some times than others, would
-         * blur. */
-        snapshot->read_at = ts_client_boot_time();
-        fetched->malformed = !ts_status_parse(resp.body, resp.body_len, &snapshot->status);
-        ts_localapi_response_free(&resp);
-        if (!fetched->malformed) {
-            if (!get(&request->addr, "/localapi/v0/prefs", &resp)) {
-                fetched->failure = resp;
-            } else {
-                fetched->malformed = !ts_prefs_parse(resp.body, resp.body_len, &snapshot->prefs);
-                ts_localapi_response_free(&resp);
-                snapshot->ok = !fetched->malformed;
-                if (snapshot->ok) {
-                    fetch_profiles(&request->addr, snapshot);
-                    fetch_files(&request->addr, snapshot);
-                    fetch_services(&request->addr, snapshot);
-                    fetch_shares(&request->addr, snapshot);
-                    fetch_daemon_policy(&request->addr, snapshot);
-                    fetch_suggestion(request, snapshot);
-                }
-            }
-        }
+    snapshot->reads = reads;
+    snapshot->ok = fetch_base(request, fetched);
+    if (snapshot->ok) {
+        if ((reads & TS_READ_PROFILES) != 0)
+            fetch_profiles(&request->addr, snapshot);
+        if ((reads & TS_READ_FILES) != 0)
+            fetch_files(&request->addr, snapshot);
+        if ((reads & TS_READ_SERVICES) != 0)
+            fetch_services(&request->addr, snapshot);
+        if ((reads & TS_READ_SHARES) != 0)
+            fetch_shares(&request->addr, snapshot);
+        if ((reads & TS_READ_POLICY) != 0)
+            fetch_daemon_policy(&request->addr, snapshot);
+        if ((reads & TS_READ_SUGGESTION) != 0)
+            fetch_suggestion(&request->addr, snapshot);
     }
     g_task_return_pointer(task, fetched, fetched_free);
 }
@@ -287,15 +353,14 @@ static Request *request_new(const ts_localapi_addr *addr, const char *method, co
     return request;
 }
 
-static void fetch_async(const ts_localapi_addr *addr, const ts_suggestion *known, gpointer source,
-                        GCancellable *cancellable, GAsyncReadyCallback callback,
-                        gpointer user_data)
+void ts_client_fetch_some_async(const ts_localapi_addr *addr, unsigned reads, gpointer source,
+                                GCancellable *cancellable, GAsyncReadyCallback callback,
+                                gpointer user_data)
 {
     GTask *task = g_task_new(source, cancellable, callback, user_data);
     Request *request = request_new(addr, NULL, NULL, NULL);
 
-    /* Memory run out, it asks after all. */
-    request->keep = known != NULL && ts_suggestion_copy(known, &request->known);
+    request->reads = reads & TS_READ_ALL;
     g_task_set_task_data(task, request, request_free);
     g_task_run_in_thread(task, fetch_thread);
     g_object_unref(task);
@@ -304,14 +369,7 @@ static void fetch_async(const ts_localapi_addr *addr, const ts_suggestion *known
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data)
 {
-    fetch_async(addr, NULL, source, cancellable, callback, user_data);
-}
-
-void ts_client_fetch_keeping_async(const ts_localapi_addr *addr, const ts_suggestion *known,
-                                   gpointer source, GCancellable *cancellable,
-                                   GAsyncReadyCallback callback, gpointer user_data)
-{
-    fetch_async(addr, known, source, cancellable, callback, user_data);
+    ts_client_fetch_some_async(addr, TS_READ_ALL, source, cancellable, callback, user_data);
 }
 
 TsSnapshot *ts_client_fetch_finish(GAsyncResult *result)

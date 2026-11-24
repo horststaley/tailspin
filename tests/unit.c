@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
+#include <limits.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <sys/stat.h>
@@ -14,6 +15,7 @@
 #include "check.h"
 #include "core/format.h"
 #include "core/http.h"
+#include "core/ipnbus.h"
 #include "core/derpmap.h"
 #include "core/json.h"
 #include "core/localapi.h"
@@ -3503,6 +3505,38 @@ static void test_watch(void)
     CHECK(ts_watch_read(&w, &p, 0, INT64_MAX) == 0);
     CHECK(ts_watch_read(&w, &p, INT64_MAX - 1, INT64_MAX) == 0);
     CHECK(ts_watch_read(&w, &p, INT64_MAX, INT64_MAX) == TS_WATCH_ONLINE);
+}
+
+/* When a change awaited will have lasted, for a read then to tell it, as reads that follow
+ * tailscaled's events don't come by themselves: none while nothing is awaited. */
+static void test_watch_due(void)
+{
+    ts_watch w;
+    ts_peer p = watched_peer(true, TS_PATH_DIRECT);
+
+    ts_watch_start(&w, &p);
+    CHECK(ts_watch_due(&w, 60) == INT64_MAX);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 10) == 0 && ts_watch_due(&w, 60) == 70);
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 40) == 0 && ts_watch_due(&w, 60) == 70);
+    /* Told at the read that comes then, with no read between: the way first known. */
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, ts_watch_due(&w, 60)) == 0);
+    CHECK(w.path == TS_PATH_DIRECT && ts_watch_due(&w, 60) == INT64_MAX);
+    /* Offline at 100, relayed at 130: the sooner of the two; the way's, dropped as the device is
+     * offline; then the online state's alone. */
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 100) == 0 && ts_watch_due(&w, 60) == 160);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 130) == 0 && ts_watch_due(&w, 60) == 190);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 140) == 0 && ts_watch_due(&w, 60) == 200);
+    CHECK(watch_read(&w, false, TS_PATH_NONE, 200) == TS_WATCH_OFFLINE);
+    CHECK(ts_watch_due(&w, 60) == INT64_MAX);
+    /* Online at 300 and relayed: both due at 360, the change told then with the way. */
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 300) == 0 && ts_watch_due(&w, 60) == 360);
+    CHECK(watch_read(&w, true, TS_PATH_DERP, 360) == (TS_WATCH_ONLINE | TS_WATCH_PATH));
+    /* Paused, nothing is awaited; a hold of none is due at once; one past the clock's end, never. */
+    CHECK(watch_read(&w, true, TS_PATH_DIRECT, 400) == 0 && ts_watch_due(&w, 60) == 460);
+    CHECK(ts_watch_due(&w, 0) == 400 && ts_watch_due(&w, -5) == 400);
+    CHECK(ts_watch_due(&w, INT64_MAX) == INT64_MAX && ts_watch_due(&w, INT64_MAX - 400) == INT64_MAX);
+    ts_watch_pause(&w);
+    CHECK(ts_watch_due(&w, 60) == INT64_MAX);
 }
 
 static void test_pins(void)
@@ -7266,6 +7300,429 @@ static void test_http_etag(void)
     CHECK(resp.status == 412 && resp.etag_len == 0);
 }
 
+/* ---- tailscaled's IPN bus ---- */
+
+/* The messages a reader handed on, each as text, "(unread)" for one passed over; and, to stop
+ * after some, how many more it takes. */
+typedef struct {
+    char *messages[16];
+    size_t n;
+    int stop_after; /* 0: never */
+} bus_messages;
+
+static bool collect_message(const char *json, size_t len, void *data)
+{
+    bus_messages *m = data;
+
+    if (m->n < sizeof m->messages / sizeof m->messages[0])
+        m->messages[m->n++] = json != NULL ? strndup(json, len) : strdup("(unread)");
+    return m->stop_after == 0 || (int)m->n < m->stop_after;
+}
+
+static void bus_messages_clear(bus_messages *m)
+{
+    for (size_t i = 0; i < m->n; i++)
+        free(m->messages[i]);
+    memset(m, 0, sizeof *m);
+}
+
+/* Feeds the answer, len bytes of it, or all its text for 0, in pieces of at most step bytes, 0 for
+ * all at once, then the connection's end if close: the result, and the messages in m. */
+static ts_ipnbus_result bus_feed(const char *answer, size_t len, size_t step, bool close,
+                                 bus_messages *m, ts_ipnbus_reader *r)
+{
+    ts_ipnbus_result result = TS_IPNBUS_MORE;
+    size_t at = 0;
+
+    if (len == 0)
+        len = strlen(answer);
+    ts_ipnbus_reader_init(r);
+    if (step == 0)
+        step = len > 0 ? len : 1;
+    while (at < len && result == TS_IPNBUS_MORE) {
+        size_t n = len - at < step ? len - at : step;
+
+        result = ts_ipnbus_reader_feed(r, answer + at, n, collect_message, m);
+        at += n;
+    }
+    if (close && result == TS_IPNBUS_MORE)
+        result = ts_ipnbus_reader_close(r);
+    return result;
+}
+
+/* As tailscaled's Go server answers a watch: chunked, each Encode a line flushed as a chunk of its
+ * own, or a large one cut into several. */
+#define GO_HEAD                                                                                    \
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"                                        \
+    "Date: Tue, 24 Nov 2026 12:00:00 GMT\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+static void test_ipnbus_reader(void)
+{
+    static const char go_stream[] =
+        GO_HEAD "31\r\n{\"Version\":\"1.104.7\",\"SessionID\":\"a1\",\"State\":6}\n\r\n"
+                "d\r\n{\"State\":4}\n{\r\n"
+                "C;x=y\r\n\"Prefs\":{}}\n\r\n"
+                "0\r\n\r\n";
+    static const char *const go_messages[] = {
+        "{\"Version\":\"1.104.7\",\"SessionID\":\"a1\",\"State\":6}", "{\"State\":4}",
+        "{\"Prefs\":{}}"};
+    size_t go_len = strlen(go_stream);
+    bus_messages m = {0};
+    ts_ipnbus_reader r;
+    ts_ipnbus_result result;
+    char *big;
+
+    /* Whole, a byte at a time, and cut at every point: the same three messages, then its end. */
+    for (size_t step = 0; step <= 3; step++) {
+        result = bus_feed(go_stream, go_len, step, false, &m, &r);
+        CHECK(result == TS_IPNBUS_ENDED && r.status == 200 && m.n == 3);
+        for (size_t i = 0; i < 3 && i < m.n; i++)
+            CHECK_STR(m.messages[i], go_messages[i]);
+        bus_messages_clear(&m);
+        ts_ipnbus_reader_free(&r);
+    }
+    for (size_t cut = 0; cut <= go_len; cut++) {
+        ts_ipnbus_reader_init(&r);
+        result = ts_ipnbus_reader_feed(&r, go_stream, cut, collect_message, &m);
+        if (result == TS_IPNBUS_MORE)
+            result = ts_ipnbus_reader_feed(&r, go_stream + cut, go_len - cut, collect_message, &m);
+        CHECK(result == TS_IPNBUS_ENDED && m.n == 3);
+        bus_messages_clear(&m);
+        ts_ipnbus_reader_free(&r);
+    }
+    /* Its end stands, and later bytes are left alone, as they are after the last chunk. */
+    result = bus_feed(GO_HEAD "0\r\nX-Trailer: done\r\n\r\n{\"State\":6}\n", 0, 0, false, &m, &r);
+    CHECK(result == TS_IPNBUS_ENDED && m.n == 0);
+    CHECK(ts_ipnbus_reader_feed(&r, "1\r\nx", 4, collect_message, &m) == TS_IPNBUS_ENDED);
+    CHECK(ts_ipnbus_reader_close(&r) == TS_IPNBUS_ENDED && m.n == 0);
+    ts_ipnbus_reader_free(&r);
+
+    /* A stream the connection cuts short, as when tailscaled stops: what came whole is read, and
+     * the message it cut is dropped. */
+    result = bus_feed(GO_HEAD "18\r\n{\"State\":6}\n{\"State\":", 0, 1, true, &m, &r);
+    CHECK(result == TS_IPNBUS_ENDED && m.n == 1);
+    if (m.n == 1)
+        CHECK_STR(m.messages[0], "{\"State\":6}");
+    bus_messages_clear(&m);
+    ts_ipnbus_reader_free(&r);
+
+    /* Without chunks, till the connection ends, or of a length; carriage returns and blank lines
+     * passed over. */
+    result = bus_feed("HTTP/1.0 200 OK\r\n\r\n{\"State\":2}\r\n\n\r\n{\"State\":3}\n{\"Sta", 0, 2, true,
+                      &m, &r);
+    CHECK(result == TS_IPNBUS_ENDED && m.n == 2);
+    if (m.n == 2) {
+        CHECK_STR(m.messages[0], "{\"State\":2}");
+        CHECK_STR(m.messages[1], "{\"State\":3}");
+    }
+    bus_messages_clear(&m);
+    ts_ipnbus_reader_free(&r);
+    result = bus_feed("HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n{\"State\":5}\nmore", 0, 0, false,
+                      &m, &r);
+    CHECK(result == TS_IPNBUS_ENDED && m.n == 1);
+    bus_messages_clear(&m);
+    ts_ipnbus_reader_free(&r);
+    CHECK(bus_feed("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", 0, 0, false, &m, &r) ==
+          TS_IPNBUS_ENDED);
+    ts_ipnbus_reader_free(&r);
+
+    /* Refusals: their status and what they say, of a length, chunked, or till the end; and the
+     * first TS_IPNBUS_MAX_REFUSAL bytes of a long one. */
+    result = bus_feed("HTTP/1.1 404 Not Found\r\nContent-Length: 19\r\n\r\n404 page not found\n",
+                      0, 1, false, &m, &r);
+    CHECK(result == TS_IPNBUS_REFUSED && r.status == 404 && m.n == 0);
+    CHECK_STR(r.refusal, "404 page not found\n");
+    CHECK(r.refusal_len == 19);
+    ts_ipnbus_reader_free(&r);
+    result = bus_feed("HTTP/1.1 400 Bad Request\r\nTransfer-Encoding: chunked\r\n\r\n"
+                      "9\r\nbad mask\n\r\n0\r\n\r\n", 0, 3, false, &m, &r);
+    CHECK(result == TS_IPNBUS_REFUSED && r.status == 400);
+    CHECK_STR(r.refusal, "bad mask\n");
+    ts_ipnbus_reader_free(&r);
+    result = bus_feed("HTTP/1.1 403 Forbidden\r\n\r\nwatch ipn bus access denied\n", 0, 0, true,
+                      &m, &r);
+    CHECK(result == TS_IPNBUS_REFUSED && r.status == 403);
+    CHECK_STR(r.refusal, "watch ipn bus access denied\n");
+    ts_ipnbus_reader_free(&r);
+    CHECK(bus_feed("HTTP/1.1 304 Not Modified\r\n\r\n", 0, 0, false, &m, &r) == TS_IPNBUS_REFUSED);
+    CHECK(r.status == 304 && r.refusal_len == 0);
+    ts_ipnbus_reader_free(&r);
+    big = malloc(TS_IPNBUS_MAX_REFUSAL + 200);
+    if (big != NULL) {
+        int head = snprintf(big, 64, "HTTP/1.1 500 Oops\r\nContent-Length: %u\r\n\r\n",
+                            TS_IPNBUS_MAX_REFUSAL + 100);
+        memset(big + head, 'x', TS_IPNBUS_MAX_REFUSAL + 100);
+        result = bus_feed(big, (size_t)head + TS_IPNBUS_MAX_REFUSAL + 100, 1000, false, &m, &r);
+        CHECK(result == TS_IPNBUS_REFUSED && r.refusal_len == TS_IPNBUS_MAX_REFUSAL &&
+              strlen(r.refusal) == TS_IPNBUS_MAX_REFUSAL);
+        ts_ipnbus_reader_free(&r);
+        free(big);
+    }
+    /* A refusal the connection cuts short, and a head it cuts short, or that never came. */
+    CHECK(bus_feed("HTTP/1.1 404 Not Found\r\nContent-Length: 19\r\n\r\n404 page", 0, 0, true, &m,
+                   &r) == TS_IPNBUS_ERR_TRUNCATED);
+    ts_ipnbus_reader_free(&r);
+    CHECK(bus_feed("HTTP/1.1 400 Bad\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nbad", 0, 0, true, &m,
+                   &r) == TS_IPNBUS_ERR_TRUNCATED);
+    ts_ipnbus_reader_free(&r);
+    CHECK(bus_feed("HTTP/1.1 200 OK\r\nContent-Ty", 0, 0, true, &m, &r) == TS_IPNBUS_ERR_TRUNCATED);
+    ts_ipnbus_reader_free(&r);
+    CHECK(bus_feed("", 0, 0, true, &m, &r) == TS_IPNBUS_ERR_TRUNCATED);
+    ts_ipnbus_reader_free(&r);
+
+    /* What isn't HTTP, or a chunked body that's malformed: a size without digits, or with a
+     * character no size has, one too large, data without its line break after, or a bad end. */
+    {
+        static const char *const malformed[] = {
+            "this is not HTTP\r\n\r\n",
+            GO_HEAD "\r\n",
+            GO_HEAD ";ext\r\n",
+            GO_HEAD "1g\r\nx\r\n",
+            GO_HEAD "10000000000000000\r\n",
+            GO_HEAD "2\r\n{}xx",
+            GO_HEAD "2\r\n{}\rx",
+            GO_HEAD "1\rx",
+            GO_HEAD "0\r\n\rx",
+            GO_HEAD "0\r\nX-Trailer: done\rx",
+        };
+
+        for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+            CHECK(bus_feed(malformed[i], 0, 0, false, &m, &r) == TS_IPNBUS_ERR_MALFORMED);
+            ts_ipnbus_reader_free(&r);
+            CHECK(bus_feed(malformed[i], 0, 1, false, &m, &r) == TS_IPNBUS_ERR_MALFORMED);
+            ts_ipnbus_reader_free(&r);
+            CHECK(m.n == 0);
+        }
+        /* The largest size that fits, which no stream reaches, is a size all the same. */
+        CHECK(bus_feed(GO_HEAD "ffffffffffffffff\r\n{}\n", 0, 0, false, &m, &r) == TS_IPNBUS_MORE);
+        CHECK(m.n == 1);
+        bus_messages_clear(&m);
+        ts_ipnbus_reader_free(&r);
+    }
+    /* A head longer than TS_IPNBUS_MAX_HEAD, and one that ends right at it. */
+    big = malloc(TS_IPNBUS_MAX_HEAD + 64);
+    if (big != NULL) {
+        const char *line = "HTTP/1.1 200 OK\r\nX: ";
+        size_t n = strlen(line);
+
+        memcpy(big, line, n);
+        memset(big + n, 'a', TS_IPNBUS_MAX_HEAD + 64 - n);
+        CHECK(bus_feed(big, TS_IPNBUS_MAX_HEAD + 64, 4096, false, &m, &r) == TS_IPNBUS_ERR_MALFORMED);
+        ts_ipnbus_reader_free(&r);
+        memcpy(big + TS_IPNBUS_MAX_HEAD - 4, "\r\n\r\n", 4);
+        CHECK(bus_feed(big, TS_IPNBUS_MAX_HEAD, 4096, false, &m, &r) == TS_IPNBUS_MORE);
+        CHECK(r.status == 200);
+        ts_ipnbus_reader_free(&r);
+        free(big);
+    }
+
+    /* The callback stops it: no more messages, and the same result after. */
+    m.stop_after = 1;
+    CHECK(bus_feed(go_stream, go_len, 0, false, &m, &r) == TS_IPNBUS_STOPPED && m.n == 1);
+    CHECK(ts_ipnbus_reader_feed(&r, go_stream, go_len, collect_message, &m) == TS_IPNBUS_STOPPED);
+    CHECK(ts_ipnbus_reader_close(&r) == TS_IPNBUS_STOPPED && m.n == 1);
+    bus_messages_clear(&m);
+    ts_ipnbus_reader_free(&r);
+
+    /* A message as long as TS_IPNBUS_MAX_MESSAGE is kept; a longer one is passed over, as unread,
+     * and the next is read. */
+    big = malloc(TS_IPNBUS_MAX_MESSAGE + 64);
+    if (big != NULL) {
+        size_t head = strlen("HTTP/1.0 200 OK\r\n\r\n");
+
+        for (size_t extra = 0; extra <= 1; extra++) {
+            size_t n = TS_IPNBUS_MAX_MESSAGE + extra;
+
+            memcpy(big, "HTTP/1.0 200 OK\r\n\r\n", head);
+            memset(big + head, ' ', n);
+            big[head] = '{';
+            big[head + n - 1] = '}';
+            memcpy(big + head + n, "\n{}\n", 4);
+            CHECK(bus_feed(big, head + n + 4, 65536, true, &m, &r) == TS_IPNBUS_ENDED && m.n == 2);
+            if (m.n == 2) {
+                CHECK(extra == 0 ? strlen(m.messages[0]) == TS_IPNBUS_MAX_MESSAGE
+                                 : strcmp(m.messages[0], "(unread)") == 0);
+                CHECK_STR(m.messages[1], "{}");
+            }
+            bus_messages_clear(&m);
+            ts_ipnbus_reader_free(&r);
+        }
+        free(big);
+    }
+}
+
+static void test_notify_parse(void)
+{
+    ts_notify n;
+
+    /* tailscaled 1.104's first message, with the state, prefs and policy asked for. */
+    {
+        const char *first =
+            "{\"Version\":\"1.104.7-tabc\",\"SessionID\":\"5f\",\"ErrMessage\":null,\"State\":6,"
+            "\"Prefs\":{\"ControlURL\":\"https://controlplane.tailscale.com\",\"WantRunning\":true},"
+            "\"Policy\":{\"Settings\":{}},\"Engine\":null,\"BrowseToURL\":null,\"DriveShares\":null}";
+
+        CHECK(ts_notify_parse(first, strlen(first), &n));
+        CHECK(n.tells == (TS_NOTIFY_STATE | TS_NOTIFY_PREFS | TS_NOTIFY_POLICY) &&
+              n.state == TS_BACKEND_RUNNING && n.error == NULL);
+        ts_notify_clear(&n);
+    }
+    /* An older one's network map, its other fields null, as before omitempty. */
+    {
+        const char *old = "{\"Version\":\"1.80.0\",\"ErrMessage\":null,\"LoginFinished\":null,"
+                          "\"State\":null,\"Prefs\":null,\"NetMap\":{\"Peers\":[{\"Name\":\"a}]\\\"\"}]},"
+                          "\"Engine\":null,\"BrowseToURL\":null,\"BackendLogID\":null}";
+
+        CHECK(ts_notify_parse(old, strlen(old), &n) && n.tells == TS_NOTIFY_DEVICES &&
+              n.state == TS_BACKEND_UNKNOWN);
+        ts_notify_clear(&n);
+    }
+    /* Each field that tells of something, alone. */
+    {
+        static const struct {
+            const char *json;
+            unsigned tells;
+        } fields[] = {
+            {"{\"LoginFinished\":{}}", TS_NOTIFY_LOGGED_IN},
+            {"{\"BrowseToURL\":\"https://login.example/a/1\"}", TS_NOTIFY_LOGIN_URL},
+            {"{\"SelfChange\":{\"ID\":1}}", TS_NOTIFY_DEVICES},
+            {"{\"PeersChanged\":[]}", TS_NOTIFY_DEVICES},
+            {"{\"PeersRemoved\":[3,4]}", TS_NOTIFY_DEVICES},
+            {"{\"PeerChangedPatch\":[{\"NodeID\":3,\"Online\":false}]}", TS_NOTIFY_DEVICES},
+            {"{\"UserProfiles\":{\"1\":{}}}", TS_NOTIFY_DEVICES},
+            {"{\"InitialStatus\":{}}", TS_NOTIFY_DEVICES},
+            {"{\"FilesWaiting\":{}}", TS_NOTIFY_FILES},
+            {"{\"IncomingFiles\":[]}", TS_NOTIFY_FILES},
+            {"{\"Health\":{\"Warnings\":null}}", TS_NOTIFY_HEALTH},
+            {"{\"SuggestedExitNode\":\"nExit1\"}", TS_NOTIFY_SUGGESTION},
+            {"{\"Engine\":{\"RBytes\":1,\"LivePeers\":{}}}", TS_NOTIFY_ENGINE},
+            {"{\"Version\":\"1.104.7\",\"SessionID\":\"x\",\"OutgoingFiles\":[],\"ClientVersion\":{},"
+             "\"PeerState\":{},\"LocalTCPPort\":41641,\"Suspended\":true}",
+             0},
+            {"{}", 0},
+            {" { \"State\" : 4 , \"Prefs\" : { } } ", TS_NOTIFY_STATE | TS_NOTIFY_PREFS},
+            /* A key written with an escape isn't one tailscaled writes. */
+            {"{\"St\\u0061te\":6}", 0},
+            {"{\"Health\":{\"Warnings\":{\"x\":{\"Text\":\"a } \\\" ] {\"}}},\"State\":2}",
+             TS_NOTIFY_HEALTH | TS_NOTIFY_STATE},
+            {"{\"Prefs\":null,\"State\":null,\"NetMap\":null,\"FilesWaiting\":null}", 0},
+            /* What isn't a JSON object, or isn't JSON. */
+            {"[]", TS_NOTIFY_UNREAD},
+            {"\"State\"", TS_NOTIFY_UNREAD},
+            {"6", TS_NOTIFY_UNREAD},
+            {"{\"State\":6", TS_NOTIFY_UNREAD},
+            {"{\"State\":6}{}", TS_NOTIFY_UNREAD},
+            {"{\"State\":06}", TS_NOTIFY_UNREAD},
+            {"", TS_NOTIFY_UNREAD},
+        };
+
+        for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+            CHECK(ts_notify_parse(fields[i].json, strlen(fields[i].json), &n));
+            if (n.tells != fields[i].tells)
+                fprintf(stderr, "notify %zu: %s tells %#x\n", i, fields[i].json, n.tells);
+            CHECK(n.tells == fields[i].tells);
+            ts_notify_clear(&n);
+        }
+    }
+    CHECK(ts_notify_parse(NULL, 0, &n) && n.tells == TS_NOTIFY_UNREAD);
+    ts_notify_clear(&n);
+    /* The states by number: 1 is InUseOtherUser, which Linux never has; beyond 6, or not a
+     * number, Tailspin doesn't know it. */
+    {
+        static const struct {
+            const char *json;
+            ts_backend_state state;
+        } states[] = {
+            {"{\"State\":0}", TS_BACKEND_NO_STATE},      {"{\"State\":1}", TS_BACKEND_UNKNOWN},
+            {"{\"State\":2}", TS_BACKEND_NEEDS_LOGIN},   {"{\"State\":3}", TS_BACKEND_NEEDS_MACHINE_AUTH},
+            {"{\"State\":4}", TS_BACKEND_STOPPED},       {"{\"State\":5}", TS_BACKEND_STARTING},
+            {"{\"State\":6}", TS_BACKEND_RUNNING},       {"{\"State\":7}", TS_BACKEND_UNKNOWN},
+            {"{\"State\":-1}", TS_BACKEND_UNKNOWN},      {"{\"State\":60}", TS_BACKEND_UNKNOWN},
+            {"{\"State\":\"6\"}", TS_BACKEND_UNKNOWN},   {"{\"State\":6.0}", TS_BACKEND_UNKNOWN},
+        };
+
+        for (size_t i = 0; i < sizeof states / sizeof states[0]; i++) {
+            CHECK(ts_notify_parse(states[i].json, strlen(states[i].json), &n));
+            CHECK(n.tells == TS_NOTIFY_STATE && n.state == states[i].state);
+            ts_notify_clear(&n);
+        }
+    }
+    /* An error, unescaped; the last of two; one holding U+0000, or not a string, as "". */
+    {
+        const char *json = "{\"ErrMessage\":\"IPN bus consumer fell behind; closing watch\"}";
+
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.tells == TS_NOTIFY_ERROR);
+        CHECK_STR(n.error, "IPN bus consumer fell behind; closing watch");
+        ts_notify_clear(&n);
+        CHECK(n.error == NULL && n.tells == 0);
+        json = "{\"ErrMessage\":\"first\",\"ErrMessage\":\"caf\\u00e9 \\u003c\\n\"}";
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.tells == TS_NOTIFY_ERROR);
+        CHECK_STR(n.error, "caf\xc3\xa9 <\n");
+        ts_notify_clear(&n);
+        json = "{\"ErrMessage\":\"a\\u0000b\"}";
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.tells == TS_NOTIFY_ERROR);
+        CHECK_STR(n.error, "");
+        ts_notify_clear(&n);
+        json = "{\"ErrMessage\":{\"x\":1}}";
+        CHECK(ts_notify_parse(json, strlen(json), &n) && n.tells == TS_NOTIFY_ERROR);
+        CHECK_STR(n.error, "");
+        ts_notify_clear(&n);
+    }
+}
+
+static void test_notify_reads(void)
+{
+    unsigned reads = 99;
+
+    /* Everything after what may change it all; the status alone, or more, after the rest. */
+    {
+        static const unsigned all[] = {TS_NOTIFY_STATE, TS_NOTIFY_PREFS, TS_NOTIFY_LOGGED_IN,
+                                       TS_NOTIFY_ERROR, TS_NOTIFY_UNREAD,
+                                       TS_NOTIFY_DEVICES | TS_NOTIFY_STATE | TS_NOTIFY_ENGINE};
+
+        for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+            CHECK(ts_notify_reads(all[i], &reads) && reads == TS_READ_ALL);
+    }
+    CHECK(ts_notify_reads(TS_NOTIFY_DEVICES, &reads) &&
+          reads == (TS_READ_SERVICES | TS_READ_SUGGESTION));
+    CHECK(ts_notify_reads(TS_NOTIFY_FILES, &reads) && reads == TS_READ_FILES);
+    CHECK(ts_notify_reads(TS_NOTIFY_POLICY, &reads) && reads == TS_READ_POLICY);
+    CHECK(ts_notify_reads(TS_NOTIFY_SUGGESTION, &reads) && reads == TS_READ_SUGGESTION);
+    CHECK(ts_notify_reads(TS_NOTIFY_LOGIN_URL, &reads) && reads == 0);
+    CHECK(ts_notify_reads(TS_NOTIFY_HEALTH, &reads) && reads == 0);
+    CHECK(ts_notify_reads(TS_NOTIFY_FILES | TS_NOTIFY_DEVICES | TS_NOTIFY_ENGINE, &reads) &&
+          reads == (TS_READ_FILES | TS_READ_SERVICES | TS_READ_SUGGESTION));
+    /* Engine updates, which another watch may ask for, and nothing, call for no read. */
+    CHECK(!ts_notify_reads(TS_NOTIFY_ENGINE, &reads) && reads == 0);
+    CHECK(!ts_notify_reads(0, &reads) && reads == 0);
+
+    /* What a read every so often reads, the policy too before tailscaled streams it. */
+    CHECK(ts_ipnbus_unstreamed_reads(true) ==
+          (TS_READ_SHARES | TS_READ_FILES | TS_READ_SUGGESTION));
+    CHECK(ts_ipnbus_unstreamed_reads(false) ==
+          (TS_READ_SHARES | TS_READ_FILES | TS_READ_SUGGESTION | TS_READ_POLICY));
+
+    /* A second, then twice as long, up to a minute. */
+    {
+        static const int waits[] = {1000, 1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000};
+
+        for (unsigned i = 0; i < sizeof waits / sizeof waits[0]; i++)
+            CHECK(ts_ipnbus_backoff_ms(i) == waits[i]);
+        CHECK(ts_ipnbus_backoff_ms(1000) == 60000 && ts_ipnbus_backoff_ms(UINT_MAX) == 60000);
+    }
+
+    /* The request asks for the mask, in decimal, and never for the bits tailscaled 1.104 refuses,
+     * the initial network map's and the rate limit's, nor for engine updates. */
+    {
+        char path[64];
+
+        snprintf(path, sizeof path, "/localapi/v0/watch-ipn-bus?mask=%llu",
+                 (unsigned long long)TS_IPNBUS_MASK);
+        CHECK_STR(TS_IPNBUS_PATH, path);
+        CHECK((TS_IPNBUS_MASK & ((UINT64_C(1) << 3) | (UINT64_C(1) << 8) | UINT64_C(1))) == 0);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -7320,6 +7777,7 @@ int main(int argc, char **argv)
     test_peer_path();
     test_watch_listed();
     test_watch();
+    test_watch_due();
     test_services_fixture();
     test_services_variants();
     test_services_many();
@@ -7371,5 +7829,8 @@ int main(int argc, char **argv)
     test_share_allowed();
     test_status_caps();
     test_http_etag();
+    test_ipnbus_reader();
+    test_notify_parse();
+    test_notify_reads();
     return check_report("unit");
 }

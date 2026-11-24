@@ -1,0 +1,186 @@
+/*
+ * tailscaled's IPN bus, the stream of events `tailscale status --watch` reads: GET
+ * /localapi/v0/watch-ipn-bus answers 200, then sends each ipn.Notify as a line of JSON, in a
+ * chunked body that lasts as long as the watch does. tailscaled 1.34 added it; older ones answer
+ * 404. What it tells, and what it doesn't, so that it's read instead:
+ *
+ * - tailscaled's state, its prefs, a login finished or awaiting the user, problems it reports,
+ *   the files it receives, the exit node it recommends, and, from 1.102 on, its system policy;
+ * - this device's and the others' changes, joining and leaving: until 1.98, as its whole network
+ *   map; from 1.100 on, on Linux, as this device's own node and each device that changed, only to
+ *   a watch that asks for them, as Tailspin's does;
+ * - never which way traffic to each device goes, nor whether any goes, nor the bytes counted for
+ *   it, nor what this device shares (its serve configuration), nor the Tailscale Services this
+ *   device can reach, nor a file another app deleted: the status, the serve configuration, the
+ *   services and the files are read for those, as a message says they changed, and every so often.
+ *
+ * Reading the stream is pure here: the reader takes the answer's bytes as they come, in whatever
+ * pieces, and hands on each message; ts_notify_parse says what one tells of.
+ */
+#ifndef TAILSPIN_IPNBUS_H
+#define TAILSPIN_IPNBUS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "http.h"
+#include "status.h"
+
+/*
+ * The ipn.NotifyWatchOpt bits Tailspin asks for: the first message carries tailscaled's state and
+ * its prefs; each device's changes come too (1.98), as small patches where they fit (1.100); and so
+ * does tailscaled's system policy, first and as it changes (1.102). A tailscaled takes the bits it
+ * knows and passes over the others. Never asked for: the initial network map and the rate limit,
+ * which 1.104 refuses, and engine updates, which have tailscaled read its own counters every 2
+ * seconds, and send them, even while nothing moves.
+ */
+#define TS_IPNBUS_INITIAL_STATE (UINT64_C(1) << 1)
+#define TS_IPNBUS_INITIAL_PREFS (UINT64_C(1) << 2)
+#define TS_IPNBUS_PEER_CHANGES (UINT64_C(1) << 12)
+#define TS_IPNBUS_PEER_PATCHES (UINT64_C(1) << 15)
+#define TS_IPNBUS_POLICY (UINT64_C(1) << 17)
+#define TS_IPNBUS_MASK                                                                             \
+    (TS_IPNBUS_INITIAL_STATE | TS_IPNBUS_INITIAL_PREFS | TS_IPNBUS_PEER_CHANGES |                  \
+     TS_IPNBUS_PEER_PATCHES | TS_IPNBUS_POLICY)
+
+/* The request, with that mask in decimal. */
+#define TS_IPNBUS_PATH "/localapi/v0/watch-ipn-bus?mask=167942"
+
+/* The most of the answer's head the reader takes. */
+#define TS_IPNBUS_MAX_HEAD (64u * 1024u)
+
+/* The longest message the reader keeps; a longer one, as the network map of a very large tailnet
+ * an old tailscaled sends, is passed over, as one unread. */
+#define TS_IPNBUS_MAX_MESSAGE (16u * 1024u * 1024u)
+
+/* The most of a refusal's body the reader keeps, which says why. */
+#define TS_IPNBUS_MAX_REFUSAL 4096u
+
+typedef enum {
+    TS_IPNBUS_MORE,          /* every byte taken: more may come */
+    TS_IPNBUS_ENDED,         /* the stream ended, as tailscaled ends it: no more will come */
+    TS_IPNBUS_STOPPED,       /* the message callback said to stop */
+    TS_IPNBUS_REFUSED,       /* tailscaled answered with a status other than 200, all of it read */
+    TS_IPNBUS_ERR_MALFORMED, /* the answer isn't HTTP, or its head is too long, or a chunk is bad */
+    TS_IPNBUS_ERR_TRUNCATED, /* the connection ended in the answer's head, or in a refusal's body */
+    TS_IPNBUS_ERR_NOMEM,
+} ts_ipnbus_result;
+
+/*
+ * Called with each message: a line of JSON, without its line break, of len bytes, which the
+ * reader keeps only for the call; or json NULL and len 0 for one longer than
+ * TS_IPNBUS_MAX_MESSAGE, passed over. Returns false to stop reading.
+ */
+typedef bool (*ts_ipnbus_message_fn)(const char *json, size_t len, void *data);
+
+/* The reader: its fields are its own, but status, refusal and refusal_len, which it sets. */
+typedef struct {
+    int phase;
+    ts_http_framing framing;
+    uint64_t left;    /* a body with a length: its bytes still to come */
+    int chunk_state;
+    uint64_t chunk_left; /* in a chunk: its bytes still to come; in its size: the size so far */
+    bool chunk_digits;   /* its size has a digit */
+    char *buf;        /* the answer's head as it comes, then the message as it comes */
+    size_t len;
+    size_t cap;
+    bool skipping;    /* in a message too long to keep */
+    ts_ipnbus_result result; /* once it isn't TS_IPNBUS_MORE, every call returns it */
+    int status;       /* the answer's status, once its head came; 0 before */
+    char *refusal;    /* a refusal's body, at most TS_IPNBUS_MAX_REFUSAL bytes, NUL-terminated; NULL
+                       * till the answer's head says it's one */
+    size_t refusal_len;
+} ts_ipnbus_reader;
+
+void ts_ipnbus_reader_init(ts_ipnbus_reader *r);
+void ts_ipnbus_reader_free(ts_ipnbus_reader *r);
+
+/*
+ * Takes the next n bytes of tailscaled's answer, data being NULL only if n is 0: its head, then its
+ * body, chunked, of a length or till the connection ends, each line of which goes to fn, as it
+ * ends, with data. Lines that are empty are passed over, as is a carriage return before a line's
+ * break. Returns TS_IPNBUS_MORE while the stream goes on; else why it ended, and the same again for
+ * each call after, which takes nothing.
+ */
+ts_ipnbus_result ts_ipnbus_reader_feed(ts_ipnbus_reader *r, const char *data, size_t n,
+                                       ts_ipnbus_message_fn fn, void *fn_data);
+
+/*
+ * The connection ended after what came: TS_IPNBUS_ENDED for a stream, whose body the connection's
+ * end ends, or which it cuts short, a message left unfinished being dropped; TS_IPNBUS_REFUSED for
+ * a refusal whose body it ends; TS_IPNBUS_ERR_TRUNCATED before the head, or a refusal's body, came
+ * whole. A result already reached stands.
+ */
+ts_ipnbus_result ts_ipnbus_reader_close(ts_ipnbus_reader *r);
+
+/* What a message tells of: these, or'd. Each is a field of the message that isn't null. */
+enum {
+    TS_NOTIFY_STATE = 1u << 0,      /* State: tailscaled's state, in state */
+    TS_NOTIFY_PREFS = 1u << 1,      /* Prefs */
+    TS_NOTIFY_LOGGED_IN = 1u << 2,  /* LoginFinished */
+    TS_NOTIFY_LOGIN_URL = 1u << 3,  /* BrowseToURL: a login awaits the user */
+    TS_NOTIFY_DEVICES = 1u << 4,    /* NetMap, SelfChange, PeersChanged, PeersRemoved,
+                                     * PeerChangedPatch, UserProfiles or InitialStatus */
+    TS_NOTIFY_FILES = 1u << 5,      /* FilesWaiting or IncomingFiles */
+    TS_NOTIFY_HEALTH = 1u << 6,     /* Health: the problems it reports */
+    TS_NOTIFY_SUGGESTION = 1u << 7, /* SuggestedExitNode */
+    TS_NOTIFY_POLICY = 1u << 8,     /* Policy: its system policy */
+    TS_NOTIFY_ENGINE = 1u << 9,     /* Engine: its counters, which another watch may ask for */
+    TS_NOTIFY_ERROR = 1u << 10,     /* ErrMessage, in error */
+    TS_NOTIFY_UNREAD = 1u << 11,    /* a message too long to keep, or that isn't a JSON object: what
+                                     * it tells of isn't known */
+};
+
+typedef struct {
+    unsigned tells;         /* TS_NOTIFY_*: what it tells of */
+    ts_backend_state state; /* with TS_NOTIFY_STATE: TS_BACKEND_UNKNOWN for one Tailspin doesn't
+                             * know, as InUseOtherUser, which Linux never has */
+    char *error;            /* with TS_NOTIFY_ERROR: ErrMessage, malloc'd; else NULL */
+} ts_notify;
+
+/*
+ * Reads a message, json NULL and len 0 for one passed over as too long: what it tells of, as
+ * TS_NOTIFY_UNREAD for one that isn't a JSON object; false, with *out cleared, only when memory runs
+ * out. Fields it doesn't know are passed over.
+ */
+bool ts_notify_parse(const char *json, size_t len, ts_notify *out);
+void ts_notify_clear(ts_notify *notify);
+
+/* What a read of tailscaled's state reads besides its status, which every read reads: these,
+ * or'd. */
+enum {
+    TS_READ_PREFS = 1u << 0,
+    TS_READ_PROFILES = 1u << 1,   /* the accounts */
+    TS_READ_FILES = 1u << 2,      /* the files received, waiting to be saved */
+    TS_READ_SERVICES = 1u << 3,   /* the Tailscale Services this device can reach */
+    TS_READ_SHARES = 1u << 4,     /* what this device shares */
+    TS_READ_POLICY = 1u << 5,     /* tailscaled's system policy */
+    TS_READ_SUGGESTION = 1u << 6, /* the exit node it recommends, when it's time to ask */
+};
+#define TS_READ_ALL                                                                                \
+    (TS_READ_PREFS | TS_READ_PROFILES | TS_READ_FILES | TS_READ_SERVICES | TS_READ_SHARES |        \
+     TS_READ_POLICY | TS_READ_SUGGESTION)
+
+/*
+ * Whether a message that tells this calls for a read of tailscaled's state, and of what, in *reads
+ * (TS_READ_*): everything after a change of state or prefs, a login finished, an error, or one
+ * unread; the services and the exit node recommended after the devices change; the files as they
+ * come; its policy as it changes; the status alone for a login awaited and its problems. Engine
+ * updates, which another watch may ask for, call for none.
+ */
+bool ts_notify_reads(unsigned tells, unsigned *reads);
+
+/*
+ * What the stream doesn't tell, which a read every so often keeps up to date besides the status,
+ * which has each device's connection and traffic: what this device shares; the files waiting, one of
+ * which another app may delete unsaid; the exit node recommended, once it's time to ask; and
+ * tailscaled's system policy, unless policy_streamed, as from 1.102 on.
+ */
+unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed);
+
+/* How long to wait before watching again after failures failed tries in a row, 1 or more, in
+ * milliseconds: a second, then twice as long each time, up to a minute. */
+int ts_ipnbus_backoff_ms(unsigned failures);
+
+#endif

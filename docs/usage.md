@@ -9,6 +9,10 @@ Tailspin is not made by or affiliated with Tailscale.
 ## What it does
 
 - Shows whether Tailscale is connected, and connects or disconnects it with a switch.
+- Shows a change as it happens, as `tailscaled` 1.34 and newer tell of it: in the window, the mini
+  window, the tray and the notifications. It reads every few seconds what `tailscaled` doesn't tell
+  of as it changes, such as each device's connection and traffic; with an older `tailscaled`, all
+  of its state.
 - Lists this device and the other devices of the tailnet, grouped into exit nodes, online
   devices and offline devices. A search finds devices by name, host name, DNS name or
   Tailscale address, and the Offline Devices section can be hidden.
@@ -73,7 +77,8 @@ Tailspin is not made by or affiliated with Tailscale.
   naming them on Tailspin's command line. Files sent to this device wait on its page to be
   saved or deleted, or are saved as they come into a folder you choose.
 - A preferences window, in the main menu, sets whether the icon goes in the desktop's tray,
-  how many seconds apart Tailspin reads `tailscaled`'s state, whether changes are told in
+  how many seconds apart Tailspin reads what `tailscaled` doesn't tell of as it changes, or all of
+  its state while it can't tell, whether changes are told in
   notifications, and saving received files as they come; and, on its Networks page, which
   networks you trust, and the exit node for those you don't. Tailspin remembers whether the
   Offline Devices section is hidden.
@@ -85,8 +90,9 @@ Tailspin is not made by or affiliated with Tailscale.
   Clicking one shows the window, the full window at the files received for those, and for a login
   needed; on GNOME, the click brings it forward only once Tailspin's desktop file is installed, as
   `make install` installs it, since GNOME hands a click's activation token only to an app whose
-  desktop file it finds. Tailspin finds these as it reads `tailscaled`'s state, so one may come a
-  few seconds late.
+  desktop file it finds. Tailspin hears of these as `tailscaled` tells of them, at once; with a
+  `tailscaled` older than 1.34, or while it can't hear of changes as they happen, as it reads
+  `tailscaled`'s state, so one may come a few seconds late then.
 - Watches the devices you choose, with the Watch switch on their pages, and tells, in the desktop's
   notifications, when one comes online, goes offline, or its connection changes between direct,
   through a peer relay, and relayed by a DERP server, once the change has lasted a minute: one
@@ -158,6 +164,19 @@ running that command once. A device that holds a login keeps its server, as `tai
 change it without logging the device in again: one logged in, and one that waits for a login while
 it still holds one, as when its key expired or a logout failed partway. Log it out first, or add
 an account on the other server.
+
+Tailspin follows `tailscaled`'s event stream, as `tailscale status --watch` does, from `tailscaled`
+1.34 on, so the window, the mini window, the tray and the notifications show a change as it
+happens: `tailscaled`'s state and settings, a login needed or finished, the devices that join or
+leave the tailnet, or come online or go offline, the files that come, the problems it reports, the
+exit node it recommends, and, from 1.102 on, its system policy. What the stream doesn't carry,
+Tailspin reads every 5 seconds, unless Refresh Every, in Preferences, says otherwise: which way
+traffic to each device goes, whether any goes, and the bytes counted for it, which the traffic graph
+samples; what this device shares; the files waiting, as another app may save or delete one unsaid;
+and, before 1.102, `tailscaled`'s system policy. With an older `tailscaled`, or while the stream is
+down, as while `tailscaled` restarts, Tailspin reads all of its state that often instead, as Refresh
+Every's subtitle says, with why, and tries the stream again a second later, then twice as long each
+time, up to a minute, or at once as `tailscaled` answers again.
 
 With a tray, closing the window leaves Tailspin running, with its icon in the tray; activating
 the icon, with a click in KDE's tray or a double click in GNOME's, shows the window again, the
@@ -280,9 +299,10 @@ goes offline and back within a minute isn't told at all. Another way must show i
 that minute, so an idle read between starts the count again; and the first way known after Tailspin
 starts watching a device is taken without a word once it has lasted too, so that a moment relayed
 as traffic starts, before it goes straight, isn't taken for its way. Each notification comes a
-minute or more after its change: Tailspin sees a change as it reads `tailscaled`'s state, every 5
-seconds unless set otherwise, and tells it at the read a minute on from the one that showed it
-first, or the first read after that. Tailspin follows the devices watched while this device is
+minute after its change: Tailspin sees a device come online or go offline as `tailscaled` tells it,
+and the way traffic to it goes as it reads each device's connection, every 5 seconds unless set
+otherwise, which `tailscaled` doesn't tell as it changes; and it reads `tailscaled`'s state again
+once a minute has gone by since the read that showed a change first, which tells it, if it lasted. Tailspin follows the devices watched while this device is
 connected, and in touch with its tailnet's control server, as `tailscaled` says it is, with its
 window open or only its icon in the tray: without its own network, `tailscaled` sends what went
 straight to a device through DERP, though nothing of the device's changed. A change awaited as this
@@ -408,8 +428,9 @@ older `tailscaled` may recommend one that's offline, which Tailspin counts as no
 exit node, and Use Exit Node passes it by. Each action asks for it as it reads `tailscaled`'s
 state. For its window and menus, Tailspin asks as `tailscaled`'s state changes; while connected, as
 the exit node in use changes, as when Automatic moves to another, as the node it recommended goes
-offline, or, with none recommended, as another exit node comes online, and else once a minute; and
-when you refresh, as each answer can cost a line in `tailscaled`'s log. It asks in every state but
+offline, or, with none recommended, as another exit node comes online, and else once a minute; as
+`tailscaled` says the one it recommends changed; and when you refresh, as each answer can cost a
+line in `tailscaled`'s log. It asks in every state but
 those that need a login or an admin's approval, as `tailscaled` keeps its network map while
 disconnected and while connecting again. It lists the node above the other exit nodes, right under
 Automatic, marked Recommended, with a Use button that turns it on, hidden while it's in use. With

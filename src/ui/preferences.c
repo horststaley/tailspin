@@ -219,8 +219,8 @@ AdwDialog *ts_preferences_new(TsWindow *window, TsSettings *settings)
                               G_CALLBACK(on_tray_icon_toggled), dialog);
     p->refresh = adw_spin_row_new_with_range(TS_SETTINGS_REFRESH_MIN, TS_SETTINGS_REFRESH_MAX, 1);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->refresh), "Refresh Every");
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(p->refresh),
-                                "Seconds between readings of Tailscale's state");
+    /* Its subtitle, which says what it reads, follows tailscaled's event stream: see
+     * ts_preferences_update. */
     g_signal_connect(p->refresh, "notify::value", G_CALLBACK(on_refresh_changed), dialog);
     adw_preferences_group_add(group, p->refresh);
 
@@ -476,6 +476,24 @@ static void update_networks(AdwDialog *dialog, Preferences *p)
     g_free(description);
 }
 
+/* What Refresh Every reads: while tailscaled's event stream is up, only what it doesn't send as it
+ * changes; else everything, and why. */
+static void update_refresh(Preferences *p)
+{
+    const char *why = NULL;
+    char *subtitle;
+
+    if (ts_window_is_live(p->window, &why))
+        subtitle = g_strdup("Seconds between readings of what Tailscale doesn't send as it changes: "
+                            "each device's connection and traffic, and what this device shares");
+    else if (why != NULL)
+        subtitle = g_strdup_printf("Seconds between readings of Tailscale's state. %s", why);
+    else
+        subtitle = g_strdup("Seconds between readings of Tailscale's state");
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(p->refresh), subtitle);
+    g_free(subtitle);
+}
+
 void ts_preferences_update(AdwDialog *dialog)
 {
     Preferences *p = preferences_of(dialog);
@@ -502,6 +520,7 @@ void ts_preferences_update(AdwDialog *dialog)
     /* Set only when it changed, as setting it rewrites what the user may be typing in it. */
     if (adw_spin_row_get_value(ADW_SPIN_ROW(p->refresh)) != ts_settings_get_refresh_seconds(p->settings))
         adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));
+    update_refresh(p);
     adw_switch_row_set_active(ADW_SWITCH_ROW(p->auto_save), files != NULL && ts_files_get_auto_save(files));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(p->auto_save), locked != NULL ? locked : where);
     gtk_widget_set_sensitive(p->auto_save, files != NULL && taildrop == TS_ITEM_SHOWN);

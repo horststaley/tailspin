@@ -14,6 +14,7 @@
 #include "ui/accounts.h"
 #include "ui/actions.h"
 #include "ui/automatic-page.h"
+#include "ui/bus.h"
 #include "ui/client.h"
 #include "ui/control-server.h"
 #include "ui/exit-node-menu.h"
@@ -62,6 +63,9 @@
 #define WATCH_SLACK_US (G_USEC_PER_SEC / 2)
 /* The notifications of a watched device are of this kind, then its stable ID. */
 #define WATCH_KIND "watch "
+/* How long the window waits after a message of tailscaled's event stream to read what it says
+ * changed, so that messages that come together, as a switch's, are read together. */
+#define READ_SOON_MS 100
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -73,6 +77,14 @@ struct _TsWindow {
     guint poll_seconds;
     gboolean fetching;
     gboolean fetch_again;
+    unsigned again_reads; /* what to read once the read under way ends, with fetch_again */
+    TsBus *bus;           /* tailscaled's event stream, till the window leaves the application */
+    gboolean live;        /* the stream is up: the window reads what it says changed, as it says it */
+    gboolean policy_streamed; /* it says as tailscaled's system policy changes, from 1.102 on */
+    char *live_error;     /* why it's down, for people, once it went down, or couldn't come up */
+    guint soon_id;        /* reads what the stream said changed, READ_SOON_MS after */
+    unsigned soon_reads;
+    guint watch_due_id;   /* reads again as a watched device's change will have lasted */
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
     guint shown_changes; /* edit_changes as the fetch the window shows began */
@@ -2628,6 +2640,33 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
     }
 }
 
+static void read_parts(TsWindow *self, unsigned reads);
+
+static gboolean on_watch_due(gpointer data)
+{
+    TsWindow *self = data;
+
+    self->watch_due_id = 0;
+    read_parts(self, 0); /* the status, which tells the change, if it lasted */
+    return G_SOURCE_REMOVE;
+}
+
+/* Reads tailscaled's status again once the soonest change awaited of the devices watched has
+ * lasted its time in full, as reads that follow tailscaled's event stream come only as it says
+ * something changed. */
+static void schedule_watch_due(TsWindow *self)
+{
+    gint64 due = ts_watcher_due(self->watcher, (gint64)TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC);
+    gint64 wait_ms;
+
+    g_clear_handle_id(&self->watch_due_id, g_source_remove);
+    if (due == G_MAXINT64)
+        return;
+    wait_ms = (due - g_get_monotonic_time() + 999) / 1000;
+    self->watch_due_id = g_timeout_add((guint)CLAMP(wait_ms, 0, (gint64)G_MAXUINT), on_watch_due,
+                                       self);
+}
+
 /*
  * Follows the devices watched on the account a fetch read, and tells what changed of them in the
  * desktop's notifications, while the settings let it, and the full window isn't active, as it
@@ -2645,12 +2684,14 @@ static void watch_devices(TsWindow *self, const TsSnapshot *snapshot)
 
     if (account == NULL) {
         ts_watcher_pause(self->watcher);
+        schedule_watch_due(self);
         return;
     }
     notices = ts_watcher_read(self->watcher, account, &snapshot->status,
                               ts_settings_get_watched(self->settings, account),
                               g_get_monotonic_time(),
                               TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC - WATCH_SLACK_US);
+    schedule_watch_due(self);
     if (notices->len > 0 && bus != NULL && ts_settings_get_notifications(self->settings) &&
         (self->mini_in_use || !window_active(self))) {
         if (self->notifier == NULL)
@@ -2772,15 +2813,15 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 }
 
 /*
- * Samples the traffic of the devices a read that worked lists. A read of another account than the
- * one sampled forgets every device first, as its devices can have the other's IDs, where control
- * servers such as Headscale number their devices from 1; a read that names no account, as before
- * a network map, forgets none, so that a restart keeps the hour. A sample memory can't hold is
- * lost.
+ * Samples the traffic of the devices a read that worked lists, prefs being the ones it goes with.
+ * A read of another account than the one sampled forgets every device first, as its devices can
+ * have the other's IDs, where control servers such as Headscale number their devices from 1; a
+ * read that names no account, as before a network map, forgets none, so that a restart keeps the
+ * hour. A sample memory can't hold is lost.
  */
-static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot)
+static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot, const ts_prefs *prefs)
 {
-    char *account = ts_pins_account(&snapshot->status, &snapshot->prefs);
+    char *account = ts_pins_account(&snapshot->status, prefs);
 
     if (account != NULL && g_strcmp0(account, self->traffic_account) != 0) {
         ts_traffic_keep(self->traffic, NULL, 0);
@@ -2799,49 +2840,71 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
 {
     TsSnapshot *snapshot = ts_client_fetch_finish(result);
     TsWindow *self;
+    gboolean dropped;
 
     if (snapshot == NULL) /* cancelled: the window is closing */
         return;
     self = TS_WINDOW(source);
     self->fetching = FALSE;
-    /* A read dropped below samples the traffic too: its counters were as it read them all the
-     * same. */
-    if (snapshot->ok && self->traffic != NULL)
-        sample_traffic(self, snapshot);
     /* A fetch begun before an edit was sent or answered may predate the edit.
      * The refresh each edit's answer asks for shows the result instead. */
-    if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes) {
+    dropped = self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes;
+    /* A read of some parts goes with the snapshot shown, which has the rest, and its prefs; one
+     * dropped samples the traffic too: its counters were as it read them all the same. */
+    if (snapshot->ok && self->traffic != NULL)
+        sample_traffic(self, snapshot,
+                       (snapshot->reads & TS_READ_PREFS) != 0 || self->snapshot == NULL
+                           ? &snapshot->prefs
+                           : &self->snapshot->prefs);
+    /* tailscaled answers again: its event stream may be there too. */
+    if (snapshot->ok && self->fetch_error != NULL && self->bus != NULL && !self->live)
+        ts_bus_retry(self->bus);
+    if (dropped) {
         ts_snapshot_free(snapshot);
     } else {
+        if (self->snapshot != NULL)
+            ts_snapshot_keep_unread(snapshot, self->snapshot);
         self->shown_changes = GPOINTER_TO_UINT(data);
         apply_snapshot(self, snapshot);
         g_signal_emit(self, updated_signal, 0);
     }
     schedule_poll(self);
     if (self->fetch_again) {
+        unsigned reads = self->again_reads;
+
         self->fetch_again = FALSE;
-        ts_window_refresh(self);
+        self->again_reads = 0;
+        read_parts(self, reads);
     }
+}
+
+/*
+ * Reads tailscaled's status, and the other parts reads names (TS_READ_*), keeping the rest from
+ * the snapshot shown: everything without one. A read under way reads again once it ends.
+ */
+static void read_parts(TsWindow *self, unsigned reads)
+{
+    if (self->fetching) {
+        self->fetch_again = TRUE;
+        self->again_reads |= reads;
+        return;
+    }
+    if (self->snapshot == NULL)
+        reads = TS_READ_ALL;
+    /* The window asks which exit node tailscaled recommends only as often as it may have changed:
+     * each answer can cost a line in tailscaled's log. */
+    if ((reads & TS_READ_SUGGESTION) != 0 && self->snapshot != NULL &&
+        !ts_suggestion_due(&self->suggestion_asked, &self->snapshot->status,
+                           &self->snapshot->suggestion, g_get_monotonic_time()))
+        reads &= ~(unsigned)TS_READ_SUGGESTION;
+    self->fetching = TRUE;
+    ts_client_fetch_some_async(&self->addr, reads, self, self->cancellable, on_fetched,
+                               GUINT_TO_POINTER(self->edit_changes));
 }
 
 static void ts_window_refresh(TsWindow *self)
 {
-    if (self->fetching) {
-        self->fetch_again = TRUE;
-        return;
-    }
-    self->fetching = TRUE;
-    /* The window asks which exit node tailscaled recommends only as often as it may have changed:
-     * each answer can cost a line in tailscaled's log. */
-    if (self->snapshot != NULL &&
-        !ts_suggestion_due(&self->suggestion_asked, &self->snapshot->status,
-                           &self->snapshot->suggestion, g_get_monotonic_time()))
-        ts_client_fetch_keeping_async(&self->addr, &self->snapshot->suggestion, self,
-                                      self->cancellable, on_fetched,
-                                      GUINT_TO_POINTER(self->edit_changes));
-    else
-        ts_client_fetch_async(&self->addr, self, self->cancellable, on_fetched,
-                              GUINT_TO_POINTER(self->edit_changes));
+    read_parts(self, TS_READ_ALL);
 }
 
 void ts_window_changed(TsWindow *self)
@@ -2850,10 +2913,76 @@ void ts_window_changed(TsWindow *self)
     ts_window_refresh(self);
 }
 
+/* While tailscaled's event stream is up, the poll reads only what the stream doesn't say as it
+ * changes (ts_ipnbus_unstreamed_reads), each device's connection and traffic among it, in the
+ * status; while it's down, or a login link is awaited, everything. */
 static gboolean on_poll(gpointer data)
 {
-    ts_window_refresh(TS_WINDOW(data));
+    TsWindow *self = data;
+
+    if (self->live && !self->login_pending)
+        read_parts(self, ts_ipnbus_unstreamed_reads(self->policy_streamed));
+    else
+        ts_window_refresh(self);
     return G_SOURCE_CONTINUE;
+}
+
+static gboolean on_read_soon(gpointer data)
+{
+    TsWindow *self = data;
+    unsigned reads = self->soon_reads;
+
+    self->soon_id = 0;
+    self->soon_reads = 0;
+    read_parts(self, reads);
+    return G_SOURCE_REMOVE;
+}
+
+/* Each message of tailscaled's event stream: what it says changed is read soon. */
+static void on_bus_notified(const ts_notify *notify, gpointer data)
+{
+    TsWindow *self = data;
+    unsigned reads;
+
+    if ((notify->tells & TS_NOTIFY_POLICY) != 0)
+        self->policy_streamed = TRUE;
+    /* tailscaled recommends another exit node: it's asked, though it was asked lately. */
+    if ((notify->tells & TS_NOTIFY_SUGGESTION) != 0)
+        ts_suggestion_asked_clear(&self->suggestion_asked);
+    if (!ts_notify_reads(notify->tells, &reads))
+        return;
+    self->soon_reads |= reads;
+    if (self->soon_id == 0)
+        self->soon_id = g_timeout_add(READ_SOON_MS, on_read_soon, self);
+}
+
+/* The stream came up, its first message, which says tailscaled's state, read as it comes; or it
+ * went down, or couldn't come up: the window reads everything then, and as often as the settings
+ * say, till it's up again. */
+static void on_bus_changed(gboolean up, const char *why, gpointer data)
+{
+    TsWindow *self = data;
+    gboolean was_live = self->live;
+
+    self->live = up;
+    if (up) {
+        self->policy_streamed = FALSE; /* till its first message says otherwise */
+        g_clear_pointer(&self->live_error, g_free);
+    } else {
+        g_free(self->live_error);
+        self->live_error = g_strdup(why);
+    }
+    if (self->preferences != NULL)
+        ts_preferences_update(self->preferences);
+    if (was_live && !up)
+        ts_window_refresh(self);
+}
+
+gboolean ts_window_is_live(TsWindow *self, const char **why)
+{
+    if (why != NULL)
+        *why = self->live ? NULL : self->live_error;
+    return self->live;
 }
 
 /* Reads tailscaled's state every second while a login link is awaited, else as often as the
@@ -3577,7 +3706,10 @@ static void stop_work(TsWindow *self)
     drop_mini(self);
     g_clear_pointer(&self->files, ts_files_free);
     g_cancellable_cancel(self->cancellable);
+    g_clear_pointer(&self->bus, ts_bus_free);
     g_clear_handle_id(&self->poll_id, g_source_remove);
+    g_clear_handle_id(&self->soon_id, g_source_remove);
+    g_clear_handle_id(&self->watch_due_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
     g_clear_handle_id(&self->start_timeout, g_source_remove);
     g_clear_pointer(&self->tray, ts_tray_free);
@@ -4248,6 +4380,7 @@ static void ts_window_finalize(GObject *object)
     ts_watcher_free(self->watcher);
     g_free(self->banner);
     g_free(self->fetch_error);
+    g_free(self->live_error);
     g_clear_object(&self->accounts);
     g_clear_object(&self->menu_view);
     g_clear_object(&self->menu_tailnet);
@@ -4379,5 +4512,6 @@ TsWindow *ts_window_new(AdwApplication *app, const ts_localapi_addr *addr, TsSet
     g_signal_connect_object(app, "window-removed", G_CALLBACK(on_window_removed), self, 0);
     ts_window_refresh(self);
     schedule_poll(self);
+    self->bus = ts_bus_new(addr, on_bus_changed, on_bus_notified, self);
     return self;
 }
