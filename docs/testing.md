@@ -103,9 +103,9 @@ offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet rout
 `tailscaled`'s state is read, as Tailspin does when it was open last. It also checks the tray's
 menu, as it goes to the tray, in each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
-Tailspin's policy locks or hides, offering and stopping offering a route among it, and, with Run
-as Exit Node locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything, nor
-may a connect or disconnect tried as one of this device's settings, as only the actions connect;
+Tailspin's policy locks or hides, offering and stopping offering a route among it, and a connect or
+disconnect as one of this device's settings, which only the actions make, and, with Run as Exit Node
+locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything;
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
