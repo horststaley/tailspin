@@ -951,6 +951,21 @@ def settled_reads(address, quiet=1.5):
     return reads
 
 
+def settled_requests(address, quiet):
+    """Waits till the fake has had no request for quiet seconds, longer than any of a read's takes,
+    so that no read is under way; returns how many requests it had."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    made, since = len(requests_made(address)), time.monotonic()
+    while time.monotonic() - since < quiet:
+        if time.monotonic() > deadline:
+            raise Failed("the window kept making requests of tailscaled")
+        time.sleep(0.25)
+        now = len(requests_made(address))
+        if now != made:
+            made, since = now, time.monotonic()
+    return made
+
+
 def check_live(bus, address, tailspin):
     """The test, Tailspin run a fourteenth time, hidden in the tray, its window taken for active as
     in the sixth, watching the laptop, exit-amsterdam and the phone, and reading on its own only
@@ -1026,17 +1041,17 @@ def check_dropped(bus, address, tailspin):
     app_id = wait_for_window(bus, tailspin)
     wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
     # Its first reads: as it starts, and as the stream's first message says the state; then none,
-    # for longer than a read takes.
+    # each request of the last done.
     wait_until("the window's first reads", lambda: status_reads(address) >= 2)
-    reads = settled_reads(address, quiet=3)
-    mark = len(requests_made(address))
+    mark = settled_requests(address, 4 * SLOW_READ_SECONDS)
+    reads = status_reads(address)
     change_peer(address, {"id": "nRouter5CNTRL", "online": False})
     wait_until("the read home-router's going offline calls for",
                lambda: status_reads(address) > reads, LIVE_SECONDS)
     status, _ = request(address, "POST", "/fake/syspolicy", json.dumps({"UpdateMenu": "hide"}))
     if status != 200:
         raise Failed("the fake didn't change its policy: status %d" % status)
-    settled_reads(address, quiet=3)
+    settled_requests(address, 4 * SLOW_READ_SECONDS)
     read = [made for made in [(r["method"], r["path"]) for r in requests_made(address)[mark:]]
             if made in (STATUS, SERVICES, POLICY)]
     if read != [STATUS, SERVICES, STATUS, SERVICES, POLICY]:
