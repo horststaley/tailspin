@@ -39,6 +39,11 @@ Tailspin is not made by or affiliated with Tailscale.
   with `tailscaled` 1.98 or newer. A service's page shows its DNS name and addresses, with
   buttons to copy them, the ports it takes, and the device that hosts it for this device. The
   search finds services by name, DNS name, address or port.
+- Shares a web server that runs on this device, from the Sharing page, under this device in the
+  list: with the tailnet, over HTTPS at this device's name, through Tailscale Serve, or with anyone
+  on the internet, through Funnel. It lists what this device shares, what other apps, such as the
+  `tailscale` command, shared too, each with its link and a button that copies it, and stops
+  sharing each; and says why it can't share, when it can't.
 - Pins devices, exit nodes and services to the top of their sections of the list, in the order
   they were pinned, but for Automatic and the recommended exit node, which stay first among the
   exit nodes, with the pin button at the top of their pages. Each account keeps its own
@@ -467,6 +472,32 @@ policy](admin-policy.md) locks Run as Exit Node, one that would make this device
 node all the same. A route offered waits for the control server to approve it. These buttons, and
 Run as Exit Node, edit the list of routes as the window shows it, so until the window shows the last
 change made, they don't, and say so.
+
+Sharing, under this device in the list, shows what this device shares through Tailscale Serve, which
+`tailscaled` has from 1.34 on: each share's link, with a button that copies it, whom it's shared
+with, the tailnet or the internet too, and what it serves: a local address, or, for a share another
+app made, the files in a folder, text, a redirect or a TCP port. Share a Port… shares a web server
+that runs on this device, at a port of its own, as `tailscale serve --bg` and `tailscale funnel
+--bg` share one: devices on the tailnet reach it over HTTPS at this device's name, at port 443, 8443
+or 10000, the three Funnel can take, the first nothing takes offered first, and, shared with the
+internet, anyone does, through Funnel; `tailscaled` passes each request on to `http://127.0.0.1` at
+the port given. Each share's button stops it, but for one a `tailscale serve` or `tailscale funnel`
+that runs in a terminal holds, which lasts as long as that command, or one another app changed
+since the page showed it, which Tailspin leaves as it is, saying so. Tailspin changes `tailscaled`'s
+serve configuration as it reads it, and sends it back with that read's ETag, so that `tailscaled`,
+from 1.50 on, refuses it if another app changed it meanwhile; Tailspin then reads it again and makes
+its change on that, so that what other apps share stays as they shared it, Tailscale Services this
+device hosts among it. Sharing needs HTTPS certificates turned on for the tailnet, and this device's
+MagicDNS name; sharing with the internet needs the `funnel` attribute, which the tailnet's policy
+gives a device, and one of the ports it lets Funnel take. Before 1.48, `tailscaled` had no name for
+the tailnet's HTTPS certificates, so Tailspin takes them for on, and Funnel for turned on, unless
+the tailnet warns they aren't, as the `tailscale` command of those versions does. The page and the
+dialog say which is missing, as both are the admin console's to change. Any user sees what's shared,
+from `tailscaled` 1.36 on, but only root and Tailscale's operator can share; and while a share
+serves a file or folder, or a Unix socket, `tailscaled` takes a change from root, or an operator who
+can run `sudo tailscale`, alone, and refuses Tailspin's otherwise, saying so. Sharing files and
+folders is `tailscale serve`'s. An [administrator's policy](admin-policy.md) can lock or hide
+sharing, or sharing with the internet alone.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`

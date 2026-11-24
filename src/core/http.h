@@ -18,6 +18,10 @@ typedef struct {
     int status;      /* 100..599 */
     size_t body_off; /* the body is buf[body_off, body_off + body_len) */
     size_t body_len;
+    /* The last ETag header's value, without the spaces around it: buf[etag_off, etag_off +
+     * etag_len), etag_len being 0 without one. */
+    size_t etag_off;
+    size_t etag_len;
 } ts_http_response;
 
 /* How a response's body ends. */
@@ -33,6 +37,9 @@ typedef struct {
     size_t body_off;       /* where the body starts, after the blank line */
     ts_http_framing framing;
     uint64_t content_length; /* for TS_HTTP_BODY_LENGTH: 64 bits on a 32-bit system too */
+    /* The last ETag header's value, as in ts_http_response. */
+    size_t etag_off;
+    size_t etag_len;
 } ts_http_head;
 
 /*
@@ -42,6 +49,14 @@ typedef struct {
  */
 char *ts_http_build_request(const char *method, const char *path, const char *body,
                             size_t body_len, size_t *len);
+
+/*
+ * As ts_http_build_request, with an If-Match header of if_match, an entity tag as a response's ETag
+ * gave it, when it's not NULL: tailscaled then refuses, with 412, a change to what it tags once
+ * that has changed. NULL, too, if if_match is empty or holds anything but visible ASCII.
+ */
+char *ts_http_build_conditional_request(const char *method, const char *path, const char *if_match,
+                                        const char *body, size_t body_len, size_t *len);
 
 /*
  * Builds the head of a request whose body, length bytes of

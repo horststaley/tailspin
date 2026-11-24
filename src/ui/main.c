@@ -22,6 +22,7 @@ static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
 static char *screenshot_connection; /* --screenshot-connection, or NULL */
 static char *screenshot_policy;    /* --screenshot-policy, or NULL */
 static char *screenshot_control_server; /* --screenshot-control-server, or NULL */
+static char *screenshot_sharing;   /* --screenshot-sharing, or NULL */
 static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
@@ -39,7 +40,8 @@ static int run_action(GVariantDict *options)
     static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
                                         "screenshot-connection", "screenshot-policy",
-                                        "screenshot-control-server", "screenshot-height"};
+                                        "screenshot-control-server", "screenshot-sharing",
+                                        "screenshot-height"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -188,6 +190,15 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
                    "--screenshot-control-server, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
+    if (g_variant_dict_lookup(options, "screenshot-sharing", "s", &screenshot_sharing) &&
+        (!g_variant_dict_contains(options, "screenshot") || screenshot_policy != NULL ||
+         screenshot_control_server != NULL || screenshot_connection != NULL ||
+         screenshot_sharing[0] == '\0' || strchr(screenshot_sharing, '/') != NULL)) {
+        g_printerr("tailspin: --screenshot-sharing goes with --screenshot, not with "
+                   "--screenshot-policy, --screenshot-control-server or --screenshot-connection, "
+                   "and takes a name for its pages\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_height <= 0)) {
         g_printerr("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
@@ -287,7 +298,7 @@ static TsWindow *show_window(GApplication *app, Show how)
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
                             screenshot_connection, screenshot_policy, screenshot_control_server,
-                            screenshot_height, &screenshot_status);
+                            screenshot_sharing, screenshot_height, &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -473,6 +484,12 @@ int main(int argc, char **argv)
                                   "that page, as NAME; tailscaled stays on that server. For tests "
                                   "against a fake tailscaled",
                                   "NAME");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-sharing", 0, G_OPTION_FLAG_NONE,
+                                  G_OPTION_ARG_STRING,
+                                  "With --screenshot, save instead the Sharing page, as NAME, and "
+                                  "while it can share, its Share a Port dialog sharing port 3000 "
+                                  "with the internet, as NAME-share-port",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,
                                   "With --screenshot, make the window this many pixels high, rather "
@@ -518,5 +535,6 @@ int main(int argc, char **argv)
     g_free(screenshot_connection);
     g_free(screenshot_policy);
     g_free(screenshot_control_server);
+    g_free(screenshot_sharing);
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }

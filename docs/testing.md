@@ -48,7 +48,11 @@ core, its GLib client (built three times: the second time saving files as on a f
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
 Ping and Stop buttons start and stop them, and its connection checks, as its Check and Stop do,
-against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API. The network check's tests run
+against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which keeps what this
+device shares as `tailscaled` keeps its serve configuration, for each account: it shows it with its
+ETag, and takes a change from root and the operator alone, refusing one sent with an ETag no longer
+its own, as `tailscaled` 1.50 and newer do, and one that serves a file or folder, or a Unix socket,
+unless the client is root. The network check's tests run
 against the fake's STUN servers, router and HTTP server, on loopback (127.0.0.1, 127.0.0.2 and ::1),
 and look names up with a resolver of their own: they never probe your network's router or
 Tailscale's servers, nor ask DNS. With them, each likely reason a connection is relayed, UDP
@@ -107,7 +111,9 @@ Mullvad's exit nodes, with none in use and with one in use, the Automatic choice
 a `tailscaled` too old for it, a service, a peer, the same peer watched, an exit node and a device
 pinned, a search that finds them, listing them as Pinned, a search, the main menu, the Add an
 Account dialog, the preferences window, the About window, the dialog that offers a subnet route
-from this device, the question of which device to send a file named on the command line to, the
+from this device, the Sharing page, listing what this device shares, a share a `tailscale serve`
+that runs in a terminal holds among it, and Share a Port's dialog, sharing port 3000 with the
+tailnet, the question of which device to send a file named on the command line to, the
 tray icon's menu as GTK draws it, the notifications Tailspin sends as a login is needed, files come
 and the device watched comes online, as GTK draws them too, the mini window, with its exit node
 menu and its
@@ -116,10 +122,15 @@ exit node itself, the switch to another account, a device's connection, checked 
 Check, relayed through DERP for each likely reason the fake's STUN servers and router stage, and for
 none, and direct, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
-changed, and put back as a login came meanwhile, and needs login; then, with an administrator's
+changed, and put back as a login came meanwhile, and needs login; the Sharing page alone where
+this device can't share, saying why: without HTTPS certificates for the tailnet, for a user who
+isn't Tailscale's operator, with the command that makes them it, and from a `tailscaled` before
+1.34; and where the tailnet's policy doesn't let it use Funnel, with Share a Port's dialog saying so
+as the internet is chosen; then, with an administrator's
 policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
 which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
-hides, the login page among them; and with one that locks Run as Exit Node alone, while this device
+hides, the login page and the Sharing page among them; and with one that locks Run as Exit Node
+alone, while this device
 offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
 `128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
 `tailscaled`'s state is read, as Tailspin does when it was open last. Connected, it reads
@@ -154,6 +165,11 @@ account: don't use it on your own. With `--screenshot-control-server=NAME`, logg
 instead one page, named `NAME`, once it changed the control server to
 `https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
 on that server unless a login came meanwhile: don't use it on your own either. With
+`--screenshot-sharing=NAME`, connected, it saves instead the Sharing page, named `NAME`, and, while
+this device can share, Share a Port's dialog, named `NAME-share-port`, with port 3000 typed and the
+internet chosen, checking the page shows what `tailscaled` shares, or why it can't share, and that
+the dialog refuses what isn't a port, and enables Share as the tailnet lets this device share with
+the internet. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
 named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides, and a
 connect or disconnect as one of this device's settings. With `--screenshot-height=PIXELS`, the

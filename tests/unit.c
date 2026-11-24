@@ -28,6 +28,7 @@
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "core/relay.h"
+#include "core/serve.h"
 #include "core/services.h"
 #include "core/sidebar.h"
 #include "core/status.h"
@@ -5433,7 +5434,7 @@ static void test_policy_names(void)
     static const char *const keys[TS_POLICY_N_ITEMS] = {
         "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
         "RunExitNode", "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
-        "ControlServer", "TrustedNetworks",
+        "ControlServer", "TrustedNetworks", "Serve", "Funnel",
     };
     ts_policy_value value = TS_POLICY_LOCK;
     ts_policy_item item;
@@ -6443,6 +6444,828 @@ static void test_netrule_exit_node_changed(void)
     CHECK(ts_netrule_exit_node_changed(NULL, "any", &unset));
 }
 
+static bool parse_serve(const char *json, ts_shares *out)
+{
+    return ts_shares_parse(json, strlen(json), out);
+}
+
+/* Whether a share is what's wanted, saying how it isn't. */
+static bool share_is(const ts_share *s, ts_share_kind kind, unsigned port, const char *host,
+                     const char *mount, const char *target, bool https, bool funnel,
+                     bool foreground)
+{
+    bool ok = s->kind == kind && s->port == port && strcmp(s->host, host) == 0 &&
+              strcmp(s->mount, mount) == 0 && strcmp(s->target, target) == 0 &&
+              s->https == https && s->funnel == funnel && s->foreground == foreground;
+
+    if (!ok)
+        fprintf(stderr, "share: kind %d, port %u, host \"%s\", mount \"%s\", target \"%s\", https %d, "
+                        "funnel %d, foreground %d\n",
+                (int)s->kind, (unsigned)s->port, s->host, s->mount, s->target, s->https, s->funnel,
+                s->foreground);
+    return ok;
+}
+
+static bool taken_are(const ts_shares *s, const uint16_t *ports, size_t n)
+{
+    if (s->n_taken != n)
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        if (s->taken[i] != ports[i])
+            return false;
+    }
+    return true;
+}
+
+#define WS "workstation.example-tailnet.ts.net"
+
+/* As tailscaled writes it: a proxy and a folder at 443, a Funnel at 8443, a TCP forward at 10000,
+ * a terminal's share at 5000, and a Tailscale Service this device hosts, which isn't its own. */
+static void test_serve_fixture(void)
+{
+    static const uint16_t taken[] = {443, 5000, 8443, 10000};
+    size_t len;
+    char *json = read_fixture("serve-config.json", &len);
+    ts_shares s;
+
+    CHECK(ts_shares_parse(json, len, &s));
+    free(json);
+    CHECK(s.n_shares == 5);
+    if (s.n_shares == 5) {
+        CHECK(share_is(&s.shares[0], TS_SHARE_PROXY, 443, WS, "/", "http://127.0.0.1:3000", true,
+                       false, false));
+        CHECK(share_is(&s.shares[1], TS_SHARE_FILES, 443, WS, "/docs", "/srv/docs", true, false,
+                       false));
+        CHECK(share_is(&s.shares[2], TS_SHARE_PROXY, 5000, WS, "/", "http://127.0.0.1:5000", true,
+                       false, true));
+        CHECK(share_is(&s.shares[3], TS_SHARE_PROXY, 8443, WS, "/", "http://127.0.0.1:8080", true,
+                       true, false));
+        CHECK(share_is(&s.shares[4], TS_SHARE_TCP, 10000, "", "", "127.0.0.1:5432", false, false,
+                       false));
+    }
+    CHECK(taken_are(&s, taken, 4));
+    CHECK(ts_shares_port_taken(&s, 443) && ts_shares_port_taken(&s, 10000));
+    CHECK(!ts_shares_port_taken(&s, 80) && !ts_shares_port_taken(&s, 0));
+    ts_shares_clear(&s);
+    CHECK(s.shares == NULL && s.n_shares == 0 && s.taken == NULL && s.n_taken == 0);
+}
+
+static void test_serve_variants(void)
+{
+    ts_shares s;
+
+    /* Nothing shared: null, as before anything set it, or an empty configuration, as after the
+     * last share stopped. */
+    CHECK(parse_serve("null", &s) && s.n_shares == 0 && s.shares == NULL && s.n_taken == 0);
+    CHECK(parse_serve(" {} \n", &s) && s.n_shares == 0 && s.n_taken == 0);
+    CHECK(parse_serve("{\"TCP\":null,\"Web\":null,\"AllowFunnel\":null,\"Foreground\":null}", &s) &&
+          s.n_shares == 0);
+
+    /* A handler serves the first of its text, redirect, file or folder, and proxy that's set, as
+     * tailscaled does; one with none serves only errors, and isn't listed, though its port is
+     * taken; so is a null one's. */
+    CHECK(parse_serve("{\"TCP\":{\"443\":{\"HTTPS\":true},\"80\":{\"HTTP\":true}},"
+                      "\"Web\":{\"h:443\":{\"Handlers\":{\"/a\":{\"Proxy\":\"p\",\"Text\":\"hi\"},"
+                      "\"/b\":{\"Path\":\"/srv\",\"Redirect\":\"301:https://example.com\"},"
+                      "\"/c\":{\"Proxy\":\"p\",\"Path\":\"/srv\"},\"/d\":{},\"/e\":null,"
+                      "\"/f\":{\"Proxy\":\"\",\"Text\":null}}},"
+                      "\"h:80\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:8000\","
+                      "\"AcceptAppCaps\":[\"example.com/cap/x\"]}}}}}",
+                      &s));
+    CHECK(s.n_shares == 4);
+    if (s.n_shares == 4) {
+        CHECK(share_is(&s.shares[0], TS_SHARE_PROXY, 80, "h", "/", "http://127.0.0.1:8000", false,
+                       false, false));
+        CHECK(share_is(&s.shares[1], TS_SHARE_TEXT, 443, "h", "/a", "hi", true, false, false));
+        CHECK(share_is(&s.shares[2], TS_SHARE_REDIRECT, 443, "h", "/b", "301:https://example.com",
+                       true, false, false));
+        CHECK(share_is(&s.shares[3], TS_SHARE_FILES, 443, "h", "/c", "/srv", true, false, false));
+    }
+    ts_shares_clear(&s);
+
+    /* A TCP forward, which, with TerminateTLS, decrypts TLS for that name first; Funnel reaches it
+     * from any name at its port. A handler that serves the web too serves the web alone, as
+     * tailscaled takes HTTPS and HTTP before a forward. */
+    CHECK(parse_serve("{\"TCP\":{\"22\":{\"TCPForward\":\"127.0.0.1:22\"},"
+                      "\"443\":{\"TCPForward\":\"127.0.0.1:8443\",\"TerminateTLS\":\"t.example\"},"
+                      "\"8443\":{\"HTTPS\":true,\"TCPForward\":\"127.0.0.1:2222\"}},"
+                      "\"Web\":{\"t.example:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"x\"}}}},"
+                      "\"AllowFunnel\":{\"t.example:443\":true,\"t.example:22\":false}}",
+                      &s));
+    CHECK(s.n_shares == 3);
+    if (s.n_shares == 3) {
+        CHECK(share_is(&s.shares[0], TS_SHARE_TCP, 22, "", "", "127.0.0.1:22", false, false, false));
+        CHECK(share_is(&s.shares[1], TS_SHARE_TCP, 443, "t.example", "", "127.0.0.1:8443", true,
+                       true, false));
+        CHECK(share_is(&s.shares[2], TS_SHARE_PROXY, 8443, "t.example", "/", "x", true, false,
+                       false));
+    }
+    ts_shares_clear(&s);
+
+    /* A web server's configuration is served only at a port whose handler serves the web: none
+     * here is listed, though each takes its port. */
+    {
+        static const uint16_t taken[] = {443, 8080, 8443};
+
+        CHECK(parse_serve("{\"TCP\":{\"8443\":null,\"8080\":{}},\"Web\":{\"h:443\":{\"Handlers\":"
+                          "{\"/\":{\"Proxy\":\"x\"}}},\"h:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"y\"}}},"
+                          "\"h:8080\":null}}",
+                          &s));
+        CHECK(s.n_shares == 0 && taken_are(&s, taken, 3));
+        ts_shares_clear(&s);
+    }
+
+    /* A terminal's Funnel reaches a background share, as tailscaled lets any configuration's reach a
+     * name and port; and takes its port, where a share made would be reached from the internet,
+     * while one that's false doesn't. */
+    {
+        static const uint16_t taken[] = {443, 8443};
+
+        CHECK(parse_serve("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":"
+                          "{\"/\":{\"Proxy\":\"x\"}}}},\"Foreground\":{\"s1\":{\"AllowFunnel\":"
+                          "{\"h:443\":true,\"h:8443\":true,\"h:10000\":false}},\"s2\":null}}",
+                          &s));
+        CHECK(s.n_shares == 1 && s.shares[0].funnel && !s.shares[0].foreground);
+        CHECK(taken_are(&s, taken, 2));
+        ts_shares_clear(&s);
+    }
+
+    /* The background's shares come before the terminals' at a port, then by name and path; the
+     * services', and fields Tailspin doesn't know, are left alone. */
+    CHECK(parse_serve("{\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"a:443\":"
+                      "{\"Handlers\":{\"/\":{\"Proxy\":\"fg\"}}}}}},\"Future\":{\"x\":[1]},"
+                      "\"Services\":{\"svc:a\":{\"TCP\":{\"8443\":{\"HTTPS\":true}},\"Web\":{\"a.t:8443\":"
+                      "{\"Handlers\":{\"/\":{\"Proxy\":\"svc\"}}}}}},"
+                      "\"TCP\":{\"443\":{\"HTTPS\":true,\"ProxyProtocol\":2}},\"Web\":{\"b:443\":{\"Handlers\":"
+                      "{\"/z\":{\"Proxy\":\"z\"},\"/\":{\"Proxy\":\"b\"}}},\"a:443\":{\"Handlers\":"
+                      "{\"/\":{\"Proxy\":\"a\"}}}}}",
+                      &s));
+    CHECK(s.n_shares == 4);
+    if (s.n_shares == 4) {
+        CHECK(share_is(&s.shares[0], TS_SHARE_PROXY, 443, "a", "/", "a", true, false, false));
+        CHECK(share_is(&s.shares[1], TS_SHARE_PROXY, 443, "b", "/", "b", true, false, false));
+        CHECK(share_is(&s.shares[2], TS_SHARE_PROXY, 443, "b", "/z", "z", true, false, false));
+        CHECK(share_is(&s.shares[3], TS_SHARE_PROXY, 443, "a", "/", "fg", true, false, true));
+    }
+    CHECK(s.n_taken == 1 && !ts_shares_port_taken(&s, 8443));
+    ts_shares_clear(&s);
+
+    /* A name and port written otherwise than tailscaled looks them up, as Go's net.JoinHostPort
+     * writes them, isn't served, so isn't listed, but takes its port. */
+    {
+        static const uint16_t taken[] = {443};
+
+        CHECK(parse_serve("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"[h]:443\":{\"Handlers\":"
+                          "{\"/\":{\"Proxy\":\"x\"}}}}}",
+                          &s));
+        CHECK(s.n_shares == 0 && taken_are(&s, taken, 1));
+        ts_shares_clear(&s);
+    }
+
+    /* An IPv6 address as the name, in brackets; and names and paths written with escapes. */
+    CHECK(parse_serve("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"[fd7a:115c:a1e0::1]:443\":"
+                      "{\"Handlers\":{\"\\/caf\\u00e9\":{\"Proxy\":\"\\u003chttp://x\\u003e\"}}}}}",
+                      &s));
+    CHECK(s.n_shares == 1 &&
+          share_is(&s.shares[0], TS_SHARE_PROXY, 443, "fd7a:115c:a1e0::1", "/caf\xc3\xa9",
+                   "<http://x>", true, false, false));
+    ts_shares_clear(&s);
+}
+
+static void test_serve_malformed(void)
+{
+    static const char *const malformed[] = {
+        "", "  ", "[]", "\"x\"", "1", "true", "{} {}", "{\"TCP\":{", "{\"TCP\":{},}",
+        /* Maps that aren't objects. */
+        "{\"TCP\":[]}", "{\"Web\":\"x\"}", "{\"AllowFunnel\":1}", "{\"Foreground\":[]}",
+        /* Ports that aren't Go's uint16 as it writes them. */
+        "{\"TCP\":{\"0443\":{}}}", "{\"TCP\":{\"0\":{}}}", "{\"TCP\":{\"65536\":{}}}",
+        "{\"TCP\":{\"x\":{}}}", "{\"TCP\":{\"\":{}}}", "{\"TCP\":{\"-1\":{}}}", "{\"TCP\":{\"44 3\":{}}}",
+        /* Handlers of the wrong type, or with fields of the wrong type. */
+        "{\"TCP\":{\"443\":1}}", "{\"TCP\":{\"443\":{\"HTTPS\":\"yes\"}}}",
+        "{\"TCP\":{\"443\":{\"HTTP\":1}}}", "{\"TCP\":{\"443\":{\"TCPForward\":5}}}",
+        "{\"TCP\":{\"443\":{\"TerminateTLS\":true}}}",
+        /* Names and ports that aren't one. */
+        "{\"Web\":{\"host\":{}}}", "{\"Web\":{\"h:x\":{}}}", "{\"Web\":{\":443\":{}}}",
+        "{\"Web\":{\"a:b:443\":{}}}", "{\"Web\":{\"[::1:443\":{}}}", "{\"Web\":{\"[::1]443\":{}}}",
+        "{\"Web\":{\"a]:443\":{}}}", "{\"Web\":{\"h:0\":{}}}", "{\"AllowFunnel\":{\"h\":true}}",
+        /* Web servers and handlers of the wrong type. */
+        "{\"Web\":{\"h:443\":[]}}", "{\"Web\":{\"h:443\":{\"Handlers\":[]}}}",
+        "{\"Web\":{\"h:443\":{\"Handlers\":{\"/\":1}}}}",
+        "{\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":1}}}}}",
+        "{\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Redirect\":[]}}}}}",
+        "{\"AllowFunnel\":{\"h:443\":1}}", "{\"AllowFunnel\":{\"h:443\":\"true\"}}",
+        /* A terminal's configuration, malformed. */
+        "{\"Foreground\":{\"s\":1}}", "{\"Foreground\":{\"s\":{\"TCP\":{\"x\":{}}}}}",
+        /* A member named twice, written the same or with escapes. */
+        "{\"TCP\":{},\"TCP\":{}}", "{\"TCP\":{\"443\":{},\"443\":{}}}",
+        "{\"Web\":{\"h:443\":{},\"\\u0068:443\":{}}}",
+        "{\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{},\"\\/\":{}}}}}",
+        "{\"Foreground\":{\"s\":{},\"s\":{}}}", "{\"AllowFunnel\":{\"h:443\":true,\"h:443\":false}}",
+        "{\"TCP\":{\"443\":{\"HTTPS\":false,\"HTTPS\":true}}}",
+        "{\"Web\":{\"h:443\":{\"Handlers\":{},\"Handlers\":{\"/\":{}}}}}",
+        "{\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"a\",\"Proxy\":\"b\"}}}}}",
+        /* Strings Tailspin can't hold: U+0000 in a name, or in what a share serves. */
+        "{\"Web\":{\"h\\u0000:443\":{}}}", "{\"x\\u0000\":1}",
+        "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"a\\u0000\"}}}}}",
+        "{\"TCP\":{\"22\":{\"TCPForward\":\"a\\u0000\"}}}",
+    };
+    ts_shares s;
+
+    for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+        memset(&s, 0x5a, sizeof s);
+        if (parse_serve(malformed[i], &s)) {
+            CHECK(!"malformed serve configuration parsed");
+            fprintf(stderr, "  it was: %s\n", malformed[i]);
+            ts_shares_clear(&s);
+            continue;
+        }
+        CHECK(s.shares == NULL && s.n_shares == 0 && s.taken == NULL && s.n_taken == 0);
+    }
+}
+
+/* The configuration share_port makes from before, or NULL; checks the result. */
+static char *shared(const char *before, const char *host, uint16_t port, uint16_t local, bool funnel,
+                    ts_serve_edit want)
+{
+    char *out = (char *)"unset";
+    ts_serve_edit got = ts_serve_share_port(before, strlen(before), host, port, local, funnel, &out);
+
+    CHECK(got == want);
+    CHECK((out != NULL) == (want == TS_SERVE_EDITED));
+    return out;
+}
+
+#define CHECK_SHARED(before, host, port, local, funnel, want_json)                                 \
+    do {                                                                                       \
+        char *out_ = shared((before), (host), (port), (local), (funnel), TS_SERVE_EDITED);       \
+        CHECK_STR(out_, (want_json));                                                          \
+        free(out_);                                                                            \
+    } while (0)
+
+static void test_serve_share(void)
+{
+    ts_shares s;
+    char *out;
+
+    /* As tailscaled has none yet, or none left. */
+    CHECK_SHARED("null", WS, 443, 3000, false,
+                 "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"" WS ":443\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}");
+    CHECK_SHARED(" {}\n", WS, 8443, 8080, true,
+                 "{\"TCP\":{\"8443\":{\"HTTPS\":true}},\"Web\":{\"" WS ":8443\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"http://127.0.0.1:8080\"}}}},\"AllowFunnel\":{\"" WS ":8443\":true}}");
+    CHECK_SHARED("{\"TCP\":null,\"AllowFunnel\":null}", "h", 10000, 65535, false,
+                 "{\"TCP\":{\"10000\":{\"HTTPS\":true}},\"Web\":{\"h:10000\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"http://127.0.0.1:65535\"}}}}}");
+
+    /* Every other part stays as it's written, in its place: other shares, a terminal's, the
+     * services', fields Tailspin doesn't know, escapes and all. */
+    CHECK_SHARED("{\"TCP\":{\"8443\":{\"HTTPS\":true,\"Later\":1}},\"Web\":{\"\\u0068:8443\":{\"Handlers\":"
+                 "{\"/\":{\"Proxy\":\"x\",\"AcceptAppCaps\":[\"a\"]}}}},\"Services\":{\"svc:a\":{\"Tun\":true}},"
+                 "\"AllowFunnel\":{\"h:8443\":true},\"Foreground\":{\"s\":{\"TCP\":{\"5000\":{\"HTTPS\":true}}}},"
+                 "\"Future\":[1, 2.50e1, \"\\u2028\"]}",
+                 "h", 443, 3000, false,
+                 "{\"TCP\":{\"8443\":{\"HTTPS\":true,\"Later\":1},\"443\":{\"HTTPS\":true}},\"Web\":{\"\\u0068:8443\":"
+                 "{\"Handlers\":{\"/\":{\"Proxy\":\"x\",\"AcceptAppCaps\":[\"a\"]}}},\"h:443\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"http://127.0.0.1:3000\"}}}},\"Services\":{\"svc:a\":{\"Tun\":true}},"
+                 "\"AllowFunnel\":{\"h:8443\":true},\"Foreground\":{\"s\":{\"TCP\":{\"5000\":{\"HTTPS\":true}}}},"
+                 "\"Future\":[1, 2.50e1, \"\\u2028\"]}");
+
+    /* With the tailnet alone, a Funnel left for the name and port goes, so that the internet doesn't
+     * reach it, and with it the map, once empty; another name's at the port stays. */
+    CHECK_SHARED("{\"AllowFunnel\":{\"h:443\":true}}", "h", 443, 3000, false,
+                 "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}");
+    CHECK_SHARED("{\"AllowFunnel\":{\"old:443\":true,\"h:443\":false}}", "h", 443, 3000, false,
+                 "{\"AllowFunnel\":{\"old:443\":true},\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":"
+                 "{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}");
+    CHECK_SHARED("{\"AllowFunnel\":{\"h:443\":false}}", "h", 443, 3000, true,
+                 "{\"AllowFunnel\":{\"h:443\":true},\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":"
+                 "{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}");
+    /* An IPv6 address as the name goes in brackets. */
+    CHECK_SHARED("null", "fd7a::1", 443, 80, false,
+                 "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"[fd7a::1]:443\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"http://127.0.0.1:80\"}}}}}");
+
+    /* What it makes reads back as the share. */
+    out = shared("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                 "{\"Proxy\":\"a\"}}}}}",
+                 "h", 8443, 3000, true, TS_SERVE_EDITED);
+    CHECK(out != NULL && parse_serve(out, &s));
+    CHECK(s.n_shares == 2 &&
+          share_is(&s.shares[1], TS_SHARE_PROXY, 8443, "h", "/", "http://127.0.0.1:3000", true, true,
+                   false));
+    ts_shares_clear(&s);
+    free(out);
+
+    /* A port anything takes is refused: a share, in the background or a terminal's, a web server
+     * nothing serves, a TCP handler, null or not, a terminal's Funnel. */
+    {
+        static const char *const taken[] = {
+            "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/x\":{\"Proxy\":\"a\"}}}}}",
+            "{\"TCP\":{\"443\":null}}",
+            "{\"TCP\":{\"443\":{\"TCPForward\":\"127.0.0.1:22\"}}}",
+            "{\"Web\":{\"other:443\":null}}",
+            "{\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}}}}}",
+            "{\"Foreground\":{\"s\":{\"AllowFunnel\":{\"h:443\":true}}}}",
+        };
+
+        for (size_t i = 0; i < sizeof taken / sizeof taken[0]; i++)
+            CHECK(shared(taken[i], "h", 443, 3000, false, TS_SERVE_TAKEN) == NULL);
+        /* A terminal's Funnel that's off, or at another port, doesn't take it. */
+        out = shared("{\"Foreground\":{\"s\":{\"AllowFunnel\":{\"h:443\":false,\"h:8443\":true}}}}", "h",
+                     443, 3000, false, TS_SERVE_EDITED);
+        free(out);
+    }
+
+    /* Malformed, or no name, or port 0. */
+    CHECK(shared("{\"TCP\":[]}", "h", 443, 3000, false, TS_SERVE_MALFORMED) == NULL);
+    CHECK(shared("[]", "h", 443, 3000, false, TS_SERVE_MALFORMED) == NULL);
+    CHECK(shared("null", "", 443, 3000, false, TS_SERVE_INVALID) == NULL);
+    CHECK(shared("null", NULL, 443, 3000, false, TS_SERVE_INVALID) == NULL);
+    CHECK(shared("null", "h", 0, 3000, false, TS_SERVE_INVALID) == NULL);
+    CHECK(shared("null", "h", 443, 0, false, TS_SERVE_INVALID) == NULL);
+}
+
+/* What stopping the index-th share before lists, as the page listed it, comes to on after, the
+ * configuration read then or since: *out is the configuration without it, malloc'd, when edited,
+ * else NULL. */
+static ts_serve_edit stop_listed(const char *before, size_t index, const char *after, char **out)
+{
+    ts_shares s;
+    ts_serve_edit got;
+
+    *out = (char *)"unset";
+    if (!parse_serve(before, &s) || index >= s.n_shares) {
+        CHECK(!"the configuration lists the share to stop");
+        ts_shares_clear(&s);
+        *out = NULL;
+        return TS_SERVE_NOMEM;
+    }
+    got = ts_serve_stop_share(after, strlen(after), &s.shares[index], out);
+    CHECK((*out != NULL) == (got == TS_SERVE_EDITED));
+    if (got != TS_SERVE_EDITED)
+        *out = NULL; /* freeing it is then safe, whatever the check found */
+    ts_shares_clear(&s);
+    return got;
+}
+
+/* The configuration stop_share makes from before without the share parsed from it, the index-th
+ * share it lists; checks the result. */
+static char *stopped(const char *before, size_t index, ts_serve_edit want)
+{
+    char *out;
+
+    CHECK(stop_listed(before, index, before, &out) == want);
+    return out;
+}
+
+#define CHECK_STOPPED(before, index, want_json)                                                \
+    do {                                                                                       \
+        char *out_ = stopped((before), (index), TS_SERVE_EDITED);                              \
+        CHECK_STR(out_, (want_json));                                                          \
+        free(out_);                                                                            \
+    } while (0)
+
+/* A configuration that serves web over a TCP handler at 443 and a handler at h:443's root, and
+ * the rest of the configuration. */
+#define STOP_WEB(tcp, handler, rest)                                                           \
+    "{\"TCP\":{\"443\":{" tcp "}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{" handler "}}}}" rest "}"
+#define STOP_TCP(tcp, rest) "{\"TCP\":{\"22\":{" tcp "}}" rest "}"
+
+static void test_serve_stop(void)
+{
+    static const char two_paths[] =
+        "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"a\"},"
+        "\"/docs\":{\"Path\":\"/srv\"}}}},\"AllowFunnel\":{\"h:443\":true},\"Future\":1}";
+    size_t len;
+    char *fixture = read_fixture("serve-config.json", &len);
+    ts_shares s;
+    ts_share gone;
+    char *out;
+
+    /* A path of several: that path alone. */
+    CHECK_STOPPED(two_paths, 1,
+                  "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"a\"}}}},\"AllowFunnel\":{\"h:443\":true},\"Future\":1}");
+    /* The last path: the name and port, its Funnel and its port's handler, and the maps left
+     * empty, as Go leaves them out. */
+    CHECK_STOPPED("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"a\"}}}},\"AllowFunnel\":{\"h:443\":true},\"Future\":1}",
+                  0, "{\"Future\":1}");
+    CHECK_STOPPED("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"a\"}}}}}",
+                  0, "{}");
+    /* The fixture's proxy, at 443, whose folder stays; its Funnel at 8443, whose name and port go,
+     * its port's handler and Funnel too; its TCP forward, at 10000. The terminal's share, and the
+     * service's configuration, stay. */
+    out = stopped(fixture, 0, TS_SERVE_EDITED);
+    CHECK(out != NULL && strstr(out, "\"/docs\":{\"Path\":\"/srv/docs\"}") != NULL &&
+          strstr(out, "3000") == NULL && strstr(out, "\"Services\"") != NULL &&
+          strstr(out, "\"Foreground\"") != NULL);
+    free(out);
+    CHECK_STOPPED(fixture, 3,
+                  "{\"TCP\":{\"10000\":{\"TCPForward\":\"127.0.0.1:5432\"},\"443\":{\"HTTPS\":true}},"
+                  "\"Web\":{\"" WS ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"},"
+                  "\"/docs\":{\"Path\":\"/srv/docs\"}}}},\"Services\":{\"svc:wiki\":{\"TCP\":{\"443\":"
+                  "{\"HTTPS\":true}},\"Web\":{\"wiki.example-tailnet.ts.net:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"http://127.0.0.1:4000\"}}}}}},\"Foreground\":{\"6f1d2c3b4a59\":{\"TCP\":"
+                  "{\"5000\":{\"HTTPS\":true}},\"Web\":{\"" WS ":5000\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"http://127.0.0.1:5000\"}}}}}}}");
+    out = stopped(fixture, 4, TS_SERVE_EDITED);
+    CHECK(out != NULL && parse_serve(out, &s) && s.n_shares == 4 && !ts_shares_port_taken(&s, 10000));
+    ts_shares_clear(&s);
+    free(out);
+
+    /* Another name at the port keeps its handler; a TCP share's Funnel goes for every name at its
+     * port, others' staying. */
+    CHECK_STOPPED("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"new:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"a\"}}},\"old:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"b\"}}}}}",
+                  0,
+                  "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"old:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"b\"}}}}}");
+    CHECK_STOPPED("{\"TCP\":{\"22\":{\"TCPForward\":\"127.0.0.1:22\"},\"443\":{\"HTTPS\":true}},"
+                  "\"AllowFunnel\":{\"a:22\":true,\"b:22\":false,\"a:443\":true}}",
+                  0, "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"AllowFunnel\":{\"a:443\":true}}");
+
+    /* A terminal's share is held by its command; the background's at the same name, port and path
+     * is stopped, the terminal's staying. */
+    CHECK(stopped("{\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":"
+                  "{\"Handlers\":{\"/\":{\"Proxy\":\"a\"}}}}}}}",
+                  0, TS_SERVE_HELD) == NULL);
+    CHECK_STOPPED("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                  "{\"Proxy\":\"bg\"}}}},\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},"
+                  "\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"fg\"}}}}}}}",
+                  0,
+                  "{\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":"
+                  "{\"Handlers\":{\"/\":{\"Proxy\":\"fg\"}}}}}}}");
+
+    /* A share that's no longer there, as something else stopped it: at another path, name or
+     * port, or in a malformed configuration. */
+    CHECK(parse_serve(two_paths, &s) && s.n_shares == 2);
+    if (s.n_shares == 2) {
+        out = (char *)"unset";
+        CHECK(ts_serve_stop_share("null", 4, &s.shares[0], &out) == TS_SERVE_GONE && out == NULL);
+        CHECK(ts_serve_stop_share(fixture, len, &s.shares[1], &out) == TS_SERVE_GONE && out == NULL);
+        gone = s.shares[0];
+        gone.port = 8443;
+        CHECK(ts_serve_stop_share(two_paths, strlen(two_paths), &gone, &out) == TS_SERVE_GONE);
+        gone = s.shares[0];
+        gone.kind = TS_SHARE_TCP;
+        CHECK(ts_serve_stop_share(two_paths, strlen(two_paths), &gone, &out) == TS_SERVE_GONE);
+        CHECK(ts_serve_stop_share("{\"TCP\":[]}", 10, &s.shares[0], &out) == TS_SERVE_MALFORMED &&
+              out == NULL);
+    }
+    ts_shares_clear(&s);
+    free(fixture);
+}
+
+/* A share another app changed since the page listed it isn't the share listed, and stays: its
+ * target, how it serves it, over HTTPS or TLS or not, or whether the internet reaches it,
+ * through the background's Funnel or a terminal's. A change elsewhere leaves it the share
+ * listed; a terminal's share alone in its place holds it. */
+static void test_serve_stop_since(void)
+{
+    static const char web[] = STOP_WEB("\"HTTPS\":true", "\"Proxy\":\"a\"", "");
+    static const char web_funnel[] =
+        STOP_WEB("\"HTTPS\":true", "\"Proxy\":\"a\"", ",\"AllowFunnel\":{\"h:443\":true}");
+    static const char tcp[] = STOP_TCP("\"TCPForward\":\"127.0.0.1:22\"", "");
+    static const struct {
+        const char *before, *after;
+        ts_serve_edit want;
+    } since[] = {
+        {web, STOP_WEB("\"HTTPS\":true", "\"Proxy\":\"b\"", ""), TS_SERVE_CHANGED},
+        {web, STOP_WEB("\"HTTPS\":true", "\"Text\":\"a\"", ""), TS_SERVE_CHANGED},
+        {web, STOP_WEB("\"HTTP\":true", "\"Proxy\":\"a\"", ""), TS_SERVE_CHANGED},
+        {web, web_funnel, TS_SERVE_CHANGED},
+        {web,
+         STOP_WEB("\"HTTPS\":true", "\"Proxy\":\"a\"",
+                  ",\"Foreground\":{\"s\":{\"AllowFunnel\":{\"h:443\":true}}}"),
+         TS_SERVE_CHANGED},
+        {web_funnel, web, TS_SERVE_CHANGED},
+        {web,
+         STOP_WEB("\"HTTPS\":true", "\"Proxy\":\"b\"",
+                  ",\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":"
+                  "{\"Handlers\":{\"/\":{\"Proxy\":\"a\"}}}}}}"),
+         TS_SERVE_CHANGED},
+        {web,
+         "{\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":"
+         "{\"Handlers\":{\"/\":{\"Proxy\":\"a\"}}}}}}}",
+         TS_SERVE_HELD},
+        {web,
+         STOP_WEB("\"HTTPS\":true", "\"Proxy\":\"a\"", ",\"AllowFunnel\":{\"other:443\":true}"),
+         TS_SERVE_EDITED},
+        {tcp, STOP_TCP("\"TCPForward\":\"127.0.0.1:2222\"", ""), TS_SERVE_CHANGED},
+        {tcp, STOP_TCP("\"TCPForward\":\"127.0.0.1:22\",\"TerminateTLS\":\"h\"", ""),
+         TS_SERVE_CHANGED},
+        {tcp, STOP_TCP("\"TCPForward\":\"127.0.0.1:22\"", ",\"AllowFunnel\":{\"h:22\":true}"),
+         TS_SERVE_CHANGED},
+        {tcp, STOP_TCP("\"TCPForward\":\"127.0.0.1:22\"", ",\"AllowFunnel\":{\"h:443\":true}"),
+         TS_SERVE_EDITED},
+    };
+
+    for (size_t i = 0; i < sizeof since / sizeof since[0]; i++) {
+        char *out;
+        ts_serve_edit got = stop_listed(since[i].before, 0, since[i].after, &out);
+
+        if (got != since[i].want)
+            fprintf(stderr, "stopped since, case %zu: %d\n", i, (int)got);
+        CHECK(got == since[i].want);
+        free(out);
+    }
+}
+
+static void check_link(const ts_share *share, const char *fallback, const char *want)
+{
+    char *link = ts_share_link(share, fallback);
+
+    CHECK_STR(link, want);
+    free(link);
+}
+
+static void test_share_link(void)
+{
+    ts_share s = {.kind = TS_SHARE_PROXY, .port = 443, .host = (char *)WS, .mount = (char *)"/",
+                  .target = (char *)"http://127.0.0.1:3000", .https = true};
+
+    check_link(&s, "unused", "https://" WS);
+    s.port = 8443;
+    check_link(&s, "unused", "https://" WS ":8443");
+    s.mount = (char *)"/docs/";
+    check_link(&s, "unused", "https://" WS ":8443/docs/");
+    s.mount = (char *)"docs";
+    s.port = 443;
+    check_link(&s, "unused", "https://" WS "/docs");
+    s.mount = (char *)"/";
+    s.https = false;
+    check_link(&s, "unused", "http://" WS ":443");
+    s.port = 80;
+    check_link(&s, "unused", "http://" WS);
+    s.host = (char *)"fd7a:115c:a1e0::1";
+    check_link(&s, "unused", "http://[fd7a:115c:a1e0::1]");
+    s.https = true;
+    s.port = 8443;
+    check_link(&s, "unused", "https://[fd7a:115c:a1e0::1]:8443");
+
+    s.kind = TS_SHARE_TCP;
+    s.host = (char *)"";
+    s.mount = (char *)"";
+    s.port = 5432;
+    check_link(&s, WS, WS ":5432");
+    check_link(&s, "fd7a:115c:a1e0::1", "[fd7a:115c:a1e0::1]:5432");
+    check_link(&s, NULL, ":5432");
+    s.host = (char *)"tls.example";
+    check_link(&s, WS, "tls.example:5432");
+
+    {
+        char *target = ts_serve_local_target(3000);
+
+        CHECK_STR(target, "http://127.0.0.1:3000");
+        free(target);
+    }
+    CHECK(ts_serve_ports[0] == 443 && ts_serve_ports[1] == 8443 && ts_serve_ports[2] == 10000);
+    {
+        static const char *const bad[] = {"", "  ", "0", "00", "65536", "99999999999999999999", "-1",
+                                          "+80", "8 0", "80x", "0x50", "８０", "3000\n"};
+        uint16_t port = 7;
+
+        CHECK(ts_serve_parse_port("3000", &port) && port == 3000);
+        CHECK(ts_serve_parse_port(" 65535\t", &port) && port == 65535);
+        CHECK(ts_serve_parse_port("1", &port) && port == 1);
+        CHECK(ts_serve_parse_port("0080", &port) && port == 80);
+        port = 7;
+        for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+            CHECK(!ts_serve_parse_port(bad[i], &port));
+        CHECK(port == 7);
+    }
+}
+
+/* Whether a device named name, with caps, can share, as tailscaled of version reports it. */
+static ts_share_check allowed_as(const char *version, const char *name, const char *const *caps,
+                                 size_t n, bool funnel, uint16_t port)
+{
+    ts_status status;
+
+    memset(&status, 0, sizeof status);
+    status.version = (char *)version;
+    status.self.dns_name = (char *)name;
+    status.self_caps = (char **)caps;
+    status.n_self_caps = n;
+    return ts_share_allowed(&status, funnel, port);
+}
+
+static ts_share_check allowed(const char *const *caps, size_t n, bool funnel, uint16_t port)
+{
+    return allowed_as("1.104.7-t1234", WS, caps, n, funnel, port);
+}
+
+static void check_funnel_ports(const char *cap, const char *want)
+{
+    char *const caps[] = {(char *)"https", (char *)cap};
+    char *got = ts_funnel_ports(caps, 2);
+
+    if (want == NULL)
+        CHECK(got == NULL);
+    else
+        CHECK_STR(got, want);
+    free(got);
+}
+
+static void test_share_allowed(void)
+{
+    static const char *const all[] = {"funnel", "https://tailscale.com/cap/file-sharing", "https",
+                                      "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"};
+    static const char *const no_https[] = {"funnel", "https://tailscale.com/cap/funnel-ports?ports=443"};
+    static const char *const no_funnel[] = {"https", "https://tailscale.com/cap/funnel-ports?ports=443"};
+    static const char *const no_ports[] = {"https", "funnel"};
+    static const char *const ranges[] = {"https", "funnel",
+                                         "https://tailscale.com/cap/funnel-ports?ports=443,1000-2000,,9000-8000,x-y,0443"};
+
+    CHECK(allowed_as("1.104.7", "", all, 4, false, 443) == TS_SHARE_NO_NAME);
+    CHECK(allowed_as("1.104.7", NULL, all, 4, true, 443) == TS_SHARE_NO_NAME);
+    CHECK(allowed(all, 4, false, 443) == TS_SHARE_ALLOWED);
+    CHECK(allowed(all, 4, false, 12345) == TS_SHARE_ALLOWED);
+    for (size_t i = 0; i < TS_SERVE_N_PORTS; i++)
+        CHECK(allowed(all, 4, true, ts_serve_ports[i]) == TS_SHARE_ALLOWED);
+    CHECK(allowed(all, 4, true, 8080) == TS_SHARE_FUNNEL_PORT);
+    CHECK(allowed(no_https, 2, false, 443) == TS_SHARE_NO_HTTPS);
+    CHECK(allowed(no_https, 2, true, 443) == TS_SHARE_NO_HTTPS);
+    CHECK(allowed(no_funnel, 2, false, 443) == TS_SHARE_ALLOWED);
+    CHECK(allowed(no_funnel, 2, true, 443) == TS_SHARE_NO_FUNNEL);
+    CHECK(allowed(no_ports, 2, true, 443) == TS_SHARE_FUNNEL_PORT);
+    CHECK(allowed(NULL, 0, false, 443) == TS_SHARE_NO_HTTPS);
+    /* A single port as decimal writes it, a range by its numbers, a reversed one never. */
+    CHECK(allowed(ranges, 3, true, 443) == TS_SHARE_ALLOWED);
+    CHECK(allowed(ranges, 3, true, 1000) == TS_SHARE_ALLOWED);
+    CHECK(allowed(ranges, 3, true, 2000) == TS_SHARE_ALLOWED);
+    CHECK(allowed(ranges, 3, true, 2001) == TS_SHARE_FUNNEL_PORT);
+    CHECK(allowed(ranges, 3, true, 8500) == TS_SHARE_FUNNEL_PORT);
+    CHECK(allowed(ranges, 3, true, 8443) == TS_SHARE_FUNNEL_PORT);
+
+    /* Before 1.48, tailscaled had no name for "https", and its command went by the tailnet's
+     * warnings: HTTPS certificates are on unless it warns they're off, and Funnel needs its
+     * attribute without the warning that it isn't turned on. A version that can't be read is
+     * taken for a new one. */
+    {
+#define CAP "https://tailscale.com/cap/"
+        static const char *const quiet[] = {"funnel", CAP "funnel-ports?ports=443"};
+        static const char *const warned_https[] = {"funnel", CAP "warn-funnel-no-https",
+                                                   CAP "funnel-ports?ports=443"};
+        static const char *const warned_invite[] = {"funnel", CAP "warn-funnel-no-invite",
+                                                    CAP "funnel-ports?ports=443"};
+        static const char *const both[] = {"https", CAP "warn-funnel-no-https"};
+#undef CAP
+
+        CHECK(allowed_as("1.46.1", WS, quiet, 2, false, 443) == TS_SHARE_ALLOWED);
+        CHECK(allowed_as("1.46.1", WS, quiet, 2, true, 443) == TS_SHARE_ALLOWED);
+        CHECK(allowed_as("1.46.1", WS, quiet, 2, true, 8443) == TS_SHARE_FUNNEL_PORT);
+        CHECK(allowed_as("1.34.0", WS, warned_https, 3, false, 443) == TS_SHARE_NO_HTTPS);
+        CHECK(allowed_as("1.46.1", WS, warned_invite, 3, false, 443) == TS_SHARE_ALLOWED);
+        CHECK(allowed_as("1.46.1", WS, warned_invite, 3, true, 443) == TS_SHARE_NO_FUNNEL);
+        CHECK(allowed_as("1.46.1", WS, both, 2, false, 443) == TS_SHARE_NO_HTTPS);
+        CHECK(allowed_as("1.46.1", WS, warned_https + 2, 1, true, 443) == TS_SHARE_NO_FUNNEL);
+        /* From 1.48 on, as without a version that can be read: the "https" capability. */
+        CHECK(allowed_as("1.48.0", WS, quiet, 2, false, 443) == TS_SHARE_NO_HTTPS);
+        CHECK(allowed_as("", WS, quiet, 2, false, 443) == TS_SHARE_NO_HTTPS);
+        CHECK(allowed_as(NULL, WS, quiet, 2, false, 443) == TS_SHARE_NO_HTTPS);
+        CHECK(allowed_as("unknown", WS, quiet, 2, false, 443) == TS_SHARE_NO_HTTPS);
+        CHECK(allowed_as("2.0.0", WS, all, 4, true, 443) == TS_SHARE_ALLOWED);
+    }
+
+    /* The ports, as tailscaled reads them from the first such capability. */
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=443,8443,10000", "443,8443,10000");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=%34%34%33+", "443 ");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?a=1&ports=443&ports=8443", "443");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?a;b=1&ports=443", "443");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=4;3&ports=8443", "8443");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=%zz&ports=443", "443");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?&&ports=443", "443");
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports&ports=443", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=&ports=443", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=443#x", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports/?ports=443", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-portsx?ports=443", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?ports=4\t43", NULL);
+    check_funnel_ports("https://tailscale.com/cap/funnel-ports?x=1", NULL);
+    check_funnel_ports("HTTPS://TAILSCALE.COM/cap/funnel-ports?ports=443", NULL);
+    {
+        /* The first such capability alone, though a later one would do. */
+        char *const caps[] = {(char *)"https://tailscale.com/cap/funnel-ports?ports=",
+                              (char *)"https://tailscale.com/cap/funnel-ports?ports=443"};
+        char *got = ts_funnel_ports(caps, 2);
+
+        CHECK(got == NULL);
+        free(got);
+    }
+}
+
+static bool parse_status_text(const char *json, ts_status *s)
+{
+    return ts_status_parse(json, strlen(json), s);
+}
+
+/* This device's capabilities, from its CapMap and its Capabilities, as tailscaled lists both. */
+static void test_status_caps(void)
+{
+    ts_status s;
+    bool found_https = false, found_ports = false;
+
+    load_status(&s);
+    CHECK(s.n_self_caps == 4);
+    for (size_t i = 0; i < s.n_self_caps; i++) {
+        found_https = found_https || strcmp(s.self_caps[i], "https") == 0;
+        found_ports = found_ports ||
+                      strcmp(s.self_caps[i], "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000") == 0;
+    }
+    CHECK(found_https && found_ports);
+    CHECK(ts_share_allowed(&s, true, 8443) == TS_SHARE_ALLOWED);
+    ts_status_clear(&s);
+    CHECK(s.self_caps == NULL && s.n_self_caps == 0);
+
+    /* As tailscaled 1.104 lists them: the CapMap's names, then a marker and them again. */
+    CHECK(parse_status_text("{\"Self\":{\"ID\":\"n1\",\"CapMap\":{\"funnel\":null,\"https\":[{\"a\":1}]},"
+                            "\"Capabilities\":[\"HTTPS://TAILSCALE.COM/s/DEPRECATED-NODE-CAPS\",\"funnel\","
+                            "\"https\",7,\"a\\u0000\"]}}",
+                            &s));
+    CHECK(s.n_self_caps == 5);
+    if (s.n_self_caps == 5) {
+        CHECK_STR(s.self_caps[0], "funnel");
+        CHECK_STR(s.self_caps[1], "https");
+        CHECK_STR(s.self_caps[2], "HTTPS://TAILSCALE.COM/s/DEPRECATED-NODE-CAPS");
+    }
+    ts_status_clear(&s);
+    /* Before CapMap, the Capabilities alone; with neither, or a CapMap that isn't an object, none;
+     * a name with U+0000 is left out. */
+    CHECK(parse_status_text("{\"Self\":{\"ID\":\"n1\",\"Capabilities\":[\"https\"]}}", &s));
+    CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "https") == 0);
+    ts_status_clear(&s);
+    CHECK(parse_status_text("{\"Self\":{\"ID\":\"n1\",\"CapMap\":[\"https\"]}}", &s));
+    CHECK(s.n_self_caps == 0 && s.self_caps == NULL);
+    ts_status_clear(&s);
+    CHECK(parse_status_text("{\"Self\":{\"ID\":\"n1\",\"CapMap\":{\"a\\u0000\":null,\"funnel\":null}}}",
+                            &s));
+    CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "funnel") == 0);
+    ts_status_clear(&s);
+    /* An escaped backslash before "u0000" is text; one before U+0000 doesn't hide it. */
+    CHECK(parse_status_text("{\"Self\":{\"ID\":\"n1\",\"Capabilities\":"
+                            "[\"\\\\u0000\",\"\\\\\\u0000\"]}}",
+                            &s));
+    CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "\\u0000") == 0);
+    ts_status_clear(&s);
+}
+
+/* The request that sends a change only while what it changes has the ETag given, and the ETag of
+ * an answer. */
+static void test_http_etag(void)
+{
+    size_t len = 0;
+    char *req;
+    ts_http_head head;
+    ts_http_response resp;
+    char raw[256];
+
+    req = ts_http_build_conditional_request("POST", "/localapi/v0/serve-config", "0a1b", "{}", 2, &len);
+    CHECK_STR(req, "POST /localapi/v0/serve-config HTTP/1.1\r\n"
+                   "Host: local-tailscaled.sock\r\n"
+                   "User-Agent: tailspin\r\n"
+                   "Connection: close\r\n"
+                   "If-Match: 0a1b\r\n"
+                   "Content-Type: application/json\r\n"
+                   "Content-Length: 2\r\n"
+                   "\r\n"
+                   "{}");
+    CHECK(req != NULL && len == strlen(req));
+    free(req);
+    req = ts_http_build_conditional_request("GET", "/a", NULL, NULL, 0, &len);
+    CHECK(req != NULL && strstr(req, "If-Match") == NULL);
+    free(req);
+    CHECK(ts_http_build_conditional_request("POST", "/a", "", "{}", 2, &len) == NULL);
+    CHECK(ts_http_build_conditional_request("POST", "/a", "a b", "{}", 2, &len) == NULL);
+    CHECK(ts_http_build_conditional_request("POST", "/a", "a\r\nX: y", "{}", 2, &len) == NULL);
+    CHECK(ts_http_build_conditional_request("POST", "/a", "caf\xc3\xa9", "{}", 2, &len) == NULL);
+    CHECK(ts_http_build_conditional_request("POST", "/a", "a\x7f", "{}", 2, &len) == NULL);
+
+    /* As tailscaled writes it, "Etag"; any case, without the spaces around it, the last of
+     * several; none without one. */
+    snprintf(raw, sizeof raw, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nEtag: 74234e\r\n"
+                              "Content-Length: 4\r\n\r\nnull");
+    CHECK(ts_http_parse_head(raw, strlen(raw), &head) == TS_HTTP_OK);
+    CHECK(head.etag_len == 6 && memcmp(raw + head.etag_off, "74234e", 6) == 0);
+    CHECK(ts_http_parse_response(raw, strlen(raw), &resp) == TS_HTTP_OK);
+    CHECK(resp.etag_len == 6 && memcmp(raw + resp.etag_off, "74234e", 6) == 0 && resp.body_len == 4);
+    snprintf(raw, sizeof raw, "HTTP/1.1 200 OK\r\nETAG:  \"W/x\" \r\neTaG: \"y\"\t\r\n"
+                              "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n");
+    CHECK(ts_http_parse_response(raw, strlen(raw), &resp) == TS_HTTP_OK);
+    CHECK(resp.etag_len == 3 && memcmp(raw + resp.etag_off, "\"y\"", 3) == 0);
+    CHECK(resp.body_len == 2 && memcmp(raw + resp.body_off, "{}", 2) == 0);
+    snprintf(raw, sizeof raw, "HTTP/1.1 412 Precondition Failed\r\nContent-Length: 14\r\n\r\n"
+                              "etag mismatch\n");
+    CHECK(ts_http_parse_response(raw, strlen(raw), &resp) == TS_HTTP_OK);
+    CHECK(resp.status == 412 && resp.etag_len == 0);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -6538,5 +7361,15 @@ int main(int argc, char **argv)
     test_network_keys();
     test_netrule_decide();
     test_netrule_exit_node_changed();
+    test_serve_fixture();
+    test_serve_variants();
+    test_serve_malformed();
+    test_serve_share();
+    test_serve_stop();
+    test_serve_stop_since();
+    test_share_link();
+    test_share_allowed();
+    test_status_caps();
+    test_http_etag();
     return check_report("unit");
 }

@@ -12,12 +12,17 @@
 - **Traffic:** another device's page graphs the traffic received from it and sent to it over the last hour, sampled as Tailspin reads `tailscaled`'s state, with how fast each goes now and a summary that screen readers read. A counter that drops, as when `tailscaled` restarted or the device reconnected, and a read long after the last, as after the computer slept, start a new run of samples rather than going backwards or spreading over the sleep, and nothing of it is written to disk.
 - **Why relayed:** check the connection to another device from its page: whether it's direct or relayed, and through which DERP region or peer relay; and when it's relayed, the likely reason, from this device's network check, UDP blocked, a hard NAT or no port mapping on the router, with what to try, such as allowing outgoing UDP or turning on UPnP or NAT-PMP, or that it can't tell.
 - **Exit node by network:** Preferences' new Networks page marks the Wi-Fi networks and wired connections NetworkManager has as trusted or untrusted, and chooses the exit node for untrusted ones, Automatic unless you choose another. As the computer joins an untrusted network, Tailspin turns that exit node on, and as it joins a trusted one, turns the exit node off, while it runs, with only its icon in the tray too; an exit node you choose meanwhile stays till the network changes. It says what it did in the window and in a notification. An administrator's policy can lock or hide the marks with `TrustedNetworks`, and its locks on exit nodes hold.
+- **Sharing:** the Sharing page, under this device in the list, shares a web server that runs on this device with the tailnet, over HTTPS at its name, through Tailscale Serve, or with the internet, through Funnel; it lists what this device shares, what the `tailscale` command shared too, each with its link to copy, and stops sharing each. It says why it can't share: HTTPS certificates off for the tailnet, Funnel not allowed by its policy, or a user who isn't Tailscale's operator. An administrator's policy can lock or hide it with `Serve`, and sharing with the internet with `Funnel`.
 
 ### Changed
 
 - **Notifications:** a file received gives its size as this device's page does, as in "18 B", not
   "18 bytes".
 - **Network check:** port mapping shows as unknown, not as none found, when no router was asked, as when this device's gateway isn't a private address, as a home router's is.
+
+### Known limits
+
+- Sharing needs `tailscaled` 1.34 or newer. Before 1.50, `tailscaled` can't tell Tailspin that another app changed what's shared since Tailspin read it, so a share made at the same moment as Tailspin's change may be lost.
 
 ## 0.1.0 - 2026-11-23
 

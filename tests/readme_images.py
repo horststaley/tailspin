@@ -42,6 +42,7 @@ PICTURES = [
     ("notifications", "notifications"),
     ("admin-policy", "policy-locked-menu"),
     ("relayed", "connection"),
+    ("sharing", "sharing"),
 ]
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
@@ -79,8 +80,8 @@ STATES = [
     (
         tidied(screenshots.CONNECTED),
         ["--screenshot-ping", HEIGHT],
-        ["connected", "mini", "automatic", "services", "pinned", "ping", "traffic", "send-to", "menu",
-         "tray-menu", "notifications"],
+        ["connected", "mini", "automatic", "services", "sharing", "pinned", "ping", "traffic",
+         "send-to", "menu", "tray-menu", "notifications"],
         {screenshots.PING},
     ),
     (

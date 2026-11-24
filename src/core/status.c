@@ -225,6 +225,70 @@ static bool parse_peers(const ts_json_doc *doc, size_t users, ts_status *out)
     return true;
 }
 
+/* Whether string token i holds U+0000, which JSON writes only as "\u0000", and which
+ * ts_json_get_string refuses: then it's no lack of memory that it gave nothing. */
+static bool holds_nul(const ts_json_doc *doc, size_t i)
+{
+    const char *s = doc->src;
+    size_t end = doc->tokens[i].end;
+
+    for (size_t p = doc->tokens[i].start; p + 1 < end; p++) {
+        if (s[p] != '\\')
+            continue;
+        if (s[p + 1] == 'u' && end - p >= 6 && memcmp(s + p + 2, "0000", 4) == 0)
+            return true;
+        p++; /* past the escaped character, as in "\\u0000": a backslash, then text */
+    }
+    return false;
+}
+
+/* Adds the capability string token names to caps, but for one that holds U+0000, which Tailspin's
+ * strings can't, and which is left out. False when memory runs out. */
+static bool add_cap(const ts_json_doc *doc, size_t token, char **caps, size_t *n)
+{
+    char *cap = ts_json_get_string(doc, token);
+
+    if (cap != NULL)
+        caps[(*n)++] = cap;
+    return cap != NULL || holds_nul(doc, token);
+}
+
+/* A node's capabilities: its CapMap's names, then its Capabilities' strings; names holding U+0000
+ * are left out. False only when memory runs out, rather than leave one out: before tailscaled
+ * 1.48, a warning left out would read as the tailnet allowing HTTPS or Funnel. */
+static bool parse_caps(const ts_json_doc *doc, size_t node, char ***out, size_t *n)
+{
+    size_t map = ts_json_object_get(doc, node, "CapMap");
+    size_t list = ts_json_object_get(doc, node, "Capabilities");
+    size_t n_map = ts_json_type_at(doc, map) == TS_JSON_OBJECT ? ts_json_count(doc, map) : 0;
+    size_t n_list = ts_json_type_at(doc, list) == TS_JSON_ARRAY ? ts_json_count(doc, list) : 0;
+    char **caps;
+    bool ok = true;
+
+    *out = NULL;
+    *n = 0;
+    if (n_map + n_list == 0)
+        return true;
+    caps = calloc(n_map + n_list, sizeof *caps);
+    if (caps == NULL)
+        return false;
+    for (size_t m = 0, k = ts_json_first(doc, map); ok && m < n_map && k != TS_JSON_NONE;
+         m++, k = ts_json_skip(doc, k + 1))
+        ok = add_cap(doc, k, caps, n);
+    for (size_t m = 0, i = ts_json_first(doc, list); ok && m < n_list && i != TS_JSON_NONE;
+         m++, i = ts_json_skip(doc, i)) {
+        if (ts_json_type_at(doc, i) == TS_JSON_STRING)
+            ok = add_cap(doc, i, caps, n);
+    }
+    if (!ok) {
+        ts_strings_free(caps, *n);
+        *n = 0;
+        return false;
+    }
+    *out = caps;
+    return true;
+}
+
 bool ts_status_parse(const char *json, size_t len, ts_status *out)
 {
     ts_json_doc doc;
@@ -251,7 +315,8 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out)
     if (ok)
         out->backend_state = ts_backend_state_from_string(out->backend_state_text);
     if (ok && ts_json_type_at(&doc, self) == TS_JSON_OBJECT) {
-        ok = parse_peer(&doc, self, users, &out->self);
+        ok = parse_peer(&doc, self, users, &out->self) &&
+             parse_caps(&doc, self, &out->self_caps, &out->n_self_caps);
         out->have_self = ok;
     }
     if (ok)
@@ -272,6 +337,7 @@ void ts_status_clear(ts_status *status)
     free(status->magic_dns_suffix);
     ts_strings_free(status->health, status->n_health);
     peer_clear(&status->self);
+    ts_strings_free(status->self_caps, status->n_self_caps);
     for (size_t i = 0; i < status->n_peers; i++)
         peer_clear(&status->peers[i]);
     free(status->peers);

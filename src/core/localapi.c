@@ -345,6 +345,13 @@ static bool keep_response(char *buf, size_t len, size_t max, ts_localapi_respons
         resp->error = TS_LOCALAPI_ERR_PROTOCOL;
         return false;
     }
+    if (parsed.etag_len > 0) {
+        resp->etag = strndup(buf + parsed.etag_off, parsed.etag_len);
+        if (resp->etag == NULL) {
+            resp->error = TS_LOCALAPI_ERR_NOMEM;
+            return false;
+        }
+    }
     memmove(buf, buf + parsed.body_off, parsed.body_len);
     buf[parsed.body_len] = '\0';
     resp->error = TS_LOCALAPI_OK;
@@ -360,13 +367,23 @@ ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *
                                       int timeout_ms, size_t max_response,
                                       ts_localapi_response *resp)
 {
+    return ts_localapi_request_if_match(addr, method, path, NULL, body, body_len, timeout_ms,
+                                        max_response, resp);
+}
+
+ts_localapi_error ts_localapi_request_if_match(const ts_localapi_addr *addr, const char *method,
+                                               const char *path, const char *if_match,
+                                               const char *body, size_t body_len, int timeout_ms,
+                                               size_t max_response, ts_localapi_response *resp)
+{
     int64_t deadline = now_ms() + (timeout_ms > 0 ? timeout_ms : 0);
     size_t request_len = 0, len = 0;
     char *request, *buf = NULL;
     int fd;
 
     memset(resp, 0, sizeof *resp);
-    request = ts_http_build_request(method, path, body, body_len, &request_len);
+    request =
+        ts_http_build_conditional_request(method, path, if_match, body, body_len, &request_len);
     if (request == NULL) {
         resp->error = TS_LOCALAPI_ERR_REQUEST;
         return resp->error;
@@ -654,6 +671,7 @@ ssize_t ts_localapi_read_fd(void *data, char *buf, size_t n)
 void ts_localapi_response_free(ts_localapi_response *resp)
 {
     free(resp->body);
+    free(resp->etag);
     memset(resp, 0, sizeof *resp);
 }
 

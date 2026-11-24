@@ -2135,6 +2135,298 @@ static void test_network_settings(void)
     g_free(dir);
 }
 
+/* ---- What this device shares ---- */
+
+#define SHARE_HOST "workstation.example-tailnet.ts.net"
+
+typedef struct {
+    GMainLoop *loop;
+    gboolean done;
+    TsShareChange *change;
+} ShareWaiter;
+
+static void on_share_changed(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ShareWaiter *w = data;
+
+    (void)source;
+    w->change = ts_client_share_finish(result);
+    w->done = TRUE;
+    g_main_loop_quit(w->loop);
+}
+
+static gboolean on_share_timeout(gpointer data)
+{
+    ShareWaiter *w = data;
+
+    g_main_loop_quit(w->loop);
+    return G_SOURCE_REMOVE;
+}
+
+static TsShareChange *wait_share(ShareWaiter *w)
+{
+    guint timeout = g_timeout_add_seconds(20, on_share_timeout, w);
+
+    g_main_loop_run(w->loop);
+    CHECK(w->done);
+    if (w->done)
+        g_source_remove(timeout);
+    g_main_loop_unref(w->loop);
+    return w->change;
+}
+
+static TsShareChange *share_port(const ts_localapi_addr *addr, guint16 port, guint16 local,
+                                 gboolean funnel)
+{
+    ShareWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+
+    ts_client_share_port_async(addr, SHARE_HOST, port, local, funnel, NULL, NULL, on_share_changed,
+                               &w);
+    return wait_share(&w);
+}
+
+static TsShareChange *stop_share(const ts_localapi_addr *addr, const ts_share *share)
+{
+    ShareWaiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL};
+
+    ts_client_stop_share_async(addr, share, NULL, NULL, on_share_changed, &w);
+    return wait_share(&w);
+}
+
+/* Whether a change came to edit, with tailscaled answering status. */
+static gboolean change_is(TsShareChange *c, ts_serve_edit edit, int status)
+{
+    gboolean ok = c != NULL && c->edit == edit && c->response.error == TS_LOCALAPI_OK &&
+                  c->response.status == status;
+
+    if (!ok && c != NULL)
+        fprintf(stderr, "share change: edit %d, error %d, status %d\n", (int)c->edit,
+                (int)c->response.error, c->response.status);
+    if (c != NULL)
+        ts_share_change_free(c);
+    return ok;
+}
+
+/* The serve configuration's changes the fake had since its scenario was set: how many, and whether
+ * each was sent If-Match an ETag, as tailscaled gives one, or with none. */
+static void check_serve_posts(const fake_daemon *fake, size_t want, gboolean tagged)
+{
+    char *body = NULL;
+    ts_json_doc doc;
+    size_t posts = 0, count, item;
+
+    CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &body) == 200 && body != NULL);
+    if (body == NULL || ts_json_parse(&doc, body, strlen(body)) != TS_JSON_OK) {
+        CHECK(!"the fake's requests read");
+        free(body);
+        return;
+    }
+    count = ts_json_count(&doc, 0);
+    item = ts_json_first(&doc, 0);
+    for (size_t i = 0; i < count && item != TS_JSON_NONE; i++, item = ts_json_skip(&doc, item)) {
+        char *method = NULL, *path = NULL, *tag = NULL;
+
+        if (ts_field_string(&doc, item, "method", &method) &&
+            ts_field_string(&doc, item, "path", &path) &&
+            ts_field_string(&doc, item, "if_match", &tag) && strcmp(method, "POST") == 0 &&
+            strcmp(path, TS_SERVE_CONFIG_PATH) == 0) {
+            posts++;
+            CHECK(tagged ? strlen(tag) == 64 && strspn(tag, "0123456789abcdef") == 64 : tag[0] == '\0');
+        }
+        free(method);
+        free(path);
+        free(tag);
+    }
+    CHECK(posts == want);
+    ts_json_free(&doc);
+    free(body);
+}
+
+/* What this device shares comes with each read, which tailscaled shows to any user from 1.36 on,
+ * and to root and its operator alone before; one before 1.34 has none to show, and says so with
+ * 404. */
+static void test_fetch_shares(const fake_daemon *fake)
+{
+    static const struct {
+        const char *scenario;
+        gboolean read, missing, refused;
+        size_t shares;
+    } cases[] = {
+        {"{}", TRUE, FALSE, FALSE, 0},
+        {"{\"deny_writes\":true,\"serve\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"" SHARE_HOST
+         ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}}",
+         TRUE, FALSE, FALSE, 1},
+        {"{\"version\":\"1.48.1\",\"serve\":{\"TCP\":{\"22\":{\"TCPForward\":\"127.0.0.1:22\"}}}}", TRUE,
+         FALSE, FALSE, 1},
+        {"{\"state\":\"needs-login\"}", TRUE, FALSE, FALSE, 0},
+        {"{\"version\":\"1.32.0\"}", FALSE, TRUE, FALSE, 0},
+        /* Before 1.36, it shows it to root and its operator alone. */
+        {"{\"version\":\"1.34.0\",\"deny_writes\":true}", FALSE, FALSE, TRUE, 0},
+        {"{\"version\":\"1.36.0\",\"deny_writes\":true}", TRUE, FALSE, FALSE, 0},
+        /* An answer that can't be read, to the operator or not. */
+        {"{\"broken_serve\":true}", FALSE, FALSE, FALSE, 0},
+        {"{\"broken_serve\":true,\"deny_writes\":true}", FALSE, FALSE, FALSE, 0},
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->have_shares == cases[i].read && s->serve_missing == cases[i].missing &&
+              s->serve_refused == cases[i].refused);
+        CHECK(s->shares.n_shares == cases[i].shares);
+        ts_snapshot_free(s);
+    }
+}
+
+static void test_share(const fake_daemon *fake)
+{
+    TsSnapshot *s;
+
+    /* Shared with the tailnet, then the internet; then the port's taken. Each change is sent
+     * If-Match the ETag of the configuration read. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 200));
+    CHECK(change_is(share_port(&fake->addr, 8443, 8080, TRUE), TS_SERVE_EDITED, 200));
+    CHECK(change_is(share_port(&fake->addr, 443, 4000, FALSE), TS_SERVE_TAKEN, 0));
+    check_serve_posts(fake, 2, TRUE);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->have_shares && s->shares.n_shares == 2);
+    if (s != NULL && s->shares.n_shares == 2) {
+        CHECK(s->shares.shares[0].port == 443 && !s->shares.shares[0].funnel);
+        CHECK_STR(s->shares.shares[0].target, "http://127.0.0.1:3000");
+        CHECK(s->shares.shares[1].port == 8443 && s->shares.shares[1].funnel);
+        /* Stopped; again, it's gone. */
+        CHECK(change_is(stop_share(&fake->addr, &s->shares.shares[0]), TS_SERVE_EDITED, 200));
+        CHECK(change_is(stop_share(&fake->addr, &s->shares.shares[0]), TS_SERVE_GONE, 0));
+    }
+    if (s != NULL)
+        ts_snapshot_free(s);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->have_shares && s->shares.n_shares == 1 &&
+          s->shares.shares[0].port == 8443);
+    if (s != NULL)
+        ts_snapshot_free(s);
+
+    /* Another client shares a port between the read and the change: tailscaled refuses the change,
+     * which goes again on what it read next, keeping the other's share. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"serve_meanwhile\":[{\"TCP\":{\"22\":{\"TCPForward\":\"127.0.0.1:22\"}}}]}") ==
+          200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 200));
+    check_serve_posts(fake, 2, TRUE);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->shares.n_shares == 2 && s->shares.shares[0].port == 22 &&
+          s->shares.shares[1].port == 443);
+    if (s != NULL)
+        ts_snapshot_free(s);
+    /* Meanwhile, another took the port: then it's taken. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"serve_meanwhile\":[{\"TCP\":{\"443\":{\"HTTPS\":true}}}]}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_TAKEN, 0));
+    /* It gives up after three reads, each changed before the change came. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"serve_meanwhile\":[{\"TCP\":{\"1\":{}}},{\"TCP\":{\"2\":{}}},"
+                       "{\"TCP\":{\"3\":{}}},{\"TCP\":{\"4\":{}}}]}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 412));
+    check_serve_posts(fake, 3, TRUE);
+
+    /* Another app changed a share after the page read it, here sharing another local port in its
+     * place with the internet too: it stays as that app left it, nothing sent. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"serve\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"" SHARE_HOST
+                       ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}},"
+                       "\"serve_meanwhile\":[{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"" SHARE_HOST
+                       ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:4000\"}}}},"
+                       "\"AllowFunnel\":{\"" SHARE_HOST ":443\":true}}]}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->shares.n_shares == 1 && !s->shares.shares[0].funnel);
+    if (s != NULL && s->shares.n_shares == 1)
+        CHECK(change_is(stop_share(&fake->addr, &s->shares.shares[0]), TS_SERVE_CHANGED, 0));
+    if (s != NULL)
+        ts_snapshot_free(s);
+    check_serve_posts(fake, 0, TRUE);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->shares.n_shares == 1 && s->shares.shares[0].funnel);
+    if (s != NULL && s->shares.n_shares == 1)
+        CHECK_STR(s->shares.shares[0].target, "http://127.0.0.1:4000");
+    if (s != NULL)
+        ts_snapshot_free(s);
+
+    /* A terminal's share is its command's. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"serve\":{\"Foreground\":{\"s\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"" SHARE_HOST
+                       ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"x\"}}}}}}}}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->shares.n_shares == 1 && s->shares.shares[0].foreground);
+    if (s != NULL && s->shares.n_shares == 1)
+        CHECK(change_is(stop_share(&fake->addr, &s->shares.shares[0]), TS_SERVE_HELD, 0));
+    if (s != NULL)
+        ts_snapshot_free(s);
+
+    /* While root shares a folder, tailscaled takes a change from root alone, as one that keeps the
+     * folder's share: the operator's is refused, with 401. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"serve\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"" SHARE_HOST
+                       ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"},"
+                       "\"/docs\":{\"Path\":\"/srv/docs\"}}}}}}") == 200);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->shares.n_shares == 2 && s->shares.shares[0].kind == TS_SHARE_PROXY);
+    if (s != NULL && s->shares.n_shares == 2) {
+        CHECK(change_is(stop_share(&fake->addr, &s->shares.shares[0]), TS_SERVE_EDITED, 401));
+        CHECK(change_is(share_port(&fake->addr, 8443, 8080, FALSE), TS_SERVE_EDITED, 401));
+        CHECK(fake_control(fake, "POST", "/fake/scenario",
+                           "{\"root\":true,\"serve\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\""
+                           SHARE_HOST ":443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"},"
+                           "\"/docs\":{\"Path\":\"/srv/docs\"}}}}}}") == 200);
+        CHECK(change_is(stop_share(&fake->addr, &s->shares.shares[0]), TS_SERVE_EDITED, 200));
+    }
+    if (s != NULL)
+        ts_snapshot_free(s);
+    s = fetch(&fake->addr, NULL, FALSE);
+    CHECK(s != NULL && s->shares.n_shares == 1 && s->shares.shares[0].kind == TS_SHARE_FILES);
+    if (s != NULL)
+        ts_snapshot_free(s);
+
+    /* tailscaled's refusals: not root nor the operator; without a network map; Funnel with shields
+     * up. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"deny_writes\":true}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 403));
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"state\":\"needs-login\"}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 500));
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    {
+        ts_localapi_response *r = send_request(&fake->addr, "PATCH", "/localapi/v0/prefs",
+                                               "{\"ShieldsUp\":true,\"ShieldsUpSet\":true}",
+                                               TS_LOCALAPI_TIMEOUT_MS);
+
+        CHECK(r != NULL && ts_localapi_succeeded(r));
+        if (r != NULL)
+            ts_client_response_free(r);
+    }
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, TRUE), TS_SERVE_EDITED, 500));
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 200));
+
+    /* Before 1.50, tailscaled gives no ETag, and the change goes without one; before 1.34, it has
+     * no serve configuration. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.48.1\"}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 200));
+    check_serve_posts(fake, 1, FALSE);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.32.0\"}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 443, 3000, FALSE), TS_SERVE_EDITED, 404));
+
+    /* An answer that can't be read isn't changed. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"serve\":{\"TCP\":{\"443\":{\"HTTPS\":true}},"
+                                                        "\"Web\":{\"h:443\":{\"Handlers\":{\"/\":"
+                                                        "{\"Proxy\":\"a\\u0000b\"}}}}}}") == 200);
+    CHECK(change_is(share_port(&fake->addr, 8443, 3000, FALSE), TS_SERVE_MALFORMED, 0));
+    check_serve_posts(fake, 0, TRUE);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -2152,6 +2444,8 @@ int main(int argc, char **argv)
     test_fetch_services(&fake);
     test_fetch_daemon_policy(&fake);
     test_fetch_suggestion(&fake);
+    test_fetch_shares(&fake);
+    test_share(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);
     test_stop_exit_node(&fake);

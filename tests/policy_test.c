@@ -144,6 +144,7 @@ static void test_valid(void)
         [TS_POLICY_OFFER_ROUTES] = TS_POLICY_LOCK,
         [TS_POLICY_LAN_ACCESS] = TS_POLICY_SHOW, [TS_POLICY_SUBNET_ROUTES] = TS_POLICY_LOCK,
         [TS_POLICY_TAILSCALE_DNS] = TS_POLICY_HIDE, [TS_POLICY_TRUSTED_NETWORKS] = TS_POLICY_LOCK,
+        [TS_POLICY_SERVE] = TS_POLICY_LOCK, [TS_POLICY_FUNNEL] = TS_POLICY_HIDE,
     };
     const ts_policy_value some[TS_POLICY_N_ITEMS] = {[TS_POLICY_TAILDROP] = TS_POLICY_HIDE};
     char *target = path_of("target.ini");
@@ -172,7 +173,9 @@ static void test_valid(void)
                        "LocalNetworkAccess=show\n"
                        "SubnetRoutes=lock\n"
                        "TailscaleDNS=hide\n"
-                       "TrustedNetworks=lock\n",
+                       "TrustedNetworks=lock\n"
+                       "Serve=lock\n"
+                       "Funnel=hide\n",
                        -1);
     check_values(policy, all);
     ts_policy_free(policy);

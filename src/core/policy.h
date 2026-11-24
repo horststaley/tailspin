@@ -27,6 +27,8 @@ typedef enum {
     TS_POLICY_CONTROL_SERVER, /* the login page: changing the control server Log In uses */
     /* Preferences: marking networks trusted or untrusted, and the exit node for untrusted ones */
     TS_POLICY_TRUSTED_NETWORKS,
+    TS_POLICY_SERVE,          /* the Sharing page: sharing a port, and stopping a share */
+    TS_POLICY_FUNNEL,         /* the Sharing page: sharing with the internet, and stopping it */
     TS_POLICY_N_ITEMS,
 } ts_policy_item;
 

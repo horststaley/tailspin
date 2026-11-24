@@ -57,6 +57,7 @@ typedef struct {
     int status;      /* HTTP status when error is TS_LOCALAPI_OK */
     char *body;      /* NUL-terminated, malloc'd; NULL unless error is TS_LOCALAPI_OK */
     size_t body_len; /* excluding the NUL */
+    char *etag;      /* the answer's ETag header, malloc'd; NULL without one */
 } ts_localapi_response;
 
 /*
@@ -68,6 +69,16 @@ ts_localapi_error ts_localapi_request(const ts_localapi_addr *addr, const char *
                                       const char *path, const char *body, size_t body_len,
                                       int timeout_ms, size_t max_response,
                                       ts_localapi_response *resp);
+
+/*
+ * As ts_localapi_request, with an If-Match header of if_match, an ETag an answer gave, unless it's
+ * NULL: tailscaled 1.50 and newer then refuse to change its serve configuration with 412 once it
+ * differs from the one that ETag tags. One it can't hold, as one holding spaces, can't be sent.
+ */
+ts_localapi_error ts_localapi_request_if_match(const ts_localapi_addr *addr, const char *method,
+                                               const char *path, const char *if_match,
+                                               const char *body, size_t body_len, int timeout_ms,
+                                               size_t max_response, ts_localapi_response *resp);
 
 void ts_localapi_response_free(ts_localapi_response *resp);
 

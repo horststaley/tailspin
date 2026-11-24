@@ -25,25 +25,36 @@ static bool valid_method(const char *method)
     return true;
 }
 
-/* Origin-form request target: '/' then visible ASCII only. */
-static bool valid_path(const char *path)
+/* Whether s is visible ASCII alone. */
+static bool visible_ascii(const char *s)
 {
-    if (path[0] != '/')
-        return false;
-    for (const char *p = path; *p != '\0'; p++) {
+    for (const char *p = s; *p != '\0'; p++) {
         if (*p < 0x21 || *p > 0x7E)
             return false;
     }
     return true;
 }
 
-/* Appends a request's head: its body, if has_length, is length bytes of content_type, or none. */
-static bool append_head(ts_strbuf *b, const char *method, const char *path,
+/* Origin-form request target: '/' then visible ASCII only. */
+static bool valid_path(const char *path)
+{
+    return path[0] == '/' && visible_ascii(path);
+}
+
+/* An entity tag a request can send back: visible ASCII, at least one character of it. */
+static bool valid_tag(const char *tag)
+{
+    return tag[0] != '\0' && visible_ascii(tag);
+}
+
+/* Appends a request's head: its body, if has_length, is length bytes of content_type, or none;
+ * with if_match, it asks for the change only while what it changes has that entity tag. */
+static bool append_head(ts_strbuf *b, const char *method, const char *path, const char *if_match,
                         const char *content_type, bool has_length, uint64_t length)
 {
     char number[32];
 
-    if (!valid_method(method) || !valid_path(path))
+    if (!valid_method(method) || !valid_path(path) || (if_match != NULL && !valid_tag(if_match)))
         return false;
     ts_strbuf_append_str(b, method);
     ts_strbuf_append_str(b, " ");
@@ -52,6 +63,11 @@ static bool append_head(ts_strbuf *b, const char *method, const char *path,
                             "Host: " TS_HTTP_LOCALAPI_HOST "\r\n"
                             "User-Agent: tailspin\r\n"
                             "Connection: close\r\n");
+    if (if_match != NULL) {
+        ts_strbuf_append_str(b, "If-Match: ");
+        ts_strbuf_append_str(b, if_match);
+        ts_strbuf_append_str(b, "\r\n");
+    }
     if (content_type != NULL) {
         ts_strbuf_append_str(b, "Content-Type: ");
         ts_strbuf_append_str(b, content_type);
@@ -70,13 +86,19 @@ static bool append_head(ts_strbuf *b, const char *method, const char *path,
 char *ts_http_build_request(const char *method, const char *path, const char *body,
                             size_t body_len, size_t *len)
 {
+    return ts_http_build_conditional_request(method, path, NULL, body, body_len, len);
+}
+
+char *ts_http_build_conditional_request(const char *method, const char *path, const char *if_match,
+                                        const char *body, size_t body_len, size_t *len)
+{
     ts_strbuf b;
     bool has_payload = body != NULL || strcmp(method, "POST") == 0 ||
                        strcmp(method, "PUT") == 0 || strcmp(method, "PATCH") == 0;
 
     ts_strbuf_init(&b);
-    if (!append_head(&b, method, path, body != NULL ? "application/json" : NULL, has_payload,
-                     body != NULL ? body_len : 0)) {
+    if (!append_head(&b, method, path, if_match, body != NULL ? "application/json" : NULL,
+                     has_payload, body != NULL ? body_len : 0)) {
         ts_strbuf_free(&b);
         return NULL;
     }
@@ -91,7 +113,7 @@ char *ts_http_build_upload_head(const char *method, const char *path, uint64_t l
     ts_strbuf b;
 
     ts_strbuf_init(&b);
-    if (!append_head(&b, method, path, "application/octet-stream", true, length)) {
+    if (!append_head(&b, method, path, NULL, "application/octet-stream", true, length)) {
         ts_strbuf_free(&b);
         return NULL;
     }
@@ -220,7 +242,7 @@ static ts_http_error decode_chunked(char *buf, size_t pos, size_t len, ts_http_r
 
 ts_http_error ts_http_parse_head(const char *buf, size_t len, ts_http_head *head)
 {
-    size_t line_end, pos;
+    size_t line_end, pos, etag_off = 0, etag_len = 0;
     uint64_t content_length = 0;
     bool have_length = false, have_coding = false, chunked = false;
     int status;
@@ -276,6 +298,9 @@ ts_http_error ts_http_parse_head(const char *buf, size_t len, ts_http_head *head
         } else if (equals_lower(name, name_len, "transfer-encoding")) {
             have_coding = true;
             chunked = last_coding_is_chunked(value, value_len);
+        } else if (equals_lower(name, name_len, "etag")) {
+            etag_off = (size_t)(value - buf);
+            etag_len = value_len;
         }
         pos = line_end + 2;
     }
@@ -283,6 +308,8 @@ ts_http_error ts_http_parse_head(const char *buf, size_t len, ts_http_head *head
     head->status = status;
     head->body_off = pos;
     head->content_length = 0;
+    head->etag_off = etag_off;
+    head->etag_len = etag_len;
     if (status < 200 || status == 204 || status == 304)
         head->framing = TS_HTTP_BODY_NONE;
     else if (have_coding)
@@ -306,6 +333,8 @@ ts_http_error ts_http_parse_response(char *buf, size_t len, ts_http_response *re
     resp->status = head.status;
     resp->body_off = head.body_off;
     resp->body_len = 0;
+    resp->etag_off = head.etag_off;
+    resp->etag_len = head.etag_len;
     switch (head.framing) {
     case TS_HTTP_BODY_NONE:
         return TS_HTTP_OK;
