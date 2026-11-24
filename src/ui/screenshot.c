@@ -1461,6 +1461,19 @@ static gboolean traffic_follows(TsWindow *window, const char *id)
     return follows;
 }
 
+/* Whether the window still has the traffic of a device whose traffic a page showed. */
+static gboolean traffic_kept(Screenshots *s)
+{
+    const ts_traffic *traffic = ts_window_get_traffic(s->window);
+    ts_traffic_hour hour;
+
+    for (guint i = 0; traffic != NULL && i < s->n_pages; i++) {
+        if (s->pages[i].traffic && ts_traffic_get_hour(traffic, s->pages[i].peer_id, &hour))
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* Whether this device offers route, as prefs list it. */
 static gboolean offers(const ts_prefs *prefs, const char *route)
 {
@@ -2116,6 +2129,11 @@ static void on_switched(TsWindow *window, gpointer data)
      * may not be. */
     if (ts_window_has_network_check(window)) {
         fail(s, "the window kept the network check of the account it switched from");
+        return;
+    }
+    /* Nor the traffic of its devices, whose IDs this account's devices can have too. */
+    if (traffic_kept(s)) {
+        fail(s, "the window kept the traffic of the account it switched from");
         return;
     }
     if (s->menus_wrong || s->menus_disabled != 3) {

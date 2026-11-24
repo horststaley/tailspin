@@ -21,6 +21,8 @@ static const GdkRGBA SENT_COLOR = {0xe6 / 255.0f, 0x61 / 255.0f, 0x00 / 255.0f, 
 #define LABEL_ALPHA 0.55
 /* The room between a label and the plot. */
 #define LABEL_GAP 4
+/* The latest summary, as the graph's row holds it for when the keyboard's focus leaves it. */
+#define SUMMARY_KEY "tailspin-traffic-summary"
 
 struct _TsTrafficGraph {
     GtkWidget *row;  /* the graph's, which the keyboard's focus goes to */
@@ -175,9 +177,22 @@ static void draw_plot(GtkDrawingArea *area, cairo_t *cr, int width, int height, 
     }
 }
 
+/* The keyboard's focus left the graph's row, which kept what it said while it had the focus: it
+ * says the latest summary, which the focus finds as it comes back. */
+static void on_row_left(GtkEventControllerFocus *focus, gpointer data)
+{
+    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(focus));
+    const char *summary = g_object_get_data(G_OBJECT(row), SUMMARY_KEY);
+
+    (void)data;
+    gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                   summary != NULL ? summary : "", -1);
+}
+
 TsTrafficGraph *ts_traffic_graph_new(AdwPreferencesGroup *group)
 {
     TsTrafficGraph *graph = g_new0(TsTrafficGraph, 1);
+    GtkEventController *focus = gtk_event_controller_focus_new();
 
     graph->hour.end = INT64_MIN;
     graph->hour.since = INT64_MIN;
@@ -197,6 +212,8 @@ TsTrafficGraph *ts_traffic_graph_new(AdwPreferencesGroup *group)
                                    "Traffic over the last hour", -1);
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(graph->row), graph->plot);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(graph->row), FALSE);
+    g_signal_connect(focus, "leave", G_CALLBACK(on_row_left), NULL);
+    gtk_widget_add_controller(graph->row, focus);
     adw_preferences_group_add(group, graph->row);
     legend_row(group, "Receiving", &RECEIVED_COLOR, &graph->receiving);
     legend_row(group, "Sending", &SENT_COLOR, &graph->sending);
@@ -235,12 +252,12 @@ void ts_traffic_graph_update(TsTrafficGraph *graph, const ts_traffic *traffic, c
     gtk_accessible_update_property(GTK_ACCESSIBLE(graph->plot), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
                                    summary != NULL ? summary : "", -1);
     /* The row the keyboard's focus is on keeps what it says, which screen readers would read
-     * again at each read: the focus coming to it finds it as of the read before. */
+     * again at each read, till the focus leaves it (on_row_left). */
     if (!gtk_widget_has_focus(graph->row))
         gtk_accessible_update_property(GTK_ACCESSIBLE(graph->row),
                                        GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
                                        summary != NULL ? summary : "", -1);
-    free(summary);
+    g_object_set_data_full(G_OBJECT(graph->row), SUMMARY_KEY, summary, free);
     show_rate(graph->receiving, graph->hour.have_now, graph->hour.rx_now);
     show_rate(graph->sending, graph->hour.have_now, graph->hour.tx_now);
     gtk_widget_queue_draw(graph->plot);

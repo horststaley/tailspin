@@ -131,6 +131,7 @@ struct _TsWindow {
     ts_traffic *traffic;  /* each device's traffic, as each read samples it, or NULL */
     TsTrafficClock traffic_clock; /* for --screenshot, the samples' clock, or NULL */
     gpointer traffic_clock_data;
+    char *traffic_account; /* whose devices traffic has, as ts_pins_account names it, or NULL */
     TsMiniWindow *mini;   /* the mini window, once made, till this one goes */
     gboolean mini_in_use; /* the mini window is the one Tailspin shows, in this one's place */
     gboolean quitting;    /* closing the window ends Tailspin, though the tray shows the icon */
@@ -2500,6 +2501,30 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
                              "make your user its operator, run this command in a terminal:");
 }
 
+/*
+ * Samples the traffic of the devices a read that worked lists. A read of another account than the
+ * one sampled forgets every device first, as its devices can have the other's IDs, where control
+ * servers such as Headscale number their devices from 1; a read that names no account, as before
+ * a network map, forgets none, so that a restart keeps the hour. A sample memory can't hold is
+ * lost.
+ */
+static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot)
+{
+    char *account = ts_pins_account(&snapshot->status, &snapshot->prefs);
+
+    if (account != NULL && g_strcmp0(account, self->traffic_account) != 0) {
+        ts_traffic_keep(self->traffic, NULL, 0);
+        g_free(self->traffic_account);
+        self->traffic_account = account;
+    } else {
+        g_free(account);
+    }
+    ts_traffic_read_status(self->traffic, &snapshot->status,
+                           self->traffic_clock != NULL
+                               ? self->traffic_clock(self->traffic_clock_data)
+                               : snapshot->read_at);
+}
+
 static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
 {
     TsSnapshot *snapshot = ts_client_fetch_finish(result);
@@ -2509,13 +2534,10 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
         return;
     self = TS_WINDOW(source);
     self->fetching = FALSE;
-    /* Every read that worked samples the traffic, one dropped below too: its counters were as it
-     * read them all the same. A sample memory can't hold is lost. */
+    /* A read dropped below samples the traffic too: its counters were as it read them all the
+     * same. */
     if (snapshot->ok && self->traffic != NULL)
-        ts_traffic_read_status(self->traffic, &snapshot->status,
-                               self->traffic_clock != NULL
-                                   ? self->traffic_clock(self->traffic_clock_data)
-                                   : snapshot->read_at);
+        sample_traffic(self, snapshot);
     /* A fetch begun before an edit was sent or answered may predate the edit.
      * The refresh each edit's answer asks for shows the result instead. */
     if (self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes) {
@@ -3838,6 +3860,7 @@ static void ts_window_finalize(GObject *object)
     ts_suggestion_asked_clear(&self->suggestion_asked);
     g_clear_pointer(&self->netcheck, ts_netcheck_free);
     ts_traffic_free(self->traffic);
+    g_free(self->traffic_account);
     g_free(self->self_node);
     g_free(self->tray_bus);
     g_free(self->tray_id);

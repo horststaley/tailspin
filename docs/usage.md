@@ -318,10 +318,10 @@ as when `tailscaled` restarted or the device reconnected, starts a new run of sa
 read more than 5 minutes after the one before, as when the computer slept: the time between the
 runs counts no traffic, rather than traffic that went backwards or was spread over the sleep.
 Tailspin keeps the samples in memory alone, never on disk: a device that leaves the tailnet loses
-its graph, as do an account's devices when you switch to another, and every device's starts again
-with Tailspin, as it has only what it has read since it started. `tailscaled` counts no traffic for
-this device itself, only for the others, Mullvad's exit nodes among them, so this device's page has
-no graph.
+its graph, as do an account's devices when you switch to another that's logged in, and every
+device's starts again with Tailspin, as it has only what it has read since it started. `tailscaled`
+counts no traffic for this device itself, only for the others, Mullvad's exit nodes among them, so
+this device's page has no graph.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one

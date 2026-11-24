@@ -246,7 +246,7 @@ STATES = [
     # It saves those pages again, the network check's too, then switches to the
     # other account, whose picture shows the window saying the client isn't its
     # operator; Tailspin fails if the window still has the network check of the
-    # account it left.
+    # account it left, or the traffic of its devices.
     (
         CONNECTED,
         [NETCHECK, "--screenshot-switch"],

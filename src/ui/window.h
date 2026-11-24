@@ -89,8 +89,9 @@ const TsPingRun *ts_window_get_ping(TsWindow *self);
 /* For --screenshot: scrolls the page shown to its ping's replies. */
 void ts_window_show_ping(TsWindow *self);
 
-/* Each device's traffic over the last hour, sampled at each read of tailscaled's state that
- * worked, which the devices' pages graph; NULL if memory ran out as the window was made. */
+/* The traffic over the last hour of each device on the last account a read named, sampled at each
+ * read of tailscaled's state that worked, which the devices' pages graph; NULL if memory ran out as
+ * the window was made. */
 const ts_traffic *ts_window_get_traffic(TsWindow *self);
 
 /* A clock for the traffic's samples: microseconds, from 0 on, never going back. */
