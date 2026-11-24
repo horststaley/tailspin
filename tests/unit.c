@@ -7746,8 +7746,9 @@ static void test_notify_reads(void)
     }
 
     /* The request asks for the mask, in decimal, no private keys among it, as 1.54 to 1.90 ask of
-     * a user who isn't the operator; never for the initial network map, which 1.104 refuses, nor for
-     * engine updates; and the rate limit, which 1.104 refuses too, only in the request asked first. */
+     * a user who isn't the operator; never for the initial network map, which 1.104 refuses, nor
+     * for engine updates; and the rate limit, which 1.102 and newer refuse, only in the request
+     * asked first. */
     {
         char path[64];
 

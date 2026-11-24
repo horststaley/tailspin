@@ -3040,8 +3040,9 @@ static void test_bus_drop_and_resume(const fake_daemon *fake)
 }
 
 /* What makes Tailspin fall back to reading: a tailscaled too old for the bus, one that refuses the
- * client, one that refuses a bit 1.104 no longer takes, and one whose stream isn't chunked as it
- * says; and a watch cancelled, which stops at once though the stream is quiet. */
+ * client, one that refuses a bit 1.104 no longer takes, or the rate limit beside devices' changes,
+ * as 1.102 does, and one whose stream isn't chunked as it says; and a watch cancelled, which stops
+ * at once though the stream is quiet. */
 static void test_bus_fallback(const fake_daemon *fake)
 {
     static const watch_step none[] = {{.tells = 0}};
@@ -3118,7 +3119,7 @@ static void test_bus_fallback(const fake_daemon *fake)
 
 /* A user who isn't root or tailscaled's operator: refused before 1.44; from 1.54 to 1.90, refused
  * unless the watch asks for no private keys, as Tailspin's does; and the rate limit, which 1.80 to
- * 1.102 take, and 1.104 refuses (see test_bus_fallback). */
+ * 1.100 take, and 1.102 and newer refuse (see test_bus_fallback). */
 static void test_bus_not_operator(const fake_daemon *fake)
 {
     static const struct {

@@ -484,8 +484,9 @@ static void update_refresh(Preferences *p)
     char *subtitle;
 
     if (ts_window_is_live(p->window, &why))
-        subtitle = g_strdup("Seconds between readings of what Tailscale doesn't send as it changes: "
-                            "each device's connection and traffic, and what this device shares");
+        subtitle = g_strdup("Seconds between readings of what Tailscale doesn't send as it "
+                            "changes: each device's connection and traffic, and what this "
+                            "device shares");
     else if (why != NULL)
         subtitle = g_strdup_printf("Seconds between readings of Tailscale's state. %s", why);
     else

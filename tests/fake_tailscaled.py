@@ -796,7 +796,7 @@ NOTIFY_INITIAL_STATE = 1 << 1
 NOTIFY_INITIAL_PREFS = 1 << 2
 NOTIFY_INITIAL_NETMAP = 1 << 3  # refused from 1.104
 NOTIFY_NO_PRIVATE_KEYS = 1 << 4  # needed, from 1.54 to 1.90, by a user who isn't root or the operator
-NOTIFY_RATE_LIMIT = 1 << 8  # refused from 1.104
+NOTIFY_RATE_LIMIT = 1 << 8  # refused beside devices' changes in 1.102, and from 1.104 at all
 NOTIFY_PEER_CHANGES = 1 << 12  # from 1.98
 NOTIFY_NO_NETMAP = 1 << 13  # from 1.100
 NOTIFY_INITIAL_STATUS = 1 << 14  # from 1.100
@@ -2436,6 +2436,23 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, KeyError) as e:
                 self.send_text(400, "%s\n" % e)
                 return
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/syspolicy":
+            # tailscaled's system policy changes, as its administrator's file does: {KEY: VALUE,
+            # ...}, each key set to its value, or removed for null.
+            try:
+                change = json.loads(body or b"{}")
+                if not isinstance(change, dict):
+                    raise TypeError("not an object")
+            except (ValueError, TypeError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            with d.lock:
+                for key, value in change.items():
+                    if value is None:
+                        d.syspolicy.pop(key, None)
+                    else:
+                        d.syspolicy[key] = value
             self.send_json(200, {})
         elif url.path == "/fake/slow":
             time.sleep(int(query.get("ms", ["1000"])[0]) / 1000)

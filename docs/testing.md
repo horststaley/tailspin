@@ -252,7 +252,7 @@ three devices the fake changes, `build/test/tailspin` telling a change once it h
 not a minute, it must tell of a device going offline, of another reached straight, no longer relayed
 by DERP, and of the first coming online again, through a peer relay, but not of one online for a
 moment only, nor of one relayed while this device is out of touch with the control server, as
-without its own network, but of it relayed once it's back. And last, hidden in the tray, a network
+without its own network, but of it relayed once it's back. Then, hidden in the tray, a network
 called Home marked trusted and one called Cafe untrusted in its settings, as
 `tests/networkmanager_main.c` stands in for NetworkManager on the bus: as the computer joins Home,
 Tailspin must turn the exit node in use off, and as it joins Cafe, turn Automatic on, telling of
@@ -262,8 +262,13 @@ Tailspin must watch its event stream, and read within seconds as the stream says
 offline, but not as it says home-router went offline a moment later, again as the laptop's change
 has lasted 4 seconds, though no message says so, and as it says another app disconnected, telling
 of both; and, against a `tailscaled` 1.32, which has no event stream, reading every second, it must
-ask for the stream, and tell of another app's disconnect all the same. It needs an X display that no
-window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+ask for the stream, and read everything all the same, never the status alone, as the poll reads and
+as the ways traffic goes to the devices watched have lasted, and tell of another app's disconnect;
+and last, against a `tailscaled` 1.104 that takes half a second over each read, as the stream says
+the system policy changed while Tailspin reads what a device's change called for, it must drop that
+read, which would show the policy it had, and read the services again with the policy. It needs an
+X display that no window manager runs on, such as Xvfb's, as some of its runs act as one, and
+`dbus-daemon`.
 
 ```sh
 make check-install

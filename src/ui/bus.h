@@ -32,9 +32,6 @@ TsBus *ts_bus_new(const ts_localapi_addr *addr, TsBusChanged changed, TsBusNotif
 /* Watches again at once, if it waits to after a failure, as when tailscaled answers again. */
 void ts_bus_retry(TsBus *bus);
 
-/* Whether the stream is up, as the main loop was last told. */
-gboolean ts_bus_is_up(const TsBus *bus);
-
 /* Stops watching, and frees the bus; its thread ends once its watch, or its wait, notices. */
 void ts_bus_free(TsBus *bus);
 

@@ -81,7 +81,7 @@ struct _TsWindow {
     gboolean fetch_again;
     unsigned again_reads; /* what to read once the read under way ends, with fetch_again */
     TsBus *bus;           /* tailscaled's event stream, till the window leaves the application */
-    gboolean live;        /* the stream is up: the window reads what it says changed, as it says it */
+    gboolean live;        /* the stream is up: what it says changed is read as it says so */
     gboolean policy_streamed; /* it says as tailscaled's system policy changes, from 1.102 on */
     char *live_error;     /* why it's down, for people, once it went down, or couldn't come up */
     guint soon_id;        /* reads what the stream said changed, at soon_when */
@@ -90,7 +90,6 @@ struct _TsWindow {
     gboolean soon_devices; /* messages of devices alone called for some of soon_reads */
     gint64 devices_read_at; /* when the last read messages of devices alone called for began */
     unsigned stale_reads; /* what messages said changed since the read under way began */
-    gint64 read_at;       /* when the last read began */
     gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
     gint64 full_at;       /* when the last read of everything began */
     guint watch_due_id;   /* reads again as a watched device's change will have lasted */
@@ -2936,7 +2935,6 @@ static void read_parts(TsWindow *self, unsigned reads)
         self->full_at = now;
     if ((reads & unstreamed) == unstreamed)
         self->unstreamed_at = now;
-    self->read_at = now;
     self->stale_reads = 0;
     /* The window asks which exit node tailscaled recommends only as often as it may have changed:
      * each answer can cost a line in tailscaled's log. */
@@ -2961,16 +2959,17 @@ void ts_window_changed(TsWindow *self)
 }
 
 /* While tailscaled's event stream is up, the poll reads only what the stream doesn't say as it
- * changes (ts_ipnbus_unstreamed_reads), each device's connection and traffic among it, in the
- * status, unless a read meanwhile, as the stream's messages make, read the status already; while
- * it's down, or a login link is awaited, everything. */
+ * changes (ts_ipnbus_unstreamed_reads), with the status, which has each device's connection and
+ * traffic, unless a read meanwhile, as one a message called for, read it already, as such a read
+ * does once it's due; while the stream is down, or a login link is awaited, or the last read
+ * failed, everything. */
 static gboolean on_poll(gpointer data)
 {
     TsWindow *self = data;
 
-    if (!self->live || self->login_pending)
+    if (!self->live || self->login_pending || self->snapshot == NULL)
         ts_window_refresh(self);
-    else if (refresh_due(self, self->read_at, g_get_monotonic_time()))
+    else if (refresh_due(self, self->unstreamed_at, g_get_monotonic_time()))
         read_parts(self, 0);
     return G_SOURCE_CONTINUE;
 }

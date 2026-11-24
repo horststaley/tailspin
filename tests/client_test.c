@@ -2639,10 +2639,8 @@ static void test_bus(const fake_daemon *fake)
 
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.104.7\"}") == 200);
     bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
-    CHECK(!ts_bus_is_up(bus));
     CHECK(bus_wait(&log, 2, 5000));
     CHECK_EVENTS(&log, 0, "up | 0x103 6"); /* state, prefs and policy; running */
-    CHECK(ts_bus_is_up(bus));
     /* It asked for the rate limit, which 1.104 refuses, then without it, saying nothing of that. */
     CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
 
@@ -2656,7 +2654,6 @@ static void test_bus(const fake_daemon *fake)
     CHECK(fake_control(fake, "POST", "/fake/drop-watchers", "{\"how\":\"close\"}") == 200);
     CHECK(bus_wait(&log, 6, 5000));
     CHECK_EVENTS(&log, 3, "down: tailscaled stopped sending changes. | up | 0x103 4");
-    CHECK(ts_bus_is_up(bus));
     /* It ends a watch that fell behind, saying so: the error is why. */
     CHECK(fake_control(fake, "POST", "/fake/drop-watchers", "{\"how\":\"fell-behind\"}") == 200);
     CHECK(bus_wait(&log, 10, 5000));
@@ -2699,7 +2696,6 @@ static void test_bus(const fake_daemon *fake)
     CHECK(bus_wait(&log, n + 1, 5000));
     CHECK_EVENTS(&log, n, "down: tailscaled is older than 1.34, which can't send changes as they "
                           "happen.");
-    CHECK(!ts_bus_is_up(bus));
     CHECK(!bus_wait(&log, n + 2, 1000) && watches_asked(fake) == 1);
     ts_bus_retry(bus);
     CHECK(bus_wait(&log, n + 2, 1000) && watches_asked(fake) == 2);

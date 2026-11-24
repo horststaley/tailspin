@@ -98,9 +98,9 @@ unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_
 /*
  * When a change awaited will have lasted hold, for a read then to tell it (ts_watch_read): the
  * soonest of the online state's and the way's, INT64_MAX while none is awaited, or for one that
- * lasts till past INT64_MAX. A read that comes no later, and shows the device as the read before
- * did, tells it then, as reads that follow tailscaled's events, which come only as something
- * changes, may not come by themselves.
+ * lasts till past INT64_MAX. A read then or later that still shows the change tells it; one is due
+ * then, as reads that follow tailscaled's events, which come only as something changes, may not
+ * come by themselves.
  */
 int64_t ts_watch_due(const ts_watch *watch, int64_t hold);
 

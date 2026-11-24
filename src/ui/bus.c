@@ -25,7 +25,6 @@ typedef struct {
     int retry[2];   /* written to by ts_bus_retry: the wait ends */
     /* The main loop's alone. */
     gboolean freed;
-    gboolean up;
     TsBusChanged changed;
     TsBusNotified notified;
     gpointer data;
@@ -113,13 +112,11 @@ static gboolean deliver(gpointer data)
         return G_SOURCE_REMOVE;
     switch (e->kind) {
     case EVENT_UP:
-        s->up = TRUE;
         s->changed(TRUE, NULL, s->data);
         break;
     case EVENT_DOWN: {
         char *why = describe_down(e);
 
-        s->up = FALSE;
         s->changed(FALSE, why, s->data);
         g_free(why);
         break;
@@ -288,11 +285,6 @@ static void poke(int fd)
 void ts_bus_retry(TsBus *bus)
 {
     poke(bus->shared->retry[1]);
-}
-
-gboolean ts_bus_is_up(const TsBus *bus)
-{
-    return bus->shared->up;
 }
 
 void ts_bus_free(TsBus *bus)

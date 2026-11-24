@@ -34,11 +34,11 @@
 /*
  * The ipn.NotifyWatchOpt bits Tailspin asks for: the first message carries tailscaled's state and
  * its prefs; no private keys, which 1.54 to 1.90 refuse to stream to a user who isn't root or its
- * operator, unless asked; each device's changes too (1.98), as small patches where they fit (1.100);
- * and tailscaled's system policy, first and as it changes (1.102). A tailscaled takes the bits it
- * knows and passes over the others. Never asked for: the initial network map, which 1.104 refuses,
- * and engine updates, which have tailscaled read its own counters every 2 seconds, and send them,
- * even while nothing moves.
+ * operator, unless asked; each device's changes too (1.98), as small patches where they fit
+ * (1.100); and tailscaled's system policy, first and as it changes (1.102). A tailscaled takes the
+ * bits it knows and passes over the others. Never asked for: the initial network map, which 1.104
+ * refuses, and engine updates, which have tailscaled read its own counters every 2 seconds, and
+ * send them, even while nothing moves.
  */
 #define TS_IPNBUS_INITIAL_STATE (UINT64_C(1) << 1)
 #define TS_IPNBUS_INITIAL_PREFS (UINT64_C(1) << 2)
@@ -165,8 +165,8 @@ typedef struct {
 
 /*
  * Reads a message, json NULL and len 0 for one passed over as too long: what it tells of, as
- * TS_NOTIFY_UNREAD for one that isn't a JSON object; false, with *out cleared, only when memory runs
- * out. Fields it doesn't know are passed over.
+ * TS_NOTIFY_UNREAD for one that isn't a JSON object; false, with *out cleared, only when memory
+ * runs out. Fields it doesn't know are passed over.
  */
 bool ts_notify_parse(const char *json, size_t len, ts_notify *out);
 void ts_notify_clear(ts_notify *notify);
@@ -205,8 +205,8 @@ bool ts_notify_spaced(unsigned tells);
 
 /*
  * What the stream doesn't tell, which a read every so often keeps up to date besides the status,
- * which has each device's connection and traffic: what this device shares; the files waiting, one of
- * which another app may delete unsaid; the exit node recommended, once it's time to ask; and
+ * which has each device's connection and traffic: what this device shares; the files waiting, one
+ * of which another app may delete unsaid; the exit node recommended, once it's time to ask; and
  * tailscaled's system policy, unless policy_streamed, as from 1.102 on.
  */
 unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed);

@@ -72,9 +72,14 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   offline a moment later, as devices' changes are read no more often than Refresh Every says,
   though the file waits; but as the laptop's change has lasted 4 seconds, though no message says
   so, which tells of it; and as the stream says another app disconnected, which tells of that.
-- run a fifteenth time hidden in the tray, reading every second, against a tailscaled 1.32, which
-  has no event stream: it asks for it, and reads all the same, which tells of another app's
-  disconnect.
+- run a fifteenth time hidden in the tray, reading every second, watching the laptop,
+  exit-amsterdam and the phone, against a tailscaled 1.32, which has no event stream: it asks for
+  it, and reads everything all the same, as the poll does and as the ways traffic goes to the
+  devices have lasted, which tells of another app's disconnect.
+- run a sixteenth time hidden in the tray, reading on its own only once a minute, against a
+  tailscaled 1.104 that takes half a second over each read: as the stream says home-router went
+  offline, it reads the status and the services; as it says the system policy changed during that
+  read, it drops the read, and reads the status, the services and the policy then.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -178,10 +183,16 @@ READ_DELAY = 1
 TIMEOUT_SECONDS = 60
 # The change a connect sends, and an exit node too.
 EDIT = ("PATCH", "/localapi/v0/prefs")
-# A read of tailscaled's state, as the window and the actions make one, starts with the status
-# and reads the services towards its end.
+# A read of tailscaled's state, as the window and the actions make one, starts with the status,
+# then the prefs, unless a read of some parts alone, and reads the services, then the system policy,
+# towards its end.
 STATUS = ("GET", "/localapi/v0/status")
+PREFS = ("GET", "/localapi/v0/prefs")
 SERVICES = ("GET", "/localapi/v0/services")
+POLICY = ("GET", "/localapi/v0/policy/")
+# How long each of the fake's reads takes in the sixteenth run, so that a message comes as the
+# window reads.
+SLOW_READ_SECONDS = 0.5
 # What the command line and the notification say when tailscaled refuses a change.
 EXIT_NODE_REFUSED = ("tailspin: Couldn't change the exit node: only root and Tailscale's operator "
                      "can change its settings.\n")
@@ -977,15 +988,61 @@ def check_live(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def reads_whole(address):
+    """Whether each read of tailscaled's state the fake had, but one still under way, read the
+    prefs too, not the status alone."""
+    whole = True
+    for made in [(r["method"], r["path"]) for r in requests_made(address)]:
+        if made == STATUS:
+            if not whole:
+                return False
+            whole = False
+        elif made == PREFS:
+            whole = True
+    return True
+
+
 def check_too_old(bus, address, tailspin):
-    """The test, Tailspin run a fifteenth time, hidden in the tray, reading every second, against a
-    tailscaled 1.32, which has no event stream: it asks for it, and reads all the same, which tells
-    of another app's disconnect."""
+    """The test, Tailspin run a fifteenth time, hidden in the tray, reading every second, watching
+    the laptop, exit-amsterdam and the phone, against a tailscaled 1.32, which has no event stream:
+    it asks for it, and reads everything all the same, as the poll does and as the ways traffic
+    goes to the devices, first known, have lasted, which tells of another app's disconnect."""
     app_id = wait_for_window(bus, tailspin)
-    wait_for_reads(address, "the window's first reads")
+    wait_for_reads(address, "the window's first reads, as the devices' ways last", WATCH_HOLD_READS)
     if not any(r["path"].startswith("/localapi/v0/watch-ipn-bus") for r in requests_made(address)):
         raise Failed("Tailspin didn't ask for tailscaled's event stream")
+    if not reads_whole(address):
+        raise Failed("the window read tailscaled's status alone, though it has no event stream")
     another_app(address, False)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_dropped(bus, address, tailspin):
+    """The test, Tailspin run a sixteenth time, hidden in the tray, reading on its own only once a
+    minute, against a tailscaled 1.104 that takes a while over each read: as the event stream says
+    home-router went offline, the window reads the status and the services; as it says, during that
+    read, that the system policy changed, it drops the read, which would show the policy it had, and
+    reads the status, the services and the policy then."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads: as it starts, and as the stream's first message says the state; then none,
+    # for longer than a read takes.
+    wait_until("the window's first reads", lambda: status_reads(address) >= 2)
+    reads = settled_reads(address, quiet=3)
+    mark = len(requests_made(address))
+    change_peer(address, {"id": "nRouter5CNTRL", "online": False})
+    wait_until("the read home-router's going offline calls for",
+               lambda: status_reads(address) > reads, LIVE_SECONDS)
+    status, _ = request(address, "POST", "/fake/syspolicy", json.dumps({"UpdateMenu": "hide"}))
+    if status != 200:
+        raise Failed("the fake didn't change its policy: status %d" % status)
+    settled_reads(address, quiet=3)
+    read = [made for made in [(r["method"], r["path"]) for r in requests_made(address)[mark:]]
+            if made in (STATUS, SERVICES, POLICY)]
+    if read != [STATUS, SERVICES, STATUS, SERVICES, POLICY]:
+        raise Failed("as home-router went offline, and the policy changed during the read that "
+                     "called for, the window read %r, not the status and the services, then "
+                     "those again with the policy" % read)
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -1142,8 +1199,12 @@ def main():
             write_settings(SETTINGS_LIVE + WATCHED)
             check_live(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
             set_state(address, {"state": "running", "version": "1.32.3"})
-            write_settings(SETTINGS_TRAY)
+            write_settings(SETTINGS_TRAY + WATCHED)
             check_too_old(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.104.7",
+                                "read_delay": SLOW_READ_SECONDS})
+            write_settings(SETTINGS_LIVE)
+            check_dropped(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -1180,7 +1241,8 @@ def main():
     # change, undone too soon, and exit-amsterdam's while this device was out of touch; then,
     # hidden in the tray again, the exit node turned off and on as the computer joins networks; then
     # the laptop offline and another app's disconnect, which the event stream told of; then another
-    # app's disconnect, which a tailscaled without the stream didn't.
+    # app's disconnect, which a tailscaled without the stream didn't; then nothing, as home-router
+    # went offline and the policy changed.
     if not problems and (
         len(shown) != 21
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
@@ -1220,7 +1282,8 @@ def main():
           "trusted network and an untrusted one; and, reading on its own once a minute, it read "
           "as tailscaled's event stream told of a device and a disconnect, but not of another "
           "device so soon after, a file waiting, and as the device's change lasted, and told of "
-          "them; and, without the stream, it read and told all the same")
+          "them; and, without the stream, it read everything and told all the same; and, as the "
+          "stream told of a change during a read that would hide it, it read again")
     return 0
 
 
