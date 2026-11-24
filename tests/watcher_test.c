@@ -92,9 +92,9 @@ static void test_watched(void)
     ts_status s;
 
     read_status(&s);
-    /* The first read takes each as it is: Laptop direct, exit-amsterdam relayed by DERP,
-     * home-router through a peer relay, backup-exit and one of Mullvad's offline; one the status
-     * doesn't list is passed over. */
+    /* The first read takes each as it is, and the read a minute on each way that lasted: Laptop
+     * direct, exit-amsterdam relayed by DERP, home-router through a peer relay, backup-exit and one
+     * of Mullvad's offline; one the status doesn't list is passed over. */
     CHECK_READ(w, ACCOUNT, &s, watched, 0, "");
     CHECK_READ(w, ACCOUNT, &s, watched, 100, "");
 

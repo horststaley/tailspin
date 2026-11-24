@@ -30,13 +30,13 @@ typedef struct {
  * a GPtrArray of TsWatchNotice, empty for none, which frees them. A way
  * awaited as the device's coming online was told, which that notice didn't
  * tell, is told with it, as its notice takes that one's place, of the same
- * device. A read that
- * doesn't show them as they are (ts_watch_shows) is as ts_watcher_pause. A
- * device newly watched is taken as it's read, with nothing to tell; so is each
- * after a read of another account, as a switch changes them all; one no longer
- * watched is forgotten; one ts_watch_find doesn't find, as one that left the
- * tailnet, or one of Mullvad's exit nodes, is passed over, its changes awaited
- * dropped (ts_watch_pause). now and hold are in microseconds, from
+ * device. A read that doesn't show the devices as they are (ts_watch_shows)
+ * is as ts_watcher_pause. A device newly watched is taken as it's read
+ * (ts_watch_start), with nothing to tell; so is each after a read of another
+ * account, as a switch changes them all; one no longer watched is forgotten;
+ * one ts_watch_find doesn't find, as one that left the tailnet, or one of
+ * Mullvad's exit nodes, is passed over, its changes awaited dropped
+ * (ts_watch_pause). now and hold are in microseconds, from
  * g_get_monotonic_time.
  */
 GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_status *status,
