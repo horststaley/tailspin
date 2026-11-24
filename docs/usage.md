@@ -255,7 +255,7 @@ Watch This Device, on another device's page, watches it, but for Mullvad's exit 
 list shows only while one is in use or recommended: a notification tells when it comes online or
 goes offline, as the tailnet's control server sees it, and when its connection changes between the
 three ways traffic to it can go: straight to it, through a peer relay, or relayed by one of the
-tailnet's DERP servers, as the page's Connection says. `tailscaled` says which way traffic goes
+tailnet's DERP servers, as the page's Details group says. `tailscaled` says which way traffic goes
 only while some goes, so the way told last stands while the device is idle or offline. A device
 that comes online again reached another way is told of with both, in one notification, and so is a
 way still awaited as its coming online was told, whose notification then takes that one's place. A
