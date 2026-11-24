@@ -138,13 +138,13 @@ static char *host_port(const char *host, uint16_t port)
     return ts_strbuf_finish(&b, NULL);
 }
 
-/* A copy of string token i, malloc'd, in *out: READ_MALFORMED, with *out NULL, when it holds
- * U+0000, which Tailspin's strings can't, found before the copy is tried, so that a copy that fails
- * is for want of memory alone: READ_NOMEM. */
+/* A copy of string token i, malloc'd, in *out: READ_MALFORMED, with *out NULL, when i is no string
+ * or holds U+0000, which Tailspin's strings can't, found before the copy is tried, so that a copy
+ * that fails is for want of memory alone: READ_NOMEM. */
 static read_result copy_string(const ts_json_doc *doc, size_t i, char **out)
 {
     *out = NULL;
-    if (ts_json_string_holds_nul(doc, i))
+    if (ts_json_type_at(doc, i) != TS_JSON_STRING || ts_json_string_holds_nul(doc, i))
         return READ_MALFORMED;
     *out = ts_json_get_string(doc, i);
     return *out != NULL ? READ_OK : READ_NOMEM;
