@@ -12,6 +12,13 @@
 </p>
 
 <p align="center">
+  Parts of Tailspin's C code are <a href="docs/verification.md">formally verified</a> by
+  <a href="https://aristotle.harmonic.fun">Aristotle</a>,<br>
+  <a href="https://harmonic.fun">Harmonic</a>'s formal verification agent,
+  with machine-checked proofs.
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/main-window-dark.png">
     <img src="docs/images/main-window-light.png" alt="Tailspin's window: this device's addresses and settings, beside the tailnet's exit nodes, services and devices">
@@ -120,6 +127,14 @@ Tailscale's own tools for Linux are its command line, its web interface and a tr
 too. Tailspin does these, which neither Trayscale 0.21.0 nor Tailscale 1.104.7's tray menu and web
 interface do, as of November 2026:
 
+- **Formal verification:** [Aristotle](https://aristotle.harmonic.fun)'s machine-checked proofs
+  show, among other things, that Tailspin's HTTP, JSON and STUN parsers have no undefined
+  behaviour, such as a read outside their input, whatever tailscaled or the network sends; that
+  its tray menu runs only a clicked item's action, whatever other programs send it over D-Bus; and
+  that its actions, such as connecting or switching accounts, run one at a time, in the order
+  asked. A proof holds on x86-64 Linux, under its run's assumptions, and doesn't show that the code
+  terminates, nor cover GTK's, GLib's and other libraries' own code, nor code changed since the
+  run: [Verification](docs/verification.md) has the details.
 - **Ping with its path:** each reply's time, and whether it came directly, through a peer relay, or
   through a DERP server, and which.
 - **Tailscale Services:** the services this device can reach, with their addresses, ports and the
