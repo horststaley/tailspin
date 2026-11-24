@@ -7208,6 +7208,12 @@ static void test_status_caps(void)
                             &s));
     CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "funnel") == 0);
     ts_status_clear(&s);
+    /* An escaped backslash before "u0000" is text; one before U+0000 doesn't hide it. */
+    CHECK(parse_status_text("{\"Self\":{\"ID\":\"n1\",\"Capabilities\":"
+                            "[\"\\\\u0000\",\"\\\\\\u0000\"]}}",
+                            &s));
+    CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "\\u0000") == 0);
+    ts_status_clear(&s);
 }
 
 /* The request that sends a change only while what it changes has the ETag given, and the ETag of

@@ -1767,7 +1767,7 @@ static void on_connection_changed(TsConnectionCheck *check, gpointer data)
 
 void ts_window_check_connection(TsWindow *self, const char *ip)
 {
-    if (self->page == NULL || self->mullvad_shown || self->automatic_shown ||
+    if (self->page == NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
         self->service_shown != NULL || self->selected_id[0] == '\0' ||
         (self->connection != NULL && ts_connection_check_running(self->connection)))
         return;
