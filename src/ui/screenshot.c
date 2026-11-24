@@ -20,8 +20,8 @@
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
 #define MAX_PAGES 24
-/* The window's height in the pictures: this device's page runs past it, cut off after its first
- * offered route. */
+/* The window's height in the pictures. This device's page can be taller, and its pictures then
+ * miss the page's end. */
 #define WINDOW_HEIGHT 1100
 /* Half of every IPv4 address, which this device offers in the policy run that locks Run as Exit
  * Node alone, and the other half, which that run tries, as with it this device would be an exit
