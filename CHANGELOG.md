@@ -10,11 +10,13 @@
   isn't told; with only the tray icon shown too. Each account keeps its own devices watched, in
   `~/.config/tailspin/settings.ini`.
 - **Traffic:** another device's page graphs the traffic received from it and sent to it over the last hour, sampled as Tailspin reads `tailscaled`'s state, with how fast each goes now and a summary that screen readers read. A counter that drops, as when `tailscaled` restarted or the device reconnected, and a read long after the last, as after the computer slept, start a new run of samples rather than going backwards or spreading over the sleep, and nothing of it is written to disk.
+- **Why relayed:** check the connection to another device from its page: whether it's direct or relayed, and through which DERP region or peer relay; and when it's relayed, the likely reason, from this device's network check, UDP blocked, a hard NAT or no port mapping on the router, with what to try, such as allowing outgoing UDP or turning on UPnP or NAT-PMP, or that it can't tell.
 
 ### Changed
 
 - **Notifications:** a file received gives its size as this device's page does, as in "18 B", not
   "18 bytes".
+- **Network check:** port mapping shows as unknown, not as none found, when no router was asked, as when this device's gateway isn't a private address, as a home router's is.
 
 ## 0.1.0 - 2026-11-23
 

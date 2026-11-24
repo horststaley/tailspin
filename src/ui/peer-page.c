@@ -6,6 +6,7 @@
 
 #include "core/format.h"
 #include "core/ping.h"
+#include "core/relay.h"
 #include "core/services.h"
 #include "core/taildrop.h"
 #include "ui/accounts.h"
@@ -99,6 +100,14 @@ struct _TsPeerPage {
     GtkWidget *latency_row;
     GPtrArray *latency_rows; /* its rows, one for each region */
     gint64 network_shown;    /* when the check shown ended */
+
+    /* Checking the connection to the device shown, from another device's page. */
+    AdwPreferencesGroup *connection_group;
+    GtkWidget *check_connection;
+    GtkWidget *path_row;     /* which way the reply came, once the pings ended */
+    GtkWidget *path_latency;
+    GtkWidget *reason_row;   /* why through a relay, once this device's network was checked */
+    gboolean checking;       /* the button stops the check under way */
 
     /* Pinging the device shown, from another device's page. */
     AdwPreferencesGroup *ping_group;
@@ -697,7 +706,9 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
         g_string_append(found, found->len > 0 ? ", NAT-PMP" : "NAT-PMP");
     if (r->pcp == TS_FOUND_YES)
         g_string_append(found, found->len > 0 ? ", PCP" : "PCP");
-    gtk_label_set_text(GTK_LABEL(page->port_mapping), found->len > 0 ? found->str : "None found");
+    gtk_label_set_text(GTK_LABEL(page->port_mapping), found->len > 0                ? found->str
+                                                      : r->upnp == TS_FOUND_UNKNOWN ? "Unknown"
+                                                                                    : "None found");
     g_string_free(found, TRUE);
     gtk_label_set_text(GTK_LABEL(page->captive),
                        r->captive_portal == TS_FOUND_YES ? "Found" : "None found");
@@ -816,12 +827,32 @@ static char *derp_region(const TsPinged *p)
     return g_strdup_printf("Region %" G_GINT64_FORMAT, p->result.derp_region);
 }
 
+/* Which way a reply came, for its row's title, and from where, for its subtitle, or NULL. */
+static const char *reply_way(const TsPinged *p, char **where)
+{
+    *where = NULL;
+    switch (p->result.via) {
+    case TS_PING_VIA_DIRECT:
+        *where = g_strdup(p->result.endpoint);
+        return "Direct";
+    case TS_PING_VIA_PEER_RELAY:
+        *where = g_strdup(p->result.endpoint);
+        return "Through a peer relay";
+    case TS_PING_VIA_DERP:
+        *where = derp_region(p);
+        return "Relayed through DERP";
+    case TS_PING_VIA_UNKNOWN:
+    default:
+        return "Reply";
+    }
+}
+
 /* A ping's row: which way its reply came, from where, and how long it took; or that none came. */
 static GtkWidget *ping_row(const TsPinged *p)
 {
     GtkWidget *row = adw_action_row_new();
-    const char *title = "Reply";
-    char *where = NULL;
+    const char *title;
+    char *where;
 
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
     if (p->timed_out) {
@@ -831,16 +862,7 @@ static GtkWidget *ping_row(const TsPinged *p)
         char *latency = g_strdup_printf("%.1f ms", (double)p->result.latency_us / 1000.0);
         GtkWidget *label = gtk_label_new(latency);
 
-        if (p->result.via == TS_PING_VIA_DIRECT) {
-            title = "Direct";
-            where = g_strdup(p->result.endpoint);
-        } else if (p->result.via == TS_PING_VIA_PEER_RELAY) {
-            title = "Through a peer relay";
-            where = g_strdup(p->result.endpoint);
-        } else if (p->result.via == TS_PING_VIA_DERP) {
-            title = "Relayed through DERP";
-            where = derp_region(p);
-        }
+        title = reply_way(p, &where);
         gtk_widget_add_css_class(label, "dim-label");
         adw_action_row_add_suffix(ADW_ACTION_ROW(row), label);
         g_free(latency);
@@ -919,6 +941,123 @@ void ts_peer_page_show_ping(TsPeerPage *page)
     scroll_to(page, page->ping_group);
 }
 
+/* ---- The connection check ---- */
+
+static void on_check_connection_clicked(GtkButton *button, gpointer data)
+{
+    TsPeerPage *page = data;
+
+    (void)button;
+    if (page->checking)
+        ts_window_stop_connection_check(page->window);
+    else if (page->ping_ip != NULL)
+        ts_window_check_connection(page->window, page->ping_ip);
+}
+
+static void build_connection(TsPeerPage *page, GtkWidget *box)
+{
+    page->connection_group = add_group(box, "Connection");
+    /* No mnemonic, as Check's (see CHECK_LABEL), nor for Stop, which Ping's has. */
+    page->check_connection = gtk_button_new_with_label(CHECK_LABEL);
+    gtk_widget_add_css_class(page->check_connection, "flat");
+    g_signal_connect(page->check_connection, "clicked", G_CALLBACK(on_check_connection_clicked),
+                     page);
+    adw_preferences_group_set_header_suffix(page->connection_group, page->check_connection);
+    page->path_row = text_row("", FALSE);
+    page->path_latency = gtk_label_new(NULL);
+    gtk_widget_add_css_class(page->path_latency, "dim-label");
+    adw_action_row_add_suffix(ADW_ACTION_ROW(page->path_row), page->path_latency);
+    adw_preferences_group_add(page->connection_group, page->path_row);
+    page->reason_row = text_row("", FALSE);
+    adw_preferences_group_add(page->connection_group, page->reason_row);
+}
+
+#define CONNECTION_ABOUT \
+    "Whether the connection to the device is direct or relayed, and if relayed, the likely reason."
+
+/* What the check came to, or will, beside what its rows show: the group's description. */
+static char *connection_summary(TsPeerPage *page, const TsConnectionCheck *check)
+{
+    if (check == NULL && !page->peer_online)
+        return g_strdup("The device is offline, so it may not answer.");
+    if (check == NULL)
+        return g_strdup(CONNECTION_ABOUT);
+    switch (ts_connection_check_get_state(check)) {
+    case TS_CONNECTION_PINGING:
+        return g_strdup_printf("Pinging %s until a reply comes directly…",
+                               ts_connection_check_get_ip(check));
+    case TS_CONNECTION_CHECKING_NETWORK:
+        return g_strdup("No reply came directly: checking this device's network…");
+    case TS_CONNECTION_STOPPED:
+        return g_strdup("Stopped.");
+    case TS_CONNECTION_FAILED:
+        return g_strdup(ts_connection_check_get_error(check));
+    case TS_CONNECTION_DONE:
+    default:
+        break;
+    }
+    if (ts_connection_check_get_reply(check) == NULL)
+        return g_strdup(page->peer_online ? "The device didn't answer."
+                                          : "The device didn't answer. It's offline.");
+    return g_strdup(CONNECTION_ABOUT); /* the rows tell what it found */
+}
+
+/* The row of the way the reply came, as a ping's row tells it. */
+static void show_path(TsPeerPage *page, const TsPinged *reply)
+{
+    char *where, *latency = g_strdup_printf("%.1f ms", (double)reply->result.latency_us / 1000.0);
+
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->path_row), reply_way(reply, &where));
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(page->path_row), where != NULL ? where : "");
+    gtk_label_set_text(GTK_LABEL(page->path_latency), latency);
+    g_free(latency);
+    g_free(where);
+}
+
+/* The row of why the reply came through a relay: the likely reason, and what to try. */
+static void show_reason(TsPeerPage *page, const TsConnectionCheck *check)
+{
+    const TsNetcheck *network = ts_connection_check_get_network(check);
+    const ts_relay_text *text = ts_relay_describe(ts_connection_check_get_cause(check));
+    char *detail = network != NULL && network->error != NULL
+                       ? g_strdup(network->error)
+                       : g_strdup_printf("%s %s", text->explanation, text->suggestion);
+
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->reason_row), text->title);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(page->reason_row), detail);
+    g_free(detail);
+}
+
+void ts_peer_page_update_connection(TsPeerPage *page, const TsConnectionCheck *check)
+{
+    TsConnectionState state =
+        check != NULL ? ts_connection_check_get_state(check) : TS_CONNECTION_STOPPED;
+    const TsPinged *reply = check != NULL ? ts_connection_check_get_reply(check) : NULL;
+    char *summary = connection_summary(page, check);
+    char *markup = g_markup_escape_text(summary, -1);
+
+    page->checking = check != NULL && ts_connection_check_running(check);
+    gtk_button_set_label(GTK_BUTTON(page->check_connection), page->checking ? "Stop" : CHECK_LABEL);
+    gtk_widget_set_sensitive(page->check_connection, page->checking || page->ping_ip != NULL);
+    adw_preferences_group_set_description(page->connection_group, markup);
+    /* The way, once the pings ended by themselves, kept if the check stops after; why, once this
+     * device's network was checked. */
+    gtk_widget_set_visible(page->path_row, reply != NULL && ts_connection_check_pings_ended(check));
+    if (gtk_widget_get_visible(page->path_row))
+        show_path(page, reply);
+    gtk_widget_set_visible(page->reason_row,
+                           state == TS_CONNECTION_DONE && ts_connection_check_relayed(check));
+    if (gtk_widget_get_visible(page->reason_row))
+        show_reason(page, check);
+    g_free(markup);
+    g_free(summary);
+}
+
+void ts_peer_page_show_connection(TsPeerPage *page)
+{
+    scroll_to(page, page->connection_group);
+}
+
 TsPeerPage *ts_peer_page_new(TsWindow *window)
 {
     TsPeerPage *page = g_new0(TsPeerPage, 1);
@@ -958,6 +1097,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     build_settings(page, box);
     build_details(page, box);
     build_network(page, box);
+    build_connection(page, box);
     build_ping(page, box);
     build_files(page, box);
     row_list_init(&page->routes, add_group(box, "Subnet Routes"));
@@ -1218,6 +1358,8 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     page->no_ping = ts_peer_is_mullvad(peer)  ? "Mullvad's exit nodes don't answer Tailscale's pings."
                     : page->ping_ip == NULL ? "The device has no Tailscale address to ping."
                                             : NULL;
+    /* Checked with pings: not this device's, nor one that can't be pinged, whose Ping says why. */
+    gtk_widget_set_visible(GTK_WIDGET(page->connection_group), page->ping_ip != NULL);
     if (is_self) {
         update_settings(page, status, prefs);
         update_health(page, status);

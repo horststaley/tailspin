@@ -6,6 +6,7 @@
 
 #include "core/prefs.h"
 #include "core/status.h"
+#include "ui/connection-check.h"
 #include "ui/ping-run.h"
 #include "ui/window.h"
 
@@ -45,5 +46,12 @@ void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run);
 
 /* Scrolls the page to the ping's replies once they're laid out. */
 void ts_peer_page_show_ping(TsPeerPage *page);
+
+/* Shows the check of the connection to the device shown, on another device's page: the check, or
+ * NULL for none. */
+void ts_peer_page_update_connection(TsPeerPage *page, const TsConnectionCheck *check);
+
+/* Scrolls the page to the connection check once it's laid out. */
+void ts_peer_page_show_connection(TsPeerPage *page);
 
 #endif

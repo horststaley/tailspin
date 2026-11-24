@@ -287,6 +287,7 @@ static void send_probe(check *c, size_t s, const struct sockaddr_storage *sa, so
 
     if (fd < 0)
         return;
+    c->report->stun_sent = true;
     random_bytes(c, p->txid, sizeof p->txid);
     ts_stun_request(p->txid, request);
     p->set = s;
@@ -607,7 +608,8 @@ static void port_map_start(check *c, const ts_netcheck_options *o)
     struct in_addr gw, self, group = o->upnp_group;
     uint16_t upnp_port = o->upnp_port != 0 ? o->upnp_port : UPNP_PORT;
 
-    c->report->upnp = c->report->nat_pmp = c->report->pcp = TS_FOUND_NO;
+    if (o->no_router)
+        return;
     c->pxp_port = o->pxp_port != 0 ? o->pxp_port : PXP_PORT;
     if (o->gateway.s_addr != 0)
         gw = o->gateway;
@@ -626,6 +628,8 @@ static void port_map_start(check *c, const ts_netcheck_options *o)
     c->pm_fd = udp_socket(false);
     if (c->pm_fd < 0)
         return;
+    /* Unknown till now: no router was asked. */
+    c->report->upnp = c->report->nat_pmp = c->report->pcp = TS_FOUND_NO;
     bind_device(c, c->pm_fd, (const struct sockaddr *)&router);
     /* PCP's ANNOUNCE: version 2, its opcode 0, a lifetime of 0 and this device's address, IPv4 in IPv6. */
     memset(pcp_request, 0, sizeof pcp_request);

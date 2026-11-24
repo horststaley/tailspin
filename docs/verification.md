@@ -255,11 +255,18 @@ All of `src/core/suggest.c`'s functions but `ts_suggestion_parse`: `ts_suggestio
 `find_in`, `online_exit_nodes`, `exit_node_in_use`, `self_id` and `read_number`, at e55426d in
 [#35](https://github.com/horststaley/tailspin/pull/35), a run for CDT-41: 20 of 20 properties
 proved, none refuted or unresolved. e55426d is on 293b36d, from which it changes only this note. The
-run's sources and headers are as `main` has them: since the run,
+run's sources and headers are as `main` has them, but for `format.h`, to which
+[#42](https://github.com/horststaley/tailspin/pull/42), merged as 8d23958, has added a function
+these functions don't call: since the run,
 [#34](https://github.com/horststaley/tailspin/pull/34), merged as 6b9eb45, and #35, merged as
 0d7940b, have changed only this note, and of the run's files,
 [#37](https://github.com/horststaley/tailspin/pull/37) has changed only the Makefile, as the HTTP
-section says.
+section says; [#39](https://github.com/horststaley/tailspin/pull/39), merged as 25f92f8, has since
+changed the Makefile's rules that build and link the three tests that start a D-Bus daemon of
+their own, [#40](https://github.com/horststaley/tailspin/pull/40), merged as 2ca2e47, the rule
+that builds the window of the tests' Tailspin and two comments, adding rules that build, link and
+run the watcher's test, and [#41](https://github.com/horststaley/tailspin/pull/41) those that
+build the ping test.
 
 The run in the section before verified `ts_suggestion_find`, `ts_use_exit_node_available`,
 `ts_version_at_least` and `ts_is_auto_exit_node`, with `find_in` and `read_number`, at a commit of
@@ -450,12 +457,21 @@ links to the run's project on Aristotle's site, and lists the run's files as `pr
 static functions they call, `get16`, `get32`, `put16`, `put32`, `crc32` and `read_address`, and
 `reply_known`, `line_at` and `contains` in `src/core/netcheck.c`, at 0baeab4 in
 [#34](https://github.com/horststaley/tailspin/pull/34), a run for CDT-41: 14 of 14 properties
-proved, none refuted or unresolved. 0baeab4 is on e3e1e9f, from which it changes only this note. The
-run's sources and headers are as `main` has them, and the Makefile's rules that build the core have
-changed only as [#37](https://github.com/horststaley/tailspin/pull/37) changed them, and #37 has
-also added rules that install Tailspin, both of which the HTTP section says;
+proved, none refuted or unresolved. 0baeab4 is on e3e1e9f, from which it changes only this note.
+Since then, [#41](https://github.com/horststaley/tailspin/pull/41) has changed two functions of
+`netcheck.c` the run didn't verify: `send_probe` notes that a STUN request went out, in a new field
+of the report that `netcheck.h` declares, `stun_sent`, and `port_map_start` leaves port mapping
+unknown unless it asks a router, and asks none where a test's new option, `no_router`, says so; it
+has also changed comments in `netcheck.h`. The functions the run verified read the same, and the
+run's other sources and headers are as `main` has them. The Makefile's rules that build the core
+have changed only as [#37](https://github.com/horststaley/tailspin/pull/37) changed them, and #37
+has also added rules that install Tailspin, both of which the HTTP section says;
 [#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has also changed one of
-the Makefile's comments.
+the Makefile's comments, [#39](https://github.com/horststaley/tailspin/pull/39), merged as 25f92f8,
+the rules that build and link the three tests that start a D-Bus daemon of their own,
+[#40](https://github.com/horststaley/tailspin/pull/40), merged as 2ca2e47, the rule that builds
+the window of the tests' Tailspin and two comments, adding rules that build, link and run the
+watcher's test, and #41 those that build the ping test.
 
 Since [#9](https://github.com/horststaley/tailspin/pull/9), Tailspin can check the network from this
 device's page. It sends STUN Binding Requests, which `ts_stun_request` writes, over UDP to
@@ -659,8 +675,13 @@ have changed other parts of `search.c`, `search.h` and `client.h`, and #23, #21 
 [#28](https://github.com/horststaley/tailspin/pull/28) of `client.h` too; #19 gave `status.h`'s
 `ts_peer`, which these functions read, another field,
 [#27](https://github.com/horststaley/tailspin/pull/27) added a function to `status.h`, and #28 gave
-its `ts_status`, which they read too, another field and added a function; and #19, #21, #18, #27 and
-[#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`. The run's other
+its `ts_status`, which they read too, another field and added a function; #19, #21, #18, #27 and
+[#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`;
+[#41](https://github.com/horststaley/tailspin/pull/41) has given `netcheck.h`'s report and options a
+field each, which these functions don't read, and changed comments in it; and
+[#42](https://github.com/horststaley/tailspin/pull/42), merged as 8d23958, has given `client.h` and
+`format.h` a function each, and the snapshot, `TsSnapshot`, a field, which these functions don't
+call or read. The run's other
 headers are as they were, and the Makefile's rules that build `actions.c` have changed only as #13
 and [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section
 says. The
@@ -703,9 +724,14 @@ that changed as `main` has them, and `allowed`, with eleven of the other fourtee
 [#28](https://github.com/horststaley/tailspin/pull/28) have changed `client.h`, #19 `search.h`,
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, #19, #21, #18,
 [#27](https://github.com/horststaley/tailspin/pull/27) and
-[#31](https://github.com/horststaley/tailspin/pull/31) `prefs.h`, and #19, #27 and #28 `status.h`.
-Among those changes are fields that #19, #23 and #21 added to the snapshot, `TsSnapshot`, #21 to
-`ts_prefs`, #19 to `ts_peer` and #28 to `ts_status`, four structures these functions read; the rest
+[#31](https://github.com/horststaley/tailspin/pull/31) `prefs.h`, #19, #27 and #28 `status.h`, and
+[#41](https://github.com/horststaley/tailspin/pull/41) `netcheck.h`, giving its report and options a
+field each, which these functions don't read, and changing comments in it, and
+[#42](https://github.com/horststaley/tailspin/pull/42), merged as 8d23958, `client.h` and
+`format.h`, adding a function to each, and to the snapshot, `TsSnapshot`, a field, which these
+functions don't call or read. Among those changes are
+fields that #19, #23 and #21 added to the snapshot, `TsSnapshot`, #21 to `ts_prefs`, #19 to
+`ts_peer` and #28 to `ts_status`, four structures these functions read; the rest
 is as it was, and the Makefile's rules that build `actions.c` have changed only as
 [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says.
 The
@@ -749,9 +775,18 @@ changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.
 `switch_account`, `in_tailnet` and `response_error` in `src/ui/actions.c`, sixteen of the functions
 that run Tailspin's actions, at 9a7e197 in [#36](https://github.com/horststaley/tailspin/pull/36), a
 run for CDT-41: 21 of 21 properties proved, none refuted or unresolved. 9a7e197 is on 0d7940b, from
-which it changes only this note. The run's sources and headers are as `main` has them, and the
-Makefile has changed only as [#37](https://github.com/horststaley/tailspin/pull/37) changed it,
-which the HTTP section says.
+which it changes only this note. The run's sources and headers are as `main` has them, but for
+`netcheck.h`, whose report and options [#41](https://github.com/horststaley/tailspin/pull/41) has
+given a field each, which these functions don't read, and whose comments it has changed, and
+`client.h` and `format.h`, to which [#42](https://github.com/horststaley/tailspin/pull/42), merged
+as 8d23958, has added a function each, and to the snapshot, `TsSnapshot`, a field, which these
+functions don't call or read; and the Makefile has changed only as
+[#37](https://github.com/horststaley/tailspin/pull/37) changed it, which the HTTP section says, as
+[#39](https://github.com/horststaley/tailspin/pull/39), merged as 25f92f8, changed the rules that
+build and link the three tests that start a D-Bus daemon of their own, as
+[#40](https://github.com/horststaley/tailspin/pull/40), merged as 2ca2e47, changed the rule that
+builds the window of the tests' Tailspin and two comments, adding rules that build, link and run
+the watcher's test, and as #41 changed those that build the ping test.
 
 The run in the section before verified eighteen of `actions.c`'s functions at a commit of
 [#20](https://github.com/horststaley/tailspin/pull/20), from before
@@ -851,7 +886,11 @@ other files, [#28](https://github.com/horststaley/tailspin/pull/28) has since ch
 [#27](https://github.com/horststaley/tailspin/pull/27) and #28 `status.h`, #18, #27 and
 [#31](https://github.com/horststaley/tailspin/pull/31) `prefs.h`, and #18 and #27 `policy.h`, among
 those changes fields that #28 added to `ts_status` and #27 to `ts_daemon_policy`, both held in the
-snapshot these functions read; the rest are as they were, and the Makefile, which the run didn't
+snapshot these functions read; [#41](https://github.com/horststaley/tailspin/pull/41) has given
+`netcheck.h`'s report and options a field each, which these functions don't read, and changed
+comments in it; [#42](https://github.com/horststaley/tailspin/pull/42), merged as 8d23958, has
+given `client.h` and `format.h` a function each, and the snapshot a field, which these functions
+don't call or read; the rest are as they were, and the Makefile, which the run didn't
 have, builds `exit-node-menu.c` as it did then, but for what
 [#37](https://github.com/horststaley/tailspin/pull/37) has changed, which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/22#issuecomment-7062962021)
@@ -938,9 +977,14 @@ size trays ask for, each pixel's alpha, red, green and blue in that order, not p
 branch from before it was rewritten, and #32 merged as e3e1e9f; `tray-icon.c`, `tray-icon.h` and the
 Makefile are the same there as at the run. On `main`, so are `tray-icon.c` and `tray-icon.h`, and
 the Makefile but for one of its comments, which
-[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has since changed, and
-what [#37](https://github.com/horststaley/tailspin/pull/37) has changed, which the HTTP section
-says. The
+[#33](https://github.com/horststaley/tailspin/pull/33), merged as 293b36d, has since changed, what
+[#37](https://github.com/horststaley/tailspin/pull/37) has changed, which the HTTP section says,
+the rules that build and link the three tests that start a D-Bus daemon of their own, the tray
+icon's among them, which [#39](https://github.com/horststaley/tailspin/pull/39), merged as
+25f92f8, has changed, the rule that builds the window of the tests' Tailspin and two comments,
+which [#40](https://github.com/horststaley/tailspin/pull/40), merged as 2ca2e47, has changed,
+adding rules that build, link and run the watcher's test, and those that build the ping test,
+which [#41](https://github.com/horststaley/tailspin/pull/41) has changed. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/32#issuecomment-7093516737)
 says the four properties asked for are verified for `tray-icon.c` at that commit, as submitted,
 built as C11 with `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64` on x86-64 Linux, and that the

@@ -19,6 +19,7 @@ static char *screenshot_folder; /* --screenshot, or NULL */
 static gboolean screenshot_switch; /* --screenshot-switch */
 static gboolean screenshot_ping;   /* --screenshot-ping */
 static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
+static char *screenshot_connection; /* --screenshot-connection, or NULL */
 static char *screenshot_policy;    /* --screenshot-policy, or NULL */
 static char *screenshot_control_server; /* --screenshot-control-server, or NULL */
 static int screenshot_height;      /* --screenshot-height, or 0 */
@@ -37,8 +38,8 @@ static int run_action(GVariantDict *options)
 {
     static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
-                                        "screenshot-policy", "screenshot-control-server",
-                                        "screenshot-height"};
+                                        "screenshot-connection", "screenshot-policy",
+                                        "screenshot-control-server", "screenshot-height"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -176,6 +177,17 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
                    "--screenshot-policy, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
+    /* Its network check's probes go where --screenshot-netcheck's do, never to this machine's router. */
+    if (g_variant_dict_lookup(options, "screenshot-connection", "s", &screenshot_connection) &&
+        (!g_variant_dict_contains(options, "screenshot") ||
+         !g_variant_dict_contains(options, "screenshot-netcheck") || screenshot_policy != NULL ||
+         screenshot_control_server != NULL || screenshot_connection[0] == '\0' ||
+         strchr(screenshot_connection, '/') != NULL)) {
+        g_printerr("tailspin: --screenshot-connection goes with --screenshot and "
+                   "--screenshot-netcheck, not with --screenshot-policy or "
+                   "--screenshot-control-server, and takes a name for its page\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_height <= 0)) {
         g_printerr("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
@@ -274,8 +286,8 @@ static TsWindow *show_window(GApplication *app, Show how)
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
-                            screenshot_policy, screenshot_control_server, screenshot_height,
-                            &screenshot_status);
+                            screenshot_connection, screenshot_policy, screenshot_control_server,
+                            screenshot_height, &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -440,6 +452,12 @@ int main(int argc, char **argv)
                                   "asking 127.0.0.1 on these ports, a test's, in place of the "
                                   "router's NAT-PMP and PCP, UPnP and the DERP servers' HTTP",
                                   "PXP,UPNP,HTTP");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-connection", 0,
+                                  G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
+                                  "With --screenshot and --screenshot-netcheck, while connected, "
+                                  "save instead one page, as NAME: the last device listed online's, "
+                                  "once its Connection's Check has checked the connection",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-policy", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
                                   "With --screenshot, save instead the pages that show what the "
@@ -496,6 +514,7 @@ int main(int argc, char **argv)
     ts_settings_free(settings);
     g_free(screenshot_folder);
     g_free(screenshot_netcheck);
+    g_free(screenshot_connection);
     g_free(screenshot_policy);
     g_free(screenshot_control_server);
     return status != EXIT_SUCCESS ? status : screenshot_status;

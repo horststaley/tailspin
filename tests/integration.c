@@ -18,6 +18,7 @@
 #include "core/localapi.h"
 #include "core/mullvad.h"
 #include "core/netcheck.h"
+#include "core/relay.h"
 #include "core/ping.h"
 #include "core/prefs.h"
 #include "core/profiles.h"
@@ -1947,9 +1948,10 @@ static void netcheck_fake_clear(netcheck_fake *f)
 }
 
 /* Checks the network against the fake's DERP map, its router and its HTTP server: never this
- * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look. */
-static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
-                                         ts_found system_v6, ts_netcheck_report *report)
+ * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look; with
+ * no_router, asking no router about port mapping, as where none is found. */
+static ts_netcheck_error run_netcheck_with(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
+                                           ts_found system_v6, bool no_router, ts_netcheck_report *report)
 {
     ts_localapi_response r;
     ts_derp_map map;
@@ -1963,9 +1965,16 @@ static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd,
     CHECK(fake_netcheck_options(fake, &o));
     o.system_v4 = system_v4;
     o.system_v6 = system_v6;
+    o.no_router = no_router;
     err = ts_netcheck_run(&map, &o, cancel_fd, report);
     ts_derp_map_clear(&map);
     return err;
+}
+
+static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
+                                         ts_found system_v6, ts_netcheck_report *report)
+{
+    return run_netcheck_with(fake, cancel_fd, system_v4, system_v6, false, report);
 }
 
 static ts_netcheck_error run_netcheck(const fake_daemon *fake, int cancel_fd, ts_netcheck_report *report)
@@ -2022,7 +2031,7 @@ static void test_netcheck(const fake_daemon *fake)
     t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
     CHECK(now_ms() - t0 < 2000);
-    CHECK(report.udp && report.ipv4 && !report.over_tcp);
+    CHECK(report.udp && report.stun_sent && report.ipv4 && !report.over_tcp);
     CHECK_STR(report.global_v4, "203.0.113.10:41641");
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO);
     CHECK(report.nat_pmp == TS_FOUND_YES && report.upnp == TS_FOUND_YES && report.pcp == TS_FOUND_NO);
@@ -2188,7 +2197,7 @@ static void test_netcheck(const fake_daemon *fake)
     t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
     CHECK(now_ms() - t0 < 1500);
-    CHECK(!report.udp && report.n_latencies == 1 && report.latencies[0].latency_us == -1);
+    CHECK(!report.udp && !report.stun_sent && report.n_latencies == 1 && report.latencies[0].latency_us == -1);
     CHECK(report.captive_portal == TS_FOUND_UNKNOWN);
     ts_netcheck_report_clear(&report);
     CHECK(fake_netcheck(fake, &where));
@@ -2207,7 +2216,7 @@ static void test_netcheck(const fake_daemon *fake)
                  m == 0 ? "ok" : "lf");
         scenario(fake, json);
         CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-        CHECK(!report.udp && !report.ipv4 && !report.ipv6 && report.over_tcp);
+        CHECK(!report.udp && report.stun_sent && !report.ipv4 && !report.ipv6 && report.over_tcp);
         CHECK(report.global_v4[0] == '\0' && report.mapping_varies_by_dest_ip == TS_FOUND_UNKNOWN);
         CHECK(report.n_latencies == 2);
         for (size_t i = 0; i < report.n_latencies; i++) {
@@ -2369,6 +2378,139 @@ static void test_netcheck(const fake_daemon *fake)
     ts_netcheck_report_clear(&report);
     CHECK(fake_netcheck(fake, &where));
     CHECK(where.pcp_client != NULL && where.pcp_client[0] != '\0'); /* PCP's request came */
+    netcheck_fake_clear(&where);
+}
+
+/* The likely reason a relayed connection has, from a network check against the fake's servers
+ * as scenario stages them, its reply having come through DERP, over TCP, asking the fake's router
+ * about port mapping unless no_router; with expect, the explanation it gives is checked too. */
+static ts_relay_cause relay_cause(const fake_daemon *fake, const char *scenario_json, bool no_router,
+                                  const char *expect)
+{
+    ts_netcheck_report report;
+    ts_relay_cause cause = TS_RELAY_UNKNOWN;
+
+    scenario(fake, scenario_json);
+    CHECK(run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, no_router, &report) ==
+          TS_NETCHECK_OK);
+    if (report.latencies != NULL) {
+        cause = ts_relay_cause_of(&report, false);
+        ts_netcheck_report_clear(&report);
+    }
+    if (expect != NULL)
+        CHECK_STR(ts_relay_describe(cause)->explanation, expect);
+    return cause;
+}
+
+/* Two regions, London's STUN server seeing this device at MAPPED, and a router answering ROUTER. */
+#define RELAY_SCENARIO(mapped, router)                                                             \
+    "{\"netcheck\":{" router ",\"regions\":["                                                   \
+    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01},"                     \
+    "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"delay\":0.02,\"mapped\":\"" mapped "\"}]}}"
+#define NO_ROUTER_MAPPING "\"pmp\":false,\"pcp\":false,\"upnp\":false"
+
+/* Each likely reason for a relay, staged with the fake's STUN servers and router as the network
+ * check's tests stage them, gives its explanation; and where they don't show one, it says it can't
+ * tell. */
+static void test_relay_reasons(const fake_daemon *fake)
+{
+    static const char udp_blocked[] =
+        "{\"netcheck\":{\"regions\":["
+        "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\",\"answer6\":\"none\"},"
+        "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}";
+    netcheck_fake where;
+    ts_netcheck_report report;
+
+    /* No STUN server answers over UDP: blocked. */
+    CHECK(relay_cause(fake, udp_blocked, false,
+                      "No DERP server answered this device over UDP, which direct connections need.") ==
+          TS_RELAY_UDP_BLOCKED);
+    /* But a reply that came over UDP, through a peer relay, shows UDP gets out: it can't tell. */
+    scenario(fake, udp_blocked);
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(!report.udp && report.stun_sent && ts_relay_cause_of(&report, true) == TS_RELAY_UNKNOWN);
+    ts_netcheck_report_clear(&report);
+    /* Nor is it blocked where no STUN request went out, as when no server has an address, which the
+     * check's caller looks up: it can't tell. */
+    scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\","
+                   "\"addresses\":false}]}}");
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(!report.udp && !report.stun_sent && ts_relay_cause_of(&report, false) == TS_RELAY_UNKNOWN);
+    ts_netcheck_report_clear(&report);
+
+    /* London's server sees this device at another port than Frankfurt's, and the router, asked,
+     * maps no port: a hard NAT, which may be the router's or a provider's past it. */
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), false,
+                      "It has a different address for each server it talks to, so other devices can't "
+                      "tell where to reach it, and its router offers no port mapping to get past that.") ==
+          TS_RELAY_HARD_NAT);
+    /* And at another address. */
+    CHECK(relay_cause(fake, RELAY_SCENARIO("198.51.100.20:41641", NO_ROUTER_MAPPING), false, NULL) ==
+          TS_RELAY_HARD_NAT);
+    /* Where no router is asked, as where the gateway isn't a private address, a hard NAT still,
+     * whose advice isn't the router's, as tailscaled maps no port then either. */
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), true,
+                      "It has a different address for each server it talks to, so other devices can't "
+                      "tell where to reach it, and no router was found at a private address, as a home "
+                      "router's is, the only kind Tailscale maps a port through.") ==
+          TS_RELAY_HARD_NAT_UNASKED);
+    /* With a router that maps ports, UPnP's, NAT-PMP's or PCP's, tailscaled gets past it: it can't
+     * tell. */
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", "\"pmp\":false,\"pcp\":false,\"upnp\":true"),
+                      false, NULL) == TS_RELAY_UNKNOWN);
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", "\"pmp\":true,\"pcp\":false,\"upnp\":false"),
+                      false, NULL) == TS_RELAY_UNKNOWN);
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", "\"pmp\":false,\"pcp\":true,\"upnp\":false"),
+                      false, NULL) == TS_RELAY_UNKNOWN);
+
+    /* Both servers see this device at one address, the fake's default, but the router maps no
+     * port. */
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:41641", NO_ROUTER_MAPPING), false,
+                      "This device's address doesn't vary with the server, but its router offers no "
+                      "UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still reach "
+                      "it directly.") == TS_RELAY_NO_PORT_MAPPING);
+
+    /* One address, but no router asked: port mapping is unknown, the fake's router hears nothing,
+     * and it can't tell. */
+    scenario(fake, RELAY_SCENARIO("203.0.113.10:41641", NO_ROUTER_MAPPING));
+    CHECK(run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, true, &report) == TS_NETCHECK_OK);
+    CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO && report.upnp == TS_FOUND_UNKNOWN &&
+          report.nat_pmp == TS_FOUND_UNKNOWN && report.pcp == TS_FOUND_UNKNOWN);
+    CHECK(ts_relay_cause_of(&report, false) == TS_RELAY_UNKNOWN);
+    ts_netcheck_report_clear(&report);
+    CHECK(fake_netcheck(fake, &where));
+    CHECK(where.pcp_client != NULL && where.pcp_client[0] == '\0');
+    netcheck_fake_clear(&where);
+
+    /* Nothing found here: UDP gets through at one address, and the router maps ports, as the fake's
+     * does unless told otherwise. */
+    CHECK(relay_cause(fake, "{}", false,
+                      "This device's network check doesn't show what keeps the connection from being "
+                      "direct: the cause may be on the device's own network.") == TS_RELAY_UNKNOWN);
+    /* One region, so too few answers to tell whether the address varies: it can't tell, though the
+     * router maps no port. */
+    CHECK(relay_cause(fake,
+                      "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
+                      "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01}]}}",
+                      false, NULL) == TS_RELAY_UNKNOWN);
+    /* Nor with one server's answers alone: Frankfurt's, slower than the requests sent it, answer
+     * each, and the check, as tailscale's, takes the address for not varying, London being silent;
+     * but no two servers were compared. */
+    scenario(fake, "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.25},"
+                   "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO && report.upnp == TS_FOUND_NO);
+    CHECK(ts_relay_cause_of(&report, false) == TS_RELAY_UNKNOWN);
+    ts_netcheck_report_clear(&report);
+    /* UDP gets through over IPv6 alone, where loopback has it: it can't tell either. */
+    CHECK(fake_netcheck(fake, &where));
+    if (where.ipv6)
+        CHECK(relay_cause(fake,
+                          "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
+                          "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\"},"
+                          "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\"}]}}",
+                          false, NULL) == TS_RELAY_UNKNOWN);
     netcheck_fake_clear(&where);
 }
 
@@ -2573,6 +2715,7 @@ int main(int argc, char **argv)
     test_taildrop_send(&fake);
     test_taildrop_receive(&fake);
     test_netcheck(&fake);
+    test_relay_reasons(&fake);
     test_ping(&fake);
     fake_stop(&fake);
 

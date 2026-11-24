@@ -127,7 +127,8 @@ struct _TsWindow {
     guint node_changes;   /* bumped as it changes, as another account's node has another ID */
     ts_netcheck_options netcheck_options; /* for --screenshot, where the router's probes go; zeros else */
     TsPingRun *ping;      /* the ping of the device shown, from its page, or NULL */
-    char *ping_peer;      /* that device's stable ID */
+    TsConnectionCheck *connection; /* the check of its connection, from its page, or NULL */
+    char *ping_peer;      /* that device's stable ID, while either is there */
     ts_traffic *traffic;  /* each device's traffic, as each read samples it, or NULL */
     TsTrafficClock traffic_clock; /* for --screenshot, the samples' clock, or NULL */
     gpointer traffic_clock_data;
@@ -186,6 +187,7 @@ G_DEFINE_FINAL_TYPE(TsWindow, ts_window, ADW_TYPE_APPLICATION_WINDOW)
 static guint updated_signal;
 static guint network_checked_signal;
 static guint pinged_signal;
+static guint connection_checked_signal;
 
 static void ts_window_refresh(TsWindow *self);
 static void drop_ping(TsWindow *self);
@@ -1459,6 +1461,7 @@ static void update_content(TsWindow *self)
         ts_peer_page_update_files(self->page, self->files, self->snapshot);
     ts_peer_page_update_network(self->page, self->netcheck, self->netchecking);
     ts_peer_page_update_ping(self->page, self->ping);
+    ts_peer_page_update_connection(self->page, self->connection);
     self->updating = FALSE;
 }
 
@@ -1509,15 +1512,18 @@ void ts_window_show_network(TsWindow *self)
         ts_peer_page_show_network(self->page);
 }
 
-/* Stops the ping, if any, and forgets it, as its page has closed. */
+/* Stops the ping and the connection check, if any, and forgets them, as their page has closed. */
 static void drop_ping(TsWindow *self)
 {
-    if (self->ping == NULL)
+    if (self->ping == NULL && self->connection == NULL)
         return;
     g_clear_pointer(&self->ping, ts_ping_run_free);
+    g_clear_pointer(&self->connection, ts_connection_check_free);
     g_clear_pointer(&self->ping_peer, g_free);
-    if (self->page != NULL)
+    if (self->page != NULL) {
         ts_peer_page_update_ping(self->page, NULL);
+        ts_peer_page_update_connection(self->page, NULL);
+    }
 }
 
 static void on_ping_changed(TsPingRun *run, gpointer data)
@@ -1537,8 +1543,9 @@ void ts_window_ping(TsWindow *self, const char *ip)
         self->selected_id[0] == '\0' ||
         (self->ping != NULL && ts_ping_run_get_state(self->ping) == TS_PING_RUNNING))
         return;
-    drop_ping(self);
+    g_clear_pointer(&self->ping, ts_ping_run_free); /* the last, ended; a connection check stays */
     self->ping = ts_ping_run_start(&self->addr, ip, on_ping_changed, self);
+    g_free(self->ping_peer);
     self->ping_peer = g_strdup(self->selected_id);
     ts_peer_page_update_ping(self->page, self->ping);
 }
@@ -1579,6 +1586,52 @@ void ts_window_show_traffic(TsWindow *self)
 {
     if (self->page != NULL)
         ts_peer_page_show_traffic(self->page);
+}
+
+static void on_connection_changed(TsConnectionCheck *check, gpointer data)
+{
+    TsWindow *self = data;
+
+    if (self->page != NULL)
+        ts_peer_page_update_connection(self->page, check);
+    if (!ts_connection_check_running(check))
+        g_signal_emit(self, connection_checked_signal, 0);
+}
+
+void ts_window_check_connection(TsWindow *self, const char *ip)
+{
+    if (self->page == NULL || self->mullvad_shown || self->automatic_shown ||
+        self->service_shown != NULL || self->selected_id[0] == '\0' ||
+        (self->connection != NULL && ts_connection_check_running(self->connection)))
+        return;
+    g_clear_pointer(&self->connection, ts_connection_check_free); /* the last, ended */
+    /* The network's probes go where a network check's go. */
+    self->connection = ts_connection_check_start(&self->addr, &self->netcheck_options, ip,
+                                                 on_connection_changed, self);
+    g_free(self->ping_peer);
+    self->ping_peer = g_strdup(self->selected_id);
+    ts_peer_page_update_connection(self->page, self->connection);
+}
+
+void ts_window_stop_connection_check(TsWindow *self)
+{
+    if (self->connection == NULL || !ts_connection_check_running(self->connection))
+        return;
+    ts_connection_check_stop(self->connection);
+    if (self->page != NULL)
+        ts_peer_page_update_connection(self->page, self->connection);
+    g_signal_emit(self, connection_checked_signal, 0);
+}
+
+const TsConnectionCheck *ts_window_get_connection_check(TsWindow *self)
+{
+    return self->connection;
+}
+
+void ts_window_show_connection(TsWindow *self)
+{
+    if (self->page != NULL)
+        ts_peer_page_show_connection(self->page);
 }
 
 /* The window hidden, as in the tray, or the narrow window's list shown in the page's stead: the
@@ -3903,6 +3956,8 @@ static void ts_window_class_init(TsWindowClass *klass)
                                           G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
     pinged_signal = g_signal_new("pinged", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
                                  NULL, NULL, G_TYPE_NONE, 0);
+    connection_checked_signal = g_signal_new("connection-checked", G_TYPE_FROM_CLASS(klass),
+                                             G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void ts_window_init(TsWindow *self)

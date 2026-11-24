@@ -59,6 +59,7 @@ typedef struct {
     gboolean check_network;     /* checks the network, and shows its result */
     gboolean ping;              /* pings the device with its page's button, and shows the replies */
     gboolean no_ping;           /* the device's Ping button can't be pressed, as Mullvad's can't */
+    gboolean check_connection;  /* checks the device's connection with its page's Check */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
     gboolean automatic;         /* shows the Automatic choice */
     gboolean use_recommended;   /* the sidebar offers the exit node recommended, with its Use button */
@@ -83,6 +84,7 @@ typedef struct {
     gboolean ping;           /* also ping a device: see ts_screenshot_start */
     char *policy;            /* the pages show the policies, named after this: see ts_screenshot_start */
     char *control_server;    /* the one page, after changing the control server: see ts_screenshot_start */
+    char *connection;        /* the one page, after checking a connection: see ts_screenshot_start */
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
@@ -93,6 +95,7 @@ typedef struct {
     gulong updated_handler;
     gulong network_handler;
     gulong ping_handler;
+    gulong connection_handler;
     gulong menus_handler;  /* while an account switch is under way: see on_menus_enabled_changed */
     guint menus_disabled;  /* the mini window's menus whose rows said, as it started, they can't open */
     gboolean menus_wrong;  /* a row that didn't */
@@ -144,6 +147,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_clear_signal_handler(&s->updated_handler, s->window);
     g_clear_signal_handler(&s->network_handler, s->window);
     g_clear_signal_handler(&s->ping_handler, s->window);
+    g_clear_signal_handler(&s->connection_handler, s->window);
     g_clear_signal_handler(&s->menus_handler, s->window);
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
@@ -164,6 +168,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_free(s->watched_peer);
     g_free(s->policy);
     g_free(s->control_server);
+    g_free(s->connection);
     g_ptr_array_unref(s->names);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
@@ -1883,9 +1888,9 @@ static void draw_page(Screenshots *s)
     case SAVE_WINDOW:
     default:
         s->target = GTK_WIDGET(s->window);
-        /* The network check's list, or the ping's, lays out, then the page scrolls to it, or to
-         * the traffic, two frames on. */
-        if (page->check_network || page->ping || page->traffic)
+        /* The network check's list, the ping's, or the connection check's rows, lay out, then
+         * the page scrolls to them, or to the traffic, two frames on. */
+        if (page->check_network || page->ping || page->check_connection || page->traffic)
             s->frames_to_wait = 4;
         break;
     }
@@ -2285,6 +2290,48 @@ static void press_ping(Screenshots *s)
     if (g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "_Stop") != 0 ||
         ts_window_get_ping(s->window) == NULL) {
         fail(s, "pressing Ping didn't start pinging");
+        return;
+    }
+}
+
+/* The connection check has ended, done: the page shows which way the reply came, and, through a
+ * relay, why. */
+static void on_connection_checked(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+    const TsConnectionCheck *check = ts_window_get_connection_check(window);
+
+    g_clear_signal_handler(&s->connection_handler, window);
+    if (check == NULL || ts_connection_check_get_state(check) != TS_CONNECTION_DONE ||
+        ts_connection_check_get_reply(check) == NULL) {
+        fail(s, "the device's connection couldn't be checked");
+        return;
+    }
+    if (count_rows(GTK_WIDGET(window), "Connection", FALSE) !=
+            (ts_connection_check_relayed(check) ? 2u : 1u) ||
+        find_button(GTK_WIDGET(window), "Check") == NULL) {
+        fail(s, "the device's page doesn't show what its connection check found");
+        return;
+    }
+    ts_window_show_connection(window);
+    draw_page(s);
+}
+
+/* Presses the Check button of the device's page shown, its Connection group's. */
+static void press_check_connection(Screenshots *s)
+{
+    GtkWidget *button = find_button(GTK_WIDGET(s->window), "Check");
+
+    if (button == NULL || !gtk_widget_is_sensitive(button)) {
+        fail(s, "the device's page has no Check button to press");
+        return;
+    }
+    s->connection_handler =
+        g_signal_connect(s->window, "connection-checked", G_CALLBACK(on_connection_checked), s);
+    g_signal_emit_by_name(button, "clicked"); /* as a click does, without its animation's wait */
+    if (g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "Stop") != 0 ||
+        ts_window_get_connection_check(s->window) == NULL) {
+        fail(s, "pressing Check didn't start checking the connection");
         return;
     }
 }
@@ -2722,6 +2769,10 @@ static void show_next(Screenshots *s)
         press_ping(s);
         return;
     }
+    if (page->check_connection) {
+        press_check_connection(s);
+        return;
+    }
     if (page->send_opened) {
         /* Nothing is read or sent unless Send is pressed, which it isn't. */
         GFile *file = g_file_new_for_path("report.pdf");
@@ -2925,6 +2976,17 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         g_free(rows);
         return;
     }
+    /* The one page after checking a device's connection: the last listed online's. */
+    if (s->connection != NULL) {
+        const ts_peer *checked = last_in_section(status, rows, n, TS_SECTION_ONLINE);
+
+        if (checked != NULL)
+            add_page(s, (Page){.name = s->connection,
+                               .peer_id = g_strdup(checked->id),
+                               .check_connection = TRUE});
+        g_free(rows);
+        return;
+    }
     add_page(s, (Page){.name = "connected", .peer_id = g_strdup("")});
     if (s->check_network)
         add_page(s, (Page){.name = "network", .peer_id = g_strdup(""), .check_network = TRUE});
@@ -3074,8 +3136,8 @@ static void on_updated(TsWindow *window, gpointer data)
 }
 
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
-                         const ts_netcheck_options *netcheck, gboolean ping, const char *policy,
-                         const char *control_server, int height, int *status)
+                         const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
+                         const char *policy, const char *control_server, int height, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -3088,6 +3150,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     if (netcheck != NULL)
         ts_window_set_netcheck_options(window, netcheck);
     s->ping = ping;
+    s->connection = g_strdup(connection);
     s->policy = g_strdup(policy);
     s->control_server = g_strdup(control_server);
     s->names = g_ptr_array_new_with_free_func(g_free);
