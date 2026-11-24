@@ -128,13 +128,14 @@ too. Tailspin does these, which neither Trayscale 0.21.0 nor Tailscale 1.104.7's
 interface do, as of November 2026:
 
 - **Formal verification:** [Aristotle](https://aristotle.harmonic.fun)'s machine-checked proofs
-  show, among other things, that Tailspin's HTTP, JSON and STUN parsers have no undefined
-  behaviour, such as a read outside their input, whatever tailscaled or the network sends; that
-  its tray menu runs only a clicked item's action, whatever other programs send it over D-Bus; and
-  that its actions, such as connecting or switching accounts, run one at a time, in the order
-  asked. A proof holds on x86-64 Linux, under its run's assumptions, and doesn't show that the code
-  terminates, nor cover GTK's, GLib's and other libraries' own code, nor code changed since the
-  run: [Verification](docs/verification.md) has the details.
+  show, among other things, that Tailspin's HTTP and STUN parsers, and its JSON tokenizer, have no
+  undefined behaviour, such as a read outside their input, whatever tailscaled or the network
+  sends; that its tray menu has no undefined behaviour either, whatever it's sent over D-Bus, and
+  that a click runs at most one action, the clicked item's; and that connecting, disconnecting,
+  switching accounts and changing the exit node run one at a time, in the order asked. A proof
+  holds on x86-64 Linux, under its run's assumptions, and doesn't show that the code terminates,
+  nor cover GTK's, GLib's and other libraries' own code, nor code changed since the run:
+  [Verification](docs/verification.md) has the details.
 - **Ping with its path:** each reply's time, and whether it came directly, through a peer relay, or
   through a DERP server, and which.
 - **Tailscale Services:** the services this device can reach, with their addresses, ports and the
