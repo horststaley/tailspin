@@ -89,4 +89,9 @@ char *ts_json_get_string(const ts_json_doc *doc, size_t i);
 /* Whether string token i, unescaped, equals s. */
 bool ts_json_string_equals(const ts_json_doc *doc, size_t i, const char *s);
 
+/* Whether string token i holds U+0000, for which ts_json_get_string gives NULL; false if i is no
+ * string. It allocates nothing, so a copy of a string token that fails though this is false failed
+ * for want of memory. */
+bool ts_json_string_holds_nul(const ts_json_doc *doc, size_t i);
+
 #endif

@@ -138,15 +138,16 @@ static char *host_port(const char *host, uint16_t port)
     return ts_strbuf_finish(&b, NULL);
 }
 
-/* Why a string couldn't be copied: it holds U+0000, which Tailspin's strings can't, or memory ran
- * out, which a copy of an empty string tells. */
-static read_result string_failure(void)
+/* A copy of string token i, malloc'd, in *out: READ_MALFORMED, with *out NULL, when i is no string
+ * or holds U+0000, which Tailspin's strings can't, found before the copy is tried, so that a copy
+ * that fails is for want of memory alone: READ_NOMEM. */
+static read_result copy_string(const ts_json_doc *doc, size_t i, char **out)
 {
-    char *probe = strdup("");
-    read_result r = probe != NULL ? READ_MALFORMED : READ_NOMEM;
-
-    free(probe);
-    return r;
+    *out = NULL;
+    if (ts_json_type_at(doc, i) != TS_JSON_STRING || ts_json_string_holds_nul(doc, i))
+        return READ_MALFORMED;
+    *out = ts_json_get_string(doc, i);
+    return *out != NULL ? READ_OK : READ_NOMEM;
 }
 
 /* The key token of the member after the one whose key token is k, in the object obj: TS_JSON_NONE
@@ -188,13 +189,15 @@ static bool field_is(const ts_json_doc *doc, size_t obj, const char *key, bool b
     return boolean ? got == TS_JSON_TRUE || got == TS_JSON_FALSE : got == TS_JSON_STRING;
 }
 
-/* A string field, malloc'd: "" when missing or null. NULL when it holds U+0000 or memory runs
- * out: see string_failure. */
-static char *string_field(const ts_json_doc *doc, size_t obj, const char *key)
+/* A string field, malloc'd, in *out: "" when missing or null; as copy_string otherwise. */
+static read_result string_field(const ts_json_doc *doc, size_t obj, const char *key, char **out)
 {
     size_t value = ts_json_object_get(doc, obj, key);
 
-    return absent(doc, value) ? strdup("") : ts_json_get_string(doc, value);
+    if (!absent(doc, value))
+        return copy_string(doc, value, out);
+    *out = strdup("");
+    return *out != NULL ? READ_OK : READ_NOMEM;
 }
 
 static int compare_strings(const void *p, const void *q)
@@ -219,11 +222,8 @@ static read_result check_keys(const ts_json_doc *doc, size_t obj, bool host_port
          k = next_key(doc, obj, k)) {
         uint16_t port;
 
-        names[n] = ts_json_get_string(doc, k);
-        if (names[n] == NULL) {
-            r = string_failure();
+        if ((r = copy_string(doc, k, &names[n])) != READ_OK)
             break;
-        }
         if (host_ports && !parse_host_port(names[n], NULL, &port))
             r = READ_MALFORMED;
         n++;
@@ -494,11 +494,10 @@ static read_result collect_web(collector *c, const configs *cfg, size_t k, const
             continue;
         for (size_t i = 0; r == READ_OK && picked == N_HANDLER_FIELDS && i < N_HANDLER_FIELDS;
              i++) {
-            char *value = string_field(doc, m + 1, handler_fields[i]);
+            char *value;
 
-            if (value == NULL) {
-                r = string_failure();
-            } else if (value[0] != '\0') {
+            r = string_field(doc, m + 1, handler_fields[i], &value);
+            if (r == READ_OK && value[0] != '\0') {
                 picked = i;
                 share.target = value;
             } else {
@@ -541,10 +540,10 @@ static read_result collect(collector *c, const configs *cfg, const config_maps *
             return READ_NOMEM;
         if (absent(doc, k + 1) || serves_web(doc, k + 1))
             continue;
-        share.target = string_field(doc, k + 1, "TCPForward");
-        share.host = string_field(doc, k + 1, "TerminateTLS");
-        if (share.target == NULL || share.host == NULL) {
-            r = string_failure();
+        r = string_field(doc, k + 1, "TCPForward", &share.target);
+        if (r == READ_OK)
+            r = string_field(doc, k + 1, "TerminateTLS", &share.host);
+        if (r != READ_OK) {
             free(share.target);
             free(share.host);
         } else if (share.target[0] == '\0') {

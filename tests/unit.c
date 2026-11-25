@@ -231,6 +231,8 @@ static void check_string(const char *json, const char *expected)
 
     CHECK(ts_json_parse(&doc, json, strlen(json)) == TS_JSON_OK);
     s = ts_json_get_string(&doc, 0);
+    /* Memory aside, the copy fails exactly when the string holds U+0000. */
+    CHECK(ts_json_string_holds_nul(&doc, 0) == (s == NULL));
     if (expected == NULL)
         CHECK(s == NULL);
     else
@@ -261,6 +263,9 @@ static void test_json_strings(void)
     check_string("\"\xed\x95\x9c\"", "\xed\x95\x9c");
     check_string("\"\\u0000\"", NULL);
     check_string("\"a\\u0000b\"", NULL);
+    check_string("\"\\\\u0000\"", "\\u0000");
+    check_string("\"\\\\\\u0000\"", NULL);
+    check_string("\"\\ud83d\\u0000\"", NULL);
 
     CHECK(ts_json_parse(&doc, "\"ab\\u0063\"", 10) == TS_JSON_OK);
     CHECK(ts_json_string_equals(&doc, 0, "abc"));
@@ -275,6 +280,7 @@ static void test_json_strings(void)
     CHECK(ts_json_parse(&doc, "1", 1) == TS_JSON_OK);
     CHECK(!ts_json_string_equals(&doc, 0, "1"));
     CHECK(ts_json_get_string(&doc, 0) == NULL);
+    CHECK(!ts_json_string_holds_nul(&doc, 0));
     ts_json_free(&doc);
 }
 
@@ -6542,6 +6548,18 @@ static void test_serve_variants(void)
         CHECK(share_is(&s.shares[3], TS_SHARE_FILES, 443, "h", "/c", "/srv", true, false, false));
     }
     ts_shares_clear(&s);
+    /* What a handler or a port doesn't serve isn't read, so U+0000 there is let be, as tailscaled
+     * doesn't use it either: a Proxy after a Text, a web handler's TCPForward, a web server no
+     * port serves. */
+    CHECK(parse_serve("{\"TCP\":{\"443\":{\"HTTPS\":true,\"TCPForward\":\"\\u0000\"}},"
+                      "\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Text\":\"hi\","
+                      "\"Proxy\":\"\\u0000\"}}},"
+                      "\"h:8443\":{\"Handlers\":{\"/\":{\"Proxy\":\"\\u0000\"}}}}}",
+                      &s));
+    CHECK(s.n_shares == 1 && s.n_taken == 2);
+    if (s.n_shares == 1)
+        CHECK(share_is(&s.shares[0], TS_SHARE_TEXT, 443, "h", "/", "hi", true, false, false));
+    ts_shares_clear(&s);
 
     /* A TCP forward, which, with TerminateTLS, decrypts TLS for that name first; Funnel reaches it
      * from any name at its port. A handler that serves the web too serves the web alone, as
@@ -6669,6 +6687,8 @@ static void test_serve_malformed(void)
         "{\"Web\":{\"h\\u0000:443\":{}}}", "{\"x\\u0000\":1}",
         "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"h:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"a\\u0000\"}}}}}",
         "{\"TCP\":{\"22\":{\"TCPForward\":\"a\\u0000\"}}}",
+        "{\"TCP\":{\"22\":{\"TCPForward\":\"a\",\"TerminateTLS\":\"h\\u0000\"}}}",
+        "{\"TCP\":{\"22\":{\"TCPForward\":\"\",\"TerminateTLS\":\"h\\u0000\"}}}",
     };
     ts_shares s;
 
