@@ -256,9 +256,36 @@ static ts_ipnbus_result body_ended(const ts_ipnbus_reader *r)
 }
 
 /*
+ * Where the n bytes of s are first in buf[0, len), which they aren't in buf[0, searched): only
+ * where they would end past those is looked at. SIZE_MAX if nowhere.
+ */
+static size_t find_after(const char *buf, size_t searched, size_t len, const char *s, size_t n)
+{
+    for (size_t i = searched >= n ? searched - n + 1 : 0; i + n <= len; i++) {
+        if (buf[i] == s[0] && memcmp(buf + i, s, n) == 0)
+            return i;
+    }
+    return SIZE_MAX;
+}
+
+/* Parses the head's first len bytes. */
+static ts_http_error parse_head(ts_ipnbus_reader *r, size_t len, ts_http_head *head)
+{
+    r->head_parses++;
+    return ts_http_parse_head(r->buf, len, head);
+}
+
+/*
  * Takes head bytes, n of data; once the head is whole, the rest of data is the body's: *body_off is
  * where in data it starts, and the answer's status says what it is. TS_IPNBUS_MORE while the head
  * is still to come, or once it came, with *body_off at most n.
+ *
+ * The head is whole at its first empty line, whose end only what just came can hold, so only that
+ * and the 3 bytes before it are searched for it: the head is searched about once, however it comes.
+ * It's parsed once whole, and before that only where it could first show that the answer isn't
+ * HTTP's, to refuse it at once: as its first 5 bytes come, and as its first line ends, which alone
+ * is parsed then, so that when something is refused doesn't hang on how the answer was cut. A bad
+ * line after the first is refused as the head ends.
  */
 static ts_ipnbus_result take_head(ts_ipnbus_reader *r, const char *data, size_t n,
                                   size_t *body_off)
@@ -271,16 +298,24 @@ static ts_ipnbus_result take_head(ts_ipnbus_reader *r, const char *data, size_t 
     *body_off = n;
     if (!append(r, data, part))
         return TS_IPNBUS_ERR_NOMEM;
-    switch (ts_http_parse_head(r->buf, r->len, &head)) {
-    case TS_HTTP_OK:
-        break;
-    case TS_HTTP_ERR_TRUNCATED:
+    if (find_after(r->buf, before, r->len, "\r\n\r\n", 4) == SIZE_MAX) {
+        size_t checked = (before < 5 && r->len >= 5) ? 5 : 0;
+
+        if (!r->line_ended) {
+            size_t line = find_after(r->buf, before, r->len, "\r\n", 2);
+
+            if (line != SIZE_MAX) {
+                r->line_ended = true;
+                checked = line + 2;
+            }
+        }
+        if (checked > 0 && parse_head(r, checked, &head) == TS_HTTP_ERR_MALFORMED)
+            return TS_IPNBUS_ERR_MALFORMED;
         return r->len < TS_IPNBUS_MAX_HEAD ? TS_IPNBUS_MORE : TS_IPNBUS_ERR_MALFORMED;
-    case TS_HTTP_ERR_MALFORMED:
-    default:
-        return TS_IPNBUS_ERR_MALFORMED;
     }
-    /* The head ends past what the last call had, as it was still truncated then. */
+    if (parse_head(r, r->len, &head) != TS_HTTP_OK)
+        return TS_IPNBUS_ERR_MALFORMED;
+    /* The head ends past what the last call had, which didn't hold its end. */
     *body_off = head.body_off > before ? head.body_off - before : 0;
     r->len = 0;
     r->status = head.status;

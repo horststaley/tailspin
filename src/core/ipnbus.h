@@ -108,6 +108,8 @@ typedef struct {
     char *buf;        /* the answer's head as it comes, then the message as it comes */
     size_t len;
     size_t cap;
+    bool line_ended;  /* the head's first line has ended */
+    unsigned head_parses; /* how many times the head was parsed, which the tests count */
     bool skipping;    /* in a message too long to keep */
     ts_ipnbus_result result; /* once it isn't TS_IPNBUS_MORE, every call returns it */
     int status;       /* the answer's status, once its head came; 0 before */

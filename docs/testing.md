@@ -43,7 +43,9 @@ This first reads every source without `_FORTIFY_SOURCE`, which an optimizing com
 refusing a function the C and POSIX levels Tailspin builds at don't declare; then it builds
 everything, then runs unit tests of the core, `tailscaled`'s event stream among it, as its Go
 server sends it, whole, a byte at a time and cut at every point, refused, malformed, cut short, and
-with a message too long to keep, and what each of its messages tells, of the search, of the
+with a message too long to keep, what isn't HTTP refused as soon as that shows, each first part of
+an answer getting the result it gets fed whole, and a head of up to 64 KiB parsed at most three
+times however it comes, and what each of its messages tells, of the search, of the
 accounts' menu labels and the commands the dialogs give, of the mini window's menu of exit nodes,
 and of the devices watched, followed from read to read, and what their notifications say, and when
 a change awaited will have lasted, and tests that drive the
