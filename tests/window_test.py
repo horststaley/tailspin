@@ -145,7 +145,7 @@ POLL_SECONDS = 5
 SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
 # For the eighteenth, with the tray icon on, reading every 40 seconds, over half a minute, so that
 # the poll's reads alone would read everything only 80 seconds apart; and how often the window
-# reads everything while tailscaled's event stream is up (window.c's TS_IPNBUS_FULL_READ_US).
+# reads everything while tailscaled's event stream is up (TS_IPNBUS_FULL_READ_US, core/ipnbus.h).
 SETTINGS_FULL = "[General]\nTrayIcon=true\nRefreshSeconds=40\n"
 FULL_READ_SECONDS = 60
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in

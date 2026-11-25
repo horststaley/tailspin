@@ -66,6 +66,10 @@
  * stream never tells, such as an account another app removed, and what tailscaled dropped. */
 #define TS_IPNBUS_FULL_READ_US (INT64_C(60) * 1000000)
 
+/* How much sooner than its time a read may come, in microseconds, as timers that count whole
+ * seconds fire up to a quarter of a second early. */
+#define TS_IPNBUS_SLACK_US (INT64_C(500000))
+
 /* The most of the answer's head the reader takes. */
 #define TS_IPNBUS_MAX_HEAD (64u * 1024u)
 
@@ -210,6 +214,15 @@ bool ts_notify_spaced(unsigned tells);
  * tailscaled's system policy, unless policy_streamed, as from 1.102 on.
  */
 unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed);
+
+/*
+ * Whether a read that begins at now, in microseconds, reads everything while the stream is up,
+ * full_at being when the last read of everything began: as TS_IPNBUS_FULL_READ_US has gone by
+ * since, but for TS_IPNBUS_SLACK_US; or as it would go by before the read after, which comes
+ * next_us later, as the poll's next does, so that one read does what two would. next_us is 0 for
+ * a read with none after it to wait for.
+ */
+bool ts_ipnbus_read_all(int64_t full_at, int64_t now, int64_t next_us);
 
 /* How long to wait before watching again after failures failed tries in a row, 1 or more, in
  * milliseconds: a second, then twice as long each time, up to a minute. */

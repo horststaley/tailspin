@@ -7736,6 +7736,42 @@ static void test_notify_reads(void)
     CHECK(ts_ipnbus_unstreamed_reads(false) ==
           (TS_READ_SHARES | TS_READ_FILES | TS_READ_SUGGESTION | TS_READ_POLICY));
 
+    /* Everything is read once a minute, give or take the slack: at the first read that late, or at
+     * a read before it when the minute would go by before the read after, the poll's next. */
+    {
+        const int64_t s = 1000000;
+
+        CHECK(TS_IPNBUS_FULL_READ_US == 60 * s && TS_IPNBUS_SLACK_US == s / 2);
+        CHECK(!ts_ipnbus_read_all(0, 59 * s, 0) && ts_ipnbus_read_all(0, 59 * s + s / 2, 0));
+        CHECK(ts_ipnbus_read_all(10 * s, 80 * s, 0) && ts_ipnbus_read_all(0, 60 * s, 5 * s));
+        /* The read before the minute, the poll's next coming within the slack after it, doesn't:
+         * the poll's next does. */
+        CHECK(!ts_ipnbus_read_all(0, 55 * s, 5 * s) && !ts_ipnbus_read_all(0, 30 * s, 30 * s));
+        CHECK(!ts_ipnbus_read_all(0, 20 * s, 40 * s) && !ts_ipnbus_read_all(0, 1 * s, 59 * s));
+        /* One that the poll's next would come too late after does. */
+        CHECK(ts_ipnbus_read_all(0, 40 * s, 40 * s) && ts_ipnbus_read_all(0, 59 * s, 59 * s));
+        CHECK(ts_ipnbus_read_all(0, 56 * s, 7 * s) && !ts_ipnbus_read_all(0, 49 * s, 7 * s));
+        /* Refresh Every raised to a minute, 50 seconds after the last: read now. */
+        CHECK(ts_ipnbus_read_all(0, 50 * s, 60 * s) && !ts_ipnbus_read_all(0, 50 * s, 5 * s));
+        /* The poll alone, Refresh Every apart for ten minutes, at every Refresh Every: everything
+         * at most a minute apart, never sooner than the poll comes, and a minute apart exactly
+         * where Refresh Every divides a minute. */
+        for (int64_t refresh = 1; refresh <= 60; refresh++) {
+            int64_t full_at = 0, longest = 0, shortest = INT64_MAX;
+
+            for (int64_t t = refresh * s; t <= 600 * s; t += refresh * s) {
+                if (!ts_ipnbus_read_all(full_at, t, refresh * s))
+                    continue;
+                longest = t - full_at > longest ? t - full_at : longest;
+                shortest = t - full_at < shortest ? t - full_at : shortest;
+                full_at = t;
+            }
+            CHECK(longest <= 60 * s && shortest >= refresh * s && 600 * s - full_at < 60 * s);
+            if (60 % refresh == 0)
+                CHECK(longest == 60 * s && shortest == 60 * s);
+        }
+    }
+
     /* A second, then twice as long, up to a minute. */
     {
         static const int waits[] = {1000, 1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000};

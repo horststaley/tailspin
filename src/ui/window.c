@@ -66,8 +66,6 @@
 /* How long the window waits after a message of tailscaled's event stream to read what it says
  * changed, so that messages that come together, as a switch's, are read together. */
 #define READ_SOON_MS 100
-/* Taken off Refresh Every's seconds, as a read just before the poll's time reads what it would. */
-#define POLL_SLACK_US (G_USEC_PER_SEC / 2)
 
 struct _TsWindow {
     AdwApplicationWindow parent_instance;
@@ -92,7 +90,6 @@ struct _TsWindow {
     unsigned stale_reads; /* what messages said changed since the read under way began */
     gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
     gint64 full_at;       /* when the last read of everything began */
-    guint full_id;        /* reads everything as TS_IPNBUS_FULL_READ_US goes by from full_at */
     guint watch_due_id;   /* reads again as a watched device's change will have lasted */
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
@@ -2652,18 +2649,6 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
 static void read_parts(TsWindow *self, unsigned reads);
 static void read_soon(TsWindow *self, unsigned reads, gboolean spaced);
 
-/* Reads everything, TS_IPNBUS_FULL_READ_US after it was last read: what tailscaled's event stream
- * never tells, such as an account another app removed. The poll alone would read it only at its
- * first read after that, nearly twice as late with Refresh Every over half a minute. */
-static gboolean on_full_due(gpointer data)
-{
-    TsWindow *self = data;
-
-    self->full_id = 0;
-    read_parts(self, 0);
-    return G_SOURCE_REMOVE;
-}
-
 static gboolean on_watch_due(gpointer data)
 {
     TsWindow *self = data;
@@ -2907,11 +2892,12 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     }
 }
 
-/* Whether Refresh Every's seconds have gone by since a read began at then, or nearly. */
+/* Whether Refresh Every's seconds have gone by since a read began at then, or nearly, as a read
+ * just before the poll's time reads what it would. */
 static gboolean refresh_due(TsWindow *self, gint64 then, gint64 now)
 {
     return now - then >= (gint64)ts_settings_get_refresh_seconds(self->settings) * G_USEC_PER_SEC -
-                             POLL_SLACK_US;
+                             TS_IPNBUS_SLACK_US;
 }
 
 /*
@@ -2941,24 +2927,16 @@ static void read_parts(TsWindow *self, unsigned reads)
         self->soon_reads = 0;
         self->soon_devices = FALSE;
     }
-    if (self->snapshot == NULL || !self->live ||
-        now - self->full_at >= TS_IPNBUS_FULL_READ_US - POLL_SLACK_US)
+    if (self->snapshot == NULL || !self->live || ts_ipnbus_read_all(self->full_at, now, 0))
         reads = TS_READ_ALL;
     else if (refresh_due(self, self->unstreamed_at, now))
         reads |= unstreamed;
-    /* A read of what the stream doesn't carry reads everything too if the minute's read would come
-     * before the poll's next, Refresh Every later: one read, not two. */
-    if ((reads & unstreamed) == unstreamed &&
-        self->full_at + TS_IPNBUS_FULL_READ_US < now + refresh_us - POLL_SLACK_US)
+    /* A read of what the stream doesn't carry, which the poll's next comes Refresh Every after,
+     * reads everything too if the minute's read would come before that: one read, not two. */
+    if ((reads & unstreamed) == unstreamed && ts_ipnbus_read_all(self->full_at, now, refresh_us))
         reads = TS_READ_ALL;
-    if (reads == TS_READ_ALL) {
+    if (reads == TS_READ_ALL)
         self->full_at = now;
-        if (self->poll_id != 0) { /* not once the window has left the application */
-            g_clear_handle_id(&self->full_id, g_source_remove);
-            self->full_id = g_timeout_add_seconds(TS_IPNBUS_FULL_READ_US / G_USEC_PER_SEC,
-                                                  on_full_due, self);
-        }
-    }
     if ((reads & unstreamed) == unstreamed) {
         self->unstreamed_at = now;
         if (self->poll_id != 0) /* not once the window has left the application */
@@ -3823,7 +3801,6 @@ static void stop_work(TsWindow *self)
     g_cancellable_cancel(self->cancellable);
     g_clear_pointer(&self->bus, ts_bus_free);
     g_clear_handle_id(&self->poll_id, g_source_remove);
-    g_clear_handle_id(&self->full_id, g_source_remove);
     g_clear_handle_id(&self->soon_id, g_source_remove);
     g_clear_handle_id(&self->watch_due_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
@@ -4038,13 +4015,22 @@ void ts_window_set_untrusted_exit_node(TsWindow *self, const char *id)
 
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
 {
+    guint was = ts_settings_get_refresh_seconds(self->settings);
     GError *error = NULL;
 
     if (!ts_settings_set_refresh_seconds(self->settings, seconds, &error)) {
         toast_error(self, "Couldn't keep the setting", error);
         return;
     }
-    if (self->poll_id != 0) /* not once the window has left the application */
+    if (self->poll_id == 0 || seconds == was) /* not once the window has left the application */
+        return;
+    /* The poll counts the new seconds from now: everything is read now if its minute would come
+     * first, while tailscaled's event stream is up, as the poll's reads alone then wouldn't. */
+    if (self->live && self->snapshot != NULL &&
+        ts_ipnbus_read_all(self->full_at, g_get_monotonic_time(),
+                           (gint64)seconds * G_USEC_PER_SEC))
+        read_parts(self, TS_READ_ALL);
+    else
         schedule_poll(self, FALSE);
 }
 

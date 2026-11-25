@@ -587,6 +587,13 @@ unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed)
     return policy_streamed ? reads : reads | TS_READ_POLICY;
 }
 
+bool ts_ipnbus_read_all(int64_t full_at, int64_t now, int64_t next_us)
+{
+    if (now - full_at >= TS_IPNBUS_FULL_READ_US - TS_IPNBUS_SLACK_US)
+        return true;
+    return next_us > 0 && full_at + TS_IPNBUS_FULL_READ_US < now + next_us - TS_IPNBUS_SLACK_US;
+}
+
 int ts_ipnbus_backoff_ms(unsigned failures)
 {
     int ms = 1000;
