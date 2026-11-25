@@ -2918,12 +2918,14 @@ static gboolean refresh_due(TsWindow *self, gint64 then, gint64 now)
  * Reads tailscaled's status, and the other parts reads names (TS_READ_*), keeping the rest from
  * the snapshot shown: everything without one, or while the event stream is down, as no message
  * says what changed meanwhile, or once TS_IPNBUS_FULL_READ_US has gone by since it was read while
- * the stream is up; what the stream doesn't carry, once Refresh Every's seconds have; and what the
- * stream's messages called for that's still to be read. A read under way reads again once it ends.
+ * the stream is up, or would before the poll's next read; what the stream doesn't carry, once
+ * Refresh Every's seconds have; and what the stream's messages called for that's still to be read.
+ * A read under way reads again once it ends.
  */
 static void read_parts(TsWindow *self, unsigned reads)
 {
     gint64 now = g_get_monotonic_time();
+    gint64 refresh_us = (gint64)ts_settings_get_refresh_seconds(self->settings) * G_USEC_PER_SEC;
     unsigned unstreamed = ts_ipnbus_unstreamed_reads(self->policy_streamed);
 
     if (self->fetching) {
@@ -2944,6 +2946,11 @@ static void read_parts(TsWindow *self, unsigned reads)
         reads = TS_READ_ALL;
     else if (refresh_due(self, self->unstreamed_at, now))
         reads |= unstreamed;
+    /* A read of what the stream doesn't carry reads everything too if the minute's read would come
+     * before the poll's next, Refresh Every later: one read, not two. */
+    if ((reads & unstreamed) == unstreamed &&
+        self->full_at + TS_IPNBUS_FULL_READ_US < now + refresh_us - POLL_SLACK_US)
+        reads = TS_READ_ALL;
     if (reads == TS_READ_ALL) {
         self->full_at = now;
         if (self->poll_id != 0) { /* not once the window has left the application */

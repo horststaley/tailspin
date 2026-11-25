@@ -85,8 +85,9 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   as another app changes a setting a second after a read of the poll's, which the stream says, it
   reads everything; and its poll reads again 5 seconds after that read, not nearly 9.
 - run an eighteenth time hidden in the tray, reading every 40 seconds, against a tailscaled 1.104,
-  nothing changing: it reads everything a minute after it last did, not 80 seconds after, as its
-  poll's reads alone would.
+  nothing changing: it reads everything with its poll's first read, 40 seconds on, as the minute's
+  read would come before the poll's next: one read, not two, and not 80 seconds on, as its poll's
+  reads alone would.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -1123,14 +1124,19 @@ def prefs_reads(address):
 def check_full(bus, address, tailspin):
     """The test, Tailspin run an eighteenth time, hidden in the tray, reading every 40 seconds,
     against a tailscaled 1.104, whose event stream it watches, nothing changing: it reads everything
-    a minute after it last did, though its poll's reads alone would only 80 seconds after."""
+    within a minute of its last read of everything, with its poll's first read, 40 seconds on, as
+    the minute's read would come before the poll's next: one read, not that and another at the
+    minute, nor everything only 80 seconds on, as its poll's reads alone would."""
     app_id = wait_for_window(bus, tailspin)
     wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
     # Its first reads of everything: as it starts, and as the stream's first message says the state.
     wait_until("the window's first reads", lambda: prefs_reads(address) >= 2)
-    reads = prefs_reads(address)
-    wait_until("the read of everything a minute after the last",
-               lambda: prefs_reads(address) > reads, FULL_READ_SECONDS + 5)
+    reads, everything = status_reads(address), prefs_reads(address)
+    wait_until("the read of everything within a minute of the last",
+               lambda: prefs_reads(address) > everything, FULL_READ_SECONDS + 5)
+    if status_reads(address) != reads + 1:
+        raise Failed("the window read tailscaled's state %d times till it read everything again, "
+                     "not once" % (status_reads(address) - reads))
     quit_tailspin(bus, app_id, tailspin)
 
 
