@@ -7392,10 +7392,13 @@ static void test_ipnbus_reader(void)
     ts_ipnbus_result result;
     char *big;
 
-    /* Whole, a byte at a time, and cut at every point: the same three messages, then its end. */
+    /* Whole, a byte at a time, and cut at every point: the same three messages, then its end; the
+     * head parsed once whole, or, in pieces, as its first 5 bytes came, as its first line ended,
+     * and once whole. */
     for (size_t step = 0; step <= 3; step++) {
         result = bus_feed(go_stream, go_len, step, false, &m, &r);
         CHECK(result == TS_IPNBUS_ENDED && r.status == 200 && m.n == 3);
+        CHECK(r.head_parses == (step == 0 ? 1u : 3u));
         for (size_t i = 0; i < 3 && i < m.n; i++)
             CHECK_STR(m.messages[i], go_messages[i]);
         bus_messages_clear(&m);
@@ -7406,7 +7409,7 @@ static void test_ipnbus_reader(void)
         result = ts_ipnbus_reader_feed(&r, go_stream, cut, collect_message, &m);
         if (result == TS_IPNBUS_MORE)
             result = ts_ipnbus_reader_feed(&r, go_stream + cut, go_len - cut, collect_message, &m);
-        CHECK(result == TS_IPNBUS_ENDED && m.n == 3);
+        CHECK(result == TS_IPNBUS_ENDED && m.n == 3 && r.head_parses <= 3);
         bus_messages_clear(&m);
         ts_ipnbus_reader_free(&r);
     }
@@ -7519,7 +7522,49 @@ static void test_ipnbus_reader(void)
         bus_messages_clear(&m);
         ts_ipnbus_reader_free(&r);
     }
-    /* A head longer than TS_IPNBUS_MAX_HEAD, and one that ends right at it. */
+    /*
+     * What can't be HTTP's is refused as soon as it shows, the connection still open: its first 5
+     * bytes, a first line that isn't a status line as it ends; a bad line after the first, as the
+     * head ends, and a head cut short before that is cut short. However the answer comes, each
+     * part of it has the result it has fed whole, and the head is parsed at most three times.
+     */
+    {
+        static const struct {
+            const char *answer;
+            size_t refused_at; /* fed a byte at a time, the bytes in as it's refused; 0: never */
+        } heads[] = {
+            {GO_HEAD "2\r\n{}\r\n", 0},
+            {"SSH-2.0-OpenSSH_9.6\r\n", 5},
+            {"HTTP/2 200\r\n\r\n", 12},
+            {"\r\n\r\n", 2},
+            {"HTTP/1.1 200 OK\r\nBad header\r\n\r\n", 31},
+            {"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n", 57},
+        };
+
+        for (size_t i = 0; i < sizeof heads / sizeof heads[0]; i++) {
+            const char *answer = heads[i].answer;
+            size_t len = strlen(answer), refused_at = 0;
+            ts_ipnbus_reader bytes;
+
+            ts_ipnbus_reader_init(&bytes);
+            for (size_t k = 1; k <= len; k++) {
+                result = ts_ipnbus_reader_feed(&bytes, answer + k - 1, 1, collect_message, &m);
+                if (result != TS_IPNBUS_MORE && refused_at == 0)
+                    refused_at = k;
+                CHECK(bus_feed(answer, k, 0, false, &m, &r) == result);
+                ts_ipnbus_reader_free(&r);
+            }
+            CHECK(refused_at == heads[i].refused_at);
+            CHECK(bytes.head_parses <= 3);
+            bus_messages_clear(&m);
+            ts_ipnbus_reader_free(&bytes);
+        }
+        CHECK(bus_feed("HTTP/1.1 200 OK\r\nBad header\r\n", 0, 0, true, &m, &r) ==
+              TS_IPNBUS_ERR_TRUNCATED);
+        ts_ipnbus_reader_free(&r);
+    }
+    /* A head longer than TS_IPNBUS_MAX_HEAD, and one that ends right at it, in pieces and a byte at
+     * a time. */
     big = malloc(TS_IPNBUS_MAX_HEAD + 64);
     if (big != NULL) {
         const char *line = "HTTP/1.1 200 OK\r\nX: ";
@@ -7527,12 +7572,18 @@ static void test_ipnbus_reader(void)
 
         memcpy(big, line, n);
         memset(big + n, 'a', TS_IPNBUS_MAX_HEAD + 64 - n);
-        CHECK(bus_feed(big, TS_IPNBUS_MAX_HEAD + 64, 4096, false, &m, &r) == TS_IPNBUS_ERR_MALFORMED);
-        ts_ipnbus_reader_free(&r);
+        for (size_t step = 1; step <= 4096; step *= 4096) {
+            CHECK(bus_feed(big, TS_IPNBUS_MAX_HEAD + 64, step, false, &m, &r) ==
+                  TS_IPNBUS_ERR_MALFORMED);
+            CHECK(r.head_parses <= 3);
+            ts_ipnbus_reader_free(&r);
+        }
         memcpy(big + TS_IPNBUS_MAX_HEAD - 4, "\r\n\r\n", 4);
-        CHECK(bus_feed(big, TS_IPNBUS_MAX_HEAD, 4096, false, &m, &r) == TS_IPNBUS_MORE);
-        CHECK(r.status == 200);
-        ts_ipnbus_reader_free(&r);
+        for (size_t step = 1; step <= 4096; step *= 4096) {
+            CHECK(bus_feed(big, TS_IPNBUS_MAX_HEAD, step, false, &m, &r) == TS_IPNBUS_MORE);
+            CHECK(r.status == 200 && r.head_parses <= 3);
+            ts_ipnbus_reader_free(&r);
+        }
         free(big);
     }
 
