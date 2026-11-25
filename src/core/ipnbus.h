@@ -219,8 +219,8 @@ unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed);
  * Whether a read that begins at now, in microseconds, reads everything while the stream is up,
  * full_at being when the last read of everything began: as TS_IPNBUS_FULL_READ_US has gone by
  * since, but for TS_IPNBUS_SLACK_US; or as it would go by before the read after, which comes
- * next_us later, as the poll's next does, so that one read does what two would. next_us is 0 for
- * a read with none after it to wait for.
+ * next_us later, as the poll's next does, so that everything is read within the minute. next_us is
+ * 0 for a read with none after it to wait for.
  */
 bool ts_ipnbus_read_all(int64_t full_at, int64_t now, int64_t next_us);
 

@@ -2932,7 +2932,8 @@ static void read_parts(TsWindow *self, unsigned reads)
     else if (refresh_due(self, self->unstreamed_at, now))
         reads |= unstreamed;
     /* A read of what the stream doesn't carry, which the poll's next comes Refresh Every after,
-     * reads everything too if the minute's read would come before that: one read, not two. */
+     * reads everything too if the minute would go by before that, so that everything is read
+     * within the minute. */
     if ((reads & unstreamed) == unstreamed && ts_ipnbus_read_all(self->full_at, now, refresh_us))
         reads = TS_READ_ALL;
     if (reads == TS_READ_ALL)
