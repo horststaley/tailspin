@@ -267,12 +267,13 @@ traffic goes to the devices watched have lasted, which the watched devices' time
 the poll does, and as the poll reads, and tell of another app's disconnect;
 and, against a `tailscaled` 1.104 that takes half a second over each read, as the stream says the
 system policy changed while Tailspin reads what a device's change called for, it must drop that
-read, which would show the policy it had, and read the services again with the policy; and last,
-against a `tailscaled` 1.104, reading every 5 seconds, as another app changes a setting a second
-after a poll's read, Tailspin must read everything, and poll again 5 seconds after that read, not
-nearly 9, as the poll counts from the last read of what the stream doesn't carry. It needs an X
-display that no window manager runs on, such as Xvfb's, as some of its runs act as one, and
-`dbus-daemon`.
+read, which would show the policy it had, and read the services again with the policy; against a
+`tailscaled` 1.104, reading every 5 seconds, as another app changes a setting a second after a
+poll's read, Tailspin must read everything, and poll again 5 seconds after that read, not nearly 9,
+as the poll counts from the last read of what the stream doesn't carry; and last, against a
+`tailscaled` 1.104, reading every 40 seconds, nothing changing, it must read everything a minute
+after it last did, not 80 seconds after, as its poll's reads alone would. It needs an X display
+that no window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

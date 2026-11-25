@@ -92,6 +92,7 @@ struct _TsWindow {
     unsigned stale_reads; /* what messages said changed since the read under way began */
     gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
     gint64 full_at;       /* when the last read of everything began */
+    guint full_id;        /* reads everything as TS_IPNBUS_FULL_READ_US goes by from full_at */
     guint watch_due_id;   /* reads again as a watched device's change will have lasted */
     guint edits_pending; /* changes sent to tailscaled and not yet answered */
     guint edit_changes;  /* bumped as each change is sent and answered */
@@ -2651,6 +2652,18 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
 static void read_parts(TsWindow *self, unsigned reads);
 static void read_soon(TsWindow *self, unsigned reads, gboolean spaced);
 
+/* Reads everything, TS_IPNBUS_FULL_READ_US after it was last read: what tailscaled's event stream
+ * never tells, such as an account another app removed. The poll alone would read it only at its
+ * first read after that, nearly twice as late with Refresh Every over half a minute. */
+static gboolean on_full_due(gpointer data)
+{
+    TsWindow *self = data;
+
+    self->full_id = 0;
+    read_parts(self, 0);
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean on_watch_due(gpointer data)
 {
     TsWindow *self = data;
@@ -2931,8 +2944,14 @@ static void read_parts(TsWindow *self, unsigned reads)
         reads = TS_READ_ALL;
     else if (refresh_due(self, self->unstreamed_at, now))
         reads |= unstreamed;
-    if (reads == TS_READ_ALL)
+    if (reads == TS_READ_ALL) {
         self->full_at = now;
+        if (self->poll_id != 0) { /* not once the window has left the application */
+            g_clear_handle_id(&self->full_id, g_source_remove);
+            self->full_id = g_timeout_add_seconds(TS_IPNBUS_FULL_READ_US / G_USEC_PER_SEC,
+                                                  on_full_due, self);
+        }
+    }
     if ((reads & unstreamed) == unstreamed) {
         self->unstreamed_at = now;
         if (self->poll_id != 0) /* not once the window has left the application */
@@ -3797,6 +3816,7 @@ static void stop_work(TsWindow *self)
     g_cancellable_cancel(self->cancellable);
     g_clear_pointer(&self->bus, ts_bus_free);
     g_clear_handle_id(&self->poll_id, g_source_remove);
+    g_clear_handle_id(&self->full_id, g_source_remove);
     g_clear_handle_id(&self->soon_id, g_source_remove);
     g_clear_handle_id(&self->watch_due_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);

@@ -84,6 +84,9 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
 - run a seventeenth time hidden in the tray, reading every 5 seconds, against a tailscaled 1.104:
   as another app changes a setting a second after a read of the poll's, which the stream says, it
   reads everything; and its poll reads again 5 seconds after that read, not nearly 9.
+- run an eighteenth time hidden in the tray, reading every 40 seconds, against a tailscaled 1.104,
+  nothing changing: it reads everything a minute after it last did, not 80 seconds after, as its
+  poll's reads alone would.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -139,6 +142,11 @@ SETTINGS_TOO_OLD = "[General]\nTrayIcon=true\nRefreshSeconds=10\n"
 # doesn't carry.
 POLL_SECONDS = 5
 SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
+# For the eighteenth, with the tray icon on, reading every 40 seconds, over half a minute, so that
+# the poll's reads alone would read everything only 80 seconds apart; and how often the window
+# reads everything while tailscaled's event stream is up (window.c's TS_IPNBUS_FULL_READ_US).
+SETTINGS_FULL = "[General]\nTrayIcon=true\nRefreshSeconds=40\n"
+FULL_READ_SECONDS = 60
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
@@ -1081,8 +1089,9 @@ def check_poll(bus, address, tailspin):
     """The test, Tailspin run a seventeenth time, hidden in the tray, reading every 5 seconds,
     against a tailscaled 1.104, whose event stream it watches: as another app changes a setting a
     second after a read of the poll's, the stream says so, and the window reads everything; and the
-    poll reads again 5 seconds after that read, which read what the stream doesn't carry, not at
-    its next tick, which would come too soon, nor at the one after, which would come too late."""
+    poll reads again within 7.5 seconds of that read, which read what the stream doesn't carry, as
+    it counts from it, not nearly 9 seconds after, at the tick after next of a poll that kept its
+    ticks."""
     app_id = wait_for_window(bus, tailspin)
     wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
     # Its first reads: as it starts, and as the stream's first message says the state.
@@ -1102,6 +1111,26 @@ def check_poll(bus, address, tailspin):
     # that kept its ticks would wait till nearly 9.
     wait_until("the poll's read, 5 seconds after the read of everything",
                lambda: status_reads(address) > reads + 1, POLL_SECONDS + 2.5)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def prefs_reads(address):
+    """How many prefs reads the fake has had since its state was last set: one in each of the
+    window's reads of everything, as no other read of its reads the prefs."""
+    return [(r["method"], r["path"]) for r in requests_made(address)].count(PREFS)
+
+
+def check_full(bus, address, tailspin):
+    """The test, Tailspin run an eighteenth time, hidden in the tray, reading every 40 seconds,
+    against a tailscaled 1.104, whose event stream it watches, nothing changing: it reads everything
+    a minute after it last did, though its poll's reads alone would only 80 seconds after."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads of everything: as it starts, and as the stream's first message says the state.
+    wait_until("the window's first reads", lambda: prefs_reads(address) >= 2)
+    reads = prefs_reads(address)
+    wait_until("the read of everything a minute after the last",
+               lambda: prefs_reads(address) > reads, FULL_READ_SECONDS + 5)
     quit_tailspin(bus, app_id, tailspin)
 
 
@@ -1267,6 +1296,9 @@ def main():
             set_state(address, {"state": "running", "version": "1.104.7"})
             write_settings(SETTINGS_POLL)
             check_poll(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.104.7"})
+            write_settings(SETTINGS_FULL)
+            check_full(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -1304,7 +1336,8 @@ def main():
     # hidden in the tray again, the exit node turned off and on as the computer joins networks; then
     # the laptop offline and another app's disconnect, which the event stream told of; then another
     # app's disconnect, which a tailscaled without the stream didn't; then nothing, as home-router
-    # went offline and the policy changed, nor as another app changed a setting.
+    # went offline and the policy changed, nor as another app changed a setting, nor as a minute
+    # went by.
     if not problems and (
         len(shown) != 21
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
@@ -1346,7 +1379,8 @@ def main():
           "device so soon after, a file waiting, and as the device's change lasted, and told of "
           "them; and, without the stream, it read everything and told all the same; and, as the "
           "stream told of a change during a read that would hide it, it read again; and its poll "
-          "counted from its last read of what the stream doesn't carry")
+          "counted from its last read of what the stream doesn't carry; and it read everything "
+          "once a minute")
     return 0
 
 
