@@ -222,6 +222,8 @@ PING_TEST_DEFINES := -DTS_PING_INTERVAL_MS=250 -DTS_PING_TIMEOUT_MS=1000 -DTS_CO
 $(BUILD)/test/ui/ping-run.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 $(BUILD)/test/ui/connection-check.o: TEST_DEFINES := $(PING_TEST_DEFINES)
 $(BUILD)/test/tests/ping_test.o: TEST_DEFINES := $(PING_TEST_DEFINES)
+# The client's test watches tailscaled's event stream again ten times sooner after it fails.
+$(BUILD)/test/ui/bus.o: TEST_DEFINES := -DTS_BUS_RETRY_SCALE=10
 # The networks' test tries a rule that failed again after 300 ms, not 10 seconds.
 NETWORKS_TEST_DEFINES := -DTS_NETWORKS_RETRY_MS=300
 $(BUILD)/test/ui/networks.o: TEST_DEFINES := $(NETWORKS_TEST_DEFINES)
@@ -240,7 +242,8 @@ $(BUILD)/test/integration: $(BUILD)/test/tests/integration.o $(BUILD)/test/tests
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^
 
 $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \
+		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 # The client again, saving as on a file system without O_TMPFILE or hard links, and as on one
@@ -254,11 +257,13 @@ $(BUILD)/test/ui-rename/client.o: src/ui/client.c
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) -DTS_SAVE_FALLBACK=2 $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 $(BUILD)/test/client-fallback: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/ui-fallback/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui-fallback/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \
+		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/client-rename: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/ui-rename/client.o $(BUILD)/test/ui/settings.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui-rename/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \
+		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o \

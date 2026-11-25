@@ -121,6 +121,22 @@ ts_localapi_error ts_localapi_request_stream(const ts_localapi_addr *addr, const
 /* A ts_localapi_read_fn for a file descriptor: data points to the int. */
 ssize_t ts_localapi_read_fd(void *data, char *buf, size_t n);
 
+/*
+ * Watches tailscaled's IPN bus (ipnbus.h): GETs path, such as TS_IPNBUS_PATH, and hands each
+ * message to fn, a ts_ipnbus_message_fn, with data, on this thread, as it comes, till the stream
+ * ends, fn returns false, or cancel_fd, unless -1, is readable. Connecting, sending and the
+ * answer's head wait up to timeout_ms; the stream may then be quiet as long as it lasts. Returns
+ * resp->error: TS_LOCALAPI_OK with resp->status 200 once the stream ran, and ended or fn stopped
+ * it; with another status and resp->body what tailscaled said, as it refused;
+ * TS_LOCALAPI_ERR_PROTOCOL for an answer that isn't one it can read; else why tailscaled couldn't
+ * be reached, or the connection failed, or TS_LOCALAPI_ERR_CANCELLED. Free resp with
+ * ts_localapi_response_free whatever the result.
+ */
+ts_localapi_error ts_localapi_watch(const ts_localapi_addr *addr, const char *path, int timeout_ms,
+                                    int cancel_fd,
+                                    bool (*fn)(const char *json, size_t len, void *data),
+                                    void *data, ts_localapi_response *resp);
+
 /* Whether the request reached tailscaled and it answered 2xx. */
 bool ts_localapi_succeeded(const ts_localapi_response *resp);
 

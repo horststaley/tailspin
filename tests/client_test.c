@@ -15,6 +15,7 @@
 #include "core/suggest.h"
 #include "core/tar.h"
 #include "fake.h"
+#include "ui/bus.h"
 #include "ui/client.h"
 #include "ui/settings.h"
 
@@ -76,12 +77,12 @@ static TsSnapshot *fetch(const ts_localapi_addr *addr, GCancellable *cancellable
     return w.snapshot;
 }
 
-/* A fetch that keeps the recommendation known rather than ask for it. */
-static TsSnapshot *fetch_keeping(const ts_localapi_addr *addr, const ts_suggestion *known)
+/* A fetch of the status and the parts reads names alone. */
+static TsSnapshot *fetch_some(const ts_localapi_addr *addr, unsigned reads)
 {
     Waiter w = {g_main_loop_new(NULL, FALSE), FALSE, NULL, NULL, NULL};
 
-    ts_client_fetch_keeping_async(addr, known, NULL, NULL, on_fetched, &w);
+    ts_client_fetch_some_async(addr, reads, NULL, NULL, on_fetched, &w);
     wait_for(&w);
     g_main_loop_unref(w.loop);
     return w.snapshot;
@@ -291,36 +292,45 @@ static void test_fetch_suggestion(const fake_daemon *fake)
         CHECK(asked == cases[i].asked);
         free(requests);
     }
-    /* A fetch that keeps the one it was given asks nothing, and keeps it in the states it would
-     * have asked in; a plain one asks. */
+    /* A read that doesn't read it asks nothing, and keeps the one read before in the states a read
+     * asks in; a plain one asks. */
     {
-        static const ts_suggestion known = {"nExit3CNTRL", "exit-amsterdam.example-tailnet.ts.net."};
         static const struct {
             const char *scenario;
-            const char *id; /* the snapshot's: known's, or none */
+            gboolean kept; /* the one read before is the snapshot's: else none */
         } kept[] = {
-            {"{}", "nExit3CNTRL"},
-            {"{\"state\":\"stopped\"}", "nExit3CNTRL"},
-            {"{\"state\":\"needs-login\"}", NULL},
+            {"{}", TRUE},
+            {"{\"state\":\"stopped\"}", TRUE},
+            {"{\"state\":\"needs-login\"}", FALSE},
         };
 
         for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) {
-            TsSnapshot *s;
+            TsSnapshot *before, *s;
             char *requests = NULL;
 
+            CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+            before = fetch(&fake->addr, NULL, FALSE);
+            CHECK(before != NULL && before->ok && before->asked_suggestion);
+            CHECK_STR(before != NULL ? before->suggestion.id : NULL, "nMullvad13CNTRL");
             CHECK(fake_control(fake, "POST", "/fake/scenario", kept[i].scenario) == 200);
-            s = fetch_keeping(&fake->addr, &known);
+            s = fetch_some(&fake->addr, TS_READ_ALL & ~(unsigned)TS_READ_SUGGESTION);
             CHECK(s != NULL && s->ok);
-            if (s != NULL) {
+            if (s != NULL && before != NULL) {
                 CHECK(!s->asked_suggestion);
-                if (kept[i].id != NULL) {
-                    CHECK_STR(s->suggestion.id, kept[i].id);
-                    CHECK_STR(s->suggestion.name, known.name);
+                ts_snapshot_keep_unread(s, before);
+                ts_snapshot_free(before);
+                before = NULL;
+                if (kept[i].kept) {
+                    CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
+                    CHECK(s->suggestion.name != NULL && s->suggestion.name[0] != '\0');
                 } else {
                     CHECK(s->suggestion.id == NULL || s->suggestion.id[0] == '\0');
                 }
-                ts_snapshot_free(s);
             }
+            if (before != NULL)
+                ts_snapshot_free(before);
+            if (s != NULL)
+                ts_snapshot_free(s);
             CHECK(fake_control_body(fake, "GET", "/fake/requests", NULL, &requests) == 200);
             CHECK(requests != NULL && strstr(requests, TS_SUGGEST_PATH) == NULL);
             free(requests);
@@ -2427,6 +2437,309 @@ static void test_share(const fake_daemon *fake)
     check_serve_posts(fake, 0, TRUE);
 }
 
+/* The paths of the requests the fake had since its scenario was set, each followed by a space. */
+static char *requested_paths(const fake_daemon *fake)
+{
+    char *body = NULL;
+    GString *paths = g_string_new(NULL);
+    ts_json_doc doc;
+
+    if (fake_control_body(fake, "GET", "/fake/requests", NULL, &body) == 200 && body != NULL &&
+        ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
+        size_t n = ts_json_count(&doc, 0), i = ts_json_first(&doc, 0);
+
+        for (size_t m = 0; m < n && i != TS_JSON_NONE; m++, i = ts_json_skip(&doc, i)) {
+            char *path = NULL;
+
+            if (ts_field_string(&doc, i, "path", &path))
+                g_string_append_printf(paths, "%s ", path);
+            free(path);
+        }
+        ts_json_free(&doc);
+    }
+    free(body);
+    return g_string_free(paths, FALSE);
+}
+
+/* A read of some parts reads the status and those alone; the rest are lent by the snapshot read
+ * before, which then frees what it didn't lend, and the one read after the rest. */
+static void test_fetch_some(const fake_daemon *fake)
+{
+    TsSnapshot *before, *s;
+    char *paths;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"a.txt\",\"size\":3}],\"serve\":{\"TCP\":{\"443\":"
+                       "{\"HTTPS\":true}},\"Web\":{\"workstation.example-tailnet.ts.net:443\":"
+                       "{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}}") == 200);
+    before = fetch(&fake->addr, NULL, FALSE);
+    CHECK(before != NULL && before->ok && before->have_profiles && before->have_files &&
+          before->have_services && before->have_shares && before->reads == TS_READ_ALL);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"state\":\"stopped\"}") == 200);
+    s = fetch_some(&fake->addr, 0);
+    paths = requested_paths(fake);
+    CHECK_STR(paths, "/localapi/v0/status ");
+    g_free(paths);
+    CHECK(s != NULL && s->ok && s->reads == 0 && !s->have_profiles && !s->have_files &&
+          s->prefs.operator_user == NULL);
+    if (s != NULL && before != NULL) {
+        /* Lent: as read before, though tailscaled stopped since and has no files now. */
+        ts_snapshot_keep_unread(s, before);
+        CHECK(before->lent == TS_READ_ALL);
+        CHECK(s->status.backend_state == TS_BACKEND_STOPPED && s->prefs.want_running);
+        CHECK(s->have_profiles && s->n_profiles == before->n_profiles && s->n_profiles > 0);
+        CHECK(s->have_files && s->n_files == 1 && s->have_services && s->services.n_services > 0);
+        CHECK(s->have_shares && s->shares.n_shares == 1);
+        CHECK_STR(s->suggestion.id, "nMullvad13CNTRL");
+        ts_snapshot_free(before);
+        ts_snapshot_free(s);
+    }
+
+    /* Some parts read again: the files and the shares, now none; the rest lent. */
+    before = fetch(&fake->addr, NULL, FALSE);
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"b.txt\",\"size\":4}]}") == 200);
+    s = fetch_some(&fake->addr, TS_READ_FILES | TS_READ_SHARES);
+    paths = requested_paths(fake);
+    CHECK_STR(paths, "/localapi/v0/status /localapi/v0/files/ /localapi/v0/serve-config ");
+    g_free(paths);
+    if (s != NULL && before != NULL) {
+        ts_snapshot_keep_unread(s, before);
+        CHECK(before->lent == (TS_READ_ALL & ~(unsigned)(TS_READ_FILES | TS_READ_SHARES)));
+        CHECK(s->n_files == 1 && strcmp(s->files[0].name, "b.txt") == 0);
+        CHECK(s->have_shares && s->shares.n_shares == 0);
+        CHECK(!s->prefs.want_running && s->have_profiles); /* before's, stopped */
+    }
+    if (before != NULL)
+        ts_snapshot_free(before);
+    if (s != NULL)
+        ts_snapshot_free(s);
+
+    /* A read that failed is lent nothing: the snapshot before keeps it all. */
+    before = fetch(&fake->addr, NULL, FALSE);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"broken_status\":true}") == 200);
+    s = fetch_some(&fake->addr, 0);
+    CHECK(s != NULL && !s->ok);
+    if (s != NULL && before != NULL) {
+        ts_snapshot_keep_unread(s, before);
+        CHECK(before->lent == 0 && s->n_profiles == 0);
+    }
+    if (s != NULL)
+        ts_snapshot_free(s);
+    if (before != NULL)
+        ts_snapshot_free(before);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+}
+
+/* What a bus told, in order: "up", "down: WHY", or "TELLS STATE" for a message. */
+typedef struct {
+    GMainLoop *loop;
+    GPtrArray *events;
+    guint want; /* the loop ends once there are this many */
+} BusLog;
+
+static void bus_log_add(BusLog *log, char *event)
+{
+    g_ptr_array_add(log->events, event);
+    if (log->events->len >= log->want)
+        g_main_loop_quit(log->loop);
+}
+
+static void on_bus_changed(gboolean up, const char *why, gpointer data)
+{
+    BusLog *log = data;
+
+    CHECK(up == (why == NULL));
+    bus_log_add(log, up ? g_strdup("up") : g_strdup_printf("down: %s", why));
+}
+
+static void on_bus_notified(const ts_notify *notify, gpointer data)
+{
+    bus_log_add(data, g_strdup_printf("%#x %d", notify->tells, (int)notify->state));
+}
+
+static gboolean on_bus_timeout(gpointer data)
+{
+    g_main_loop_quit(((BusLog *)data)->loop);
+    return G_SOURCE_REMOVE;
+}
+
+/* Runs the main loop till the log has want events, or ms milliseconds go by: whether it has. */
+static gboolean bus_wait(BusLog *log, guint want, guint ms)
+{
+    guint timeout;
+
+    if (log->events->len >= want)
+        return TRUE;
+    log->want = want;
+    timeout = g_timeout_add(ms, on_bus_timeout, log);
+    g_main_loop_run(log->loop);
+    if (log->events->len >= want)
+        g_source_remove(timeout);
+    return log->events->len >= want;
+}
+
+/* The events since the first i, joined by " | ". */
+static char *bus_events(const BusLog *log, guint i)
+{
+    GString *s = g_string_new(NULL);
+
+    for (; i < log->events->len; i++)
+        g_string_append_printf(s, "%s%s", s->len > 0 ? " | " : "",
+                               (const char *)g_ptr_array_index(log->events, i));
+    return g_string_free(s, FALSE);
+}
+
+/* How many watches the fake had asked for since its scenario was set. */
+static guint watches_asked(const fake_daemon *fake)
+{
+    char *paths = requested_paths(fake);
+    guint n = 0;
+
+    for (const char *p = paths; (p = strstr(p, "/localapi/v0/watch-ipn-bus")) != NULL; p++)
+        n++;
+    g_free(paths);
+    return n;
+}
+
+/* Whether the fake has one watch, with this mask. */
+static gboolean watching_with(const fake_daemon *fake, guint64 mask)
+{
+    char *watchers = NULL, *want = g_strdup_printf("\"mask\": %" G_GUINT64_FORMAT "\n", mask);
+    guint n = 0;
+    gboolean found = FALSE;
+
+    if (fake_control_body(fake, "GET", "/fake/watchers", NULL, &watchers) == 200 &&
+        watchers != NULL) {
+        for (const char *p = watchers; (p = strstr(p, "\"mask\"")) != NULL; p++)
+            n++;
+        found = n == 1 && strstr(watchers, want) != NULL;
+    }
+    free(watchers);
+    g_free(want);
+    return found;
+}
+
+#define CHECK_EVENTS(log, from, want)                                                              \
+    do {                                                                                           \
+        char *got_ = bus_events(log, from);                                                        \
+        CHECK_STR(got_, want);                                                                     \
+        g_free(got_);                                                                              \
+    } while (0)
+
+/* The bus's thread watches the stream, and hands the main loop its coming up, each message, and
+ * its going down, why, and its coming up again, a tenth of a second later in the tests' build, or
+ * at once once it's asked to; and none of that once it's freed. */
+static void test_bus(const fake_daemon *fake)
+{
+    BusLog log = {g_main_loop_new(NULL, FALSE), g_ptr_array_new_with_free_func(g_free), 0};
+    TsBus *bus;
+    guint n;
+    char *watchers = NULL;
+
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.104.7\"}") == 200);
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, 2, 5000));
+    CHECK_EVENTS(&log, 0, "up | 0x103 6"); /* state, prefs and policy; running */
+    /* It asked for the rate limit, which 1.104 refuses, then without it, saying nothing of that. */
+    CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
+
+    /* Disconnected by another app: told at once. */
+    CHECK(fake_control(fake, "PATCH", "/localapi/v0/prefs",
+                       "{\"WantRunning\":false,\"WantRunningSet\":true}") == 200);
+    CHECK(bus_wait(&log, 3, 5000));
+    CHECK_EVENTS(&log, 2, "0x3 4");
+
+    /* tailscaled stops the stream: down, then up again, its first message saying how it is. */
+    CHECK(fake_control(fake, "POST", "/fake/drop-watchers", "{\"how\":\"close\"}") == 200);
+    CHECK(bus_wait(&log, 6, 5000));
+    CHECK_EVENTS(&log, 3, "down: tailscaled stopped sending changes. | up | 0x103 4");
+    /* It ends a watch that fell behind, saying so: the error is why. */
+    CHECK(fake_control(fake, "POST", "/fake/drop-watchers", "{\"how\":\"fell-behind\"}") == 200);
+    CHECK(bus_wait(&log, 10, 5000));
+    CHECK_EVENTS(&log, 6,
+                 "0x400 0 | down: tailscaled stopped sending changes: IPN bus consumer fell behind; "
+                 "closing watch | up | 0x103 4");
+
+    /* Freed: nothing more, and the watch goes. */
+    ts_bus_free(bus);
+    n = log.events->len;
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.104.7\"}") == 200);
+    CHECK(fake_control(fake, "PATCH", "/localapi/v0/prefs",
+                       "{\"WantRunning\":true,\"WantRunningSet\":true}") == 200);
+    CHECK(!bus_wait(&log, n + 1, 500));
+    CHECK(fake_control_body(fake, "GET", "/fake/watchers", NULL, &watchers) == 200);
+    CHECK(watchers != NULL && strstr(watchers, "mask") == NULL);
+    free(watchers);
+
+    /* tailscaled 1.90 takes the rate limit; 1.102 refuses it beside devices' changes. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.90.6\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 2, 5000));
+    CHECK_EVENTS(&log, n, "up | 0x3 6");
+    CHECK(watches_asked(fake) == 1 && watching_with(fake, TS_IPNBUS_MASK | TS_IPNBUS_RATE_LIMIT));
+    ts_bus_free(bus);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.102.1\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 2, 5000));
+    CHECK_EVENTS(&log, n, "up | 0x103 6");
+    CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
+    ts_bus_free(bus);
+
+    /* Too old: down, saying why, and not tried again for a minute, a tenth of that here, unless
+     * asked to. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.32.3\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 1, 5000));
+    CHECK_EVENTS(&log, n, "down: tailscaled is older than 1.34, which can't send changes as they "
+                          "happen.");
+    CHECK(!bus_wait(&log, n + 2, 1000) && watches_asked(fake) == 1);
+    ts_bus_retry(bus);
+    CHECK(bus_wait(&log, n + 2, 1000) && watches_asked(fake) == 2);
+    ts_bus_free(bus);
+
+    g_ptr_array_unref(log.events);
+    g_main_loop_unref(log.loop);
+}
+
+/* Without tailscaled: down, saying why, and tried again a little later each time, till freed. */
+static void test_bus_unreachable(void)
+{
+    BusLog log = {g_main_loop_new(NULL, FALSE), g_ptr_array_new_with_free_func(g_free), 0};
+    ts_localapi_addr addr;
+    TsBus *bus;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sin;
+    socklen_t len = sizeof sin;
+    char spec[64], *want;
+    guint n;
+
+    memset(&sin, 0, sizeof sin);
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&sin, sizeof sin) == 0 &&
+          getsockname(fd, (struct sockaddr *)&sin, &len) == 0);
+    snprintf(spec, sizeof spec, "tcp:127.0.0.1:%u", (unsigned)ntohs(sin.sin_port));
+    close(fd);
+    CHECK(ts_localapi_addr_parse(spec, &addr));
+    bus = ts_bus_new(&addr, on_bus_changed, on_bus_notified, &log);
+    /* A tenth of a second, then two, then four: three tries in a second. */
+    CHECK(bus_wait(&log, 3, 2000));
+    want = g_strdup_printf("down: Nothing is listening at 127.0.0.1:%u. Is tailscaled running?",
+                           (unsigned)ntohs(sin.sin_port));
+    for (guint i = 0; i < log.events->len; i++)
+        CHECK_STR(g_ptr_array_index(log.events, i), want);
+    g_free(want);
+    ts_bus_free(bus);
+    n = log.events->len;
+    CHECK(!bus_wait(&log, n + 1, 800));
+    g_ptr_array_unref(log.events);
+    g_main_loop_unref(log.loop);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -2444,6 +2757,7 @@ int main(int argc, char **argv)
     test_fetch_services(&fake);
     test_fetch_daemon_policy(&fake);
     test_fetch_suggestion(&fake);
+    test_fetch_some(&fake);
     test_fetch_shares(&fake);
     test_share(&fake);
     test_switch_to_other_operator(&fake);
@@ -2461,8 +2775,10 @@ int main(int argc, char **argv)
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);
     test_cancelled(&fake);
+    test_bus(&fake);
     fake_stop(&fake);
     test_unreachable();
+    test_bus_unreachable();
     test_app_id();
     /* "client", "client-fallback", the build that saves without O_TMPFILE or hard links, or
      * "client-rename", which can't refuse a rename's replacing a file either. */

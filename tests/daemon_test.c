@@ -3,7 +3,7 @@
  * run as `daemon unix:PATH`. Run it only against a throwaway tailscaled that
  * has never logged in, as CI starts one. It only reads, but for a ping, which
  * has no device to go to, and of what tailscaled answers it prints at most an
- * HTTP status.
+ * HTTP status. It watches tailscaled's event stream only for its first message.
  */
 #include <gio/gio.h>
 #include <stdlib.h>
@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "core/derpmap.h"
+#include "core/ipnbus.h"
 #include "core/localapi.h"
 #include "core/ping.h"
 #include "core/prefs.h"
@@ -184,6 +185,39 @@ static void test_serve_config(void)
     ts_localapi_response_free(&r);
 }
 
+static bool on_first_message(const char *json, size_t len, void *data)
+{
+    if (!ts_notify_parse(json, len, data))
+        ((ts_notify *)data)->tells = TS_NOTIFY_UNREAD;
+    return false; /* the first is enough */
+}
+
+/* tailscaled's event stream, watched as Tailspin watches it: it takes the bits Tailspin asks for,
+ * and its first message says its state, as its status does, and its prefs, and from 1.102 on its
+ * policy, as the fake's does; the watch ends as Tailspin stops it. */
+static void test_bus(const ts_status *status)
+{
+    ts_notify first;
+    ts_localapi_response r;
+    int major = 0, minor = 0;
+
+    memset(&first, 0, sizeof first);
+    CHECK(ts_localapi_watch(tailscaled, TS_IPNBUS_PATH, TS_LOCALAPI_TIMEOUT_MS, -1,
+                            on_first_message, &first, &r) == TS_LOCALAPI_OK);
+    if (r.error == TS_LOCALAPI_OK && r.status != 200)
+        fprintf(stderr, "daemon: tailscaled answered the watch with status %d\n", r.status);
+    CHECK(r.status == 200);
+    CHECK((first.tells & (TS_NOTIFY_STATE | TS_NOTIFY_PREFS)) ==
+          (TS_NOTIFY_STATE | TS_NOTIFY_PREFS));
+    CHECK((first.tells & (TS_NOTIFY_ERROR | TS_NOTIFY_UNREAD)) == 0);
+    CHECK(first.state == status->backend_state);
+    if (sscanf(status->version, "%d.%d", &major, &minor) == 2 &&
+        (major > 1 || (major == 1 && minor >= 102)))
+        CHECK((first.tells & TS_NOTIFY_POLICY) != 0);
+    ts_notify_clear(&first);
+    ts_localapi_response_free(&r);
+}
+
 /* An error tailscaled answers with, as the core reads it. */
 static void test_not_found(void)
 {
@@ -331,6 +365,7 @@ int main(int argc, char **argv)
     }
     test_logged_out(&status);
     test_services(&status);
+    test_bus(&status);
     ts_status_clear(&status);
     test_prefs();
     test_profiles();

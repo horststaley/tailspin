@@ -330,8 +330,13 @@ TsNetworks *ts_window_get_networks(TsWindow *self);
 void ts_window_set_network_trust(TsWindow *self, const char *key, ts_trust trust);
 void ts_window_set_untrusted_exit_node(TsWindow *self, const char *id);
 
-/* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is. */
+/* Reads tailscaled's state this many seconds apart from now on, kept as the tray icon is: what its
+ * event stream doesn't say as it changes, while the stream is up, and else everything. */
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);
+
+/* Whether tailscaled's event stream is up, so that the window shows changes as they come; else,
+ * in *why, if why isn't NULL, why it's down, for people, or NULL before it was first tried. */
+gboolean ts_window_is_live(TsWindow *self, const char **why);
 
 /* Shows a peer's page, and selects its row unless the search or the hidden
  * offline devices leave it out of the sidebar. */

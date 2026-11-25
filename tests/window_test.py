@@ -65,13 +65,36 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
 - run a thirteenth time hidden in the tray, as the sixth, with Home marked trusted and Cafe
   untrusted in its settings: as the stand-in for NetworkManager says the computer joins Home, the
   exit node in use goes off, and as it joins Cafe, Automatic goes on, each told in a notification.
+- run a fourteenth time hidden in the tray, as the sixth, watching the laptop, exit-amsterdam and
+  the phone, reading on its own only once a minute, against a tailscaled 1.104 with a file
+  waiting, which each message of the stream says: it watches tailscaled's event stream, and reads
+  within seconds as the stream says the laptop went offline; not as it says home-router went
+  offline a moment later, as devices' changes are read no more often than Refresh Every says,
+  though the file waits; but as the laptop's change has lasted 4 seconds, though no message says
+  so, which tells of it; and as the stream says another app disconnected, which tells of that.
+- run a fifteenth time hidden in the tray, reading every 10 seconds, watching the laptop,
+  exit-amsterdam and the phone, against a tailscaled 1.32, which has no event stream: it asks for
+  it, and reads everything all the same, as the ways traffic goes to the devices have lasted, which
+  the watched devices' timer reads for, before the poll, and as the poll does, which tells of
+  another app's disconnect.
+- run a sixteenth time hidden in the tray, reading on its own only once a minute, against a
+  tailscaled 1.104 that takes half a second over each read: as the stream says home-router went
+  offline, it reads the status and the services; as it says the system policy changed during that
+  read, it drops the read, and reads the status, the services and the policy then.
+- run a seventeenth time hidden in the tray, reading every 5 seconds, against a tailscaled 1.104:
+  as another app changes a setting a second after a read of the poll's, which the stream says, it
+  reads everything; and its poll reads again 5 seconds after that read, not nearly 9.
+- run an eighteenth time hidden in the tray, reading every 40 seconds, against a tailscaled 1.104,
+  nothing changing: it reads everything with its poll's first read, 40 seconds on, as the minute
+  would go by before the poll's next, 80 seconds on, and makes no other read before it.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
 needed, then the disconnect, then the connect, then the laptop offline and the file the mini
 window doesn't show, then the disconnect beside the mini window, then the laptop offline,
 exit-amsterdam reached straight, the laptop online again, and exit-amsterdam relayed,
-then the exit node turned off and on as the networks change.
+then the exit node turned off and on as the networks change, then the laptop offline and the
+disconnect the event stream told of, then the disconnect without it.
 """
 
 import codecs
@@ -104,6 +127,27 @@ SETTINGS_MINI = SETTINGS_NOTIFY + "MiniWindow=true\n"
 # For the thirteenth, with the tray icon on, Home marked trusted and Cafe untrusted.
 SETTINGS_NETWORKS = ("[General]\nTrayIcon=true\nRefreshSeconds=1\n"
                      "[Networks]\nTrusted=wifi:Home;\nUntrusted=wifi:Cafe;\n")
+# For the fourteenth, with the tray icon on, reading on its own once a minute, so that each read
+# the test sees after a change is one tailscaled's event stream called for.
+SETTINGS_LIVE = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
+# How soon a read comes after a message of the stream that calls for one, with room to spare.
+LIVE_SECONDS = 3
+# The tests' build's watch hold, which a watched device's change lasts before it's told.
+WATCH_HOLD_SECONDS = 4
+# For the fifteenth, with the tray icon on, reading every 10 seconds, longer than the hold, so that
+# the watched devices' timer reads as a change has lasted, before the poll, whose first read comes 9
+# seconds or more after the window's first.
+SETTINGS_TOO_OLD = "[General]\nTrayIcon=true\nRefreshSeconds=10\n"
+# For the seventeenth, with the tray icon on, reading every 5 seconds what tailscaled's event stream
+# doesn't carry.
+POLL_SECONDS = 5
+SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
+# For the eighteenth, with the tray icon on, reading every 40 seconds, over half a minute, so that
+# the poll's second read after a read of everything comes 80 seconds after it; and how often the
+# window reads everything while tailscaled's event stream is up (TS_IPNBUS_FULL_READ_US,
+# core/ipnbus.h).
+SETTINGS_FULL = "[General]\nTrayIcon=true\nRefreshSeconds=40\n"
+FULL_READ_SECONDS = 60
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
@@ -160,10 +204,16 @@ READ_DELAY = 1
 TIMEOUT_SECONDS = 60
 # The change a connect sends, and an exit node too.
 EDIT = ("PATCH", "/localapi/v0/prefs")
-# A read of tailscaled's state, as the window and the actions make one, starts with the status
-# and reads the services towards its end.
+# A read of tailscaled's state, as the window and the actions make one, starts with the status,
+# then the prefs, unless a read of some parts alone, and reads the services, then the system policy,
+# towards its end.
 STATUS = ("GET", "/localapi/v0/status")
+PREFS = ("GET", "/localapi/v0/prefs")
 SERVICES = ("GET", "/localapi/v0/services")
+POLICY = ("GET", "/localapi/v0/policy/")
+# How long each of the fake's reads takes in the sixteenth run, so that a message comes as the
+# window reads.
+SLOW_READ_SECONDS = 0.5
 # What the command line and the notification say when tailscaled refuses a change.
 EXIT_NODE_REFUSED = ("tailspin: Couldn't change the exit node: only root and Tailscale's operator "
                      "can change its settings.\n")
@@ -902,6 +952,194 @@ def check_watched(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def watching(address):
+    """Whether Tailspin watches the fake's event stream."""
+    status, body = request(address, "GET", "/fake/watchers")
+    return status == 200 and len(json.loads(body)) == 1
+
+
+def settled_reads(address, quiet=1.5):
+    """Waits till the window has read nothing for quiet seconds; returns how many reads it made."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    reads, since = status_reads(address), time.monotonic()
+    while time.monotonic() - since < quiet:
+        if time.monotonic() > deadline:
+            raise Failed("the window kept reading tailscaled's state")
+        time.sleep(0.25)
+        now = status_reads(address)
+        if now != reads:
+            reads, since = now, time.monotonic()
+    return reads
+
+
+def settled_requests(address, quiet):
+    """Waits till the fake has had no request for quiet seconds, longer than any of a read's takes,
+    so that no read is under way; returns how many requests it had."""
+    deadline = time.monotonic() + TIMEOUT_SECONDS
+    made, since = len(requests_made(address)), time.monotonic()
+    while time.monotonic() - since < quiet:
+        if time.monotonic() > deadline:
+            raise Failed("the window kept making requests of tailscaled")
+        time.sleep(0.25)
+        now = len(requests_made(address))
+        if now != made:
+            made, since = now, time.monotonic()
+    return made
+
+
+def check_live(bus, address, tailspin):
+    """The test, Tailspin run a fourteenth time, hidden in the tray, its window taken for active as
+    in the sixth, watching the laptop, exit-amsterdam and the phone, and reading on its own only
+    once a minute, against a tailscaled 1.104 with a file waiting, which each of its messages says:
+    it watches the event stream, and reads within seconds as it says the laptop went offline; not
+    as it says home-router went offline a moment later, but as the laptop's change has lasted,
+    though no message says so, which tells of it; and as it says another app disconnected, which
+    tells of that."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads: as it starts, as the stream's first message says the state, and as the ways
+    # traffic goes to the laptop and exit-amsterdam, first known, have lasted; then none.
+    wait_until("the window's first reads", lambda: status_reads(address) >= 3,
+               WATCH_HOLD_SECONDS + LIVE_SECONDS)
+    reads = settled_reads(address)
+    change_peer(address, {"id": "nLaptop2CNTRL", "online": False})
+    wait_until("the read the laptop's going offline calls for",
+               lambda: status_reads(address) > reads, LIVE_SECONDS)
+    # Read with the next read, as the read the laptop's change called for began within Refresh
+    # Every's seconds, though the message says a file waits.
+    change_peer(address, {"id": "nRouter5CNTRL", "online": False})
+    wait_until("the read as the laptop's going offline has lasted",
+               lambda: status_reads(address) > reads + 1, WATCH_HOLD_SECONDS + LIVE_SECONDS)
+    # Settled, so that the window has shown that read, and told of the laptop, before the next.
+    settled = settled_reads(address)
+    if settled != reads + 2:
+        raise Failed("the window read tailscaled's state %d times as the laptop, then home-router, "
+                     "went offline, not twice" % (settled - reads))
+    status, _ = request(address, *EDIT, json.dumps({"WantRunning": False, "WantRunningSet": True}))
+    if status != 200:
+        raise Failed("the fake refused the test's change: status %d" % status)
+    wait_until("the read another app's disconnect calls for",
+               lambda: status_reads(address) > settled, LIVE_SECONDS)
+    settled_reads(address)  # shown, and told of, before Tailspin quits
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def reads_whole(address):
+    """Whether each read of tailscaled's state the fake had, but one still under way, read the
+    prefs too, not the status alone."""
+    whole = True
+    for made in [(r["method"], r["path"]) for r in requests_made(address)]:
+        if made == STATUS:
+            if not whole:
+                return False
+            whole = False
+        elif made == PREFS:
+            whole = True
+    return True
+
+
+def check_too_old(bus, address, tailspin):
+    """The test, Tailspin run a fifteenth time, hidden in the tray, reading every 10 seconds,
+    watching the laptop, exit-amsterdam and the phone, against a tailscaled 1.32, which has no event
+    stream: it asks for it, and reads everything all the same, as the ways traffic goes to the
+    devices, first known, have lasted, which the watched devices' timer reads for, and as the poll
+    does, which tells of another app's disconnect."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("the window's first read", lambda: status_reads(address) >= 1)
+    wait_until("the read as the ways traffic goes to the devices watched have lasted",
+               lambda: status_reads(address) >= 2, WATCH_HOLD_SECONDS + LIVE_SECONDS)
+    if not any(r["path"].startswith("/localapi/v0/watch-ipn-bus") for r in requests_made(address)):
+        raise Failed("Tailspin didn't ask for tailscaled's event stream")
+    # Two more reads, the poll's, so that each read before, the timer's too, has a read after it.
+    another_app(address, False)
+    if not reads_whole(address):
+        raise Failed("the window read tailscaled's status alone, though it has no event stream")
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_dropped(bus, address, tailspin):
+    """The test, Tailspin run a sixteenth time, hidden in the tray, reading on its own only once a
+    minute, against a tailscaled 1.104 that takes a while over each read: as the event stream says
+    home-router went offline, the window reads the status and the services; as it says, during that
+    read, that the system policy changed, it drops the read, which would show the policy it had, and
+    reads the status, the services and the policy then."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads: as it starts, and as the stream's first message says the state; then none,
+    # each request of the last done.
+    wait_until("the window's first reads", lambda: status_reads(address) >= 2)
+    mark = settled_requests(address, 4 * SLOW_READ_SECONDS)
+    reads = status_reads(address)
+    change_peer(address, {"id": "nRouter5CNTRL", "online": False})
+    wait_until("the read home-router's going offline calls for",
+               lambda: status_reads(address) > reads, LIVE_SECONDS)
+    status, _ = request(address, "POST", "/fake/syspolicy", json.dumps({"UpdateMenu": "hide"}))
+    if status != 200:
+        raise Failed("the fake didn't change its policy: status %d" % status)
+    settled_requests(address, 4 * SLOW_READ_SECONDS)
+    read = [made for made in [(r["method"], r["path"]) for r in requests_made(address)[mark:]]
+            if made in (STATUS, SERVICES, POLICY)]
+    if read != [STATUS, SERVICES, STATUS, SERVICES, POLICY]:
+        raise Failed("as home-router went offline, and the policy changed during the read that "
+                     "called for, the window read %r, not the status and the services, then "
+                     "those again with the policy" % read)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def check_poll(bus, address, tailspin):
+    """The test, Tailspin run a seventeenth time, hidden in the tray, reading every 5 seconds,
+    against a tailscaled 1.104, whose event stream it watches: as another app changes a setting a
+    second after a read of the poll's, the stream says so, and the window reads everything; and the
+    poll reads again within 7.5 seconds of that read, which read what the stream doesn't carry, as
+    it counts from it, not nearly 9 seconds after, at the tick after next of a poll that kept its
+    ticks."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads: as it starts, and as the stream's first message says the state.
+    wait_until("the window's first reads", lambda: status_reads(address) >= 2)
+    reads = status_reads(address)
+    wait_until("a read of the poll's", lambda: status_reads(address) > reads,
+               POLL_SECONDS + LIVE_SECONDS)
+    time.sleep(1)
+    reads = status_reads(address)
+    status, _ = request(address, *EDIT, json.dumps({"ExitNodeAllowLANAccess": True,
+                                                    "ExitNodeAllowLANAccessSet": True}))
+    if status != 200:
+        raise Failed("the fake refused the test's change: status %d" % status)
+    wait_until("the read another app's change calls for", lambda: status_reads(address) > reads,
+               LIVE_SECONDS)
+    # The poll's read comes 5 seconds after, give or take the second GLib's timer rounds to: a poll
+    # that kept its ticks would wait till nearly 9.
+    wait_until("the poll's read, 5 seconds after the read of everything",
+               lambda: status_reads(address) > reads + 1, POLL_SECONDS + 2.5)
+    quit_tailspin(bus, app_id, tailspin)
+
+
+def prefs_reads(address):
+    """How many prefs reads the fake has had since its state was last set: one in each of the
+    window's reads of everything, as no other read of its reads the prefs."""
+    return [(r["method"], r["path"]) for r in requests_made(address)].count(PREFS)
+
+
+def check_full(bus, address, tailspin):
+    """The test, Tailspin run an eighteenth time, hidden in the tray, reading every 40 seconds,
+    against a tailscaled 1.104, whose event stream it watches, nothing changing: it reads everything
+    within a minute of its last read of everything, with its poll's first read, 40 seconds on, as
+    the minute would go by before the poll's next, 80 seconds on, and makes no other read before
+    it."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads of everything: as it starts, and as the stream's first message says the state.
+    wait_until("the window's first reads", lambda: prefs_reads(address) >= 2)
+    reads, everything = status_reads(address), prefs_reads(address)
+    wait_until("the read of everything within a minute of the last",
+               lambda: prefs_reads(address) > everything, FULL_READ_SECONDS + 5)
+    if status_reads(address) != reads + 1:
+        raise Failed("the window read tailscaled's state %d times till it read everything again, "
+                     "not once" % (status_reads(address) - reads))
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1050,6 +1288,23 @@ def main():
             networkmanager = start_networkmanager(network_manager, bus)
             check_networks(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"),
                            networkmanager)
+            set_state(address, {"state": "running", "version": "1.104.7",
+                                "waiting": [{"name": "waiting.txt", "size": 3}]})
+            write_settings(SETTINGS_LIVE + WATCHED)
+            check_live(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.32.3"})
+            write_settings(SETTINGS_TOO_OLD + WATCHED)
+            check_too_old(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.104.7",
+                                "read_delay": SLOW_READ_SECONDS})
+            write_settings(SETTINGS_LIVE)
+            check_dropped(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.104.7"})
+            write_settings(SETTINGS_POLL)
+            check_poll(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.104.7"})
+            write_settings(SETTINGS_FULL)
+            check_full(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -1084,9 +1339,13 @@ def main():
     # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
     # which the window says; then, hidden in the tray, the devices watched, but for the phone's
     # change, undone too soon, and exit-amsterdam's while this device was out of touch; then,
-    # hidden in the tray again, the exit node turned off and on as the computer joins networks.
+    # hidden in the tray again, the exit node turned off and on as the computer joins networks; then
+    # the laptop offline and another app's disconnect, which the event stream told of; then another
+    # app's disconnect, which a tailscaled without the stream didn't; then nothing, as home-router
+    # went offline and the policy changed, nor as another app changed a setting, nor as a minute
+    # went by.
     if not problems and (
-        len(shown) != 18
+        len(shown) != 21
         or shown[0][:2] != ("Tailspin", "Couldn't connect")
         or not shown[0][2].startswith(REFUSED_BODY)
         or shown[0][3] != BASE_ID
@@ -1095,14 +1354,16 @@ def main():
                                       RECEIVED_ALONE, LOGIN_NEEDED, DISCONNECTED, CONNECTED,
                                       LAPTOP_OFFLINE, RECEIVED_MINI, DISCONNECTED, LAPTOP_OFFLINE,
                                       EXIT_DIRECT, LAPTOP_ONLINE, EXIT_RELAYED, TRUSTED_OFF,
-                                      UNTRUSTED_ON)]
+                                      UNTRUSTED_ON, LAPTOP_OFFLINE, DISCONNECTED, DISCONNECTED)]
     ):
         problems.append("Tailspin sent %r, not the connect's failure, then the connect, the files "
                         "and the login needed, then the disconnect, then the connect, then the "
                         "laptop offline and the file the mini window doesn't show, then the "
                         "disconnect beside it, then the laptop offline, exit-amsterdam reached "
                         "straight, the laptop online again and exit-amsterdam relayed, then the "
-                        "exit node off and on as the networks changed" % shown)
+                        "exit node off and on as the networks changed, then the laptop offline "
+                        "and the disconnect the event stream told of, then the disconnect "
+                        "without it" % shown)
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
@@ -1119,7 +1380,13 @@ def main():
           "and told the changes of the devices it watched that lasted, hidden in the tray, and "
           "beside the mini window, but not beside the full window; and, hidden in the tray "
           "again, it told of the exit node it turned off and on as the computer joined a "
-          "trusted network and an untrusted one")
+          "trusted network and an untrusted one; and, reading on its own once a minute, it read "
+          "as tailscaled's event stream told of a device and a disconnect, but not of another "
+          "device so soon after, a file waiting, and as the device's change lasted, and told of "
+          "them; and, without the stream, it read everything and told all the same; and, as the "
+          "stream told of a change during a read that would hide it, it read again; and its poll "
+          "counted from its last read of what the stream doesn't carry; and it read everything "
+          "once a minute")
     return 0
 
 

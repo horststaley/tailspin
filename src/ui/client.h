@@ -56,9 +56,14 @@ typedef struct {
      * or an admin's approval: its ID is NULL or "" while it recommends none, or couldn't be asked,
      * or answered otherwise. */
     ts_suggestion suggestion;
-    /* This read asked tailscaled for it, rather than keep the one it was given (see
-     * ts_client_fetch_keeping_async). */
+    /* This read asked tailscaled for it, rather than keep the one read before (see
+     * ts_snapshot_keep_unread). */
     gboolean asked_suggestion;
+    /* What this read read besides the status (TS_READ_*, in core/ipnbus.h): the other parts are
+     * empty till ts_snapshot_keep_unread lends them from the snapshot read before. */
+    unsigned reads;
+    /* The parts lent to the snapshot read after it, which it then no longer frees. */
+    unsigned lent;
 } TsSnapshot;
 
 void ts_snapshot_free(TsSnapshot *snapshot);
@@ -74,12 +79,19 @@ gint64 ts_client_boot_time(void);
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
 
-/* Reads as ts_client_fetch_async does, but doesn't ask which exit node tailscaled recommends:
- * the snapshot keeps known, a copy, in the states it would have asked in (see
- * ts_suggestion_due). */
-void ts_client_fetch_keeping_async(const ts_localapi_addr *addr, const ts_suggestion *known,
-                                   gpointer source, GCancellable *cancellable,
-                                   GAsyncReadyCallback callback, gpointer user_data);
+/* Reads as ts_client_fetch_async does, but only the status and the parts reads names (TS_READ_*):
+ * the snapshot's others are empty till ts_snapshot_keep_unread lends them. */
+void ts_client_fetch_some_async(const ts_localapi_addr *addr, unsigned reads, gpointer source,
+                                GCancellable *cancellable, GAsyncReadyCallback callback,
+                                gpointer user_data);
+
+/*
+ * Lends a snapshot read that worked the parts it didn't read from before, the snapshot read before
+ * it, which no longer frees them: free before first, as the snapshot takes its place. The exit
+ * node recommended is lent only in the states a read asks for it in (all but those that need a
+ * login or an admin's approval), as a read in the others has none.
+ */
+void ts_snapshot_keep_unread(TsSnapshot *snapshot, TsSnapshot *before);
 
 /* NULL if the fetch was cancelled. */
 TsSnapshot *ts_client_fetch_finish(GAsyncResult *result);

@@ -3,7 +3,9 @@
 
 It never talks to a real tailscaled. It serves a made-up tailnet from
 tests/fixtures on the address given with --listen, follows the edits it is
-sent, answers pings for its peers, and offers test-only controls under /fake/. It prints "LISTENING <addr>"
+sent, answers pings for its peers, streams its event bus to each watch as its
+state changes, as the tailscaled of its version does, and offers test-only
+controls under /fake/. It prints "LISTENING <addr>"
 once it listens, or "UNAVAILABLE <reason>" if it can't, and exits when its
 standard input closes.
 """
@@ -786,6 +788,78 @@ def ping_result(ip, peer=None, err="", latency=0, endpoint="", peer_relay="", de
     return result
 
 
+# The IPN bus, tailscaled's event stream at /localapi/v0/watch-ipn-bus: ipn.State by name, and the
+# ipn.NotifyWatchOpt bits the fake takes.
+IPN_STATES = {"NoState": 0, "InUseOtherUser": 1, "NeedsLogin": 2, "NeedsMachineAuth": 3, "Stopped": 4,
+              "Starting": 5, "Running": 6}
+NOTIFY_INITIAL_STATE = 1 << 1
+NOTIFY_INITIAL_PREFS = 1 << 2
+NOTIFY_INITIAL_NETMAP = 1 << 3  # refused from 1.104
+NOTIFY_NO_PRIVATE_KEYS = 1 << 4  # needed, from 1.54 to 1.90, by a user who isn't root or the operator
+NOTIFY_RATE_LIMIT = 1 << 8  # refused beside devices' changes in 1.102, and from 1.104 at all
+NOTIFY_PEER_CHANGES = 1 << 12  # from 1.98
+NOTIFY_NO_NETMAP = 1 << 13  # from 1.100
+NOTIFY_INITIAL_STATUS = 1 << 14  # from 1.100
+NOTIFY_PEER_PATCHES = 1 << 15  # from 1.100
+NOTIFY_IN_PROCESS = 1 << 16  # never over the LocalAPI, from 1.102
+NOTIFY_POLICY = 1 << 17  # from 1.102
+# What tailscaled says as it closes a watch that fell behind.
+FELL_BEHIND = "IPN bus consumer fell behind; closing watch"
+# The fields of a status entry that the bus never carries: how traffic to the device goes, and its
+# counters, which tailscaled's engine has, not the control server; and those tailscaled works out
+# from its prefs and state, which their own messages carry.
+UNSTREAMED_FIELDS = ("RxBytes", "TxBytes", "LastHandshake", "LastWrite", "Active", "CurAddr",
+                     "PeerRelay", "ExitNode", "TaildropTarget", "InEngine")
+# Those it sends as patches, from 1.100, to a watch that asks for them; before, as a whole network
+# map, as from 1.98 too, but for its home DERP region, which tailscaled before 1.100 didn't tell of.
+PATCHED_FIELDS = ("Online", "LastSeen", "Relay")
+
+
+class Watcher:
+    """A watch of the IPN bus: what's to be sent to it, as tailscaled queues it, till it ends."""
+
+    def __init__(self, mask, release):
+        self.mask = mask
+        self.release = release
+        self.cond = threading.Condition()
+        self.queue = []
+        # How it ends: "close", as when tailscaled stops, the connection closed without the body's
+        # last chunk; "end", as when tailscaled ends a watch, with it.
+        self.ending = None
+
+    def push(self, message):
+        with self.cond:
+            self.queue.append(message)
+            self.cond.notify()
+
+    def finish(self, how):
+        with self.cond:
+            if self.ending is None:
+                self.ending = how
+            self.cond.notify()
+
+    def next(self, timeout):
+        """The next message, else how it ends, else None after timeout seconds."""
+        with self.cond:
+            if not self.queue and self.ending is None:
+                self.cond.wait(timeout)
+            if self.queue:
+                return self.queue.pop(0)
+            return self.ending
+
+
+def notify(version, **fields):
+    """An ipn.Notify as tailscaled's encoder writes it: the pointer fields it never leaves out null
+    unless set, the others left out unless set."""
+    message = {"Version": version}
+    for key in ("ErrMessage", "LoginFinished", "State", "Prefs"):
+        message[key] = fields.pop(key, None)
+    message.update(fields)
+    for key in ("Engine", "BrowseToURL", "DriveShares"):
+        message.setdefault(key, None)
+    return go_json(message)
+
+
 class Daemon:
     """What the fake tailscaled knows; guarded by lock."""
 
@@ -801,6 +875,11 @@ class Daemon:
             self.base_services = json.load(f)
         self.netcheck = Netcheck()
         self.held_pings = 0  # pings waiting for their clients to hang up
+        # The IPN bus's watches, the numeric node IDs it gives devices by their stable IDs, and what
+        # it last told them of (see publish).
+        self.watchers = []
+        self.node_ids = {}
+        self.observed = None
         self.reset({})
 
     def reset(self, options):
@@ -815,6 +894,12 @@ class Daemon:
         # The second account's settings name the client its operator too.
         self.work_operator = bool(options.get("work_operator", True))
         self.chunked = bool(options.get("chunked", False))
+        # The IPN bus: None as tailscaled has it, from 1.34 on; "refuse", answering 403, as
+        # tailscaled does a client it won't let read; "garbage", a stream that isn't chunked as it
+        # says.
+        self.bus = options.get("bus")
+        # A login finished since the bus was last told, which it then tells of.
+        self.login_finished = False
         # tailscaled's version, as the status gives it, says what it can do: before 1.64 ("old"),
         # it has no set-use-exit-node-enabled; before 1.66, it recommends no exit node; before
         # 1.70, its system policy's "auto:any" is an exit node ID like another; before 1.86, it
@@ -1061,7 +1146,7 @@ class Daemon:
         last."""
         return dict(options, root=self.root, chunked=self.chunked, old=self.old,
                     pre_services=self.pre_services, syspolicy=self.syspolicy,
-                    pre_policy=self.pre_policy, version=self.version)
+                    pre_policy=self.pre_policy, version=self.version, bus=self.bus)
 
     def denied(self):
         """Whether tailscaled refuses the client a write."""
@@ -1417,6 +1502,7 @@ class Daemon:
 
     def complete_login(self):
         self.reset(self.lasting({"state": "running", "deny_writes": self.deny_writes}))
+        self.login_finished = True
 
     def expire_key(self):
         """What tailscaled shows when the node's key expires: waiting for a login again, the
@@ -1485,6 +1571,200 @@ class Daemon:
             self.services = None
 
 
+    def release(self):
+        """tailscaled's version, as (major, minor)."""
+        return version_tuple(self.status.get("Version") or self.base_status["Version"])
+
+    def node_id(self, stable_id):
+        """A device's numeric node ID, as tailscaled's bus names devices removed."""
+        return self.node_ids.setdefault(stable_id, len(self.node_ids) + 1)
+
+    def node(self, entry):
+        """A device's tailcfg.Node, as the bus carries one: what the control server says of it."""
+        return {"ID": self.node_id(entry.get("ID", "")), "StableID": entry.get("ID", ""),
+                "Name": entry.get("DNSName", ""), "Online": entry.get("Online", False),
+                "LastSeen": entry.get("LastSeen"), "HomeDERP": entry.get("Relay", "")}
+
+    def observe(self):
+        """What the bus tells of: tailscaled's state, its prefs, a login link, this device and the
+        others as the control server says them, the files received, and its system policy."""
+        def told(entry):
+            return {k: v for k, v in (entry or {}).items() if k not in UNSTREAMED_FIELDS}
+
+        return {
+            "state": self.status["BackendState"],
+            "prefs": json.dumps(self.prefs, sort_keys=True),
+            "auth_url": self.status.get("AuthURL", ""),
+            "self": told(self.status.get("Self")),
+            "peers": {p["ID"]: told(p) for p in (self.status.get("Peer") or {}).values()},
+            "files": sorted(self.waiting),
+            "policy": json.dumps(self.syspolicy, sort_keys=True),
+        }
+
+    def policy_snapshot(self):
+        """tailscaled's system policy, as /localapi/v0/policy/ gives it (see localapi)."""
+        origin = {"Name": "JSONFile", "Scope": "Device"}
+        settings = {
+            key: dict(value, Origin=origin) if isinstance(value, dict) else {"Value": value, "Origin": origin}
+            for key, value in sorted(self.syspolicy.items())
+        }
+        snapshot = {"Summary": {"Scope": "Device"}}
+        if settings:
+            snapshot["Settings"] = settings
+        return snapshot
+
+    def network_map(self):
+        """The network map tailscaled before 1.100 sends on the bus: this device and the others."""
+        peers = [self.node(p) for p in (self.status.get("Peer") or {}).values()]
+        return {"SelfNode": self.node(self.status.get("Self")), "Peers": peers,
+                "Domain": (self.status.get("CurrentTailnet") or {}).get("Name", "")}
+
+    def publish(self):
+        """Tells each watch what changed since the last call, as tailscaled's bus does, for its
+        version and what the watch asked for; called with the lock held after each request. It
+        tells of a file that comes, but not of one deleted, as tailscaled doesn't. Without a watch,
+        it keeps nothing: the next watch starts from the state as it is then."""
+        finished, self.login_finished = self.login_finished, False
+        if not self.watchers:
+            self.observed = None
+            return
+        seen = self.observe()
+        before, self.observed = self.observed, seen
+        if before is None:
+            return
+        release = self.release()
+        version = self.status.get("Version", "")
+        fields = {}
+        if seen["state"] != before["state"]:
+            fields["State"] = IPN_STATES.get(seen["state"], 0)
+        if seen["prefs"] != before["prefs"]:
+            fields["Prefs"] = self.prefs
+        if finished:
+            fields["LoginFinished"] = {}
+        if seen["auth_url"] and seen["auth_url"] != before["auth_url"]:
+            fields["BrowseToURL"] = seen["auth_url"]
+        if [f for f in seen["files"] if f not in before["files"]]:
+            fields["IncomingFiles"] = []
+        self_changed = seen["self"] != before["self"]
+        changed_ids = [i for i in seen["peers"] if seen["peers"][i] != before["peers"].get(i)]
+        removed = [i for i in before["peers"] if i not in seen["peers"]]
+        peers = {p["ID"]: p for p in (self.status.get("Peer") or {}).values()}
+        policy_changed = seen["policy"] != before["policy"]
+        def patch_of(i):
+            """A device's change as a patch, as tailscaled's deltas carry one, or None for one that
+            isn't: a device that's new, or a change of another field."""
+            old, new = before["peers"].get(i), seen["peers"][i]
+            if old is None or any(old.get(k) != new.get(k) for k in set(old) | set(new)
+                                  if k not in PATCHED_FIELDS):
+                return None
+            patch = {"NodeID": self.node_id(i)}
+            for key, field in (("Online", "Online"), ("LastSeen", "LastSeen"), ("Relay", "DERPRegion")):
+                if old.get(key) != new.get(key):
+                    patch[field] = new.get(key)
+            return patch
+
+        patches = {i: patch_of(i) for i in changed_ids}
+        # What isn't a delta comes as a whole network map: this device's change, a device removed,
+        # or one that's new or whose other fields changed.
+        whole = self_changed or bool(removed) or None in patches.values()
+        for w in list(self.watchers):
+            mine = dict(fields)
+            wants_peers = w.mask & (NOTIFY_PEER_CHANGES | NOTIFY_PEER_PATCHES)
+            if release < (1, 98) or (release < (1, 100) and not wants_peers):
+                # Before 1.98, and for a 1.98 watch that didn't ask for devices' changes, every
+                # change as a whole network map, as 1.98's own with this device's node.
+                if self_changed or changed_ids or removed:
+                    mine["NetMap"] = self.network_map()
+                if release >= (1, 98) and whole:
+                    mine["SelfChange"] = self.node(self.status.get("Self"))
+            elif release < (1, 100):
+                # 1.98, to a watch that asked for them: deltas as PeerChanges, the rest whole.
+                if whole:
+                    mine["NetMap"] = self.network_map()
+                    mine["SelfChange"] = self.node(self.status.get("Self"))
+                elif changed_ids:
+                    mine["PeerChanges"] = list(patches.values())
+            else:
+                if self_changed:
+                    mine["SelfChange"] = self.node(self.status.get("Self"))
+                if wants_peers:
+                    narrow = [p for p in patches.values() if p is not None] if w.mask & NOTIFY_PEER_PATCHES else []
+                    full = [self.node(peers[i]) for i in changed_ids
+                            if patches[i] is None or not w.mask & NOTIFY_PEER_PATCHES]
+                    if narrow:
+                        mine["PeerChangedPatch"] = narrow
+                    if full:
+                        mine["PeersChanged"] = full
+                    if removed:
+                        mine["PeersRemoved"] = [self.node_id(i) for i in removed]
+            if policy_changed and release >= (1, 102) and w.mask & NOTIFY_POLICY:
+                mine["Policy"] = self.policy_snapshot()
+            # While files wait, every message says so, as tailscaled's Taildrop adds it to each.
+            if mine and seen["files"]:
+                mine["FilesWaiting"] = {}
+            if mine:
+                w.push(notify(version, **mine))
+
+    def watch(self, query):
+        """Answers a watch of the IPN bus as tailscaled's serveWatchIPNBus does: (status, text) for
+        a refusal, else the new watch and its first message, or None for none; called with the lock
+        held."""
+        release = self.release()
+        if release < (1, 34):
+            return (404, "404 page not found\n"), None
+        # Before 1.44, a user who isn't root or the operator can't watch at all.
+        if self.denied() and release < (1, 44):
+            return (403, "denied\n"), None
+        if self.bus == "refuse":
+            return (403, "watch ipn bus access denied\n"), None
+        text = parse_qs(query).get("mask", [""])[0]
+        if text and not re.fullmatch(r"[0-9]+", text) or text and int(text) >= 1 << 64:
+            return (400, "bad mask\n"), None
+        mask = int(text or "0")
+        if self.denied() and (1, 54) <= release < (1, 92) and not mask & NOTIFY_NO_PRIVATE_KEYS:
+            return (403, "watch IPN bus access denied, must set ipn.NotifyNoPrivateKeys when not running as "
+                         "admin/root or operator\n"), None
+        if release >= (1, 102) and mask & NOTIFY_IN_PROCESS:
+            return (400, "NotifyInProcessNoDisconnect is only valid for in-process IPN bus subscribers\n"), None
+        # 1.102 takes the rate limit only without the bits of its delta streams.
+        incompatible = mask & (NOTIFY_PEER_CHANGES | NOTIFY_NO_NETMAP | NOTIFY_INITIAL_STATUS | NOTIFY_PEER_PATCHES)
+        if release == (1, 102) and mask & NOTIFY_RATE_LIMIT and incompatible:
+            return (400, "NotifyRateLimit is incompatible with new-style IPN bus subscription bits "
+                         "ipn.NotifyWatchOpt(%#x)\n" % incompatible), None
+        if release >= (1, 104) and mask & NOTIFY_RATE_LIMIT:
+            return (400, "the NotifyRateLimit IPN bus subscription bit is no longer supported\n"), None
+        if release >= (1, 104) and mask & NOTIFY_INITIAL_NETMAP:
+            return (400, "the NotifyInitialNetMap IPN bus subscription bit is no longer supported; "
+                         "seed from NotifyInitialStatus instead\n"), None
+        if self.observed is None:
+            self.observed = self.observe()
+        watcher = Watcher(mask, release)
+        self.watchers.append(watcher)
+        fields = {}
+        if mask & NOTIFY_INITIAL_STATE:
+            fields["SessionID"] = "%016x" % (id(watcher) & 0xFFFFFFFFFFFFFFFF)
+            fields["State"] = IPN_STATES.get(self.status["BackendState"], 0)
+            if self.status["BackendState"] == "NeedsLogin" and self.status.get("AuthURL"):
+                fields["BrowseToURL"] = self.status["AuthURL"]
+        if mask & NOTIFY_INITIAL_PREFS:
+            fields["Prefs"] = self.prefs
+        if mask & NOTIFY_POLICY and release >= (1, 102):
+            fields["Policy"] = self.policy_snapshot()
+        if fields and self.waiting:
+            fields["FilesWaiting"] = {}
+        first = notify(self.status.get("Version", ""), **fields) if fields else None
+        return watcher, first
+
+    def drop_watchers(self, how, message=None):
+        """Ends every watch: "close", as tailscaled stopping; "end", as tailscaled ending it,
+        after a message, if any, such as FELL_BEHIND's."""
+        for w in self.watchers:
+            if message is not None:
+                w.push(notify(self.status.get("Version", ""), ErrMessage=message))
+            w.finish(how)
+        self.watchers = []
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "fake-tailscaled"
@@ -1522,6 +1802,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length > 0 else b""
         if url.path.startswith("/fake/"):
             self.control(method, url, body)
+            with self.daemon.lock:
+                self.daemon.publish()
             return
         d = self.daemon
         with d.lock:
@@ -1545,6 +1827,7 @@ class Handler(BaseHTTPRequestHandler):
         time.sleep(delay)
         self.paced = None
         self.ping_plan = None
+        self.watching = None
         with d.lock:
             # tailscaled refuses requests a web page could have made.
             if (
@@ -1555,10 +1838,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_text(403, "invalid localapi request\n")
                 return
             self.localapi(method, url.path, url.query, body)
+            d.publish()
         if self.paced is not None:
             self.send_paced(*self.paced)
         if self.ping_plan is not None:
             self.answer_ping(self.ping_plan)
+        if self.watching is not None:
+            self.stream(*self.watching)
 
     def send_paced(self, data, delay):
         """Sends data 64 KiB at a time, delay seconds apart, till the client goes."""
@@ -1574,6 +1860,58 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(delay)
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def send_chunks(self, data):
+        """Sends a message as tailscaled's Go server does once its encoder flushes: in chunks of
+        at most 2 KiB."""
+        for i in range(0, len(data), 2048):
+            piece = data[i : i + 2048]
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
+        self.wfile.flush()
+
+    def hung_up(self):
+        """Whether the client hung up, as it does once it stops watching."""
+        readable, _, _ = select.select([self.connection], [], [], 0)
+        if not readable:
+            return False
+        try:
+            return not self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
+    def stream(self, watcher, first):
+        """Streams the IPN bus to a watch, as tailscaled does: chunked, each message as it comes,
+        till the watch ends or the client hangs up."""
+        d = self.daemon
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            if d.bus == "garbage":
+                self.wfile.write(b"zz\r\nnot a chunk\r\n")
+                self.wfile.flush()
+                return
+            if first is not None:
+                self.send_chunks(first)
+            while True:
+                message = watcher.next(0.05)
+                if message == "close":
+                    return
+                if message == "end":
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                    return
+                if message is not None:
+                    self.send_chunks(message)
+                elif self.hung_up():
+                    return
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            with d.lock:
+                if watcher in d.watchers:
+                    d.watchers.remove(watcher)
 
     def wait_for_hangup(self, limit):
         """Waits till the client hangs up, as tailscaled waits for a request's
@@ -1774,6 +2112,12 @@ class Handler(BaseHTTPRequestHandler):
             if settings:
                 snapshot["Settings"] = settings
             self.send_json(200, snapshot)
+        elif path == "/localapi/v0/watch-ipn-bus":
+            watcher, first = d.watch(query)
+            if isinstance(watcher, tuple):
+                self.send_text(*watcher)
+                return
+            self.watching = (watcher, first)  # streamed once the lock is let go
         elif path == "/localapi/v0/services" and d.pre_services:
             self.send_text(404, "404 page not found\n")
         elif path == "/localapi/v0/services":
@@ -1997,11 +2341,40 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         if method == "POST" and url.path == "/fake/scenario":
             with d.lock:
+                was = (d.release(), d.bus)
                 try:
                     d.reset(json.loads(body or b"{}"))
                 except (ValueError, TypeError) as e:
                     self.send_text(400, "%s\n" % e)
                     return
+                # Another tailscaled, or another bus, starts with no watches; the same one tells
+                # its watches what changed (see publish).
+                if (d.release(), d.bus) != was:
+                    d.drop_watchers("close")
+                    d.observed = None
+            self.send_json(200, {})
+        elif method == "GET" and url.path == "/fake/watchers":
+            # The watches of the IPN bus: [{"mask": MASK}, ...].
+            with d.lock:
+                self.send_json(200, [{"mask": w.mask} for w in d.watchers])
+        elif method == "POST" and url.path == "/fake/drop-watchers":
+            # Ends the IPN bus's watches: {"how": "close"}, as tailscaled stopping, the
+            # default; "end", as tailscaled ending them; "fell-behind", as tailscaled closing a
+            # watch that fell behind, which it says first.
+            how = json.loads(body or b"{}").get("how", "close")
+            with d.lock:
+                if how == "fell-behind":
+                    d.drop_watchers("end", FELL_BEHIND)
+                else:
+                    d.drop_watchers(how)
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/engine":
+            # Engine updates, as tailscaled sends every watch once another asks for them.
+            with d.lock:
+                for w in d.watchers:
+                    w.push(notify(d.status.get("Version", ""),
+                                  Engine={"RBytes": 0, "WBytes": 0, "NumLive": 0, "LiveDERPs": 1,
+                                          "LivePeers": {}}))
             self.send_json(200, {})
         elif method == "GET" and url.path == "/fake/requests":
             with d.lock:
@@ -2049,6 +2422,7 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST" and url.path == "/fake/restart":
             with d.lock:
                 d.restart()
+                d.drop_watchers("close")  # its connections end with it
             self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/peer":
             # A peer comes online or goes offline, or traffic to it goes another way, or this device
@@ -2062,6 +2436,23 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, KeyError) as e:
                 self.send_text(400, "%s\n" % e)
                 return
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/syspolicy":
+            # tailscaled's system policy changes, as its administrator's file does: {KEY: VALUE,
+            # ...}, each key set to its value, or removed for null.
+            try:
+                change = json.loads(body or b"{}")
+                if not isinstance(change, dict):
+                    raise TypeError("not an object")
+            except (ValueError, TypeError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            with d.lock:
+                for key, value in change.items():
+                    if value is None:
+                        d.syspolicy.pop(key, None)
+                    else:
+                        d.syspolicy[key] = value
             self.send_json(200, {})
         elif url.path == "/fake/slow":
             time.sleep(int(query.get("ms", ["1000"])[0]) / 1000)
@@ -2183,6 +2574,8 @@ def main():
     print("LISTENING %s" % where, flush=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     sys.stdin.read()  # until the test closes our standard input
+    with Handler.daemon.lock:
+        Handler.daemon.drop_watchers("close")
     server.shutdown()
     server.server_close()
     if where.startswith("unix:"):

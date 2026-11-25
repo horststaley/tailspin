@@ -96,7 +96,9 @@ static void test_watched(void)
      * direct, exit-amsterdam relayed by DERP, home-router through a peer relay, backup-exit and one
      * of Mullvad's offline; one the status doesn't list is passed over. */
     CHECK_READ(w, ACCOUNT, &s, watched, 0, "");
+    CHECK(ts_watcher_due(w, HOLD) == HOLD); /* the ways first known, awaited since the first read */
     CHECK_READ(w, ACCOUNT, &s, watched, 100, "");
+    CHECK(ts_watcher_due(w, HOLD) == G_MAXINT64);
 
     /* Laptop offline, backup-exit online and reached straight, exit-amsterdam straight too, and
      * home-router through DERP: each told a minute on, in watched's order; backup-exit's way is the
@@ -108,6 +110,7 @@ static void test_watched(void)
     connect_device(&s, "nRouter5CNTRL", NULL, NULL);
     device(&s, "nMullvad10CNTRL")->online = TRUE;
     CHECK_READ(w, ACCOUNT, &s, watched, 200, "");
+    CHECK(ts_watcher_due(w, HOLD) == 200 * SECOND + HOLD); /* the soonest of them: all since 200 */
     CHECK_READ(w, ACCOUNT, &s, watched, 259, "");
     CHECK_READ(w, ACCOUNT, &s, watched, 260,
                "nLaptop2CNTRL: laptop Is Offline / laptop, a device you watch, went offline.\n"

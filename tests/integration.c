@@ -14,6 +14,7 @@
 #include "check.h"
 #include "core/derpmap.h"
 #include "core/fields.h"
+#include "core/ipnbus.h"
 #include "core/json.h"
 #include "core/localapi.h"
 #include "core/mullvad.h"
@@ -2675,6 +2676,527 @@ static void test_ping(const fake_daemon *fake)
     scenario(fake, "{}");
 }
 
+/* ---- tailscaled's IPN bus ---- */
+
+/* A watch's cancel pipe, which an alarm writes to, so that a message that never comes ends the
+ * watch rather than the test's run. */
+static int watch_cancel[2] = {-1, -1};
+
+static void on_watch_alarm(int sig)
+{
+    char byte = 0;
+    ssize_t written;
+
+    (void)sig;
+    written = write(watch_cancel[1], &byte, 1);
+    (void)written;
+}
+
+/* A step of a scripted watch: what its message must tell, exactly, and its state with
+ * TS_NOTIFY_STATE; then the requests to make of the fake, if any, which the next message tells
+ * of. */
+typedef struct {
+    unsigned tells;
+    ts_backend_state state;
+    const char *method;
+    const char *path;
+    const char *body;
+    int pause_ms; /* how long to wait before the request, the stream quiet meanwhile */
+    const char *then_method; /* a request to make after it, or NULL */
+    const char *then_path;
+    const char *then_body;
+    const char *has;   /* text the message must hold, or NULL */
+    const char *lacks; /* text it mustn't, or NULL */
+} watch_step;
+
+typedef struct {
+    const fake_daemon *fake;
+    const watch_step *steps;
+    size_t n_steps;
+    size_t at;      /* the steps whose messages came */
+    char *error;    /* the last message's ErrMessage, if it had one */
+} watch_script;
+
+/* Whether a message holds text. */
+static bool holds(const char *json, size_t len, const char *text)
+{
+    char *copy = json != NULL ? strndup(json, len) : NULL;
+    bool found = copy != NULL && strstr(copy, text) != NULL;
+
+    free(copy);
+    return found;
+}
+
+static bool on_script_message(const char *json, size_t len, void *data)
+{
+    watch_script *w = data;
+    ts_notify n;
+
+    CHECK(ts_notify_parse(json, len, &n));
+    if (w->at < w->n_steps) {
+        const watch_step *step = &w->steps[w->at];
+
+        if (n.tells != step->tells || ((n.tells & TS_NOTIFY_STATE) != 0 && n.state != step->state))
+            fprintf(stderr, "watch step %zu: told %#x, state %d; want %#x, state %d: %.200s\n",
+                    w->at, n.tells, (int)n.state, step->tells, (int)step->state,
+                    json != NULL ? json : "(unread)");
+        CHECK(n.tells == step->tells);
+        CHECK((n.tells & TS_NOTIFY_STATE) == 0 || n.state == step->state);
+        if (step->has != NULL)
+            CHECK(holds(json, len, step->has));
+        if (step->lacks != NULL)
+            CHECK(json != NULL && !holds(json, len, step->lacks));
+        if (step->pause_ms > 0) {
+            struct timespec pause = {step->pause_ms / 1000, (step->pause_ms % 1000) * 1000000L};
+            nanosleep(&pause, NULL);
+        }
+        if (step->path != NULL)
+            CHECK(fake_control(w->fake, step->method, step->path, step->body) / 100 == 2);
+        if (step->then_method != NULL) {
+            int status = fake_control(w->fake, step->then_method, step->then_path, step->then_body);
+
+            CHECK(status / 100 == 2);
+        }
+    }
+    free(w->error);
+    w->error = n.error != NULL ? strdup(n.error) : NULL;
+    ts_notify_clear(&n);
+    w->at++;
+    return w->at < w->n_steps;
+}
+
+/* Watches the fake's bus, at path, for up to 10 seconds, making each step's request as its
+ * message comes: resp->error, as ts_localapi_watch gives it, with timeout_ms for the head. */
+static ts_localapi_error run_watch_at(const fake_daemon *fake, const char *path, int timeout_ms,
+                                      const watch_step *steps, size_t n_steps, watch_script *w,
+                                      ts_localapi_response *resp)
+{
+    char drained[16];
+
+    memset(w, 0, sizeof *w);
+    w->fake = fake;
+    w->steps = steps;
+    w->n_steps = n_steps;
+    while (read(watch_cancel[0], drained, sizeof drained) > 0)
+        ;
+    alarm(10);
+    ts_localapi_watch(&fake->addr, path, timeout_ms, watch_cancel[0], on_script_message, w, resp);
+    alarm(0);
+    return resp->error;
+}
+
+static ts_localapi_error run_watch(const fake_daemon *fake, const watch_step *steps, size_t n_steps,
+                                   watch_script *w, ts_localapi_response *resp)
+{
+    return run_watch_at(fake, TS_IPNBUS_PATH, TIMEOUT_MS, steps, n_steps, w, resp);
+}
+
+#define N_STEPS(steps) (sizeof(steps) / sizeof((steps)[0]))
+#define INITIAL (TS_NOTIFY_STATE | TS_NOTIFY_PREFS)
+
+static void watch_setup(void)
+{
+    struct sigaction sa;
+
+    if (pipe(watch_cancel) != 0) {
+        perror("pipe");
+        exit(1);
+    }
+    fcntl(watch_cancel[0], F_SETFL, O_NONBLOCK);
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_watch_alarm;
+    sigaction(SIGALRM, &sa, NULL);
+}
+
+/* Connecting and disconnecting, as another app does, the stream quiet between, longer than the
+ * watch waits for its head: each change comes as tailscaled's state and prefs, at once. */
+#define DISCONNECT "{\"WantRunning\":false,\"WantRunningSet\":true}"
+#define CONNECT "{\"WantRunning\":true,\"WantRunningSet\":true}"
+static void test_bus_connect(const fake_daemon *fake)
+{
+    static const watch_step steps[] = {
+        {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "PATCH",
+         .path = "/localapi/v0/prefs", .body = DISCONNECT, .pause_ms = 600},
+        {.tells = INITIAL, .state = TS_BACKEND_STOPPED, .method = "PATCH",
+         .path = "/localapi/v0/prefs", .body = CONNECT},
+        {.tells = INITIAL, .state = TS_BACKEND_RUNNING},
+    };
+    watch_script w;
+    ts_localapi_response r;
+    char *watchers = NULL;
+
+    scenario(fake, "{\"version\":\"1.104.7\"}");
+    CHECK(run_watch_at(fake, TS_IPNBUS_PATH, 300, steps, N_STEPS(steps), &w, &r) ==
+          TS_LOCALAPI_OK);
+    CHECK(r.status == 200 && r.body == NULL && w.at == N_STEPS(steps));
+    ts_localapi_response_free(&r);
+    free(w.error);
+    /* The fake tailscaled has no watch left once it sees the watch hang up, within a second. */
+    for (int i = 0; i < 20; i++) {
+        struct timespec pause = {0, 50 * 1000 * 1000};
+
+        free(watchers);
+        watchers = NULL;
+        if (fake_control_body(fake, "GET", "/fake/watchers", NULL, &watchers) == 200 &&
+            watchers != NULL && strstr(watchers, "mask") == NULL)
+            break;
+        nanosleep(&pause, NULL);
+    }
+    CHECK(watchers != NULL && strstr(watchers, "mask") == NULL);
+    free(watchers);
+}
+
+/* Devices changing, as patches from 1.100 on, to a watch that asks for them, as Tailspin's does;
+ * before, as tailscaled's whole network map, which 1.98 sends with its own changes too. Which way
+ * traffic goes, which the bus doesn't carry, changes unsaid: the next message is the device going
+ * offline, made after it; then the exit node chosen, as prefs. */
+#define PATH_CHANGE "{\"id\":\"nLaptop2CNTRL\",\"active\":false,\"cur_addr\":\"\"}"
+#define GOES_OFFLINE "{\"id\":\"nLaptop2CNTRL\",\"online\":false}"
+#define NO_EXIT_NODE "{\"ExitNodeID\":\"\",\"ExitNodeIDSet\":true}"
+static void test_bus_devices(const fake_daemon *fake)
+{
+    /* How each version says a device went offline: 1.98, to a watch that asks for devices'
+     * changes, as PeerChanges, its alone; from 1.100 on, as a patch; before, as a network map. */
+    static const struct {
+        const char *version;
+        const char *has, *lacks;
+    } versions[] = {
+        {"1.104.7", "\"PeerChangedPatch\"", "\"NetMap\""},
+        {"1.100.2", "\"PeerChangedPatch\"", "\"NetMap\""},
+        {"1.98.1", "\"PeerChanges\"", "\"NetMap\""},
+        {"1.90.6", "\"NetMap\"", "\"PeerChange"},
+    };
+    watch_script w;
+    ts_localapi_response r;
+
+    for (size_t i = 0; i < sizeof versions / sizeof versions[0]; i++) {
+        char json[64];
+        watch_step steps[] = {
+            /* Only from 1.102 on does the first message have the policy. */
+            {.tells = INITIAL | (i == 0 ? TS_NOTIFY_POLICY : 0), .state = TS_BACKEND_RUNNING,
+             .method = "POST", .path = "/fake/peer", .body = PATH_CHANGE, .then_method = "POST",
+             .then_path = "/fake/peer", .then_body = GOES_OFFLINE},
+            {.tells = TS_NOTIFY_DEVICES, .method = "PATCH", .path = "/localapi/v0/prefs",
+             .body = NO_EXIT_NODE, .has = versions[i].has, .lacks = versions[i].lacks},
+            {.tells = TS_NOTIFY_PREFS},
+        };
+
+        snprintf(json, sizeof json, "{\"version\":\"%s\"}", versions[i].version);
+        scenario(fake, json);
+        CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+              w.at == N_STEPS(steps));
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+    /* A watch that asks for no device changes, on 1.104, isn't told of them: the next message is
+     * the prefs'. */
+    {
+        static const watch_step steps[] = {
+            {.tells = INITIAL, .state = TS_BACKEND_RUNNING, .method = "POST", .path = "/fake/peer",
+             .body = GOES_OFFLINE, .then_method = "PATCH", .then_path = "/localapi/v0/prefs",
+             .then_body = NO_EXIT_NODE},
+            {.tells = TS_NOTIFY_PREFS},
+        };
+
+        scenario(fake, "{\"version\":\"1.104.7\"}");
+        CHECK(run_watch_at(fake, "/localapi/v0/watch-ipn-bus?mask=6", TIMEOUT_MS, steps,
+                           N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+              w.at == N_STEPS(steps));
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+}
+
+/* A login needed, as the node's key expires; its link, as Log In asks for one; and the login
+ * finished. */
+static void test_bus_login(const fake_daemon *fake)
+{
+    static const watch_step steps[] = {
+        {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "POST",
+         .path = "/fake/expire-key"},
+        {.tells = TS_NOTIFY_STATE, .state = TS_BACKEND_NEEDS_LOGIN, .method = "POST",
+         .path = "/localapi/v0/login-interactive"},
+        {.tells = TS_NOTIFY_LOGIN_URL, .method = "POST", .path = "/fake/complete-login"},
+        {.tells = TS_NOTIFY_STATE | TS_NOTIFY_LOGGED_IN, .state = TS_BACKEND_RUNNING},
+    };
+    static const watch_step waiting[] = {
+        /* A watch begun while a login waits gets its link first. */
+        {.tells = INITIAL | TS_NOTIFY_LOGIN_URL | TS_NOTIFY_POLICY,
+         .state = TS_BACKEND_NEEDS_LOGIN},
+    };
+    watch_script w;
+    ts_localapi_response r;
+
+    scenario(fake, "{\"version\":\"1.104.7\"}");
+    CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+          w.at == N_STEPS(steps));
+    ts_localapi_response_free(&r);
+    free(w.error);
+    scenario(fake, "{\"version\":\"1.104.7\",\"state\":\"needs-login\"}");
+    CHECK(fake_control(fake, "POST", "/localapi/v0/login-interactive", NULL) == 204);
+    CHECK(run_watch(fake, waiting, N_STEPS(waiting), &w, &r) == TS_LOCALAPI_OK && w.at == 1);
+    ts_localapi_response_free(&r);
+    free(w.error);
+}
+
+/* Files that come, said again with each message while they wait; tailscaled's policy as it
+ * changes, from 1.102 on; and engine updates another watch asked for. */
+#define NEVER_EXIT_NODE "\"syspolicy\":{\"AdvertiseExitNode\":\"never\"}"
+static void test_bus_files_and_policy(const fake_daemon *fake)
+{
+    static const watch_step steps[] = {
+        {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "POST",
+         .path = "/fake/waiting", .body = "{\"name\":\"notes.txt\",\"size\":18}"},
+        {.tells = TS_NOTIFY_FILES | TS_NOTIFY_FILES_WAITING, .method = "POST", .path = "/fake/engine"},
+        {.tells = TS_NOTIFY_ENGINE, .method = "PATCH", .path = "/localapi/v0/prefs",
+         .body = NO_EXIT_NODE},
+        {.tells = TS_NOTIFY_PREFS | TS_NOTIFY_FILES_WAITING, .method = "POST",
+         .path = "/fake/scenario", .body = "{\"version\":\"1.104.7\"," NEVER_EXIT_NODE "}"},
+        /* Another state of the same tailscaled: its prefs back to the fixture's, no files, and its
+         * policy told. */
+        {.tells = TS_NOTIFY_PREFS | TS_NOTIFY_POLICY},
+    };
+    static const watch_step older[] = {
+        /* Before 1.102, the first message has no policy. */
+        {.tells = INITIAL, .state = TS_BACKEND_RUNNING},
+    };
+    watch_script w;
+    ts_localapi_response r;
+
+    scenario(fake, "{\"version\":\"1.104.7\"}");
+    CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+          w.at == N_STEPS(steps));
+    ts_localapi_response_free(&r);
+    free(w.error);
+    scenario(fake, "{\"version\":\"1.100.2\"," NEVER_EXIT_NODE "}");
+    CHECK(run_watch(fake, older, N_STEPS(older), &w, &r) == TS_LOCALAPI_OK && w.at == 1);
+    ts_localapi_response_free(&r);
+    free(w.error);
+}
+
+/* The stream ending, as tailscaled stops, ends it, or closes a watch that fell behind, which it
+ * says first; tailscaled restarting, or another one in its place; and a watch begun again, which
+ * starts over with the state as it is. */
+static void test_bus_drop_and_resume(const fake_daemon *fake)
+{
+    static const struct {
+        const char *how;
+        size_t messages;
+        const char *error;
+    } drops[] = {
+        {"{\"how\":\"close\"}", 1, NULL},
+        {"{\"how\":\"end\"}", 1, NULL},
+        {"{\"how\":\"fell-behind\"}", 2, "IPN bus consumer fell behind; closing watch"},
+    };
+    watch_script w;
+    ts_localapi_response r;
+
+    scenario(fake, "{\"version\":\"1.104.7\"}");
+    for (size_t i = 0; i < sizeof drops / sizeof drops[0]; i++) {
+        watch_step steps[] = {
+            {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "POST",
+             .path = "/fake/drop-watchers", .body = drops[i].how},
+            {.tells = TS_NOTIFY_ERROR},
+            {.tells = 0}, /* never comes */
+        };
+
+        /* It ends after what came: a whole stream, not an error, though cut short. */
+        CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK);
+        CHECK(r.status == 200 && w.at == drops[i].messages);
+        CHECK(drops[i].error == NULL ? w.error == NULL
+                                     : w.error != NULL && strcmp(w.error, drops[i].error) == 0);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+    /* Started again, while tailscaled is stopped, its first message says so; tailscaled restarting
+     * ends the stream, as its connections end. */
+    CHECK(fake_control(fake, "PATCH", "/localapi/v0/prefs", DISCONNECT) == 200);
+    {
+        static const watch_step steps[] = {
+            {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_STOPPED, .method = "POST",
+             .path = "/fake/restart"},
+            {.tells = 0}, /* never comes */
+        };
+
+        CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+              r.status == 200 && w.at == 1);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+    /* A scenario of another version, as another tailscaled, ends the watch too. */
+    {
+        static const watch_step steps[] = {
+            {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "POST",
+             .path = "/fake/scenario", .body = "{\"version\":\"1.90.6\"}"},
+            {.tells = 0}, /* never comes */
+        };
+
+        scenario(fake, "{\"version\":\"1.104.7\"}");
+        CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+              r.status == 200 && w.at == 1);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+}
+
+/* What makes Tailspin fall back to reading: a tailscaled too old for the bus, one that refuses the
+ * client, one that refuses a bit 1.104 no longer takes, or the rate limit beside devices' changes,
+ * as 1.102 does, and one whose stream isn't chunked as it says; and a watch cancelled, which stops
+ * at once though the stream is quiet. */
+static void test_bus_fallback(const fake_daemon *fake)
+{
+    static const watch_step none[] = {{.tells = 0}};
+    static const watch_step quiet[] = {
+        {.tells = INITIAL, .state = TS_BACKEND_RUNNING},
+        {.tells = 0}, /* never comes */
+    };
+    struct itimerval second = {{0, 0}, {1, 0}};
+    watch_script w;
+    ts_localapi_response r;
+    char message[512], drained[16];
+    int64_t started;
+
+    scenario(fake, "{\"version\":\"1.32.3\"}");
+    CHECK(run_watch(fake, none, 1, &w, &r) == TS_LOCALAPI_OK && r.status == 404 && w.at == 0);
+    ts_localapi_describe_failure(&fake->addr, &r, message, sizeof message);
+    CHECK_STR(message, "tailscaled answered with status 404: 404 page not found");
+    ts_localapi_response_free(&r);
+    free(w.error);
+
+    scenario(fake, "{\"bus\":\"refuse\"}");
+    CHECK(run_watch(fake, none, 1, &w, &r) == TS_LOCALAPI_OK && r.status == 403 && w.at == 0);
+    CHECK(r.body != NULL && strcmp(r.body, "watch ipn bus access denied\n") == 0);
+    ts_localapi_response_free(&r);
+    free(w.error);
+
+    scenario(fake, "{\"version\":\"1.104.7\"}");
+    CHECK(run_watch_at(fake, "/localapi/v0/watch-ipn-bus?mask=258", TIMEOUT_MS, none, 1, &w,
+                       &r) == TS_LOCALAPI_OK);
+    CHECK(r.status == 400 && w.at == 0 && r.body != NULL &&
+          strstr(r.body, "NotifyRateLimit") != NULL);
+    ts_localapi_response_free(&r);
+    free(w.error);
+    /* 1.102 refuses it beside devices' changes, as Tailspin asks for them, and 1.100 takes it. */
+    scenario(fake, "{\"version\":\"1.102.1\"}");
+    CHECK(run_watch_at(fake, TS_IPNBUS_LIMITED_PATH, TIMEOUT_MS, none, 1, &w, &r) ==
+          TS_LOCALAPI_OK);
+    CHECK(r.status == 400 && w.at == 0 && r.body != NULL &&
+          strstr(r.body, "incompatible") != NULL);
+    ts_localapi_response_free(&r);
+    free(w.error);
+    {
+        static const watch_step first[] = {{.tells = INITIAL, .state = TS_BACKEND_RUNNING}};
+
+        scenario(fake, "{\"version\":\"1.100.2\"}");
+        CHECK(run_watch_at(fake, TS_IPNBUS_LIMITED_PATH, TIMEOUT_MS, first, 1, &w, &r) ==
+                  TS_LOCALAPI_OK &&
+              r.status == 200 && w.at == 1);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+
+    scenario(fake, "{\"bus\":\"garbage\"}");
+    CHECK(run_watch(fake, none, 1, &w, &r) == TS_LOCALAPI_ERR_PROTOCOL && w.at == 0);
+    ts_localapi_response_free(&r);
+    free(w.error);
+
+    /* An alarm a second on cancels it. */
+    scenario(fake, "{}");
+    while (read(watch_cancel[0], drained, sizeof drained) > 0)
+        ;
+    memset(&w, 0, sizeof w);
+    w.fake = fake;
+    w.steps = quiet;
+    w.n_steps = N_STEPS(quiet);
+    started = now_ms();
+    setitimer(ITIMER_REAL, &second, NULL);
+    CHECK(ts_localapi_watch(&fake->addr, TS_IPNBUS_PATH, TIMEOUT_MS, watch_cancel[0],
+                            on_script_message, &w, &r) == TS_LOCALAPI_ERR_CANCELLED);
+    CHECK(w.at == 1 && now_ms() - started < 5000);
+    ts_localapi_response_free(&r);
+    free(w.error);
+}
+
+/* A user who isn't root or tailscaled's operator: refused before 1.44; from 1.54 to 1.90, refused
+ * unless the watch asks for no private keys, as Tailspin's does; and the rate limit, which 1.80 to
+ * 1.100 take, and 1.102 and newer refuse (see test_bus_fallback). */
+static void test_bus_not_operator(const fake_daemon *fake)
+{
+    static const struct {
+        const char *version;
+        const char *path;
+        int status;
+        const char *says;
+    } cases[] = {
+        {"1.42.0", TS_IPNBUS_PATH, 403, "denied\n"},
+        {"1.44.0", "/localapi/v0/watch-ipn-bus?mask=6", 200, NULL},
+        {"1.54.0", TS_IPNBUS_PATH, 200, NULL},
+        {"1.54.0", "/localapi/v0/watch-ipn-bus?mask=6", 403,
+         "watch IPN bus access denied, must set ipn.NotifyNoPrivateKeys when not running as "
+         "admin/root or operator\n"},
+        {"1.90.6", TS_IPNBUS_LIMITED_PATH, 200, NULL},
+        {"1.90.6", "/localapi/v0/watch-ipn-bus?mask=6", 403, NULL},
+        {"1.92.0", "/localapi/v0/watch-ipn-bus?mask=6", 200, NULL},
+    };
+    static const watch_step first[] = {{.tells = INITIAL, .state = TS_BACKEND_RUNNING}};
+    watch_script w;
+    ts_localapi_response r;
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char json[96];
+
+        snprintf(json, sizeof json, "{\"version\":\"%s\",\"deny_writes\":true}",
+                 cases[i].version);
+        scenario(fake, json);
+        CHECK(run_watch_at(fake, cases[i].path, TIMEOUT_MS, first, 1, &w, &r) == TS_LOCALAPI_OK);
+        if (r.status != cases[i].status)
+            fprintf(stderr, "watch as no operator, %s, %s: status %d\n", cases[i].version,
+                    cases[i].path, r.status);
+        CHECK(r.status == cases[i].status && w.at == (cases[i].status == 200 ? 1u : 0u));
+        if (cases[i].says != NULL)
+            CHECK(r.body != NULL && strcmp(r.body, cases[i].says) == 0);
+        ts_localapi_response_free(&r);
+        free(w.error);
+    }
+    /* Root may watch any of them without. */
+    scenario(fake, "{\"version\":\"1.54.0\",\"deny_writes\":true,\"root\":true}");
+    CHECK(run_watch_at(fake, "/localapi/v0/watch-ipn-bus?mask=6", TIMEOUT_MS, first, 1, &w, &r) ==
+              TS_LOCALAPI_OK &&
+          r.status == 200 && w.at == 1);
+    ts_localapi_response_free(&r);
+    free(w.error);
+    scenario(fake, "{}");
+}
+
+static void test_bus_unreachable(void)
+{
+    ts_localapi_addr addr;
+    ts_localapi_response r;
+    watch_script w;
+    static const watch_step none[] = {{.tells = 0}};
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sin;
+    socklen_t len = sizeof sin;
+    char spec[64];
+
+    /* A port nothing listens on: one bound, then closed. */
+    memset(&sin, 0, sizeof sin);
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&sin, sizeof sin) == 0 &&
+          getsockname(fd, (struct sockaddr *)&sin, &len) == 0);
+    snprintf(spec, sizeof spec, "tcp:127.0.0.1:%u", (unsigned)ntohs(sin.sin_port));
+    close(fd);
+    CHECK(ts_localapi_addr_parse(spec, &addr));
+    memset(&w, 0, sizeof w);
+    w.steps = none;
+    w.n_steps = 1;
+    CHECK(ts_localapi_watch(&addr, TS_IPNBUS_PATH, TIMEOUT_MS, -1, on_script_message, &w, &r) ==
+          TS_LOCALAPI_ERR_SOCKET);
+    CHECK(r.sys_errno == ECONNREFUSED && w.at == 0);
+    ts_localapi_response_free(&r);
+}
+
 int main(int argc, char **argv)
 {
     fake_daemon fake;
@@ -2717,7 +3239,16 @@ int main(int argc, char **argv)
     test_netcheck(&fake);
     test_relay_reasons(&fake);
     test_ping(&fake);
+    watch_setup();
+    test_bus_connect(&fake);
+    test_bus_devices(&fake);
+    test_bus_login(&fake);
+    test_bus_files_and_policy(&fake);
+    test_bus_drop_and_resume(&fake);
+    test_bus_fallback(&fake);
+    test_bus_not_operator(&fake);
     fake_stop(&fake);
+    test_bus_unreachable();
 
     test_refused();
     test_missing_socket();

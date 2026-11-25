@@ -46,6 +46,10 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
  * disconnected, or one that failed: the changes awaited are dropped (ts_watch_pause). */
 void ts_watcher_pause(TsWatcher *watcher);
 
+/* When the soonest change awaited of the devices watched will have lasted hold, for a read then to
+ * tell it (ts_watch_due), on g_get_monotonic_time's clock; G_MAXINT64 while none is awaited. */
+gint64 ts_watcher_due(TsWatcher *watcher, gint64 hold);
+
 /* What the notification of a watched device says, changes being what ts_watch_read told, and
  * path the way traffic to it goes now; g_free both. */
 void ts_watcher_notice(const ts_peer *peer, unsigned changes, ts_path path, char **summary,
