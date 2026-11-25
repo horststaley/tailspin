@@ -4024,8 +4024,8 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
     }
     if (self->poll_id == 0 || seconds == was) /* not once the window has left the application */
         return;
-    /* The poll counts the new seconds from now: everything is read now if its minute would come
-     * first, while tailscaled's event stream is up, as the poll's reads alone then wouldn't. */
+    /* The poll counts the new seconds from now: while tailscaled's event stream is up, everything
+     * is read now if its minute would go by before the poll's next read. */
     if (self->live && self->snapshot != NULL &&
         ts_ipnbus_read_all(self->full_at, g_get_monotonic_time(),
                            (gint64)seconds * G_USEC_PER_SEC))

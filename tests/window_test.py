@@ -85,9 +85,8 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   as another app changes a setting a second after a read of the poll's, which the stream says, it
   reads everything; and its poll reads again 5 seconds after that read, not nearly 9.
 - run an eighteenth time hidden in the tray, reading every 40 seconds, against a tailscaled 1.104,
-  nothing changing: it reads everything with its poll's first read, 40 seconds on, as the minute's
-  read would come before the poll's next: one read, not two, and not 80 seconds on, as its poll's
-  reads alone would.
+  nothing changing: it reads everything with its poll's first read, 40 seconds on, as the minute
+  would go by before the poll's next, 80 seconds on, and makes no other read before it.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -144,8 +143,9 @@ SETTINGS_TOO_OLD = "[General]\nTrayIcon=true\nRefreshSeconds=10\n"
 POLL_SECONDS = 5
 SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
 # For the eighteenth, with the tray icon on, reading every 40 seconds, over half a minute, so that
-# the poll's reads alone would read everything only 80 seconds apart; and how often the window
-# reads everything while tailscaled's event stream is up (TS_IPNBUS_FULL_READ_US, core/ipnbus.h).
+# the poll's second read after a read of everything comes 80 seconds after it; and how often the
+# window reads everything while tailscaled's event stream is up (TS_IPNBUS_FULL_READ_US,
+# core/ipnbus.h).
 SETTINGS_FULL = "[General]\nTrayIcon=true\nRefreshSeconds=40\n"
 FULL_READ_SECONDS = 60
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
@@ -1125,8 +1125,8 @@ def check_full(bus, address, tailspin):
     """The test, Tailspin run an eighteenth time, hidden in the tray, reading every 40 seconds,
     against a tailscaled 1.104, whose event stream it watches, nothing changing: it reads everything
     within a minute of its last read of everything, with its poll's first read, 40 seconds on, as
-    the minute's read would come before the poll's next: one read, not that and another at the
-    minute, nor everything only 80 seconds on, as its poll's reads alone would."""
+    the minute would go by before the poll's next, 80 seconds on, and makes no other read before
+    it."""
     app_id = wait_for_window(bus, tailspin)
     wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
     # Its first reads of everything: as it starts, and as the stream's first message says the state.

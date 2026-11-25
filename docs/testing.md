@@ -272,9 +272,9 @@ read, which would show the policy it had, and read the services again with the p
 poll's read, Tailspin must read everything, and poll again 5 seconds after that read, not nearly 9,
 as the poll counts from the last read of what the stream doesn't carry; and last, against a
 `tailscaled` 1.104, reading every 40 seconds, nothing changing, it must read everything with its
-poll's first read, 40 seconds on, as the minute's read would come before the poll's next: one read,
-not two, and not 80 seconds on, as its poll's reads alone would. It needs an X display that no
-window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+poll's first read, 40 seconds on, as the minute would go by before the poll's next, 80 seconds on,
+and make no other read before it. It needs an X display that no window manager runs on, such as
+Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install
