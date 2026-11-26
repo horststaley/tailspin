@@ -661,14 +661,18 @@ static int status_reads(const fake_daemon *fake)
     return requests_to(fake, "/localapi/v0/status");
 }
 
-/* Starts a new search for words, as call does, without waiting for its answer, which r gets. */
-static void start_search(const Shell *shell, const char *words, Reply *r)
+/* Starts a search for words, as call does, without waiting for its answer, which r gets: a new
+ * search's, or, given the IDs found before as previous, one that narrows that search. */
+static void start_search(const Shell *shell, const char *const *previous, const char *words,
+                         Reply *r)
 {
     char **terms = g_strsplit(words, " ", -1);
+    GVariant *parameters = previous == NULL ? g_variant_new("(^as)", terms)
+                                            : g_variant_new("(^as^as)", previous, terms);
 
     g_dbus_connection_call(shell->connection, shell->name, shell->path, INTERFACE,
-                           "GetInitialResultSet", g_variant_new("(^as)", terms),
-                           G_VARIANT_TYPE("(as)"), G_DBUS_CALL_FLAGS_NO_AUTO_START,
+                           previous == NULL ? "GetInitialResultSet" : "GetSubsearchResultSet",
+                           parameters, G_VARIANT_TYPE("(as)"), G_DBUS_CALL_FLAGS_NO_AUTO_START,
                            CALL_TIMEOUT_MS, NULL, on_reply, r);
     g_strfreev(terms);
 }
@@ -755,8 +759,8 @@ static void test_windowless(const Shell *shell, Window *w, const fake_daemon *fa
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"read_delay\": 0.2}") == 200);
     holds = w->holds;
     releases = w->releases;
-    start_search(shell, "laptop", &a);
-    start_search(shell, "home router", &b);
+    start_search(shell, NULL, "laptop", &a);
+    start_search(shell, NULL, "home router", &b);
     while (w->holds < holds + 2 && !(a.done && b.done))
         g_main_context_iteration(NULL, TRUE);
     CHECK(w->holds == holds + 2 && w->releases == releases && !a.done && !b.done);
@@ -789,6 +793,57 @@ static void test_windowless(const Shell *shell, Window *w, const fake_daemon *fa
     free(account);
 }
 
+/*
+ * Without a window, a search that narrows another reads tailscaled's state when the provider has
+ * read nothing yet: GNOME Shell narrows the results another Tailspin found, which may have quit
+ * since, and D-Bus starts this one for that call. One that narrows a search whose read is under way
+ * waits for that read. Tried on another provider, on app at another path, which has read nothing.
+ */
+static void test_narrowed_first(GDBusConnection *app, const Shell *shell, Window *w,
+                                const fake_daemon *fake)
+{
+    const char *const laptop[] = {"device:nLaptop2CNTRL", "copy:device:nLaptop2CNTRL", NULL};
+    Shell other = {shell->connection, shell->name, (char *)"/test/SearchProvider"};
+    Reply a = {FALSE, NULL, NULL, NULL}, b = {FALSE, NULL, NULL, NULL};
+    TsSearchProvider *provider;
+    GError *error = NULL;
+    int holds, releases;
+
+    provider = ts_search_provider_new(app, other.path, &fake->addr, NULL, &callbacks, w, &error);
+    CHECK(provider != NULL && error == NULL);
+    g_clear_error(&error);
+    if (provider == NULL)
+        return;
+    w->open = FALSE;
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    CHECK_NARROWED(&other, laptop, "laptop", " device:nLaptop2CNTRL");
+    CHECK(status_reads(fake) == 1);
+    CHECK_META(&other, "copy:device:nLaptop2CNTRL", "copy:device:nLaptop2CNTRL|Copy Address|"
+                                                    "100.100.2.2|edit-copy-symbolic|100.100.2.2");
+    CHECK(w->holds == w->releases);
+
+    /* A new search as it reads slowly, then one that narrows it: both wait for that read, held. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"read_delay\": 0.2}") == 200);
+    holds = w->holds;
+    releases = w->releases;
+    start_search(&other, NULL, "laptop", &a);
+    start_search(&other, laptop, "laptop 100.100.2", &b);
+    while (w->holds < holds + 2 && !(a.done && b.done))
+        g_main_context_iteration(NULL, TRUE);
+    CHECK(w->holds == holds + 2 && w->releases == releases && !a.done && !b.done);
+    while (!a.done || !b.done)
+        g_main_context_iteration(NULL, TRUE);
+    CHECK_STR(first_id(&a), "device:nLaptop2CNTRL");
+    CHECK_STR(first_id(&b), "device:nLaptop2CNTRL");
+    CHECK(status_reads(fake) == 1);
+    CHECK(w->holds == w->releases);
+    g_clear_pointer(&a.reply, g_variant_unref);
+    g_clear_pointer(&b.reply, g_variant_unref);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    ts_search_provider_free(provider);
+    w->open = TRUE;
+}
+
 /* Another provider, on app at another path, without settings, finds the devices offline though
  * settings hide them, as it has none; freed as a search waits for its read, it answers that with
  * an error, and releases it. */
@@ -815,7 +870,7 @@ static void test_freed_waiting(GDBusConnection *app, const Shell *shell, Window 
     g_clear_error(&error);
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"read_delay\": 0.2}") == 200);
     holds = w->holds;
-    start_search(&other, "laptop", &r);
+    start_search(&other, NULL, "laptop", &r);
     while (w->holds == holds && !r.done)
         g_main_context_iteration(NULL, TRUE);
     CHECK(!r.done && w->holds == w->releases + 1);
@@ -912,6 +967,7 @@ int main(int argc, char **argv)
         test_twice(&shell, &w);
         test_nothing(&shell, &w, &fake);
         test_windowless(&shell, &w, &fake, settings);
+        test_narrowed_first(app, &shell, &w, &fake);
         test_freed_waiting(app, &shell, &w, &fake, settings);
         test_activate(&shell, &w);
         test_calls(&shell, &w);

@@ -16,7 +16,7 @@
 #include "ui/window.h"
 
 /* How long Tailspin, started by the desktop's search, runs on after the search's last call, unless
- * a result chosen opened its window: D-Bus starts it again for the next search. */
+ * the search opened its window: D-Bus starts it again for the next search. */
 #define SEARCH_SERVICE_MS 10000
 /* The platform data's key with which a Tailspin started again with --hidden says so. */
 #define HIDDEN_KEY "tailspin-hidden"
