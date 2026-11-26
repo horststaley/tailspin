@@ -301,8 +301,9 @@ static void on_read(GObject *source, GAsyncResult *result, gpointer data)
 /*
  * A search for terms, which it takes: a new search's, first, or one that narrows the last, whose
  * results are found again, as tailscaled's state may have changed since. Without a window, a new
- * search reads tailscaled's state, for the searches that narrow it too, and those that come
- * while it reads wait for it.
+ * search reads tailscaled's state, for the searches that narrow it too, which read it again if
+ * that read failed, as tailscaled may be back since; and those that come while it reads wait for
+ * it.
  */
 static void search(TsSearchProvider *provider, GDBusMethodInvocation *invocation, char **terms,
                    gboolean first)
@@ -318,7 +319,8 @@ static void search(TsSearchProvider *provider, GDBusMethodInvocation *invocation
     /* What it read is no longer what Tailspin shows, once a window shows it. */
     if (window && !provider->reading)
         g_clear_pointer(&provider->snapshot, ts_snapshot_free);
-    if (window || (!first && !provider->reading && provider->snapshot != NULL)) {
+    if (window ||
+        (!first && !provider->reading && provider->snapshot != NULL && provider->snapshot->ok)) {
         if (!window)
             own_state(provider, &state);
         answer(provider, invocation, &state, terms);
