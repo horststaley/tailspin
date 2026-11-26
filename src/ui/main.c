@@ -18,6 +18,8 @@
 /* How long Tailspin, started by the desktop's search, runs on after the search's last call, unless
  * a result chosen opened its window: D-Bus starts it again for the next search. */
 #define SEARCH_SERVICE_MS 10000
+/* The platform data's key with which a Tailspin started again with --hidden says so. */
+#define HIDDEN_KEY "tailspin-hidden"
 
 /* Tailspin's application: the desktop's search provider goes on D-Bus with it, before it takes its
  * name, so that the provider is there for the first call to the name, which D-Bus may have started
@@ -46,6 +48,7 @@ static gboolean screenshot_file_sharing_change; /* --screenshot-file-sharing-cha
 static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
+static gboolean activate_hidden;   /* the start of another Tailspin, handed over, asks for it too */
 static int screenshot_status = EXIT_SUCCESS;
 static TsSettings *settings; /* once first needed: see get_settings */
 static TsActions *actions;   /* once Tailspin is the instance that runs them */
@@ -357,6 +360,8 @@ static TsWindow *show_window(GApplication *app, Show how)
         ts_window_present(created);
         return created;
     }
+    /* One the desktop's search started is the user's now: it ends with its last window. */
+    g_application_set_inactivity_timeout(app, 0);
     ts_window_follow_networks(created);
     if (connection != NULL) {
         char *bus = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, NULL, NULL);
@@ -476,12 +481,30 @@ static void ts_application_dbus_unregister(GApplication *app, GDBusConnection *c
     G_APPLICATION_CLASS(ts_application_parent_class)->dbus_unregister(app, connection, path);
 }
 
+/* Started again with --hidden, Tailspin asks the one running to start hidden too, which counts
+ * while that one has no window yet, as when the desktop's search started it. */
+static void ts_application_add_platform_data(GApplication *app, GVariantBuilder *builder)
+{
+    G_APPLICATION_CLASS(ts_application_parent_class)->add_platform_data(app, builder);
+    if (start_hidden)
+        g_variant_builder_add(builder, "{sv}", HIDDEN_KEY, g_variant_new_boolean(TRUE));
+}
+
+static void ts_application_before_emit(GApplication *app, GVariant *platform_data)
+{
+    G_APPLICATION_CLASS(ts_application_parent_class)->before_emit(app, platform_data);
+    activate_hidden = FALSE;
+    g_variant_lookup(platform_data, HIDDEN_KEY, "b", &activate_hidden);
+}
+
 static void ts_application_class_init(TsApplicationClass *klass)
 {
     GApplicationClass *app_class = G_APPLICATION_CLASS(klass);
 
     app_class->dbus_register = ts_application_dbus_register;
     app_class->dbus_unregister = ts_application_dbus_unregister;
+    app_class->add_platform_data = ts_application_add_platform_data;
+    app_class->before_emit = ts_application_before_emit;
 }
 
 static void ts_application_init(TsApplication *self)
@@ -510,10 +533,12 @@ static void on_shutdown(GApplication *app, gpointer data)
     g_clear_pointer(&command_line_service, ts_command_line_service_free);
 }
 
+/* Started, or started again: its window, hidden as the start asks, if it's made now. */
 static void on_activate(GApplication *app, gpointer data)
 {
     (void)data;
-    show_window(app, start_hidden ? SHOW_HIDDEN : SHOW_IN_USE);
+    show_window(app, start_hidden || activate_hidden ? SHOW_HIDDEN : SHOW_IN_USE);
+    activate_hidden = FALSE;
 }
 
 /* Files named on the command line, here or by a Tailspin started again: to send, from the full

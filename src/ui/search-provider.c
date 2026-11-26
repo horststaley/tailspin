@@ -135,12 +135,14 @@ static void add_result(GPtrArray *results, GHashTable *ids, char *id, const char
     g_ptr_array_add(results, result);
 }
 
-/* Whether a folded query has enough characters to find anything. */
-static gboolean long_enough(const char *query)
+/* Whether the words typed, text, have enough characters to find anything: counted as typed, as
+ * folding splits some characters in several, as é in e and its accent, or a Hangul syllable in its
+ * letters. */
+static gboolean long_enough(const char *text)
 {
     glong n = 0;
 
-    for (const char *p = query; *p != '\0' && n < FEWEST_CHARACTERS; p = g_utf8_next_char(p)) {
+    for (const char *p = text; *p != '\0' && n < FEWEST_CHARACTERS; p = g_utf8_next_char(p)) {
         if (!g_unichar_isspace(g_utf8_get_char(p)))
             n++;
     }
@@ -164,7 +166,7 @@ static GPtrArray *find(const TsSearchState *state, const char *query)
     size_t cap, n, *places, *order;
     GHashTable *ids;
 
-    if (snapshot == NULL || !snapshot->ok || !long_enough(query))
+    if (snapshot == NULL || !snapshot->ok)
         return results;
     status = &snapshot->status;
     /* The window lists them, and searches them, only while connected, with this device's details. */
@@ -249,7 +251,8 @@ static void answer(TsSearchProvider *provider, GDBusMethodInvocation *invocation
 {
     char *text = g_strjoinv(" ", terms);
     char *query = ts_search_fold(text);
-    GPtrArray *results = find(state, query);
+    GPtrArray *results = long_enough(text) ? find(state, query)
+                                           : g_ptr_array_new_with_free_func(result_free);
     GVariantBuilder ids;
 
     g_variant_builder_init(&ids, G_VARIANT_TYPE("as"));

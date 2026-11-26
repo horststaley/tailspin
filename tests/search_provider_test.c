@@ -382,6 +382,12 @@ static void test_found(const Shell *shell, Window *w, const fake_daemon *fake)
     CHECK_FOUND(shell, "\xe4\xb8\xad", ""); /* 中, in the Café's name */
     CHECK_FOUND(shell, "la", " device:nLaptop2CNTRL");
     CHECK_FOUND(shell, "\xe4\xb8\xad \xf0\x9f\x98\x80", " device:nCafe7CNTRL"); /* 中 😀 */
+    /* Counted as typed, though folding splits é in e and its accent, a Hangul syllable in its
+     * letters, and ﬁ in f and i. */
+    CHECK_FOUND(shell, "\xc3\xa9", "");
+    CHECK_FOUND(shell, "\xed\x95\x9c", ""); /* 한 */
+    CHECK_FOUND(shell, "\xef\xac\x81", "");
+    CHECK_FOUND(shell, "f\xc3\xa9", " device:nCafe7CNTRL");
     {
         GVariant *reply = call(shell, "GetInitialResultSet",
                                g_variant_new_parsed("(@as [],)"), "(as)", NULL);

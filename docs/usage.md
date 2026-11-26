@@ -619,4 +619,6 @@ with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over 
 use that to reach the fake. Tailspin runs once for each address: started
 again with the same address, it shows the window of the Tailspin already running, hidden in
 the tray or not, and with another address, it runs on its own, so it never hands over to a
-Tailspin that talks to another daemon. With `--screenshot`, it always runs on its own.
+Tailspin that talks to another daemon. A Tailspin the desktop's search started, which has no
+window yet, makes it, hidden as `--hidden` would have it, and is then as if started so, ending
+with its last window. With `--screenshot`, it always runs on its own.

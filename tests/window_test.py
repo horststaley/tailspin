@@ -99,10 +99,11 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
 - start it a twentieth time by D-Bus, for the desktop's search, on a bus of its own whose service
   file starts it with --gapplication-service, as the installed one starts tailspin, and with
   --socket for the fake, under the ID it takes for that address: the search finds the laptop, with
-  no window open, and
-  Tailspin quits 10 seconds after the search's last call; started again, choosing home-router
-  opens the window, at home-router's page once it has read tailscaled's state, which the pin
-  button then pins; and, with the window open, Tailspin runs on past those 10 seconds.
+  no window open, and Tailspin quits 10 seconds after the search's last call; started again,
+  choosing home-router opens the window, at home-router's page once it has read tailscaled's
+  state, which the pin button then pins; with the window open, Tailspin runs on past those 10
+  seconds, and ends at once as it quits; and started a third time, a tailspin --hidden handed to
+  it starts it hidden, its window made but not shown.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -403,9 +404,10 @@ class X11:
         finally:
             self._lib.XFree(data)
 
-    def windows(self, pid):
-        """The windows the process pid has, titled Tailspin, as the window and the mini window are:
-        the root window's children, with no window manager to put them in frames of its own."""
+    def windows(self, pid=None):
+        """The windows the process pid has, or any process without one, titled Tailspin, as the
+        window and the mini window are: the root window's children, with no window manager to put
+        them in frames of its own."""
         root, parent = ctypes.c_ulong(), ctypes.c_ulong()
         children, n = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
         if not self._lib.XQueryTree(self._display, self._root, ctypes.byref(root),
@@ -417,7 +419,8 @@ class X11:
             if children:
                 self._lib.XFree(children)
         return [w for w in found
-                if self._pid(w) == pid and self._property(w, "_NET_WM_NAME") == (8, b"Tailspin")]
+                if (pid is None or self._pid(w) == pid)
+                and self._property(w, "_NET_WM_NAME") == (8, b"Tailspin")]
 
     def _pid(self, window):
         """The process ID GTK gives each window it makes, in _NET_WM_PID, or None."""
@@ -1266,6 +1269,16 @@ def check_search(bus, address, tailspin, settings):
     return app_id
 
 
+def quit_started(bus, app_id):
+    """Quits a Tailspin D-Bus started, which has its window, as Quit in its menu does: it ends at
+    once, as it's not D-Bus's to start again, nor its own process to wait for."""
+    if gdbus(bus, app_id, "/" + app_id.replace(".", "/"), "org.gtk.Actions.Activate", "quit",
+             "[]", "{}") is None:
+        raise Failed("Tailspin, started by D-Bus, couldn't be asked to quit")
+    wait_until("Tailspin, started by D-Bus, to end at once with its window",
+               lambda: not running(bus, app_id), 5)
+
+
 def check_started(command, config, env, address, app_id, folder, settings):
     """The test, Tailspin started a twentieth time, by D-Bus, for the desktop's search: on a bus of
     its own, started with config and a folder of D-Bus service files in folder, whose service file
@@ -1274,7 +1287,8 @@ def check_started(command, config, env, address, app_id, folder, settings):
     finds the laptop, with no window; Tailspin quits 10 seconds after the
     search's last call; started again, choosing home-router opens the window at its page, once it
     has read tailscaled's state, which its pin button then pins, settings says; and Tailspin runs
-    on with the window till it quits."""
+    on with the window, and ends at once as it quits; started a third time, a tailspin --hidden
+    handed to it starts it hidden, its window made but not shown."""
     services = os.path.join(folder, "services")
     os.makedirs(services)
     with open(os.path.join(services, app_id + ".service"), "w", encoding="utf-8") as f:
@@ -1343,10 +1357,31 @@ def check_started(command, config, env, address, app_id, folder, settings):
         if not window_open(bus, app_id):
             raise Failed("Tailspin, its window opened from the desktop's search, quit as if it had "
                          "none")
-        if gdbus(bus, app_id, "/" + app_id.replace(".", "/"), "org.gtk.Actions.Activate", "quit",
-                 "[]", "{}") is None:
-            raise Failed("Tailspin, started by D-Bus, couldn't be asked to quit")
-        wait_until("Tailspin, started by D-Bus, to quit", lambda: not running(bus, app_id))
+        # With its window, it's the user's Tailspin, which Quit ends at once, not 10 seconds on.
+        quit_started(bus, app_id)
+        # Started again by a search, with no window, it starts hidden for a Tailspin started with
+        # --hidden, which hands its start over, as that one would have started: the icon on, it
+        # shows the window only once 10 seconds have gone by without a tray, which this bus hasn't.
+        with open(settings, "w", encoding="utf-8") as f:
+            f.write(SETTINGS_TRAY_SLOW)
+        if searched(bus, app_id, "laptop") != LAPTOP_FOUND:
+            raise Failed("the desktop's search couldn't start Tailspin a third time")
+        hidden = subprocess.run([command, "--socket", address, "--hidden"],
+                                env=dict(env, DBUS_SESSION_BUS_ADDRESS=bus), capture_output=True,
+                                text=True, timeout=30)
+        if hidden.returncode != 0:
+            raise Failed("tailspin --hidden, handed to the Tailspin the search started, failed: "
+                         "status %d, %r" % (hidden.returncode, hidden.stderr))
+        wait_until("the window made for the hidden start", lambda: window_open(bus, app_id))
+        time.sleep(2)
+        x = X11()
+        try:
+            if any(x.shown(w) for w in x.windows()):
+                raise Failed("Tailspin, started by the desktop's search, showed its window for a "
+                             "start with --hidden")
+        finally:
+            x.close_display()
+        quit_started(bus, app_id)
     finally:
         # Its connection to the bus closes with the bus, which ends a Tailspin still running.
         daemon.terminate()
@@ -1624,7 +1659,8 @@ def main():
           "once a minute; and the desktop's search found what its window showed, as it changed, "
           "and showed the window, at the page of the device chosen, and to search; and, started "
           "by D-Bus for the search, it found the laptop with no window, quit 10 seconds after, "
-          "and, started again, opened its window at the page of the device chosen")
+          "and, started again, opened its window at the page of the device chosen, ending at once "
+          "as it quit, and started hidden for a tailspin --hidden handed to it")
     return 0
 
 

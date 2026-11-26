@@ -342,8 +342,10 @@ starts `tailspin`, and with `--socket` for the fake, under the ID Tailspin takes
 the search must start Tailspin and find the laptop, with no window open, and Tailspin must quit 10
 seconds after the search's last call; started again, choosing home-router must open the window at
 home-router's page once it has read `tailscaled`'s state, which the pin button then pins, and
-Tailspin must run on past those 10 seconds with its window open. It needs an X display that no
-window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+Tailspin must run on past those 10 seconds with its window open, and end at once as it quits; and,
+started a third time, a `tailspin --hidden` handed to it must start it hidden, its window made but
+not shown. It needs an X display that no window manager runs on, such as Xvfb's, as some of its
+runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install
