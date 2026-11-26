@@ -654,14 +654,13 @@ static void send_routes_edit(TsWindow *self, char *body, const char *what, const
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
 {
-    if (self->snapshot == NULL ||
-        !allowed(self, TS_POLICY_RUN_EXIT_NODE,
-                 advertise ? _("Couldn't offer this device as exit node")
-                           : _("Couldn't stop offering this device as exit node")))
+    const char *what = advertise ? _("Couldn't offer this device as exit node")
+                                 : _("Couldn't stop offering this device as exit node");
+
+    if (self->snapshot == NULL || !allowed(self, TS_POLICY_RUN_EXIT_NODE, what))
         return;
     send_routes_edit(self, ts_prefs_edit_advertise_exit_node(&self->snapshot->prefs, advertise),
-                     advertise ? _("Couldn't offer this device as exit node")
-                               : _("Couldn't stop offering this device as exit node"),
+                     what,
                      advertise ? _("Didn't offer this device as exit node: the last change isn't "
                                    "shown yet. Try again in a moment.")
                                : _("Didn't stop offering this device as exit node: the last change "
