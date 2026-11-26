@@ -2163,7 +2163,8 @@ static gboolean watch_listed(const char *id, gconstpointer data)
 }
 
 /* Reads whose pins, and devices watched, to show, and unpins, or stops watching, quietly the
- * devices that left the tailnet, and unpins the services tailscaled no longer lists. */
+ * devices that left the tailnet, forgetting their SSH users too, and unpins the services tailscaled
+ * no longer lists. */
 static void update_pins(TsWindow *self)
 {
     g_free(self->pins_account);
@@ -2171,6 +2172,7 @@ static void update_pins(TsWindow *self)
     if (self->pins_account != NULL) {
         ts_settings_drop_pins(self->settings, self->pins_account, pin_listed, self->snapshot);
         ts_settings_drop_watched(self->settings, self->pins_account, watch_listed, self->snapshot);
+        ts_settings_drop_ssh_users(self->settings, self->pins_account, watch_listed, self->snapshot);
     }
 }
 
@@ -3970,16 +3972,20 @@ static char *find_program(const char *program, void *data)
     return path;
 }
 
-/* Starts the terminal's command line, argv, as the desktop starts an app: with an activation token
- * from the window's display, which brings the terminal's window to the front, and a startup
+/* Starts the terminal's command line, argv, as the desktop starts an app: for a terminal that ends a
+ * startup notification, as GLib starts one only for an app that says it does, with an activation
+ * token from the window's display, which brings the terminal's window to the front, and a startup
  * notification on X11. */
 static gboolean start_terminal(TsWindow *self, const ts_terminal *terminal, char **argv,
                                GError **error)
 {
     GdkAppLaunchContext *context =
         gdk_display_get_app_launch_context(gtk_widget_get_display(GTK_WIDGET(self)));
-    GAppInfo *info = g_app_info_create_from_commandline(
-        terminal->program, terminal->name, G_APP_INFO_CREATE_SUPPORTS_STARTUP_NOTIFICATION, NULL);
+    GAppInfo *info = terminal->startup_notify
+                         ? g_app_info_create_from_commandline(
+                               terminal->program, terminal->name,
+                               G_APP_INFO_CREATE_SUPPORTS_STARTUP_NOTIFICATION, NULL)
+                         : NULL;
     char *token = info != NULL ? g_app_launch_context_get_startup_notify_id(
                                      G_APP_LAUNCH_CONTEXT(context), info, NULL)
                                : NULL;

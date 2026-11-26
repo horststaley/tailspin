@@ -2919,6 +2919,17 @@ static void show_next(Screenshots *s)
         return;
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
+    /* Another device's page offers SSH just while tailscaled lists its host keys. */
+    if (page->peer_id != NULL && page->peer_id[0] != '\0') {
+        const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
+        const ts_peer *peer = ts_status_find_peer(&snapshot->status, page->peer_id);
+
+        if (peer != NULL && !ssh_follows(s->window, peer)) {
+            fail(s, "the device's page offers SSH though tailscaled lists no SSH host keys for it, "
+                    "or doesn't offer it as the policies have it");
+            return;
+        }
+    }
     if (page->watch && !watch_device(s, page->peer_id))
         return;
     if (page->ssh && !ssh_opens(s, page->peer_id))

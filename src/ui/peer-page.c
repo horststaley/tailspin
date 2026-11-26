@@ -6,6 +6,7 @@
 
 #include "core/format.h"
 #include "core/ping.h"
+#include "core/pins.h"
 #include "core/relay.h"
 #include "core/services.h"
 #include "core/ssh.h"
@@ -53,6 +54,7 @@ struct _TsPeerPage {
     GtkWidget *open_terminal; /* opens the desktop's terminal with ssh to the device */
     GtkWidget *ssh_user;      /* the user ssh logs in as: an AdwEntryRow */
     char *ssh_host;           /* where ssh goes, as the page last showed it */
+    char *ssh_account;        /* the account whose user the row was set to (ts_pins_account) */
     gboolean ssh_online;      /* the device is online, as the status last said */
     char *ssh_problem;        /* why the terminal didn't open, or the user won't do, or NULL */
 
@@ -492,20 +494,25 @@ static void build_ssh(TsPeerPage *page, GtkWidget *box)
 /*
  * SSH, on another device's page while it runs Tailscale SSH and Tailspin can reach it, unless the
  * policies hide it; locked, its button and user can't be changed, and it says why. The user is set
- * only as the page shows another device, another, so that a read leaves what's typed as it is.
+ * only as the page shows another device, another, or another account's, which keeps users of its
+ * own, so that a read leaves what's typed as it is.
  */
 static void update_ssh(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs,
                        const ts_peer *peer, gboolean is_self, gboolean another)
 {
     ts_item_state state = ts_window_get_item_state(page->window, TS_POLICY_SSH);
     const char *host = is_self ? NULL : ts_ssh_host(status, prefs, peer);
+    char *account = is_self ? NULL : ts_pins_account(status, prefs);
 
-    if (another && !is_self) {
+    if (!is_self && (another || g_strcmp0(account, page->ssh_account) != 0)) {
         const char *kept = ts_window_get_ssh_user(page->window, peer->id);
 
+        g_free(page->ssh_account);
+        page->ssh_account = g_strdup(account);
         g_clear_pointer(&page->ssh_problem, g_free);
         set_ssh_user_text(page, kept != NULL ? kept : g_get_user_name());
     }
+    free(account);
     gtk_widget_set_visible(GTK_WIDGET(page->ssh_group), host != NULL && state != TS_ITEM_HIDDEN);
     if (host == NULL)
         return;
@@ -1293,6 +1300,7 @@ void ts_peer_page_free(TsPeerPage *page)
     g_ptr_array_unref(page->ping_rows);
     g_free(page->ping_ip);
     g_free(page->ssh_host);
+    g_free(page->ssh_account);
     g_free(page->ssh_problem);
     g_free(page->exit_node_id);
     g_free(page->peer_id);

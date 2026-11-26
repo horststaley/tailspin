@@ -187,8 +187,9 @@ buttons, and watches the device online listed first, with its page's Watch switc
 terminal: Open Terminal, which it presses on the page of the first device online that runs
 Tailscale SSH, hands it the command line it would run, as if the first terminal Tailspin looks for
 and `ssh` were in `/usr/bin`, and it checks that command line, and that the device keeps the user
-typed. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages by
-mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+typed; and it checks that each other device's page offers SSH just while `tailscaled` lists the
+device's host keys. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages
+by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
 button on the page of the last device listed online, and saves that page with the replies. With

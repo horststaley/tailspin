@@ -7274,8 +7274,6 @@ static void test_status_caps(void)
     ts_status_clear(&s);
 }
 
-/* The request that sends a change only while what it changes has the ETag given, and the ETag of
- * an answer. */
 /* Which devices run Tailscale SSH, as the status lists their host keys: the fixture's Linux
  * servers, offline too, but not the laptop, the phone, the PC, this device or Mullvad's; and the
  * key's variants, any key at all counting, as tailcfg's TailscaleSSHEnabled has it. And whether
@@ -7444,13 +7442,14 @@ static void test_ssh_host(void)
     ts_status_clear(&s);
 }
 
-/* The user names ssh takes from its command line, as 9.6 and newer check them, and why the others
- * won't do. */
+/* The user names ssh takes from its command line, as OpenSSH 10.1 and newer check them, and why the
+ * others won't do. */
 static void test_ssh_user(void)
 {
     static const char *const good[] = {
         "alex", "a", "root", "a.b-c_d", "alex@corp.example", "Alex Example", "jos\xc3\xa9", "100",
         "a-", "a--b", "DOMAIN+user", "%u", "a,b", "a=b", "a[1]", "a#b", "~alex", "a/b", "a:b",
+        "CORP\\alex", "a\\\\b", "$alex", "a$b",
     };
     static const struct {
         const char *user;
@@ -7464,8 +7463,10 @@ static void test_ssh_user(void)
         {"a\nb", "A user name can't hold control characters."},
         {"a\x1b", "A user name can't hold control characters."},
         {"a\x7f", "A user name can't hold control characters."},
+        {"alex\\", "A user name can't end with a backslash."},
+        {"\\", "A user name can't end with a backslash."},
     };
-    static const char forbidden[] = "'\"`$\\;&|<>(){}";
+    static const char forbidden[] = "'\"`;&|<>(){}";
     char user[TS_SSH_USER_MAX + 2];
 
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
@@ -7478,8 +7479,7 @@ static void test_ssh_user(void)
     for (size_t i = 0; forbidden[i] != '\0'; i++) {
         char text[] = {'a', forbidden[i], 'b', '\0'};
 
-        CHECK_STR(ts_ssh_user_problem(text),
-                  "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.");
+        CHECK_STR(ts_ssh_user_problem(text), "A user name can't hold any of ' \" ` ; & | < > ( ) { }.");
     }
     memset(user, 'a', TS_SSH_USER_MAX);
     user[TS_SSH_USER_MAX] = '\0';
@@ -7529,18 +7529,23 @@ static void check_argv(char **argv, const char *const *want)
 }
 
 /*
- * The terminals, in the order looked for, and the command line each is given: the terminal, its
- * exec argument, then ssh, -l and the user, -- and the host, each an argument of its own, whatever
- * it holds, never one to be split; refused where ssh or the terminal could take an argument for an
- * option. And the message that says none was found.
+ * The terminals, in the order looked for, whether each ends a startup notification, and the
+ * command line each is given: the terminal, its exec argument, then ssh, -l and the user, -- and
+ * the host, each an argument of its own, whatever it holds, never one to be split; refused where
+ * ssh or the terminal could take an argument for an option. And the message that says none was
+ * found.
  */
 static void test_ssh_command(void)
 {
     static const ts_terminal want[] = {
-        {"xdg-terminal-exec", "xdg-terminal-exec", NULL}, {"kgx", "GNOME Console", "--"},
-        {"ptyxis", "Ptyxis", "--"},          {"gnome-terminal", "GNOME Terminal", "--"},
-        {"mate-terminal", "MATE Terminal", "-x"}, {"xfce4-terminal", "Xfce Terminal", "-x"},
-        {"konsole", "Konsole", "-e"},        {"xterm", "xterm", "-e"},
+        {"xdg-terminal-exec", "xdg-terminal-exec", NULL, true},
+        {"kgx", "GNOME Console", "--", true},
+        {"ptyxis", "Ptyxis", "--", true},
+        {"gnome-terminal", "GNOME Terminal", "--", true},
+        {"mate-terminal", "MATE Terminal", "-x", true},
+        {"xfce4-terminal", "Xfce Terminal", "-x", true},
+        {"konsole", "Konsole", "-e", true},
+        {"xterm", "xterm", "-e", false},
     };
     static const char *const konsole_xterm[] = {"xterm", "konsole", NULL};
     static const char *const all_but_xdg[] = {"xterm", "konsole", "gnome-terminal", "kgx", NULL};
@@ -7562,6 +7567,7 @@ static void test_ssh_command(void)
         CHECK_STR(t->name, want[i].name);
         CHECK(t->exec == NULL ? want[i].exec == NULL
                               : want[i].exec != NULL && strcmp(t->exec, want[i].exec) == 0);
+        CHECK(t->startup_notify == want[i].startup_notify);
         snprintf(terminal_path, sizeof terminal_path, "/usr/bin/%s", t->program);
         args[n++] = terminal_path;
         if (want[i].exec != NULL)
@@ -7588,6 +7594,9 @@ static void test_ssh_command(void)
     check_argv(ts_ssh_command(xterm, "/opt/my terminals/xterm", "/usr/bin/ssh", "a#b", "100.100.5.5"),
                (const char *const[]){"/opt/my terminals/xterm", "-e", "/usr/bin/ssh", "-l", "a#b",
                                      "--", "100.100.5.5", NULL});
+    check_argv(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "CORP\\alex", host),
+               (const char *const[]){"/usr/bin/xterm", "-e", "/usr/bin/ssh", "-l", "CORP\\alex", "--",
+                                     host, NULL});
     /* Refused: paths that aren't absolute, which a terminal could take for an option; a user or a
      * host ssh could take for one, or that could make a command; an empty one. */
     CHECK(ts_ssh_command(xterm, "xterm", "/usr/bin/ssh", "alex", host) == NULL);
@@ -7629,6 +7638,8 @@ static void test_ssh_command(void)
     ts_ssh_command_free(NULL);
 }
 
+/* The request that sends a change only while what it changes has the ETag given, and the ETag of
+ * an answer. */
 static void test_http_etag(void)
 {
     size_t len = 0;

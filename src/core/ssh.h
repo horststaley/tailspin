@@ -31,9 +31,10 @@ const char *ts_ssh_host(const ts_status *status, const ts_prefs *prefs, const ts
 /*
  * Why ssh wouldn't take user as the user to log in as, for people, or NULL if it would: one that's
  * empty, or longer than TS_SSH_USER_MAX bytes, or starts with a hyphen, or holds a control
- * character, a hyphen after a space, or any of ' " ` $ \ ; & | < > ( ) { }, as ssh 9.6 and newer
- * refuse such a user name from their command line, where an older ssh's configuration could make
- * it part of a command.
+ * character, a hyphen after a space, or any of ' " ` ; & | < > ( ) { }, or ends with a backslash,
+ * as OpenSSH 10.1 and newer refuse a user name from their command line; 9.6 to 10.0 take control
+ * characters, and older ones take anything, where their configuration could make it part of a
+ * command.
  */
 const char *ts_ssh_user_problem(const char *user);
 
@@ -43,6 +44,8 @@ typedef struct {
     const char *name;    /* for people: "GNOME Terminal" */
     const char *exec;    /* the argument after which it takes the command to run, an argument of
                           * its own each, or NULL to take it without one */
+    bool startup_notify; /* it ends a startup notification, as its desktop file's StartupNotify
+                          * says; xdg-terminal-exec hands one on to the terminal it opens */
 } ts_terminal;
 
 /*

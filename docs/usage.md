@@ -272,7 +272,8 @@ group for each account, `Pinned`, a list of the pinned devices' stable IDs and s
 the order pinned; in a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable IDs
 of the devices watched, in the order watched; and in an `SSH ACCOUNT` group for each account, a
 key for each device given a user name, its stable ID, with `[`, `]`, `=`, `#`, `%`, spaces, control
-characters and characters past ASCII written as `%XX`, set to the user `ssh` logs in to it as.
+characters and characters past ASCII written as `%XX`, set to the user `ssh` logs in to it as, which
+goes, without a word, as the device leaves the tailnet.
 `ACCOUNT` is the account's user ID and its tailnet's name, as `tailscaled`'s status gives them,
 then, for a control server other than Tailscale's, the server's URL without a slash at its end,
 each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
@@ -416,11 +417,13 @@ Tailscale SSH, as `tailscale set --ssh` there has it, and Tailspin offers SSH on
 pages alone, an offline one's too, which says it may not answer. `ssh` goes to the device's
 MagicDNS name while this device can look it up, as it can while it uses Tailscale DNS and the
 tailnet has MagicDNS on, else to its first Tailscale IPv4 address, or else its IPv6 one, as
-`tailscale ssh` does; the group says where. User Name is the user `ssh` logs in as: this computer's
-user name, unless you give another, which Tailspin keeps for the device as you apply it or open
-the terminal; emptied, it's this computer's again. Tailspin refuses a user name `ssh` wouldn't take
-from its command line, saying why: one that starts with a hyphen, or holds a control character, a
-hyphen after a space, or any of ``' " ` $ \ ; & | < > ( ) { }``. Open Terminal runs
+`tailscale ssh` does; the group says where. User Name is the user `ssh` logs in as, which Tailspin
+gives it with `-l`, over a `User` your `~/.ssh/config` names for the device: this computer's user
+name, unless you give another, which Tailspin keeps for the device as you apply it or open the
+terminal, and forgets as the device leaves the tailnet; emptied, it's this computer's again.
+Tailspin refuses a user name `ssh` wouldn't take from its command line, as OpenSSH 10.1 and newer
+check it, saying why: one that starts with a hyphen, or holds a control character, a hyphen after a
+space, or any of ``' " ` ; & | < > ( ) { }``, or ends with a backslash. Open Terminal runs
 `xdg-terminal-exec`, which opens the terminal the desktop prefers, where it's installed, and else
 the first it finds of GNOME Console, Ptyxis, GNOME Terminal, MATE Terminal, Xfce Terminal, Konsole
 and xterm, with `ssh -l USER -- HOST` as the command it runs, each argument passed as it is, never

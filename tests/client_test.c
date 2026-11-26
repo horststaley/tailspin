@@ -1826,8 +1826,9 @@ static void test_watched_settings(void)
 
 /* The users ssh logs in to devices as, in the settings file: by account, as pins are, a key for
  * each device, its ID escaped where a key can't hold it; forgotten; kept across restarts, and
- * beside another Tailspin's; those written by hand, spaces around them left out, and those ssh
- * wouldn't take as if unset; and none written over a file that isn't a key file. */
+ * beside another Tailspin's; those of devices that left the tailnet dropped; those written by
+ * hand, spaces around them left out, and those ssh wouldn't take as if unset; and none written over
+ * a file that isn't a key file. */
 static void test_ssh_settings(void)
 {
     char *dir = g_dir_make_tmp("tailspin-ssh-XXXXXX", NULL);
@@ -1882,6 +1883,22 @@ static void test_ssh_settings(void)
     CHECK_STR(ts_settings_get_ssh_user(other, "1 a.example", "nD"), "dave");
     CHECK(file_has(path, "[Pins 1 a.example]\nPinned=nA;\n"));
     ts_settings_free(other);
+    /* Those of devices that left the tailnet are forgotten, in the file too, their IDs as their
+     * keys escape them; the others stay, another account's and the pins too. */
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "goneE", "eve", NULL) &&
+          ts_settings_set_ssh_user(s, "1 a.example", "gone #F", "fay", NULL) &&
+          ts_settings_set_ssh_user(s, "2 a.example [x]", "goneG", "gus", NULL));
+    CHECK(file_has(path, "gone%20%23F=fay\n"));
+    CHECK(ts_settings_drop_ssh_users(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "goneE") == NULL &&
+          ts_settings_get_ssh_user(s, "1 a.example", "gone #F") == NULL);
+    CHECK(!file_has(path, "goneE=") && !file_has(path, "gone%20%23F="));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "root");
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "#n [1]=%"), "admin");
+    CHECK_STR(ts_settings_get_ssh_user(s, "2 a.example [x]", "goneG"), "gus");
+    CHECK(file_has(path, "[SSH 1 a.example]\nnA=root\n") && file_has(path, "goneG=gus\n") &&
+          file_has(path, "[Pins 1 a.example]\nPinned=nA;\n"));
+    CHECK(!ts_settings_drop_ssh_users(s, "1 a.example", listed_unless_gone, NULL));
     ts_settings_free(s);
 
     /* Written by hand: spaces around a user left out; one ssh wouldn't take, or that isn't UTF-8,
@@ -1915,8 +1932,11 @@ static void test_ssh_settings(void)
 
     /* In memory alone, as --screenshot keeps them. */
     s = ts_settings_new(NULL);
-    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", "alex", NULL));
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", "alex", NULL) &&
+          ts_settings_set_ssh_user(s, "1 a.example", "goneB", "bob", NULL));
     CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "alex");
+    CHECK(ts_settings_drop_ssh_users(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "goneB") == NULL);
     CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", NULL, NULL));
     CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nA") == NULL);
     ts_settings_free(s);

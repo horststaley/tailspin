@@ -10,14 +10,14 @@
 #define DNS_NAME_MAX 253
 
 const ts_terminal ts_terminals[] = {
-    {"xdg-terminal-exec", "xdg-terminal-exec", NULL},
-    {"kgx", "GNOME Console", "--"},
-    {"ptyxis", "Ptyxis", "--"},
-    {"gnome-terminal", "GNOME Terminal", "--"},
-    {"mate-terminal", "MATE Terminal", "-x"},
-    {"xfce4-terminal", "Xfce Terminal", "-x"},
-    {"konsole", "Konsole", "-e"},
-    {"xterm", "xterm", "-e"},
+    {"xdg-terminal-exec", "xdg-terminal-exec", NULL, true},
+    {"kgx", "GNOME Console", "--", true},
+    {"ptyxis", "Ptyxis", "--", true},
+    {"gnome-terminal", "GNOME Terminal", "--", true},
+    {"mate-terminal", "MATE Terminal", "-x", true},
+    {"xfce4-terminal", "Xfce Terminal", "-x", true},
+    {"konsole", "Konsole", "-e", true},
+    {"xterm", "xterm", "-e", false},
 };
 const size_t ts_n_terminals = sizeof ts_terminals / sizeof ts_terminals[0];
 
@@ -83,11 +83,13 @@ const char *ts_ssh_user_problem(const char *user)
 
         if (c < 0x20 || c == 0x7f)
             return "A user name can't hold control characters.";
-        if (strchr("'\"`$\\;&|<>(){}", c) != NULL)
-            return "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.";
+        if (strchr("'\"`;&|<>(){}", c) != NULL)
+            return "A user name can't hold any of ' \" ` ; & | < > ( ) { }.";
         if (c == ' ' && user[i + 1] == '-')
             return "A user name can't have a hyphen after a space.";
     }
+    if (user[n - 1] == '\\')
+        return "A user name can't end with a backslash.";
     return NULL;
 }
 

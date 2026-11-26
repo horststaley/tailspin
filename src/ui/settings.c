@@ -172,6 +172,25 @@ static char *ssh_entry(const char *group, const char *key)
     return g_strconcat(group, "\n", key, NULL);
 }
 
+/* A device's stable ID from its key in an SSH group: ssh_key's %XX undone. */
+static char *ssh_key_id(const char *key)
+{
+    GString *id = g_string_new(NULL);
+
+    for (const char *p = key; *p != '\0'; p++) {
+        int high = *p == '%' ? g_ascii_xdigit_value(p[1]) : -1;
+        int low = high >= 0 ? g_ascii_xdigit_value(p[2]) : -1;
+
+        if (low >= 0) {
+            g_string_append_c(id, (char)(high * 16 + low));
+            p += 2;
+        } else {
+            g_string_append_c(id, *p);
+        }
+    }
+    return g_string_free(id, FALSE);
+}
+
 /* Every account's SSH users, as the file holds them: each without the spaces around it, and those
  * ssh wouldn't take, or that aren't UTF-8, left out. */
 static void read_ssh_users(TsSettings *settings, GKeyFile *keys)
@@ -715,6 +734,63 @@ gboolean ts_settings_set_ssh_user(TsSettings *settings, const char *account, con
     g_free(key);
     g_free(group);
     return ok;
+}
+
+/* Keys taken out of a group. */
+typedef struct {
+    const char *group;
+    GPtrArray *keys;
+} KeysEdit;
+
+static gboolean edit_remove_keys(GKeyFile *keys, gpointer data, GError **error)
+{
+    const KeysEdit *e = data;
+
+    (void)error;
+    for (guint i = 0; i < e->keys->len; i++)
+        g_key_file_remove_key(keys, e->group, g_ptr_array_index(e->keys, i), NULL);
+    return TRUE;
+}
+
+gboolean ts_settings_drop_ssh_users(TsSettings *settings, const char *account, TsPinListed listed,
+                                    gconstpointer data)
+{
+    char *group = list_group(&ssh_users_list, account);
+    char *prefix = ssh_entry(group, "");
+    GPtrArray *gone = g_ptr_array_new_with_free_func(g_free);
+    GHashTableIter iter;
+    gpointer entry;
+    gboolean dropped;
+
+    g_hash_table_iter_init(&iter, settings->ssh_users);
+    while (g_hash_table_iter_next(&iter, &entry, NULL)) {
+        char *id;
+
+        if (!g_str_has_prefix(entry, prefix))
+            continue;
+        id = ssh_key_id((const char *)entry + strlen(prefix));
+        if (!listed(id, data))
+            g_ptr_array_add(gone, g_strdup((const char *)entry + strlen(prefix)));
+        g_free(id);
+    }
+    dropped = gone->len > 0;
+    if (dropped) {
+        KeysEdit edit = {group, gone};
+
+        /* Where they can't be written, forgotten here alone, as pins are dropped. */
+        if (settings->path != NULL)
+            write_edit(settings, edit_remove_keys, &edit, NULL);
+        for (guint i = 0; i < gone->len; i++) {
+            char *e = ssh_entry(group, g_ptr_array_index(gone, i));
+
+            g_hash_table_remove(settings->ssh_users, e);
+            g_free(e);
+        }
+    }
+    g_ptr_array_unref(gone);
+    g_free(prefix);
+    g_free(group);
+    return dropped;
 }
 
 gboolean ts_settings_get_mini_window(TsSettings *settings)
