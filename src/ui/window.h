@@ -301,6 +301,33 @@ gboolean ts_window_is_watched(TsWindow *self, const char *id);
  * toast. */
 void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched);
 
+/* The user ssh logs in to the device with this stable ID as, kept for it on the account of what
+ * the window read last (ts_pins_account), or NULL for none. */
+const char *ts_window_get_ssh_user(TsWindow *self, const char *id);
+
+/* Keeps user, one ssh takes (ts_ssh_user_problem), for the device with this stable ID, on that
+ * account, or forgets the one kept with user NULL, as its page's SSH group does: unless the
+ * administrator's policy, read again, locks or hides SSH, or the settings can't be written, as a
+ * toast then says, and FALSE. */
+gboolean ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user);
+
+/*
+ * Opens the desktop's terminal with ssh to the device with this stable ID, logged in as user, as
+ * its page's Open Terminal does, while the device runs Tailscale SSH (ts_ssh_host), unless the
+ * administrator's policy, read again, locks or hides SSH, as a toast then says. The terminal is the
+ * first of ts_terminals found in PATH, xdg-terminal-exec where it's there, started, if it ends a
+ * startup notification, with an activation token from the window's display, so that its window
+ * comes to the front. FALSE if it didn't start, with why in *why for the page to show, g_free it,
+ * or NULL when a toast said.
+ */
+gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, char **why);
+
+/* For --screenshot: opens no terminal, but hands launch the command line it would run, as if the
+ * first of ts_terminals and ssh were in /usr/bin, without looking for them; NULL puts back the
+ * desktop's terminal. */
+typedef void (*TsTerminalLaunch)(char *const *argv, gpointer data);
+void ts_window_set_terminal_launch(TsWindow *self, TsTerminalLaunch launch, gpointer data);
+
 /* What the notification that tells of a change of the connection says, the one of notices's
  * connected, disconnected and login_needed it tells of first: FALSE if it tells of none. */
 gboolean ts_window_connection_notice(const ts_notices *notices, const char **summary,

@@ -102,6 +102,24 @@ gboolean ts_settings_set_watched(TsSettings *settings, const char *account, cons
 gboolean ts_settings_drop_watched(TsSettings *settings, const char *account, TsPinListed listed,
                                   gconstpointer data);
 
+/*
+ * The user ssh logs in to the device id as, on an account, as kept for it, or NULL for none: kept
+ * as pins are, each account's apart, in a group of its own, by the device's stable ID. One the file
+ * holds that ssh wouldn't take (ts_ssh_user_problem), as written by hand, counts as none.
+ */
+const char *ts_settings_get_ssh_user(TsSettings *settings, const char *account, const char *id);
+
+/* Keeps user as the one for the device id on the account, or forgets it with user NULL, and writes
+ * the settings as ts_settings_set_pinned does: the file as it is now, read again, with this one
+ * change. */
+gboolean ts_settings_set_ssh_user(TsSettings *settings, const char *account, const char *id,
+                                  const char *user, GError **error);
+
+/* Forgets quietly, on the account, the users of the devices listed says are no longer listed, as
+ * ts_settings_drop_pins unpins them. */
+gboolean ts_settings_drop_ssh_users(TsSettings *settings, const char *account, TsPinListed listed,
+                                    gconstpointer data);
+
 /* Whether the mini window, not the full one, is the window Tailspin shows: the one open last. */
 gboolean ts_settings_get_mini_window(TsSettings *settings);
 gboolean ts_settings_set_mini_window(TsSettings *settings, gboolean mini, GError **error);

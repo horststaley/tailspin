@@ -98,6 +98,9 @@ def serve_etag(serve):
 # The capability that lists the ports Funnel can take, before "?ports=".
 FUNNEL_PORTS_CAP = "https://tailscale.com/cap/funnel-ports"
 
+# The SSH host key a peer that starts running Tailscale SSH gives, as the status lists one.
+SSH_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UgaG9zdCBrZXkgb2YgYSBmYWtlIHRhaWxuZXQh"
+
 
 class GoDecodeError(ValueError):
     """What Go's JSON decoder can't read into the type it's given."""
@@ -1019,6 +1022,10 @@ class Daemon:
                 del cap_map[cap]
             if options["funnel_ports"] is not None:
                 cap_map[FUNNEL_PORTS_CAP + "?ports=" + options["funnel_ports"]] = None
+        # The tailnet has MagicDNS on, as the fixture's does, unless a scenario turns it off, with
+        # false: tailscaled then answers no device's MagicDNS name.
+        if options.get("magic_dns", True) is False:
+            self.status["CurrentTailnet"]["MagicDNSEnabled"] = False
         # Host names for peers, by stable ID: two devices may go by the same one.
         host_names = options.get("host_names", {})
         for peer in peers.values():
@@ -1320,7 +1327,9 @@ class Daemon:
         """A peer comes online or goes offline, as the control server tells tailscaled, or traffic to
         it goes another way, as tailscaled finds it: change sets its Online, Active, CurAddr and
         PeerRelay, from "online", "active", "cur_addr" and "peer_relay", each if given. This device's
-        own Online says whether tailscaled is in touch with the control server."""
+        own Online says whether tailscaled is in touch with the control server. With "ssh", the peer
+        starts running Tailscale SSH, or stops, as `tailscale set --ssh` there makes it: tailscaled
+        then lists its SSH host keys, or none."""
         nodes = [self.status["Self"]] if self.status.get("Self") else []
         nodes += list((self.status.get("Peer") or {}).values())
         peer = next((p for p in nodes if p["ID"] == stable_id), None)
@@ -1330,6 +1339,10 @@ class Daemon:
                                  ("cur_addr", "CurAddr", str), ("peer_relay", "PeerRelay", str)):
             if key in change:
                 peer[field] = kind(change[key])
+        if change.get("ssh") is True:
+            peer["sshHostKeys"] = peer.get("sshHostKeys") or [SSH_HOST_KEY]
+        elif "ssh" in change:
+            peer.pop("sshHostKeys", None)
         self.sync()
 
     def taildrop_target(self, peer):
@@ -2426,9 +2439,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/peer":
             # A peer comes online or goes offline, or traffic to it goes another way, or this device
-            # loses touch with the control server: {"id": STABLE_ID, "online": BOOL, "active":
-            # BOOL, "cur_addr": ADDRESS, "peer_relay": ADDRESS}, each but the ID optional, an address
-            # "" for none.
+            # loses touch with the control server, or the peer starts or stops running Tailscale
+            # SSH: {"id": STABLE_ID, "online": BOOL, "active": BOOL, "cur_addr": ADDRESS,
+            # "peer_relay": ADDRESS, "ssh": BOOL}, each but the ID optional, an address "" for none.
             try:
                 change = json.loads(body or b"{}")
                 with d.lock:

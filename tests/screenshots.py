@@ -15,7 +15,9 @@ DERP, router and HTTP servers, exit nodes, with the one recommended under
 Automatic, a device's replies to a ping, the same device's traffic over the
 hour the first reads made up, Mullvad's exit nodes, the Automatic choice, a
 service, the Sharing page, a peer, the same peer watched, its Watch switch
-turned on, a device and an exit node pinned, a search that finds them, listed
+turned on, the first device online that runs Tailscale SSH, its Open Terminal
+pressed, which opens no terminal, but gives Tailspin the command line it would
+run, a device and an exit node pinned, a search that finds them, listed
 as Pinned, a search, the main menu, the Add an Account dialog, the preferences
 window, the About window, the dialog that offers a subnet route, Share a Port's
 dialog, the tray icon's menu, the notifications Tailspin sends as a login is
@@ -35,10 +37,11 @@ Sharing page among them; Tailspin checks they show it, this device's page
 listing the subnet route it offers, with the buttons that offer a route and
 stop offering it hidden or locked as the policy has them, and tries what's
 locked, offering a route and stopping offering one among it, sharing a port and
-stopping a share, and a connect or disconnect as one of this device's settings,
-which only the actions make. With Run as Exit Node locked alone, while this
-device offers 0.0.0.0/1, the dialog that offers a route refuses 128.0.0.0/1,
-which would make it an exit node all the same, saying why, as does the window.
+stopping a share, opening a terminal with ssh, and a connect or disconnect as
+one of this device's settings, which only the actions make. With Run as Exit
+Node locked alone, while this device offers 0.0.0.0/1, the dialog that offers a
+route refuses 128.0.0.0/1, which would make it an exit node all the same, saying
+why, as does the window.
 It fails if Tailspin fails, logs a GLib warning or critical, leaves out a page,
 or asks tailscaled for anything but reads, the pings --screenshot-ping and
 --screenshot-connection send, the switch --screenshot-switch makes, and the
@@ -142,7 +145,7 @@ DAEMON_POLICY = [
 # locks it all, the exit node too; and one that locks Run as Exit Node alone.
 POLICY_KEYS = ["ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop", "RunExitNode",
                "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS", "ControlServer",
-               "Serve", "Funnel"]
+               "Serve", "Funnel", "SSH"]
 POLICY_LOCKED = "[Policy]\nExitNodesPicker = show\n" + "".join("%s=lock\n" % k for k in POLICY_KEYS[1:])
 POLICY_HIDDEN = "# Nothing to see.\n[Policy]\n" + "".join("%s=hide\n" % k for k in POLICY_KEYS)
 POLICY_MALFORMED = "[Policy]\nExitNodesPicker=lock\nTaildrop=hidden\n"
@@ -306,6 +309,7 @@ STATES = [
             "sharing",
             "peer",
             "watched",
+            "ssh",
             "pinned",
             "pinned-search",
             "search",

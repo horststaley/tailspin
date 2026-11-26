@@ -59,6 +59,10 @@ typedef struct {
     bool active;
     bool exit_node;        /* this node is the exit node in use */
     bool exit_node_option; /* this node offers to be an exit node */
+    /* It runs Tailscale SSH: tailscaled lists SSH host keys for it (sshHostKeys), which a node
+     * gives the control server only while it runs Tailscale SSH, as tailcfg's TailscaleSSHEnabled
+     * has it. */
+    bool runs_ssh;
     ts_taildrop_target taildrop_target; /* whether it can be sent files */
     ts_location location;
 } ts_peer;
@@ -71,6 +75,7 @@ typedef struct {
     char *auth_url; /* where to log in, while a login waits for the user */
     char *tailnet;  /* the tailnet's name */
     char *magic_dns_suffix;
+    bool magic_dns; /* the tailnet has MagicDNS on (CurrentTailnet.MagicDNSEnabled) */
     char **health;  /* problems tailscaled reports */
     size_t n_health;
     bool have_self;

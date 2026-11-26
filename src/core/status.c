@@ -122,6 +122,7 @@ static char *owner_login(const ts_json_doc *doc, size_t users, int64_t id)
 static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer *p)
 {
     size_t location = ts_json_object_get(doc, obj, "Location");
+    size_t host_keys = ts_json_object_get(doc, obj, "sshHostKeys");
     size_t dns_len;
 
     memset(p, 0, sizeof *p);
@@ -163,6 +164,8 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
     p->active = ts_field_bool(doc, obj, "Active");
     p->exit_node = ts_field_bool(doc, obj, "ExitNode");
     p->exit_node_option = ts_field_bool(doc, obj, "ExitNodeOption");
+    p->runs_ssh =
+        ts_json_type_at(doc, host_keys) == TS_JSON_ARRAY && ts_json_count(doc, host_keys) > 0;
     p->taildrop_target = ts_taildrop_target_from_int(ts_field_int64(doc, obj, "TaildropTarget"));
     return true;
 
@@ -299,8 +302,10 @@ bool ts_status_parse(const char *json, size_t len, ts_status *out)
          ts_field_string(&doc, 0, "MagicDNSSuffix", &out->magic_dns_suffix) &&
          ts_field_string(&doc, tailnet, "Name", &out->tailnet) &&
          ts_field_strings(&doc, 0, "Health", &out->health, &out->n_health);
-    if (ok)
+    if (ok) {
         out->backend_state = ts_backend_state_from_string(out->backend_state_text);
+        out->magic_dns = ts_field_bool(&doc, tailnet, "MagicDNSEnabled");
+    }
     if (ok && ts_json_type_at(&doc, self) == TS_JSON_OBJECT) {
         ok = parse_peer(&doc, self, users, &out->self) &&
              parse_caps(&doc, self, &out->self_caps, &out->n_self_caps);

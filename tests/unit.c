@@ -34,6 +34,7 @@
 #include "core/serve.h"
 #include "core/services.h"
 #include "core/sidebar.h"
+#include "core/ssh.h"
 #include "core/status.h"
 #include "core/strbuf.h"
 #include "core/stun.h"
@@ -811,6 +812,7 @@ static void test_status_fixture(void)
     CHECK_STR(s.auth_url, "");
     CHECK_STR(s.tailnet, "example-tailnet.ts.net");
     CHECK_STR(s.magic_dns_suffix, "example-tailnet.ts.net");
+    CHECK(s.magic_dns);
     CHECK(s.n_health == 0 && s.health == NULL);
     CHECK(s.have_self);
     CHECK_STR(s.self.id, "nSelf1CNTRL");
@@ -5490,7 +5492,7 @@ static void test_policy_names(void)
     static const char *const keys[TS_POLICY_N_ITEMS] = {
         "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
         "RunExitNode", "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
-        "ControlServer", "TrustedNetworks", "Serve", "Funnel",
+        "ControlServer", "TrustedNetworks", "Serve", "Funnel", "SSH",
     };
     ts_policy_value value = TS_POLICY_LOCK;
     ts_policy_item item;
@@ -5511,6 +5513,8 @@ static void test_policy_names(void)
     CHECK(!ts_policy_item_from_key("ExitNodesPicker[de]", &item));
     CHECK(!ts_policy_item_from_key("offerroutes", &item));
     CHECK(!ts_policy_item_from_key("AdvertiseRoutes", &item));
+    CHECK(!ts_policy_item_from_key("ssh", &item));
+    CHECK(!ts_policy_item_from_key("RunSSH", &item));
     CHECK(item == TS_POLICY_N_ITEMS);
 
     CHECK(ts_policy_value_parse("show", &value) && value == TS_POLICY_SHOW);
@@ -7286,6 +7290,372 @@ static void test_status_caps(void)
     ts_status_clear(&s);
 }
 
+/* Which devices run Tailscale SSH, as the status lists their host keys: the fixture's Linux
+ * servers, offline too, but not the laptop, the phone, the PC, this device or Mullvad's; and the
+ * key's variants, any key at all counting, as tailcfg's TailscaleSSHEnabled has it. And whether
+ * the tailnet has MagicDNS on. */
+static void test_ssh_status(void)
+{
+    static const struct {
+        const char *keys; /* sshHostKeys, as written, or NULL for none */
+        bool runs;
+    } cases[] = {
+        {NULL, false},
+        {"null", false},
+        {"[]", false},
+        {"\"ssh-ed25519 AAAA\"", false},
+        {"{\"k\":\"ssh-ed25519 AAAA\"}", false},
+        {"true", false},
+        {"[\"ssh-ed25519 AAAA\"]", true},
+        {"[\"ecdsa-sha2-nistp256 AAAA\",\"ssh-ed25519 AAAA\"]", true},
+        {"[\"\"]", true},
+    };
+    static const struct {
+        const char *json;
+        bool magic_dns;
+    } tailnets[] = {
+        {"{\"CurrentTailnet\":{\"MagicDNSEnabled\":true}}", true},
+        {"{\"CurrentTailnet\":{\"MagicDNSEnabled\":false}}", false},
+        {"{\"CurrentTailnet\":{\"MagicDNSEnabled\":\"true\"}}", false},
+        {"{\"CurrentTailnet\":null}", false},
+        {"{\"MagicDNSEnabled\":true}", false},
+        {"{}", false},
+    };
+    ts_status s;
+
+    load_status(&s);
+    CHECK(peer(&s, "nExit3CNTRL")->runs_ssh);
+    CHECK(peer(&s, "nBackup4CNTRL")->runs_ssh && !peer(&s, "nBackup4CNTRL")->online);
+    CHECK(peer(&s, "nRouter5CNTRL")->runs_ssh);
+    CHECK(!peer(&s, "nLaptop2CNTRL")->runs_ssh);
+    CHECK(!peer(&s, "nPhone6CNTRL")->runs_ssh);
+    CHECK(!peer(&s, "nCafe7CNTRL")->runs_ssh);
+    CHECK(!s.self.runs_ssh);
+    CHECK(s.n_mullvad > 0);
+    for (size_t i = 0; i < s.n_mullvad; i++)
+        CHECK(!s.mullvad[i].runs_ssh);
+    ts_status_clear(&s);
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char json[256];
+
+        if (cases[i].keys != NULL)
+            snprintf(json, sizeof json, "{\"Peer\":{\"k\":{\"ID\":\"n1\",\"sshHostKeys\":%s}}}",
+                     cases[i].keys);
+        else
+            snprintf(json, sizeof json, "{\"Peer\":{\"k\":{\"ID\":\"n1\"}}}");
+        CHECK(ts_status_parse(json, strlen(json), &s) && s.n_peers == 1);
+        if (s.n_peers == 1 && s.peers[0].runs_ssh != cases[i].runs)
+            fprintf(stderr, "sshHostKeys %s: runs_ssh %d\n", cases[i].keys, s.peers[0].runs_ssh);
+        CHECK(s.n_peers == 1 && s.peers[0].runs_ssh == cases[i].runs);
+        ts_status_clear(&s);
+    }
+    /* Its JSON name exactly, as tailscaled writes it: not Go's field name. */
+    {
+        const char *json = "{\"Peer\":{\"k\":{\"ID\":\"n1\",\"SSH_HostKeys\":[\"ssh-ed25519 A\"]}}}";
+
+        CHECK(ts_status_parse(json, strlen(json), &s) && s.n_peers == 1 && !s.peers[0].runs_ssh);
+        ts_status_clear(&s);
+    }
+
+    for (size_t i = 0; i < sizeof tailnets / sizeof tailnets[0]; i++) {
+        CHECK(ts_status_parse(tailnets[i].json, strlen(tailnets[i].json), &s));
+        CHECK(s.magic_dns == tailnets[i].magic_dns);
+        ts_status_clear(&s);
+    }
+}
+
+/* Where ssh goes: a device's MagicDNS name while this device can look it up, else its first
+ * Tailscale IPv4 address, else its first IPv6 one; a name or an address that could be taken for
+ * one of ssh's options, or make a command, passed over; and nowhere for a device without Tailscale
+ * SSH. */
+static void test_ssh_host(void)
+{
+    static const struct {
+        const char *dns_name;
+        bool used; /* else the address */
+    } names[] = {
+        {"server.example-tailnet.ts.net", true},
+        {"Server-2.Example.ts.net", true},
+        {"localhost", true},
+        {"", false},
+        {"-oProxyCommand=reboot", false},
+        {"-server.ts.net", false},
+        {".server.ts.net", false},
+        {"a server.ts.net", false},
+        {"server$(reboot).ts.net", false},
+        {"server;reboot", false},
+        {"server_1.ts.net", false},
+        {"caf\xc3\xa9.ts.net", false},
+        {"server.ts.net\n", false},
+    };
+    char *both[] = {"fd7a:115c:a1e0::9", "100.100.9.9"};
+    char *six[] = {"fd7a:115c:a1e0::9", "fd7a:115c:a1e0::10"};
+    char *bad[] = {"-1.2.3.4", "100.100.9.9;reboot", "fe80::1%eth0", "not an address", ""};
+    char *mixed[] = {"100.100.9.9 ", "fd7a:115c:a1e0::9", "100.100.9.10"};
+    char name[300];
+    ts_status s;
+    ts_prefs prefs;
+    ts_peer p;
+
+    load_status(&s);
+    memset(&prefs, 0, sizeof prefs);
+    prefs.corp_dns = true;
+    CHECK_STR(ts_ssh_host(&s, &prefs, peer(&s, "nExit3CNTRL")), "exit-amsterdam.example-tailnet.ts.net");
+    CHECK_STR(ts_ssh_host(&s, &prefs, peer(&s, "nRouter5CNTRL")), "home-router.example-tailnet.ts.net");
+    /* Offline, as it may come online. */
+    CHECK_STR(ts_ssh_host(&s, &prefs, peer(&s, "nBackup4CNTRL")), "backup-exit.example-tailnet.ts.net");
+    CHECK(ts_ssh_host(&s, &prefs, peer(&s, "nLaptop2CNTRL")) == NULL);
+    CHECK(ts_ssh_host(&s, &prefs, peer(&s, "nCafe7CNTRL")) == NULL);
+    CHECK(ts_ssh_host(&s, &prefs, &s.self) == NULL);
+    /* Without Tailscale DNS, or MagicDNS, the name doesn't resolve: the first IPv4 address. */
+    prefs.corp_dns = false;
+    CHECK_STR(ts_ssh_host(&s, &prefs, peer(&s, "nRouter5CNTRL")), "100.100.5.5");
+    prefs.corp_dns = true;
+    s.magic_dns = false;
+    CHECK_STR(ts_ssh_host(&s, &prefs, peer(&s, "nExit3CNTRL")), "100.100.3.3");
+    s.magic_dns = true;
+
+    memset(&p, 0, sizeof p);
+    p.runs_ssh = true;
+    p.ips = both;
+    p.n_ips = 2;
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        const char *host;
+
+        p.dns_name = (char *)names[i].dns_name;
+        host = ts_ssh_host(&s, &prefs, &p);
+        CHECK_STR(host, names[i].used ? names[i].dns_name : "100.100.9.9");
+    }
+    /* The longest DNS name, and one longer. */
+    memset(name, 'a', sizeof name);
+    for (size_t i = 63; i < 253; i += 64)
+        name[i] = '.';
+    name[253] = '\0';
+    p.dns_name = name;
+    CHECK(ts_ssh_host(&s, &prefs, &p) == name);
+    name[253] = 'a';
+    name[254] = '\0';
+    CHECK_STR(ts_ssh_host(&s, &prefs, &p), "100.100.9.9");
+    /* IPv4 first, though listed after; else IPv6; an address that isn't one passed over. */
+    p.dns_name = "";
+    p.ips = six;
+    CHECK_STR(ts_ssh_host(&s, &prefs, &p), "fd7a:115c:a1e0::9");
+    p.ips = mixed;
+    p.n_ips = 3;
+    CHECK_STR(ts_ssh_host(&s, &prefs, &p), "100.100.9.10");
+    p.ips = bad;
+    p.n_ips = 5;
+    CHECK(ts_ssh_host(&s, &prefs, &p) == NULL);
+    p.n_ips = 0;
+    CHECK(ts_ssh_host(&s, &prefs, &p) == NULL);
+    /* Without Tailscale SSH, nowhere, whatever its name. */
+    p.dns_name = "server.example-tailnet.ts.net";
+    p.ips = both;
+    p.n_ips = 2;
+    p.runs_ssh = false;
+    CHECK(ts_ssh_host(&s, &prefs, &p) == NULL);
+    ts_status_clear(&s);
+}
+
+/* The user names ssh takes from its command line, as OpenSSH 10.6 checks them, which every OpenSSH
+ * takes, and why the others won't do: a winbind user such as CORP\alex among them, which 10.1 to
+ * 10.5 take, but 10.6 refuses. */
+static void test_ssh_user(void)
+{
+    static const char *const good[] = {
+        "alex", "a", "root", "a.b-c_d", "alex@corp.example", "Alex Example", "jos\xc3\xa9", "100",
+        "a-", "a--b", "DOMAIN+user", "%u", "a,b", "a=b", "a[1]", "a#b", "~alex", "a/b", "a:b",
+    };
+    static const struct {
+        const char *user;
+        const char *why;
+    } bad[] = {
+        {"", "Type the user name to log in as."},
+        {"-alex", "A user name can't start with a hyphen."},
+        {"-oProxyCommand=reboot", "A user name can't start with a hyphen."},
+        {"a -b", "A user name can't have a hyphen after a space."},
+        {"a\tb", "A user name can't hold control characters."},
+        {"a\nb", "A user name can't hold control characters."},
+        {"a\x1b", "A user name can't hold control characters."},
+        {"a\x7f", "A user name can't hold control characters."},
+        {"CORP\\alex", "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }."},
+        {"$alex", "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }."},
+    };
+    static const char forbidden[] = "'\"`$\\;&|<>(){}";
+    char user[TS_SSH_USER_MAX + 2];
+
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+        if (ts_ssh_user_problem(good[i]) != NULL)
+            fprintf(stderr, "user %s refused\n", good[i]);
+        CHECK(ts_ssh_user_problem(good[i]) == NULL);
+    }
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECK_STR(ts_ssh_user_problem(bad[i].user), bad[i].why);
+    for (size_t i = 0; forbidden[i] != '\0'; i++) {
+        char text[] = {'a', forbidden[i], 'b', '\0'};
+        char end[] = {'a', forbidden[i], '\0'};
+
+        CHECK(ts_ssh_user_problem(end) != NULL);
+        CHECK_STR(ts_ssh_user_problem(text),
+                  "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.");
+    }
+    memset(user, 'a', TS_SSH_USER_MAX);
+    user[TS_SSH_USER_MAX] = '\0';
+    CHECK(ts_ssh_user_problem(user) == NULL);
+    user[TS_SSH_USER_MAX] = 'a';
+    user[TS_SSH_USER_MAX + 1] = '\0';
+    CHECK_STR(ts_ssh_user_problem(user), "That user name is too long.");
+}
+
+/* What finds_programs finds: the programs it lists, in /opt/bin, counting the lookups. */
+typedef struct {
+    const char *const *present;
+    unsigned lookups;
+} found_programs;
+
+static char *find_listed(const char *program, void *data)
+{
+    found_programs *found = data;
+    char path[64];
+
+    found->lookups++;
+    for (const char *const *p = found->present; *p != NULL; p++) {
+        if (strcmp(*p, program) == 0) {
+            snprintf(path, sizeof path, "/opt/bin/%s", program);
+            return strdup(path);
+        }
+    }
+    return NULL;
+}
+
+/* argv, which it frees, is want, NULL-terminated. */
+static void check_argv(char **argv, const char *const *want)
+{
+    size_t i = 0;
+
+    CHECK(argv != NULL);
+    if (argv == NULL)
+        return;
+    for (; want[i] != NULL; i++) {
+        CHECK(argv[i] != NULL);
+        if (argv[i] == NULL)
+            break;
+        CHECK_STR(argv[i], want[i]);
+    }
+    CHECK(argv[i] == NULL);
+    ts_ssh_command_free(argv);
+}
+
+/*
+ * The terminals, in the order looked for, whether each ends a startup notification, and the
+ * command line each is given: the terminal, its exec argument, then ssh, -l and the user, -- and
+ * the host, each an argument of its own, whatever it holds, never one to be split; refused where
+ * ssh or the terminal could take an argument for an option. And the message that says none was
+ * found.
+ */
+static void test_ssh_command(void)
+{
+    static const ts_terminal want[] = {
+        {"xdg-terminal-exec", "xdg-terminal-exec", NULL, true},
+        {"kgx", "GNOME Console", "--", true},
+        {"ptyxis", "Ptyxis", "--", true},
+        {"gnome-terminal", "GNOME Terminal", "--", true},
+        {"mate-terminal", "MATE Terminal", "-x", true},
+        {"xfce4-terminal", "Xfce Terminal", "-x", true},
+        {"konsole", "Konsole", "-e", true},
+        {"xterm", "xterm", "-e", false},
+    };
+    static const char *const konsole_xterm[] = {"xterm", "konsole", NULL};
+    static const char *const all_but_xdg[] = {"xterm", "konsole", "gnome-terminal", "kgx", NULL};
+    static const char *const with_xdg[] = {"xterm", "xdg-terminal-exec", "gnome-terminal", NULL};
+    static const char *const none[] = {NULL};
+    const char *host = "home-router.example-tailnet.ts.net";
+    const ts_terminal *xterm = NULL;
+    found_programs found;
+    char *path, *missing;
+
+    CHECK(ts_n_terminals == sizeof want / sizeof want[0]);
+    for (size_t i = 0; i < ts_n_terminals && i < sizeof want / sizeof want[0]; i++) {
+        const ts_terminal *t = &ts_terminals[i];
+        char terminal_path[64];
+        const char *args[8];
+        size_t n = 0;
+
+        CHECK_STR(t->program, want[i].program);
+        CHECK_STR(t->name, want[i].name);
+        CHECK(t->exec == NULL ? want[i].exec == NULL
+                              : want[i].exec != NULL && strcmp(t->exec, want[i].exec) == 0);
+        CHECK(t->startup_notify == want[i].startup_notify);
+        snprintf(terminal_path, sizeof terminal_path, "/usr/bin/%s", t->program);
+        args[n++] = terminal_path;
+        if (want[i].exec != NULL)
+            args[n++] = want[i].exec;
+        args[n++] = "/usr/bin/ssh";
+        args[n++] = "-l";
+        args[n++] = "alex";
+        args[n++] = "--";
+        args[n++] = host;
+        args[n] = NULL;
+        check_argv(ts_ssh_command(t, terminal_path, "/usr/bin/ssh", "alex", host), args);
+        if (strcmp(t->program, "xterm") == 0)
+            xterm = t;
+    }
+    CHECK(xterm != NULL);
+    if (xterm == NULL)
+        return;
+
+    /* A user with a space, an address, each one argument, whatever they hold. */
+    check_argv(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/local/bin/ssh", "Alex Example",
+                              "fd7a:115c:a1e0::5"),
+               (const char *const[]){"/usr/bin/xterm", "-e", "/usr/local/bin/ssh", "-l",
+                                     "Alex Example", "--", "fd7a:115c:a1e0::5", NULL});
+    check_argv(ts_ssh_command(xterm, "/opt/my terminals/xterm", "/usr/bin/ssh", "a#b", "100.100.5.5"),
+               (const char *const[]){"/opt/my terminals/xterm", "-e", "/usr/bin/ssh", "-l", "a#b",
+                                     "--", "100.100.5.5", NULL});
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "CORP\\alex", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "$alex", host) == NULL);
+    /* Refused: paths that aren't absolute, which a terminal could take for an option; a user or a
+     * host ssh could take for one, or that could make a command; an empty one. */
+    CHECK(ts_ssh_command(xterm, "xterm", "/usr/bin/ssh", "alex", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "-e", "/usr/bin/ssh", "alex", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "ssh", "alex", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "-oProxyCommand=reboot", host) ==
+          NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "a;reboot", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "alex", "-oProxyCommand=reboot") ==
+          NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "alex", "a$(reboot)") == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "alex", "") == NULL);
+
+    /* The first of the list found, xdg-terminal-exec where it's there, looking no further. */
+    found = (found_programs){konsole_xterm, 0};
+    CHECK(ts_terminal_find(find_listed, &found, &path) == &ts_terminals[6]);
+    CHECK_STR(path, "/opt/bin/konsole");
+    CHECK(found.lookups == 7);
+    free(path);
+    found = (found_programs){all_but_xdg, 0};
+    CHECK(ts_terminal_find(find_listed, &found, &path) == &ts_terminals[1]);
+    CHECK_STR(path, "/opt/bin/kgx");
+    free(path);
+    found = (found_programs){with_xdg, 0};
+    CHECK(ts_terminal_find(find_listed, &found, &path) == &ts_terminals[0]);
+    CHECK_STR(path, "/opt/bin/xdg-terminal-exec");
+    CHECK(found.lookups == 1);
+    free(path);
+    found = (found_programs){none, 0};
+    path = (char *)"unset";
+    CHECK(ts_terminal_find(find_listed, &found, &path) == NULL && path == NULL);
+    CHECK(found.lookups == ts_n_terminals);
+
+    missing = ts_terminals_missing();
+    CHECK_STR(missing, "No terminal found: install xdg-terminal-exec, or one of GNOME Console, "
+                       "Ptyxis, GNOME Terminal, MATE Terminal, Xfce Terminal, Konsole or xterm.");
+    free(missing);
+    ts_ssh_command_free(NULL);
+}
+
 /* The request that sends a change only while what it changes has the ETag given, and the ETag of
  * an answer. */
 static void test_http_etag(void)
@@ -8241,6 +8611,10 @@ int main(int argc, char **argv)
     test_share_link();
     test_share_allowed();
     test_status_caps();
+    test_ssh_status();
+    test_ssh_host();
+    test_ssh_user();
+    test_ssh_command();
     test_http_etag();
     test_ipnbus_reader();
     test_notify_parse();

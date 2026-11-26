@@ -6,8 +6,10 @@
 
 #include "core/format.h"
 #include "core/ping.h"
+#include "core/pins.h"
 #include "core/relay.h"
 #include "core/services.h"
+#include "core/ssh.h"
 #include "core/taildrop.h"
 #include "ui/accounts.h"
 #include "ui/exit-node-menu.h"
@@ -46,6 +48,15 @@ struct _TsPeerPage {
 
     AdwPreferencesGroup *exit_group;
     GtkWidget *use_exit;
+
+    /* SSH, on the page of another device that runs Tailscale SSH. */
+    AdwPreferencesGroup *ssh_group;
+    GtkWidget *open_terminal; /* opens the desktop's terminal with ssh to the device */
+    GtkWidget *ssh_user;      /* the user ssh logs in as: an AdwEntryRow */
+    char *ssh_host;           /* where ssh goes, as the page last showed it */
+    char *ssh_account;        /* the account whose user the row was set to (ts_pins_account) */
+    gboolean ssh_online;      /* the device is online, as the status last said */
+    char *ssh_problem;        /* why the terminal didn't open, or the user won't do, or NULL */
 
     AdwPreferencesGroup *watch_group;
     GtkWidget *watch; /* another device's Watch switch */
@@ -366,12 +377,173 @@ static void build_settings(TsPeerPage *page, GtkWidget *box)
                                 TS_PREF_CORP_DNS);
 }
 
+/* ---- SSH ---- */
+
+/* Shows text as the user ssh logs in as, with no apply button, as nothing typed waits to be
+ * applied: the row shows one for a change made while it has the focus. */
+static void set_ssh_user_text(TsPeerPage *page, const char *text)
+{
+    AdwEntryRow *row = ADW_ENTRY_ROW(page->ssh_user);
+
+    gtk_editable_set_text(GTK_EDITABLE(row), text);
+    adw_entry_row_set_show_apply_button(row, FALSE);
+    adw_entry_row_set_show_apply_button(row, TRUE);
+}
+
+/* The SSH group's description: why the policies lock it; else why the terminal didn't open, or
+ * the user won't do; else where ssh goes, and whether the device may answer. */
+static void show_ssh(TsPeerPage *page)
+{
+    const char *locked = ts_window_get_item_reason(page->window, TS_POLICY_SSH);
+    char *text, *markup;
+
+    if (locked != NULL)
+        text = g_strdup(locked);
+    else if (page->ssh_problem != NULL)
+        text = g_strdup(page->ssh_problem);
+    else
+        text = g_strdup_printf("Log in to %s in a terminal, through Tailscale SSH.%s",
+                               page->ssh_host,
+                               page->ssh_online ? ""
+                                                : " The device is offline, so it may not answer.");
+    markup = g_markup_escape_text(text, -1);
+    adw_preferences_group_set_description(page->ssh_group, markup);
+    g_free(markup);
+    g_free(text);
+}
+
+/*
+ * The user ssh is to log in to the device shown as, from the row, in *user, g_free it: what's typed,
+ * without the spaces around it, or, nothing typed, this computer's user name, with *typed FALSE.
+ * FALSE, with why in the page's problem, if ssh wouldn't take it.
+ */
+static gboolean read_ssh_user(TsPeerPage *page, char **user, gboolean *typed)
+{
+    char *text = g_strstrip(g_strdup(gtk_editable_get_text(GTK_EDITABLE(page->ssh_user))));
+    const char *problem;
+
+    *typed = text[0] != '\0';
+    if (!*typed) {
+        g_free(text);
+        text = g_strdup(g_get_user_name());
+    }
+    problem = ts_ssh_user_problem(text);
+    g_free(page->ssh_problem);
+    page->ssh_problem = g_strdup(problem);
+    *user = problem == NULL ? text : NULL;
+    if (problem != NULL)
+        g_free(text);
+    return problem == NULL;
+}
+
+/* Keeps user for the device shown, unless it's the one ssh would log in as anyway, the one kept or
+ * else this computer's user name, or forgets the one kept for nothing typed, and shows it; or, as
+ * the policy refuses it, or it can't be kept, shows the one kept as it is. */
+static void keep_ssh_user(TsPeerPage *page, const char *user, gboolean typed)
+{
+    const char *kept = ts_window_get_ssh_user(page->window, page->peer_id);
+    gboolean change = typed ? strcmp(user, kept != NULL ? kept : g_get_user_name()) != 0
+                            : kept != NULL;
+
+    if (change && !ts_window_set_ssh_user(page->window, page->peer_id, typed ? user : NULL))
+        set_ssh_user_text(page, kept != NULL ? kept : g_get_user_name());
+    else
+        set_ssh_user_text(page, user);
+}
+
+static void on_ssh_user_applied(AdwEntryRow *row, gpointer data)
+{
+    TsPeerPage *page = data;
+    gboolean typed;
+    char *user;
+
+    (void)row;
+    if (page->peer_id == NULL || page->peer_id[0] == '\0')
+        return;
+    if (read_ssh_user(page, &user, &typed))
+        keep_ssh_user(page, user, typed);
+    g_free(user);
+    show_ssh(page);
+}
+
+/* Opens the terminal, then keeps the user, so that a policy that locks SSH, read again as the
+ * terminal is asked for, stops both. */
+static void on_open_terminal_clicked(GtkButton *button, gpointer data)
+{
+    TsPeerPage *page = data;
+    char *user, *why = NULL;
+    gboolean typed;
+
+    (void)button;
+    if (page->peer_id == NULL || page->peer_id[0] == '\0')
+        return;
+    if (read_ssh_user(page, &user, &typed)) {
+        if (ts_window_open_ssh(page->window, page->peer_id, user, &why))
+            keep_ssh_user(page, user, typed);
+        page->ssh_problem = why; /* NULL once it opened, or as a toast said why */
+    }
+    g_free(user);
+    show_ssh(page);
+}
+
+static void build_ssh(TsPeerPage *page, GtkWidget *box)
+{
+    page->ssh_group = add_group(box, "SSH");
+    /* No mnemonic, as Check's has none (see CHECK_LABEL). */
+    page->open_terminal = gtk_button_new_with_label(TS_OPEN_TERMINAL_LABEL);
+    gtk_widget_add_css_class(page->open_terminal, "flat");
+    g_signal_connect(page->open_terminal, "clicked", G_CALLBACK(on_open_terminal_clicked), page);
+    adw_preferences_group_set_header_suffix(page->ssh_group, page->open_terminal);
+    page->ssh_user = adw_entry_row_new();
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->ssh_user), TS_SSH_USER_TITLE);
+    adw_entry_row_set_input_hints(ADW_ENTRY_ROW(page->ssh_user),
+                                  GTK_INPUT_HINT_NO_SPELLCHECK | GTK_INPUT_HINT_NO_EMOJI);
+    adw_entry_row_set_show_apply_button(ADW_ENTRY_ROW(page->ssh_user), TRUE);
+    g_signal_connect(page->ssh_user, "apply", G_CALLBACK(on_ssh_user_applied), page);
+    adw_preferences_group_add(page->ssh_group, page->ssh_user);
+}
+
+/*
+ * SSH, on another device's page while it runs Tailscale SSH and Tailspin can reach it, unless the
+ * policies hide it; locked, its button and user can't be changed, and it says why. The user is set
+ * only as the page shows another device, another, or another account's, which keeps users of its
+ * own, so that a read leaves what's typed as it is.
+ */
+static void update_ssh(TsPeerPage *page, const ts_status *status, const ts_prefs *prefs,
+                       const ts_peer *peer, gboolean is_self, gboolean another)
+{
+    ts_item_state state = ts_window_get_item_state(page->window, TS_POLICY_SSH);
+    const char *host = is_self ? NULL : ts_ssh_host(status, prefs, peer);
+    char *account = is_self ? NULL : ts_pins_account(status, prefs);
+
+    if (!is_self && (another || g_strcmp0(account, page->ssh_account) != 0)) {
+        const char *kept = ts_window_get_ssh_user(page->window, peer->id);
+
+        g_free(page->ssh_account);
+        page->ssh_account = g_strdup(account);
+        g_clear_pointer(&page->ssh_problem, g_free);
+        set_ssh_user_text(page, kept != NULL ? kept : g_get_user_name());
+    }
+    free(account);
+    gtk_widget_set_visible(GTK_WIDGET(page->ssh_group), host != NULL && state != TS_ITEM_HIDDEN);
+    if (host == NULL)
+        return;
+    g_free(page->ssh_host);
+    page->ssh_host = g_strdup(host);
+    page->ssh_online = peer->online;
+    gtk_widget_set_sensitive(page->open_terminal, state == TS_ITEM_SHOWN);
+    gtk_widget_set_sensitive(page->ssh_user, state == TS_ITEM_SHOWN);
+    show_ssh(page);
+}
+
 static void build_details(TsPeerPage *page, GtkWidget *box)
 {
     page->exit_group = add_group(box, "Exit Node");
     page->use_exit = switch_row(page, page->exit_group, "Use This Exit Node",
                                 "Send your internet traffic through this device",
                                 G_CALLBACK(on_use_exit_toggled));
+
+    build_ssh(page, box);
 
     page->watch_group = add_group(box, "Notifications");
     page->watch = switch_row(page, page->watch_group, "Watch This Device", WATCH_SUBTITLE,
@@ -1139,6 +1311,9 @@ void ts_peer_page_free(TsPeerPage *page)
     g_ptr_array_unref(page->latency_rows);
     g_ptr_array_unref(page->ping_rows);
     g_free(page->ping_ip);
+    g_free(page->ssh_host);
+    g_free(page->ssh_account);
+    g_free(page->ssh_problem);
     g_free(page->exit_node_id);
     g_free(page->peer_id);
     g_free(page);
@@ -1326,8 +1501,9 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
                          const ts_peer *peer, gboolean is_self, gint64 now)
 {
     const char *id = is_self ? "" : peer->id;
+    gboolean another = page->peer_id == NULL || strcmp(page->peer_id, id) != 0;
 
-    if (page->peer_id == NULL || strcmp(page->peer_id, id) != 0) {
+    if (another) {
         g_free(page->peer_id);
         page->peer_id = g_strdup(id);
         gtk_adjustment_set_value(
@@ -1360,6 +1536,7 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
                                             : NULL;
     /* Checked with pings: not this device's, nor one that can't be pinged, whose Ping says why. */
     gtk_widget_set_visible(GTK_WIDGET(page->connection_group), page->ping_ip != NULL);
+    update_ssh(page, status, prefs, peer, is_self, another);
     if (is_self) {
         update_settings(page, status, prefs);
         update_health(page, status);

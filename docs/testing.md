@@ -48,16 +48,22 @@ an answer getting the result it gets fed whole, and a head of up to 64 KiB parse
 times however it comes, and what each of its messages tells, of the search, of the
 accounts' menu labels and the commands the dialogs give, of the mini window's menu of exit nodes,
 and of the devices watched, followed from read to read, and what their notifications say, and when
-a change awaited will have lasted, and tests that drive the
+a change awaited will have lasted, and of SSH: which devices run Tailscale SSH, as the status lists
+their host keys, where `ssh` goes, the device's MagicDNS name or else its address, names and
+addresses that could pass for one of `ssh`'s options or make a command passed over, the user names
+`ssh` takes, and the command line each terminal is given, each argument its own, and refused where
+an argument could pass for an option, and tests that drive the
 core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
 Ping and Stop buttons start and stop them, and its connection checks, as its Check and Stop do,
-against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which keeps what this
-device shares as `tailscaled` keeps its serve configuration, for each account: it shows it with its
-ETag, and takes a change from root and the operator alone, refusing one sent with an ETag no longer
-its own, as `tailscaled` 1.50 and newer do, and one that serves a file or folder, or a Unix socket,
-unless the client is root. The fake streams its event bus to each watch as its state changes, as the
+against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which lists the SSH host
+keys of the devices that run Tailscale SSH, as `tailscaled`'s status does, and has a device start or
+stop running it as the tests ask, and keeps what this device shares as `tailscaled` keeps its serve
+configuration, for each account: it shows it with its ETag, and takes a change from root and the
+operator alone, refusing one sent with an ETag no longer its own, as `tailscaled` 1.50 and newer
+do, and one that serves a file or folder, or a Unix socket, unless the client is root. The fake
+streams its event bus to each watch as its state changes, as the
 `tailscaled` of its version does: none before 1.34, which answers 404, nor to a client that isn't
 root or the operator before 1.44, nor from 1.54 to 1.90 to one whose watch doesn't ask for no
 private keys; whole network maps before 1.98; in 1.98, to a watch that asks for devices' changes,
@@ -133,7 +139,8 @@ This saves the window's pages as PNG files in `build/screenshots`, against the f
 the tray icon, connected, with two files received, a network check, exit nodes, the one recommended
 under Automatic, a device's replies to a ping, the same device's traffic over the last hour,
 Mullvad's exit nodes, with none in use and with one in use, the Automatic choice, off, on, and with
-a `tailscaled` too old for it, a service, a peer, the same peer watched, an exit node and a device
+a `tailscaled` too old for it, a service, a peer, the same peer watched, the first device online
+that runs Tailscale SSH, its user typed and Open Terminal pressed, an exit node and a device
 pinned, a search that finds them, listing them as Pinned, a search, the main menu, the Add an
 Account dialog, the preferences window, the About window, the dialog that offers a subnet route
 from this device, the Sharing page, listing what this device shares, a share a `tailscale serve`
@@ -165,9 +172,10 @@ online with a connection, so that each device's page graphs an hour of it; it ch
 graph gives screen readers its summary. It also checks the tray's menu, as it goes to the tray, in
 each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
-Tailspin's policy locks or hides, offering and stopping offering a route among it, and a connect or
-disconnect as one of this device's settings, which only the actions make, and, with Run as Exit Node
-locked alone, offering `128.0.0.0/1`, which mustn't ask `tailscaled` anything;
+Tailspin's policy locks or hides, offering and stopping offering a route among it, opening a
+terminal with `ssh` and keeping the user it logs in as, and a connect or disconnect as one of this
+device's settings, which only the actions make, and, with Run as Exit Node locked alone, offering
+`128.0.0.0/1`, which mustn't ask `tailscaled` anything;
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
@@ -175,9 +183,13 @@ the switch to another account is under way. It needs an X display, but no tray. 
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
 in memory, where it pins the exit node and the device online listed last, with their pages' pin
-buttons, and watches the device online listed first, with its page's Watch switch. `--screenshot`
-needs `--socket`, so that it never saves your own tailnet's pages by
-mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+buttons, and watches the device online listed first, with its page's Watch switch. It opens no
+terminal: Open Terminal, which it presses on the page of the first device online that runs
+Tailscale SSH, hands it the command line it would run, as if the first terminal Tailspin looks for
+and `ssh` were in `/usr/bin`, and it checks that command line, and that the device keeps the user
+typed; and it checks that each other device's page offers SSH just while `tailscaled` lists the
+device's host keys. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages
+by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
 button on the page of the last device listed online, and saves that page with the replies. With
