@@ -120,7 +120,7 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
 
     if (n < 1000) {
         /* Translators: a count of bytes, as "512 B". */
-        snprintf(buf, size, _("%" PRIu64 " B"), n);
+        snprintf(buf, size, _("%llu B"), (unsigned long long)n);
         ts_format_trim(buf, size);
         return;
     }
@@ -132,7 +132,8 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
         u++;
     }
     /* Translators: a size, its whole number, its tenths, then its unit, as "1.5 kB". */
-    snprintf(buf, size, _("%" PRIu64 ".%" PRIu64 " %s"), tenths / 10, tenths % 10, _(units[u]));
+    snprintf(buf, size, _("%llu.%llu %s"), (unsigned long long)(tenths / 10),
+             (unsigned long long)(tenths % 10), _(units[u]));
     ts_format_trim(buf, size);
 }
 
@@ -176,16 +177,16 @@ void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
     if (elapsed < 60)
         snprintf(buf, size, _("Just now"));
     else if (elapsed < 3600)
-        snprintf(buf, size, ngettext("%" PRId64 " minute ago", "%" PRId64 " minutes ago",
+        snprintf(buf, size, ngettext("%lld minute ago", "%lld minutes ago",
                                      plural_count(elapsed / 60)),
-                 elapsed / 60);
+                 (long long)(elapsed / 60));
     else if (elapsed < 86400)
-        snprintf(buf, size, ngettext("%" PRId64 " hour ago", "%" PRId64 " hours ago",
+        snprintf(buf, size, ngettext("%lld hour ago", "%lld hours ago",
                                      plural_count(elapsed / 3600)),
-                 elapsed / 3600);
+                 (long long)(elapsed / 3600));
     else
-        snprintf(buf, size, ngettext("%" PRId64 " day ago", "%" PRId64 " days ago",
+        snprintf(buf, size, ngettext("%lld day ago", "%lld days ago",
                                      plural_count(elapsed / 86400)),
-                 elapsed / 86400);
+                 (long long)(elapsed / 86400));
     ts_format_trim(buf, size);
 }

@@ -880,6 +880,7 @@ static gboolean list_readable(GKeyFile *keys, const char *list, GError **error)
         return TRUE;
     }
     g_propagate_prefixed_error(error, unreadable,
+                               /* Translators: %s is a key of the settings file, as it is. */
                                _("the settings' %s list couldn't be read, so it's left as it is: "),
                                list);
     return FALSE;

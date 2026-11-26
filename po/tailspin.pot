@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-25 20:27-0800\n"
+"POT-Creation-Date: 2026-11-25 20:44-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -166,13 +166,13 @@ msgstr ""
 #. Translators: a count of bytes, as "512 B".
 #: src/core/format.c
 #, c-format
-msgid "%<PRIu64> B"
+msgid "%llu B"
 msgstr ""
 
 #. Translators: a size, its whole number, its tenths, then its unit, as "1.5 kB".
 #: src/core/format.c
 #, c-format
-msgid "%<PRIu64>.%<PRIu64> %s"
+msgid "%llu.%llu %s"
 msgstr ""
 
 #. Translators: a rate, a size a second, as "1.5 kB/s".
@@ -193,22 +193,22 @@ msgstr ""
 
 #: src/core/format.c
 #, c-format
-msgid "%<PRId64> minute ago"
-msgid_plural "%<PRId64> minutes ago"
+msgid "%lld minute ago"
+msgid_plural "%lld minutes ago"
 msgstr[0] ""
 msgstr[1] ""
 
 #: src/core/format.c
 #, c-format
-msgid "%<PRId64> hour ago"
-msgid_plural "%<PRId64> hours ago"
+msgid "%lld hour ago"
+msgid_plural "%lld hours ago"
 msgstr[0] ""
 msgstr[1] ""
 
 #: src/core/format.c
 #, c-format
-msgid "%<PRId64> day ago"
-msgid_plural "%<PRId64> days ago"
+msgid "%lld day ago"
+msgid_plural "%lld days ago"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2509,6 +2509,7 @@ msgstr ""
 msgid "%s isn't an absolute path"
 msgstr ""
 
+#. Translators: %s is a key of the settings file, as it is.
 #: src/ui/settings.c
 #, c-format
 msgid "the settings' %s list couldn't be read, so it's left as it is: "
