@@ -1913,11 +1913,14 @@ static const char *refusals_fail(TsWindow *window)
 
             if (ts_ssh_host(&snapshot->status, prefs, peer) == NULL)
                 continue;
-            /* As its page's Open Terminal would. */
+            /* As its page's Open Terminal would, and its user's apply button. */
             opened = ts_window_open_ssh(window, peer->id, SSH_USER, &why);
             g_free(why);
             if (opened)
                 return "the window opened a terminal with ssh, though the policy locks SSH";
+            if (ts_window_set_ssh_user(window, peer->id, SSH_USER) ||
+                g_strcmp0(ts_window_get_ssh_user(window, peer->id), SSH_USER) == 0)
+                return "the window kept a user for ssh, though the policy locks SSH";
             break;
         }
     }

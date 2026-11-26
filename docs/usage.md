@@ -419,8 +419,8 @@ MagicDNS name while this device can look it up, as it can while it uses Tailscal
 tailnet has MagicDNS on, else to its first Tailscale IPv4 address, or else its IPv6 one, as
 `tailscale ssh` does; the group says where. User Name is the user `ssh` logs in as, which Tailspin
 gives it with `-l`, over a `User` your `~/.ssh/config` names for the device: this computer's user
-name, unless you give another, which Tailspin keeps for the device as you apply it or open the
-terminal, and forgets as the device leaves the tailnet; emptied, it's this computer's again.
+name, unless you give another, which Tailspin keeps for the device as you apply it or the terminal
+opens, and forgets as the device leaves the tailnet; emptied, it's this computer's again.
 Tailspin refuses a user name `ssh` wouldn't take from its command line, as OpenSSH 10.1 and newer
 check it, saying why: one that starts with a hyphen, or holds a control character, a hyphen after a
 space, or any of ``' " ` ; & | < > ( ) { }``, or ends with a backslash. Open Terminal runs

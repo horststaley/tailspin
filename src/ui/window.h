@@ -301,14 +301,15 @@ gboolean ts_window_is_watched(TsWindow *self, const char *id);
  * toast. */
 void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched);
 
-/* The user ssh logs in to the device with this stable ID as, kept for it on the account whose
- * devices the window shows, or NULL for none. */
+/* The user ssh logs in to the device with this stable ID as, kept for it on the account of what
+ * the window read last (ts_pins_account), or NULL for none. */
 const char *ts_window_get_ssh_user(TsWindow *self, const char *id);
 
-/* Keeps user, one ssh takes (ts_ssh_user_problem), for the device with this stable ID, on the
- * account whose devices the window shows, or forgets the one kept with user NULL, as its page's SSH
- * group does; one that couldn't be kept is told with a toast. */
-void ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user);
+/* Keeps user, one ssh takes (ts_ssh_user_problem), for the device with this stable ID, on that
+ * account, or forgets the one kept with user NULL, as its page's SSH group does: unless the
+ * administrator's policy, read again, locks or hides SSH, or the settings can't be written, as a
+ * toast then says, and FALSE. */
+gboolean ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user);
 
 /*
  * Opens the desktop's terminal with ssh to the device with this stable ID, logged in as user, as

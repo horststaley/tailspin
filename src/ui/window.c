@@ -3934,21 +3934,36 @@ void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched)
     }
 }
 
-const char *ts_window_get_ssh_user(TsWindow *self, const char *id)
+/* The account of what the window read last, as its pages show it (ts_pins_account), malloc'd: not
+ * pins_account, which only the sidebar's reads set. NULL for none. */
+static char *read_account(TsWindow *self)
 {
-    return self->pins_account != NULL && id[0] != '\0'
-               ? ts_settings_get_ssh_user(self->settings, self->pins_account, id)
-               : NULL;
+    return self->snapshot != NULL ? ts_pins_account(&self->snapshot->status, &self->snapshot->prefs)
+                                  : NULL;
 }
 
-void ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user)
+const char *ts_window_get_ssh_user(TsWindow *self, const char *id)
 {
-    GError *error = NULL;
+    char *account = id[0] != '\0' ? read_account(self) : NULL;
+    const char *user = account != NULL ? ts_settings_get_ssh_user(self->settings, account, id) : NULL;
 
-    if (self->pins_account == NULL || id[0] == '\0')
-        return;
-    if (!ts_settings_set_ssh_user(self->settings, self->pins_account, id, user, &error))
-        toast_error(self, "Couldn't keep the user name", error);
+    free(account);
+    return user;
+}
+
+gboolean ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user)
+{
+    char *account = id[0] != '\0' ? read_account(self) : NULL;
+    GError *error = NULL;
+    gboolean kept = FALSE;
+
+    if (account != NULL && allowed(self, TS_POLICY_SSH, "Didn't keep the user name")) {
+        kept = ts_settings_set_ssh_user(self->settings, account, id, user, &error);
+        if (!kept)
+            toast_error(self, "Couldn't keep the user name", error);
+    }
+    free(account);
+    return kept;
 }
 
 void ts_window_set_terminal_launch(TsWindow *self, TsTerminalLaunch launch, gpointer data)

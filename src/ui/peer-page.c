@@ -413,61 +413,73 @@ static void show_ssh(TsPeerPage *page)
 }
 
 /*
- * The user ssh is to log in to the device shown as, in *user, g_free it, from the row: what's
- * typed, without the spaces around it, kept for the device unless it's the one ssh would log in as
- * anyway, the one kept or else this computer's user name; nothing typed, that user name, with the
- * one kept forgotten. FALSE, with why in the page's problem, if ssh wouldn't take it.
+ * The user ssh is to log in to the device shown as, from the row, in *user, g_free it: what's typed,
+ * without the spaces around it, or, nothing typed, this computer's user name, with *typed FALSE.
+ * FALSE, with why in the page's problem, if ssh wouldn't take it.
  */
-static gboolean take_ssh_user(TsPeerPage *page, char **user)
+static gboolean read_ssh_user(TsPeerPage *page, char **user, gboolean *typed)
 {
     char *text = g_strstrip(g_strdup(gtk_editable_get_text(GTK_EDITABLE(page->ssh_user))));
-    const char *kept, *problem;
+    const char *problem;
 
-    *user = NULL;
-    if (text[0] == '\0') {
+    *typed = text[0] != '\0';
+    if (!*typed) {
         g_free(text);
         text = g_strdup(g_get_user_name());
-        ts_window_set_ssh_user(page->window, page->peer_id, NULL);
-        set_ssh_user_text(page, text);
     }
     problem = ts_ssh_user_problem(text);
     g_free(page->ssh_problem);
     page->ssh_problem = g_strdup(problem);
-    if (problem != NULL) {
+    *user = problem == NULL ? text : NULL;
+    if (problem != NULL)
         g_free(text);
-        return FALSE;
-    }
-    kept = ts_window_get_ssh_user(page->window, page->peer_id);
-    if (strcmp(text, kept != NULL ? kept : g_get_user_name()) != 0)
-        ts_window_set_ssh_user(page->window, page->peer_id, text);
-    *user = text;
-    return TRUE;
+    return problem == NULL;
+}
+
+/* Keeps user for the device shown, unless it's the one ssh would log in as anyway, the one kept or
+ * else this computer's user name, or forgets the one kept for nothing typed, and shows it; or, as
+ * the policy refuses it, or it can't be kept, shows the one kept as it is. */
+static void keep_ssh_user(TsPeerPage *page, const char *user, gboolean typed)
+{
+    const char *kept = ts_window_get_ssh_user(page->window, page->peer_id);
+    gboolean change = typed ? strcmp(user, kept != NULL ? kept : g_get_user_name()) != 0
+                            : kept != NULL;
+
+    if (change && !ts_window_set_ssh_user(page->window, page->peer_id, typed ? user : NULL))
+        set_ssh_user_text(page, kept != NULL ? kept : g_get_user_name());
+    else
+        set_ssh_user_text(page, user);
 }
 
 static void on_ssh_user_applied(AdwEntryRow *row, gpointer data)
 {
     TsPeerPage *page = data;
+    gboolean typed;
     char *user;
 
     (void)row;
     if (page->peer_id == NULL || page->peer_id[0] == '\0')
         return;
-    take_ssh_user(page, &user);
+    if (read_ssh_user(page, &user, &typed))
+        keep_ssh_user(page, user, typed);
     g_free(user);
     show_ssh(page);
 }
 
+/* Opens the terminal, then keeps the user, so that a policy that locks SSH, read again as the
+ * terminal is asked for, stops both. */
 static void on_open_terminal_clicked(GtkButton *button, gpointer data)
 {
     TsPeerPage *page = data;
     char *user, *why = NULL;
+    gboolean typed;
 
     (void)button;
     if (page->peer_id == NULL || page->peer_id[0] == '\0')
         return;
-    if (take_ssh_user(page, &user)) {
-        set_ssh_user_text(page, user); /* applied, as it's kept */
-        ts_window_open_ssh(page->window, page->peer_id, user, &why);
+    if (read_ssh_user(page, &user, &typed)) {
+        if (ts_window_open_ssh(page->window, page->peer_id, user, &why))
+            keep_ssh_user(page, user, typed);
         page->ssh_problem = why; /* NULL once it opened, or as a toast said why */
     }
     g_free(user);

@@ -173,9 +173,9 @@ graph gives screen readers its summary. It also checks the tray's menu, as it go
 each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
 Tailspin's policy locks or hides, offering and stopping offering a route among it, opening a
-terminal with `ssh`, and a connect or disconnect as one of this device's settings, which only the
-actions make, and, with Run as Exit Node locked alone, offering `128.0.0.0/1`, which mustn't ask
-`tailscaled` anything;
+terminal with `ssh` and keeping the user it logs in as, and a connect or disconnect as one of this
+device's settings, which only the actions make, and, with Run as Exit Node locked alone, offering
+`128.0.0.0/1`, which mustn't ask `tailscaled` anything;
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
