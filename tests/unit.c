@@ -17,6 +17,7 @@
 #include "core/http.h"
 #include "core/ipnbus.h"
 #include "core/derpmap.h"
+#include "core/fields.h"
 #include "core/json.h"
 #include "core/localapi.h"
 #include "core/mullvad.h"
@@ -3733,6 +3734,12 @@ static void test_services_variants(void)
         CHECK_STR(list.services[3].name, "svc:d");
     }
     ts_services_clear(&list);
+    /* A key holding U+0000 can't name an entry without a Name, which is then left out. */
+    CHECK(parse_services("{\"svc:a\\u0000\":{},\"svc:b\":{}}", &list));
+    CHECK(list.n_services == 1);
+    if (list.n_services == 1)
+        CHECK_STR(list.services[0].name, "svc:b");
+    ts_services_clear(&list);
 
     /* A second entry of a name is left out, the first kept, whether keys or names repeat. */
     CHECK(parse_services("{\"svc:a\":{\"Name\":\"svc:x\",\"DisplayName\":\"First\"},"
@@ -4754,6 +4761,9 @@ static void test_derp_map(void)
         "\"9007199254740992\":{\"RegionCode\":\"too big\"},"
         "\"9007199254740991\":{\"RegionCode\":\"big\"},"
         "\"3\":5,\"1\":{\"RegionCode\":\"again\"}},\"omitDefaultRegions\":true}";
+    static const char nul_keys[] = "{\"Regions\":{\"1\\u0000\":{\"RegionCode\":\"nul\"},"
+                                   "\"2\":{\"RegionCode\":\"fra\"}},"
+                                   "\"HomeParams\":{\"RegionScore\":{\"2\\u0000\":3}}}";
     ts_derp_map map;
     const ts_derp_region *r;
 
@@ -4791,6 +4801,12 @@ static void test_derp_map(void)
     }
     ts_derp_map_clear(&map);
     CHECK(map.n_regions == 0 && map.regions == NULL);
+
+    /* A key holding U+0000 names no region, and gives none a score. */
+    CHECK(ts_derp_map_parse(nul_keys, sizeof nul_keys - 1, &map));
+    CHECK(map.n_regions == 1 && map.regions != NULL && map.regions[0].id == 2 &&
+          map.regions[0].score == 0);
+    ts_derp_map_clear(&map);
 }
 
 /* ---- The network check's helpers ---- */
@@ -7871,6 +7887,255 @@ static void test_notify_reads(void)
     }
 }
 
+/* ---- Fields, and reads when memory runs out ---- */
+
+/* A string field missing, null, of another type or holding U+0000 reads as ""; a list keeps its
+ * strings but those holding U+0000; a time missing, unparsable or holding U+0000 is none. */
+static void test_fields(void)
+{
+    static const char json[] =
+        "{\"s\":\"caf\\u00e9\",\"empty\":\"\",\"null\":null,\"n\":7,\"nul\":\"a\\u0000\","
+        "\"list\":[\"a\",7,\"b\\u0000\",null,\"\",[\"c\"],\"d\"],\"none\":[7,\"\\u0000\"],"
+        "\"t\":\"2025-03-04T05:06:07Z\",\"zero\":\"0001-01-01T00:00:00Z\",\"bad\":\"yesterday\","
+        "\"tnul\":\"2025-03-04T05:06:07Z\\u0000\",\"tn\":1741064767}";
+    static const struct {
+        const char *key, *want;
+    } strings[] = {
+        {"s", "caf\xc3\xa9"}, {"empty", ""}, {"null", ""}, {"n", ""},
+        {"nul", ""},          {"list", ""},  {"missing", ""},
+    };
+    static const char *const kept[] = {"a", "", "d"};
+    static const char *const times[] = {"zero", "bad", "tnul", "tn", "s", "missing"};
+    ts_json_doc doc;
+    char *s, **list;
+    size_t n;
+    ts_time t;
+
+    CHECK(ts_json_parse(&doc, json, sizeof json - 1) == TS_JSON_OK);
+    for (size_t i = 0; i < sizeof strings / sizeof strings[0]; i++) {
+        CHECK(ts_field_string(&doc, 0, strings[i].key, &s));
+        CHECK_STR(s, strings[i].want);
+        free(s);
+    }
+    CHECK(ts_field_string(&doc, TS_JSON_NONE, "s", &s)); /* a field of no object */
+    CHECK_STR(s, "");
+    free(s);
+
+    CHECK(ts_field_strings(&doc, 0, "list", &list, &n));
+    CHECK(strings_are(list, n, kept, 3));
+    ts_strings_free(list, n);
+    CHECK(ts_field_strings(&doc, 0, "none", &list, &n) && list == NULL && n == 0);
+    CHECK(ts_field_strings(&doc, 0, "s", &list, &n) && list == NULL && n == 0);
+    CHECK(ts_field_strings(&doc, 0, "missing", &list, &n) && list == NULL && n == 0);
+
+    CHECK(ts_field_time(&doc, 0, "t", &t) && t == 1741064767);
+    for (size_t i = 0; i < sizeof times / sizeof times[0]; i++)
+        CHECK(ts_field_time(&doc, 0, times[i], &t) && t == TS_TIME_NONE);
+    ts_json_free(&doc);
+}
+
+/*
+ * The unit test is linked with these five wrapped, to make allocations fail one at a time: while
+ * alloc_fail_at is n, more than 0, the nth from then on fails, alone, and alloc_calls counts them.
+ */
+static size_t alloc_calls, alloc_fail_at;
+
+void *__real_malloc(size_t size);
+void *__real_calloc(size_t n, size_t size);
+void *__real_realloc(void *p, size_t size);
+char *__real_strdup(const char *s);
+char *__real_strndup(const char *s, size_t n);
+void *__wrap_malloc(size_t size);
+void *__wrap_calloc(size_t n, size_t size);
+void *__wrap_realloc(void *p, size_t size);
+char *__wrap_strdup(const char *s);
+char *__wrap_strndup(const char *s, size_t n);
+
+static bool alloc_fails(void)
+{
+    return alloc_fail_at > 0 && ++alloc_calls == alloc_fail_at;
+}
+
+void *__wrap_malloc(size_t size)
+{
+    return alloc_fails() ? NULL : __real_malloc(size);
+}
+
+void *__wrap_calloc(size_t n, size_t size)
+{
+    return alloc_fails() ? NULL : __real_calloc(n, size);
+}
+
+void *__wrap_realloc(void *p, size_t size)
+{
+    return alloc_fails() ? NULL : __real_realloc(p, size);
+}
+
+char *__wrap_strdup(const char *s)
+{
+    return alloc_fails() ? NULL : __real_strdup(s);
+}
+
+char *__wrap_strndup(const char *s, size_t n)
+{
+    return alloc_fails() ? NULL : __real_strndup(s, n);
+}
+
+/* Reads one of tailscaled's answers as Tailspin does, and frees what it read: true if it read it. */
+typedef bool read_answer(const char *json, size_t len);
+
+static bool read_status(const char *json, size_t len)
+{
+    ts_status s;
+    bool ok = ts_status_parse(json, len, &s);
+
+    ts_status_clear(&s);
+    return ok;
+}
+
+static bool read_prefs(const char *json, size_t len)
+{
+    ts_prefs p;
+    bool ok = ts_prefs_parse(json, len, &p);
+
+    ts_prefs_clear(&p);
+    return ok;
+}
+
+static bool read_profile(const char *json, size_t len)
+{
+    ts_profile p;
+    bool ok = ts_profile_parse(json, len, &p);
+
+    ts_profile_clear(&p);
+    return ok;
+}
+
+static bool read_profiles(const char *json, size_t len)
+{
+    ts_profile *profiles;
+    size_t n;
+    bool ok = ts_profiles_parse(json, len, &profiles, &n);
+
+    ts_profiles_free(profiles, n);
+    return ok;
+}
+
+static bool read_services(const char *json, size_t len)
+{
+    ts_services s;
+    bool ok = ts_services_parse(json, len, &s);
+
+    ts_services_clear(&s);
+    return ok;
+}
+
+static bool read_suggestion(const char *json, size_t len)
+{
+    ts_suggestion g;
+    bool ok = ts_suggestion_parse(json, len, &g);
+
+    ts_suggestion_clear(&g);
+    return ok;
+}
+
+static bool read_derp_map(const char *json, size_t len)
+{
+    ts_derp_map map;
+    bool ok = ts_derp_map_parse(json, len, &map);
+
+    ts_derp_map_clear(&map);
+    return ok;
+}
+
+static bool read_waiting(const char *json, size_t len)
+{
+    ts_waiting_file *files;
+    size_t n;
+    bool ok = ts_taildrop_parse_waiting(json, len, &files, &n);
+
+    ts_waiting_files_free(files, n);
+    return ok;
+}
+
+/* Reads json once whole, which must succeed, then with each allocation of that read failing in
+ * turn, alone, the later ones succeeding: the reads that succeeded all the same. */
+static size_t reads_despite_failure(read_answer *read, const char *json, size_t *made)
+{
+    size_t len = strlen(json), wrong = 0;
+
+    alloc_calls = 0;
+    alloc_fail_at = SIZE_MAX;
+    CHECK(read(json, len));
+    *made = alloc_calls;
+    for (size_t n = 1; n <= *made; n++) {
+        alloc_calls = 0;
+        alloc_fail_at = n;
+        if (read(json, len))
+            wrong++;
+    }
+    alloc_fail_at = 0;
+    return wrong;
+}
+
+/*
+ * Every read that takes fields with fields.c fails when memory runs out, rather than read a string
+ * whose copy failed as "", or leave out a list's string, a time, a region or a service named by its
+ * key: tailscaled older than 1.48 would read as newer, its HTTPS and Funnel warnings unheeded.
+ */
+static void test_reads_out_of_memory(void)
+{
+    size_t len, made;
+    char *status = read_fixture("status.json", &len), *prefs = read_fixture("prefs.json", &len),
+         *profiles = read_fixture("profiles.json", &len),
+         *services = read_fixture("services.json", &len);
+    const struct {
+        const char *what;
+        read_answer *read;
+        const char *json;
+    } reads[] = {
+        {"the status fixture", read_status, status},
+        {"a status before 1.48", read_status,
+         "{\"BackendState\":\"Running\",\"Version\":\"1.46.0\",\"AuthURL\":\"\","
+         "\"Health\":[\"not logged in\",\"second\"],\"Self\":{\"ID\":\"n1\","
+         "\"DNSName\":\"me.example-tailnet.ts.net.\",\"Created\":\"2025-03-04T05:06:07Z\","
+         "\"CapMap\":{\"https://tailscale.com/cap/warn-funnel-no-https\":null,\"funnel\":null}}}"},
+        {"the prefs fixture", read_prefs, prefs},
+        {"a profile without a display name", read_profile,
+         "{\"ID\":\"a1b2\",\"Name\":\"alex@example.com\","
+         "\"NetworkProfile\":{\"DomainName\":\"example.com\"}}"},
+        {"the profiles fixture", read_profiles, profiles},
+        {"the services fixture", read_services, services},
+        {"services their keys name", read_services,
+         "{\"svc:web\":{\"Addrs\":[\"100.100.20.9\"],\"Ports\":[\"tcp:443\"]},"
+         "\"svc:db\":{\"Name\":\"\",\"DisplayName\":\"Database\"}}"},
+        {"a recommended exit node", read_suggestion,
+         "{\"ID\":\"nExit3CNTRL\",\"Name\":\"exit.example-tailnet.ts.net.\"}"},
+        {"a DERP map", read_derp_map,
+         "{\"HomeParams\":{\"RegionScore\":{\"2\":1.5}},\"Regions\":{"
+         "\"1\":{\"RegionCode\":\"nyc\",\"RegionName\":\"New York City\",\"Nodes\":[{"
+         "\"HostName\":\"derp1.example\",\"IPv4\":\"192.0.2.1\",\"IPv6\":\"2001:db8::1\","
+         "\"STUNTestIP\":\"192.0.2.9\"}]},"
+         "\"2\":{\"RegionCode\":\"fra\",\"RegionName\":\"Frankfurt\","
+         "\"Nodes\":[{\"HostName\":\"derp2.example\"}]}}}"},
+        {"files waiting", read_waiting,
+         "[{\"Name\":\"a.txt\",\"Size\":12},{\"Name\":\"b c.pdf\",\"Size\":3}]"},
+    };
+
+    for (size_t i = 0; i < sizeof reads / sizeof reads[0]; i++) {
+        size_t wrong = reads_despite_failure(reads[i].read, reads[i].json, &made);
+
+        if (wrong > 0)
+            fprintf(stderr, "%s: %zu of %zu reads with an allocation failed succeeded\n",
+                    reads[i].what, wrong, made);
+        CHECK(wrong == 0 && made > 0);
+    }
+    free(status);
+    free(prefs);
+    free(profiles);
+    free(services);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -7980,5 +8245,7 @@ int main(int argc, char **argv)
     test_ipnbus_reader();
     test_notify_parse();
     test_notify_reads();
+    test_fields();
+    test_reads_out_of_memory();
     return check_report("unit");
 }

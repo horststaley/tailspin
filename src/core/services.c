@@ -67,11 +67,11 @@ static bool service_from(const ts_json_doc *doc, size_t key, ts_service *out)
          ts_field_string(doc, obj, "DisplayName", &display) &&
          ts_field_strings(doc, obj, "Addrs", &out->addrs, &out->n_addrs) &&
          ts_field_strings(doc, obj, "Ports", &out->ports, &out->n_ports);
-    if (ok && out->name[0] == '\0') {
-        char *k = ts_json_get_string(doc, key);
-
+    /* Else its key names it, unless the key holds U+0000, which is found before the copy is tried,
+     * so that a copy that fails failed for want of memory. */
+    if (ok && out->name[0] == '\0' && !ts_json_string_holds_nul(doc, key)) {
         free(out->name);
-        out->name = k != NULL ? k : strdup("");
+        out->name = ts_json_get_string(doc, key);
         ok = out->name != NULL;
     }
     if (ok) {

@@ -138,7 +138,10 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
         !ts_field_string(doc, location, "Country", &p->location.country) ||
         !ts_field_string(doc, location, "CountryCode", &p->location.country_code) ||
         !ts_field_string(doc, location, "City", &p->location.city) ||
-        !ts_field_string(doc, location, "CityCode", &p->location.city_code))
+        !ts_field_string(doc, location, "CityCode", &p->location.city_code) ||
+        !ts_field_time(doc, obj, "Created", &p->created) ||
+        !ts_field_time(doc, obj, "LastSeen", &p->last_seen) ||
+        !ts_field_time(doc, obj, "LastHandshake", &p->last_handshake))
         goto fail;
     p->location.priority = ts_field_int64(doc, location, "Priority");
 
@@ -156,9 +159,6 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
 
     p->rx_bytes = ts_field_int64(doc, obj, "RxBytes");
     p->tx_bytes = ts_field_int64(doc, obj, "TxBytes");
-    p->created = ts_field_time(doc, obj, "Created");
-    p->last_seen = ts_field_time(doc, obj, "LastSeen");
-    p->last_handshake = ts_field_time(doc, obj, "LastHandshake");
     p->online = ts_field_bool(doc, obj, "Online");
     p->active = ts_field_bool(doc, obj, "Active");
     p->exit_node = ts_field_bool(doc, obj, "ExitNode");
