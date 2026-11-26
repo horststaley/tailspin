@@ -2206,7 +2206,7 @@ static void update_sidebar(TsWindow *self)
     const ts_peer *recommended = ts_suggestion_find(&self->snapshot->suggestion, status);
     ts_item_state exit_nodes = self->item_states[TS_POLICY_EXIT_NODES];
     const char *exit_why = self->item_reasons[TS_POLICY_EXIT_NODES];
-    /* And the Sharing and File Sharing rows. */
+    /* And the Web Sharing and File Sharing rows. */
     size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t *search_places = g_new(size_t, cap);
@@ -2226,7 +2226,7 @@ static void update_sidebar(TsWindow *self)
     n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL,
                          exit_nodes != TS_ITEM_HIDDEN, entries, cap - 2);
     /* The Web Sharing row, under this device's, unless the policies hide sharing, then the File
-     * Web Sharing row, unless they hide Taildrive. */
+     * Sharing row, unless they hide Taildrive. */
     if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
         self->item_states[TS_POLICY_SERVE] != TS_ITEM_HIDDEN) {
         memmove(&entries[under_self + 1], &entries[under_self], (n - under_self) * sizeof *entries);

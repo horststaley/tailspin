@@ -27,8 +27,8 @@ the mini window, with its exit node picker and its account switcher open;
 connected again with --screenshot-switch, which also switches to another
 account; a device's connection, checked with its page's Check, relayed for each
 likely reason the fake's STUN servers and router stage, and for none, and
-direct; disconnected, the mini window; with --screenshot-sharing, the Sharing
-page alone where this device can't share, saying why, and where the tailnet
+direct; disconnected, the mini window; with --screenshot-sharing, the Web
+Sharing page alone where this device can't share, saying why, and where the tailnet
 doesn't let it use Funnel, with Share a Port's dialog saying so; with
 --screenshot-file-sharing, the File Sharing page alone where the tailnet's
 policy lets this device neither share folders nor open other devices', where

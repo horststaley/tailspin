@@ -25,7 +25,7 @@
 
 ### Fixed
 
-- **Running out of memory:** when memory runs out as Tailspin reads `tailscaled`'s status, preferences, accounts, services, recommended exit node or DERP map, the read now fails, as one of an answer that can't be read does, rather than take a value it couldn't copy for empty or missing, which could leave a device out of the list, show a time as Never, or take `tailscaled`'s version for unknown, so that Sharing said HTTPS certificates were off for a `tailscaled` older than 1.48.
+- **Running out of memory:** when memory runs out as Tailspin reads `tailscaled`'s status, preferences, accounts, services, recommended exit node or DERP map, the read now fails, as one of an answer that can't be read does, rather than take a value it couldn't copy for empty or missing, which could leave a device out of the list, show a time as Never, or take `tailscaled`'s version for unknown, so that Web Sharing said HTTPS certificates were off for a `tailscaled` older than 1.48.
 
 ### Known limits
 

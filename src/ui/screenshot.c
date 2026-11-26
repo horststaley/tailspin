@@ -2938,7 +2938,7 @@ static gboolean lists_automatic(const ts_status *status)
  * Use button, unless it's the one in use, but neither while they hide it; the
  * button can be pressed just while they let the exit node be changed. The
  * Web Sharing page's row is listed, second, unless they hide sharing, then the File
- * Web Sharing page's, unless they hide Taildrive.
+ * Sharing page's, unless they hide Taildrive.
  */
 static gboolean sidebar_follows(TsWindow *window)
 {

@@ -33,8 +33,8 @@ typedef enum {
 /* ts_sidebar_entry.peer of the Web Sharing page's row, which the window puts under this device's:
  * ts_sidebar_build writes none. */
 #define TS_SIDEBAR_SHARING (SIZE_MAX - 5)
-/* ts_sidebar_entry.peer of the File Sharing page's row, which the window puts under the Sharing
- * page's: ts_sidebar_build writes none. */
+/* ts_sidebar_entry.peer of the File Sharing page's row, which the window puts under the Web
+ * Sharing page's: ts_sidebar_build writes none. */
 #define TS_SIDEBAR_FILE_SHARING (SIZE_MAX - 6)
 
 /* How many rows ts_sidebar_build may write besides the peers' and the services'. */
