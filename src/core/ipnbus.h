@@ -203,9 +203,8 @@ enum {
  * (TS_READ_*): everything after a change of state or prefs, a login finished, an error, or one
  * unread; the services and the exit node recommended after the devices change; the files as they
  * come; its policy as it changes; Taildrive's shares as they change; the status alone for a login
- * awaited and its problems. Engine
- * updates, which another watch may ask for, call for none, nor files said to wait, which the
- * reader that knows of none adds as TS_NOTIFY_FILES.
+ * awaited and its problems. Engine updates, which another watch may ask for, call for none, nor
+ * files said to wait, which the reader that knows of none adds as TS_NOTIFY_FILES.
  */
 bool ts_notify_reads(unsigned tells, unsigned *reads);
 

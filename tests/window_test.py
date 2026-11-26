@@ -142,8 +142,8 @@ WATCH_HOLD_SECONDS = 4
 # the watched devices' timer reads as a change has lasted, before the poll, whose first read comes 9
 # seconds or more after the window's first.
 SETTINGS_TOO_OLD = "[General]\nTrayIcon=true\nRefreshSeconds=10\n"
-# For the seventeenth, with the tray icon on, reading every 5 seconds what tailscaled's event stream
-# doesn't carry.
+# For the seventeenth and the nineteenth, with the tray icon on, reading every 5 seconds what
+# tailscaled's event stream doesn't carry.
 POLL_SECONDS = 5
 SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
 # For the eighteenth, with the tray icon on, reading every 40 seconds, over half a minute, so that

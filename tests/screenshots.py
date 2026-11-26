@@ -18,39 +18,38 @@ service, the Web Sharing page, the File Sharing page, a peer, the same peer
 watched, its Watch switch turned on, the first device online that runs
 Tailscale SSH, its Open Terminal pressed, which opens no terminal, but gives
 Tailspin the command line it would run, a device and an exit node pinned, a
-search that finds them, listed
-as Pinned, a search, the main menu, the Add an Account dialog, the preferences
-window, the About window, the dialog that offers a subnet route, Share a Port's
-dialog, the first folder shared's Rename dialog, the tray icon's menu, the notifications Tailspin sends as a login is
+search that finds them, listed as Pinned, a search, the main menu, the Add an
+Account dialog, the preferences window, the About window, the dialog that
+offers a subnet route, Share a Port's dialog, the first folder shared's Rename
+dialog, the tray icon's menu, the notifications Tailspin sends as a login is
 needed, files come and the device watched comes online, as GTK draws them, and
 the mini window, with its exit node picker and its account switcher open;
 connected again with --screenshot-switch, which also switches to another
 account; a device's connection, checked with its page's Check, relayed for each
 likely reason the fake's STUN servers and router stage, and for none, and
 direct; disconnected, the mini window; with --screenshot-sharing, the Web
-Sharing page alone where this device can't share, saying why, and where the tailnet
-doesn't let it use Funnel, with Share a Port's dialog saying so; with
+Sharing page alone where this device can't share, saying why, and where the
+tailnet doesn't let it use Funnel, with Share a Port's dialog saying so; with
 --screenshot-file-sharing, the File Sharing page alone where the tailnet's
 policy lets this device neither share folders nor open other devices', where
 tailscaled is too old for Taildrive, and where the policy lets it share but not
 open other devices' folders; with --screenshot-file-sharing-change too, a
 share's Rename dialog, then the page once the window renamed that share with
 it, shared the root folder and stopped another share, which it checks the fake
-shows; logged out,
-and the dialog that changes the control server; holding a login whose key
-expired; needs login. Then, with --screenshot-policy, the pages that show what
-the administrator's policy locks, hides, or locks all of as it's malformed, and
-what tailscaled's own policy sets, the mini window's, the login page's, the
-Web Sharing page and the File Sharing page among them; Tailspin checks they show it, this device's page
-listing the subnet route it offers, with the buttons that offer a route and
-stop offering it hidden or locked as the policy has them, and tries what's
-locked, offering a route and stopping offering one among it, sharing a port and
-stopping a share, opening a terminal with ssh, sharing a folder, renaming and
-stopping a folder's share, and a connect or disconnect as one of this device's
-settings, which only the actions make. With Run as Exit Node locked alone,
-while this device offers 0.0.0.0/1, the dialog that offers a route refuses
-128.0.0.0/1, which would make it an exit node all the same, saying why, as does
-the window.
+shows; logged out, and the dialog that changes the control server; holding a
+login whose key expired; needs login. Then, with --screenshot-policy, the pages
+that show what the administrator's policy locks, hides, or locks all of as it's
+malformed, and what tailscaled's own policy sets, the mini window's, the login
+page's, the Web Sharing page and the File Sharing page among them; Tailspin
+checks they show it, this device's page listing the subnet route it offers,
+with the buttons that offer a route and stop offering it hidden or locked as
+the policy has them, and tries what's locked, offering a route and stopping
+offering one among it, sharing a port and stopping a share, opening a terminal
+with ssh, sharing a folder, renaming and stopping a folder's share, and a
+connect or disconnect as one of this device's settings, which only the actions
+make. With Run as Exit Node locked alone, while this device offers 0.0.0.0/1,
+the dialog that offers a route refuses 128.0.0.0/1, which would make it an exit
+node all the same, saying why, as does the window.
 It fails if Tailspin fails, logs a GLib warning or critical, leaves out a page,
 or asks tailscaled for anything but reads, the pings --screenshot-ping and
 --screenshot-connection send, the switch --screenshot-switch makes, the
@@ -398,9 +397,9 @@ STATES = [
      {PING}),
     (DIRECT, [NETCHECK, "--screenshot-connection=connection-direct"], ["connection-direct"], {PING}),
     (DISCONNECTED, [], ["mini-disconnected"], set()),
-    # The Web Sharing page alone, where this device can't share, saying why: then Share a Port… can't be
-    # pressed, but where the tailnet doesn't let it use Funnel, whose dialog says so as the internet
-    # is chosen.
+    # The Web Sharing page alone, where this device can't share, saying why: then Share a Port…
+    # can't be pressed, but where the tailnet doesn't let it use Funnel, whose dialog says so as the
+    # internet is chosen.
     (HTTPS_OFF, ["--screenshot-sharing=sharing-https-off"], ["sharing-https-off"], set()),
     (NOT_OPERATOR, ["--screenshot-sharing=sharing-not-operator"], ["sharing-not-operator"], set()),
     (PRE_SERVE, ["--screenshot-sharing=sharing-unsupported"], ["sharing-unsupported"], set()),

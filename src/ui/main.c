@@ -215,7 +215,8 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     g_variant_dict_lookup(options, "screenshot-file-sharing-change", "b",
                           &screenshot_file_sharing_change);
     if (screenshot_file_sharing_change && screenshot_file_sharing == NULL) {
-        g_printerr("tailspin: --screenshot-file-sharing-change goes with --screenshot-file-sharing\n");
+        g_printerr("tailspin: --screenshot-file-sharing-change goes with "
+                   "--screenshot-file-sharing\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
@@ -506,9 +507,9 @@ int main(int argc, char **argv)
                                   "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-sharing", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
-                                  "With --screenshot, save instead the Web Sharing page, as NAME, and "
-                                  "while it can share, its Share a Port dialog sharing port 3000 "
-                                  "with the internet, as NAME-share-port",
+                                  "With --screenshot, save instead the Web Sharing page, as NAME, "
+                                  "and while it can share, its Share a Port dialog sharing port "
+                                  "3000 with the internet, as NAME-share-port",
                                   "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing", 0,
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,

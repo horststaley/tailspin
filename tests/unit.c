@@ -7299,8 +7299,8 @@ static void test_status_caps(void)
         CHECK(ts_status_parse(json, strlen(json), &st));
         CHECK(ts_status_self_has_cap(&st, "drive:share") && ts_status_self_has_cap(&st, "https") &&
               ts_status_self_has_cap(&st, "funnel"));
-        CHECK(!ts_status_self_has_cap(&st, "drive:access") && !ts_status_self_has_cap(&st, "drive") &&
-              !ts_status_self_has_cap(&st, ""));
+        CHECK(!ts_status_self_has_cap(&st, "drive:access") &&
+              !ts_status_self_has_cap(&st, "drive") && !ts_status_self_has_cap(&st, ""));
         ts_status_clear(&st);
         CHECK(!ts_status_self_has_cap(&st, "drive:share"));
     }
@@ -7722,62 +7722,7 @@ static void test_http_etag(void)
     CHECK(resp.status == 412 && resp.etag_len == 0);
 }
 
-/* ---- tailscaled's IPN bus ---- */
-
-/* The messages a reader handed on, each as text, "(unread)" for one passed over; and, to stop
- * after some, how many more it takes. */
-typedef struct {
-    char *messages[16];
-    size_t n;
-    int stop_after; /* 0: never */
-} bus_messages;
-
-static bool collect_message(const char *json, size_t len, void *data)
-{
-    bus_messages *m = data;
-
-    if (m->n < sizeof m->messages / sizeof m->messages[0])
-        m->messages[m->n++] = json != NULL ? strndup(json, len) : strdup("(unread)");
-    return m->stop_after == 0 || (int)m->n < m->stop_after;
-}
-
-static void bus_messages_clear(bus_messages *m)
-{
-    for (size_t i = 0; i < m->n; i++)
-        free(m->messages[i]);
-    memset(m, 0, sizeof *m);
-}
-
-/* Feeds the answer, len bytes of it, or all its text for 0, in pieces of at most step bytes, 0 for
- * all at once, then the connection's end if close: the result, and the messages in m. */
-static ts_ipnbus_result bus_feed(const char *answer, size_t len, size_t step, bool close,
-                                 bus_messages *m, ts_ipnbus_reader *r)
-{
-    ts_ipnbus_result result = TS_IPNBUS_MORE;
-    size_t at = 0;
-
-    if (len == 0)
-        len = strlen(answer);
-    ts_ipnbus_reader_init(r);
-    if (step == 0)
-        step = len > 0 ? len : 1;
-    while (at < len && result == TS_IPNBUS_MORE) {
-        size_t n = len - at < step ? len - at : step;
-
-        result = ts_ipnbus_reader_feed(r, answer + at, n, collect_message, m);
-        at += n;
-    }
-    if (close && result == TS_IPNBUS_MORE)
-        result = ts_ipnbus_reader_close(r);
-    return result;
-}
-
-/* As tailscaled's Go server answers a watch: chunked, each Encode a line flushed as a chunk of its
- * own, or a large one cut into several. */
-#define GO_HEAD                                                                                    \
-    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"                                        \
-    "Date: Tue, 24 Nov 2026 12:00:00 GMT\r\nTransfer-Encoding: chunked\r\n\r\n"
-
+/* ---- Taildrive ---- */
 
 static bool parse_drive(const char *json, ts_drive_shares *out)
 {
@@ -8007,6 +7952,62 @@ static void test_drive_uri(void)
     CHECK_STR(uri, "dav://100.100.100.100:8080/");
     free(uri);
 }
+
+/* ---- tailscaled's IPN bus ---- */
+
+/* The messages a reader handed on, each as text, "(unread)" for one passed over; and, to stop
+ * after some, how many more it takes. */
+typedef struct {
+    char *messages[16];
+    size_t n;
+    int stop_after; /* 0: never */
+} bus_messages;
+
+static bool collect_message(const char *json, size_t len, void *data)
+{
+    bus_messages *m = data;
+
+    if (m->n < sizeof m->messages / sizeof m->messages[0])
+        m->messages[m->n++] = json != NULL ? strndup(json, len) : strdup("(unread)");
+    return m->stop_after == 0 || (int)m->n < m->stop_after;
+}
+
+static void bus_messages_clear(bus_messages *m)
+{
+    for (size_t i = 0; i < m->n; i++)
+        free(m->messages[i]);
+    memset(m, 0, sizeof *m);
+}
+
+/* Feeds the answer, len bytes of it, or all its text for 0, in pieces of at most step bytes, 0 for
+ * all at once, then the connection's end if close: the result, and the messages in m. */
+static ts_ipnbus_result bus_feed(const char *answer, size_t len, size_t step, bool close,
+                                 bus_messages *m, ts_ipnbus_reader *r)
+{
+    ts_ipnbus_result result = TS_IPNBUS_MORE;
+    size_t at = 0;
+
+    if (len == 0)
+        len = strlen(answer);
+    ts_ipnbus_reader_init(r);
+    if (step == 0)
+        step = len > 0 ? len : 1;
+    while (at < len && result == TS_IPNBUS_MORE) {
+        size_t n = len - at < step ? len - at : step;
+
+        result = ts_ipnbus_reader_feed(r, answer + at, n, collect_message, m);
+        at += n;
+    }
+    if (close && result == TS_IPNBUS_MORE)
+        result = ts_ipnbus_reader_close(r);
+    return result;
+}
+
+/* As tailscaled's Go server answers a watch: chunked, each Encode a line flushed as a chunk of its
+ * own, or a large one cut into several. */
+#define GO_HEAD                                                                                    \
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"                                        \
+    "Date: Tue, 24 Nov 2026 12:00:00 GMT\r\nTransfer-Encoding: chunked\r\n\r\n"
 
 static void test_ipnbus_reader(void)
 {
@@ -8438,7 +8439,8 @@ static void test_notify_reads(void)
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_STATE));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_FILES));
     /* Taildrive's shares too, which tailscaled 1.64 to 1.72 send with each network map. */
-    CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE) && ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_DRIVE));
+    CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE) &&
+          ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_DRIVE));
     CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_FILES_WAITING | TS_NOTIFY_ENGINE));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_STATE) &&
           !ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_FILES));

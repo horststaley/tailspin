@@ -212,7 +212,8 @@ struct _TsWindow {
     gboolean automatic_shown;     /* the content shows the Automatic choice, not selected_id's page */
     GtkListBoxRow *mullvad_row; /* leads to Mullvad's exit nodes, while the status lists any */
     gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
-    GtkListBoxRow *sharing_row; /* leads to the Web Sharing page, unless the policies hide sharing */
+    /* leads to the Web Sharing page, unless the policies hide sharing */
+    GtkListBoxRow *sharing_row;
     gboolean sharing_shown;     /* the content shows the Web Sharing page, not selected_id's page */
     /* leads to the File Sharing page, unless the policies hide Taildrive */
     GtkListBoxRow *file_sharing_row;
@@ -1857,8 +1858,8 @@ static void sync_rows(TsWindow *self)
 {
     GtkListBoxRow *row = self->sharing_shown        ? self->sharing_row
                          : self->file_sharing_shown ? self->file_sharing_row
-                         : self->mullvad_shown   ? self->mullvad_row
-                         : self->automatic_shown ? self->automatic_row
+                         : self->mullvad_shown      ? self->mullvad_row
+                         : self->automatic_shown    ? self->automatic_row
                          : self->service_shown != NULL
                              ? g_hash_table_lookup(self->service_rows, self->service_shown)
                              : g_hash_table_lookup(self->rows, self->selected_id);
@@ -1892,8 +1893,8 @@ static void sync_rows(TsWindow *self)
 }
 
 /* The device or service whose page shows, which the Pin button pins: none on this device's page,
- * Mullvad's, the Automatic choice's, the Web Sharing page or the File Sharing page, while the window
- * shows a message in the pages' stead, or while the account isn't known. */
+ * Mullvad's, the Automatic choice's, the Web Sharing page or the File Sharing page, while the
+ * window shows a message in the pages' stead, or while the account isn't known. */
 static gboolean shown_pin(TsWindow *self, const char **id)
 {
     if (self->snapshot == NULL || self->pins_account == NULL || self->mullvad_shown ||
@@ -3155,7 +3156,8 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
      * the drive:share attribute in the status changes. */
     if ((snapshot->reads & TS_READ_DRIVE) != 0)
         self->drive_shareable = ts_status_self_has_cap(&snapshot->status, TS_DRIVE_SHARE_ATTR);
-    else if (ts_status_self_has_cap(&snapshot->status, TS_DRIVE_SHARE_ATTR) != self->drive_shareable)
+    else if (ts_status_self_has_cap(&snapshot->status, TS_DRIVE_SHARE_ATTR) !=
+             self->drive_shareable)
         read_soon(self, TS_READ_DRIVE, FALSE);
     if (snapshot->asked_suggestion)
         ts_suggestion_asked_set(&self->suggestion_asked, &snapshot->status, &snapshot->suggestion,

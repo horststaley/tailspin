@@ -151,12 +151,12 @@ pinned, a search that finds them, listing them as Pinned, a search, the main men
 Account dialog, the preferences window, the About window, the dialog that offers a subnet route
 from this device, the Web Sharing page, listing what this device shares, a share a `tailscale serve`
 that runs in a terminal holds among it, and Share a Port's dialog, sharing port 3000 with the
-tailnet, the File Sharing page, listing the folders this device shares through Taildrive, one
-shared as root among them, and its first share's Rename dialog, which must refuse a name
-`tailscaled` refuses, and another share's, typed in capitals, and take a new one, the question of which device to send a file named on the command line to, the
-tray icon's menu as GTK draws it, the notifications Tailspin sends as a login is needed, files come
-and the device watched comes online, as GTK draws them too, the mini window, with its exit node
-menu and its
+tailnet, the File Sharing page, listing the folders this device shares through Taildrive, one shared
+as root among them, and its first share's Rename dialog, which must refuse a name `tailscaled`
+refuses, and another share's, typed in capitals, and take a new one, the question of which device to
+send a file named on the command line to, the tray icon's menu as GTK draws it, the notifications
+Tailspin sends as a login is needed, files come and the device watched comes online, as GTK draws
+them too, the mini window, with its exit node menu and its
 account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
 exit node itself, the switch to another account, a device's connection, checked with its page's
 Check, relayed through DERP for each likely reason the fake's STUN servers and router stage, and for
@@ -304,14 +304,14 @@ system policy changed while Tailspin reads what a device's change called for, it
 read, which would show the policy it had, and read the services again with the policy; against a
 `tailscaled` 1.104, reading every 5 seconds, as another app changes a setting a second after a
 poll's read, Tailspin must read everything, and poll again 5 seconds after that read, not nearly 9,
-as the poll counts from the last read of what the stream doesn't carry; and last, against a
+as the poll counts from the last read of what the stream doesn't carry; and, against a
 `tailscaled` 1.104, reading every 40 seconds, nothing changing, it must read everything with its
 poll's first read, 40 seconds on, as the minute would go by before the poll's next, 80 seconds on,
-and make no other read before it; and, against a `tailscaled` 1.104 that shares no folder,
+and make no other read before it; and last, against a `tailscaled` 1.104 that shares no folder,
 reading every 5 seconds, as the tailnet's policy takes the `drive:share` attribute from this
 device, and gives it back, which the stream says nothing of, it must read Taildrive's shares within
-seconds each time, without reading everything. It needs an X display that no window manager runs on, such as
-Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+seconds each time, without reading everything. It needs an X display that no window manager runs
+on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

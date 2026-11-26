@@ -43,7 +43,8 @@ typedef enum {
 typedef struct {
     ts_section section;
     /* index into status->peers, or TS_SIDEBAR_SELF, TS_SIDEBAR_MULLVAD, TS_SIDEBAR_SERVICE,
-     * TS_SIDEBAR_AUTOMATIC, TS_SIDEBAR_MULLVAD_NODE, TS_SIDEBAR_SHARING or TS_SIDEBAR_FILE_SHARING */
+     * TS_SIDEBAR_AUTOMATIC, TS_SIDEBAR_MULLVAD_NODE, TS_SIDEBAR_SHARING or
+     * TS_SIDEBAR_FILE_SHARING */
     size_t peer;
     size_t service; /* a service's row: the service's index in its list */
     size_t pin; /* a pinned peer's or service's place among the pinned, else TS_PINS_NONE */

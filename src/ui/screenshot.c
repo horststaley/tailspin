@@ -1658,7 +1658,8 @@ static void collect_share_buttons(GtkWidget *widget, GPtrArray *buttons)
 {
     if (!gtk_widget_is_drawable(widget))
         return;
-    if (GTK_IS_BUTTON(widget) && g_object_get_data(G_OBJECT(widget), TS_FILE_SHARING_SHARE) != NULL)
+    if (GTK_IS_BUTTON(widget) &&
+        g_object_get_data(G_OBJECT(widget), TS_FILE_SHARING_SHARE) != NULL)
         g_ptr_array_add(buttons, widget);
     for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
          child = gtk_widget_get_next_sibling(child))
@@ -1668,9 +1669,9 @@ static void collect_share_buttons(GtkWidget *widget, GPtrArray *buttons)
 /*
  * Whether the File Sharing page lists the folders tailscaled shares, a row for each titled with its
  * name, with its Rename and Stop Sharing, or a row that says none is shared, and says why it can't
- * share, if it can't; whether Add Folder…, Rename and Stop Sharing can be pressed just while it can,
- * and the policies let them; and whether Open in Files can be pressed just while other devices'
- * folders can be opened, the row above it saying why while they can't.
+ * share, if it can't; whether Add Folder…, Rename and Stop Sharing can be pressed just while it
+ * can, and the policies let them; and whether Open in Files can be pressed just while other
+ * devices' folders can be opened, the row above it saying why while they can't.
  */
 static gboolean file_sharing_matches(TsWindow *window)
 {
@@ -2886,7 +2887,8 @@ static gboolean is_automatic_row(GtkListBoxRow *row)
            g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "emblem-synchronizing-symbolic") == 0;
 }
 
-/* Whether a sidebar row is the Web Sharing page's, by its icon (see the window's sharing_row_new). */
+/* Whether a sidebar row is the Web Sharing page's, by its icon (see the window's
+ * sharing_row_new). */
 static gboolean is_sharing_row(GtkListBoxRow *row)
 {
     GtkWidget *icon = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
@@ -2937,8 +2939,8 @@ static gboolean lists_automatic(const ts_status *status)
  * the Automatic choice listed, and the exit node recommended offered with its
  * Use button, unless it's the one in use, but neither while they hide it; the
  * button can be pressed just while they let the exit node be changed. The
- * Web Sharing page's row is listed, second, unless they hide sharing, then the File
- * Sharing page's, unless they hide Taildrive.
+ * Web Sharing page's row is listed, second, unless they hide sharing, then
+ * the File Sharing page's, unless they hide Taildrive.
  */
 static gboolean sidebar_follows(TsWindow *window)
 {
@@ -3222,7 +3224,8 @@ static void show_next(Screenshots *s)
     if (page->sharing) {
         ts_window_show_sharing(s->window);
         if (!page->policy_rows && !sharing_matches(s->window)) {
-            fail(s, "the Web Sharing page doesn't show what tailscaled shares, or why it can't share");
+            fail(s, "the Web Sharing page doesn't show what tailscaled shares, or why it can't "
+                    "share");
             return;
         }
     }
@@ -3242,8 +3245,8 @@ static void show_next(Screenshots *s)
         fail(s, "the window didn't show the service's page");
         return;
     }
-    /* Another device's page, Mullvad's, the Automatic choice's, a service's, the Web Sharing page or the
-     * File Sharing page closes the one pinged, and the ping with it. */
+    /* Another device's page, Mullvad's, the Automatic choice's, a service's, the Web Sharing page
+     * or the File Sharing page closes the one pinged, and the ping with it. */
     if (s->pinged_peer != NULL &&
         (page->mullvad || page->automatic || page->sharing || page->file_sharing ||
          page->service != NULL ||
@@ -3328,7 +3331,8 @@ static void show_next(Screenshots *s)
             fail(s, problem);
             return;
         }
-        s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_shares_changed), s);
+        s->updated_handler =
+            g_signal_connect(s->window, "updated", G_CALLBACK(on_shares_changed), s);
         return;
     }
     if (page->change_control_server) {
@@ -3444,9 +3448,9 @@ static const char *sharing_page(Screenshots *s, const char *suffix)
  * this device's, with the routes it offers, and the sidebar; the exit node's,
  * while they lock or hide choosing it, Taildrop or SSH; while the exit node is
  * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
- * that can choose it; the Web Sharing page, while they lock sharing, or Funnel,
- * but don't hide sharing; the File Sharing page, while they lock Taildrive;
- * the main menu, while they lock or hide one of its
+ * that can choose it; the Web Sharing page, while they lock sharing, or
+ * Funnel, but don't hide sharing; the File Sharing page, while they lock
+ * Taildrive; the main menu, while they lock or hide one of its
  * items; while Tailspin's policy locks or hides Run as Exit Node, but not
  * Offer…, and this device offers OFFERED_HALF, the dialog that offers a route,
  * refusing SPLIT_EXIT_ROUTE; the preferences, unless Taildrop is shown
@@ -3521,8 +3525,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * (mullvad-in-use while one of them is the exit node in use), the Automatic
  * choice while there are exit nodes (automatic-in-use while tailscaled chooses
  * the exit node itself, automatic-unsupported from a tailscaled that can't),
- * the first service listed, the Web Sharing page, the File Sharing page, the first device listed
- * online or else offline,
+ * the first service listed, the Web Sharing page, the File Sharing page, the
+ * first device listed online or else offline,
  * the first device listed online that runs Tailscale SSH, its terminal opened as SSH_USER,
  * then, with exit nodes and devices online, the last exit node and device
  * online listed pinned with their pages' Pin buttons, the device's page shown,
@@ -3530,17 +3534,20 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * search for the first device's name, the main menu open over it, while the
  * menu offers it the dialog that says how to add an account, the preferences
  * window, while this device can share, Share a Port's dialog sharing port 3000
- * with the tailnet, this device's page with the dialog that offers a subnet
- * route from it, the About window, while a device can take files the question of which
+ * with the tailnet, while it can share folders, the Rename dialog of the first
+ * folder shared, this device's page with the dialog that offers a subnet route
+ * from it, the About window, while a device can take files the question of which
  * device to send a file named on the command line to, the tray icon's menu,
  * the notifications Tailspin sends as a login is needed and files come, the
  * mini window (mini-automatic while tailscaled chooses the exit node itself,
  * else mini-mullvad while one of Mullvad's exit nodes is in use), its exit
  * node picker and, while the main menu lists accounts, its account switcher,
  * and then, if asked to switch accounts and another is saved, the window
- * switched to it. Asked for the Web Sharing page alone, connected, it and, while
- * this device can share, Share a Port's dialog, sharing port 3000 with the
- * internet; asked for the File Sharing page alone, connected, it.
+ * switched to it. Asked for the Web Sharing page alone, connected, it and,
+ * while this device can share, Share a Port's dialog, sharing port 3000 with
+ * the internet; asked for the File Sharing page alone, connected, it, or, to
+ * change its shares, while this device can share folders and shares two, the
+ * first share's Rename dialog, then the page once changed.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {

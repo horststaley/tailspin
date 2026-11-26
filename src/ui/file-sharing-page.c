@@ -8,15 +8,14 @@
 
 struct _TsFileSharingPage {
     TsWindow *window;
-    GtkWidget *widget; /* an AdwPreferencesPage */
-    AdwPreferencesGroup *group;  /* this device's shares */
-    GtkWidget *add;              /* Add Folder… */
-    GPtrArray *rows;             /* the group's rows, which it owns */
-    GPtrArray *buttons;          /* the shares' Rename and Stop Sharing buttons, which their rows own */
-    AdwPreferencesGroup *others; /* other devices' shares */
-    GtkWidget *others_row;
-    GtkWidget *open;             /* Open in Files */
-    char *key;                   /* what the rows show */
+    GtkWidget *widget;          /* an AdwPreferencesPage */
+    AdwPreferencesGroup *group; /* this device's shares */
+    GtkWidget *add;             /* Add Folder… */
+    GPtrArray *rows;            /* the group's rows, which it owns */
+    GPtrArray *buttons;         /* each share's Rename and Stop Sharing, which their rows own */
+    GtkWidget *others_row;      /* where other devices' shares are, or why they can't be opened */
+    GtkWidget *open;            /* Open in Files */
+    char *key;                  /* what the rows show */
 };
 
 #define INTRO                                                                                      \
@@ -103,7 +102,8 @@ static GtkWidget *share_button(TsFileSharingPage *page, const char *icon, const 
     gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
     g_object_set_data(G_OBJECT(button), "tooltip", (gpointer)tooltip);
     gtk_widget_add_css_class(button, "flat");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+                                   -1);
     g_object_set_data_full(G_OBJECT(button), TS_FILE_SHARING_SHARE, g_strdup(name), g_free);
     g_signal_connect(button, "clicked", clicked, page);
     g_ptr_array_add(page->buttons, button);
@@ -237,6 +237,7 @@ void ts_file_sharing_page_update(TsFileSharingPage *page, const TsSnapshot *snap
 TsFileSharingPage *ts_file_sharing_page_new(TsWindow *window)
 {
     TsFileSharingPage *page = g_new0(TsFileSharingPage, 1);
+    AdwPreferencesGroup *others;
 
     page->window = window;
     page->widget = adw_preferences_page_new();
@@ -252,8 +253,8 @@ TsFileSharingPage *ts_file_sharing_page_new(TsWindow *window)
     page->buttons = g_ptr_array_new();
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page->widget), page->group);
 
-    page->others = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(page->others, "Other Devices");
+    others = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+    adw_preferences_group_set_title(others, "Other Devices");
     page->others_row = text_row("Folders shared with this device", NULL);
     adw_action_row_set_subtitle_selectable(ADW_ACTION_ROW(page->others_row), TRUE);
     page->open = gtk_button_new_with_label("Open in Files");
@@ -264,8 +265,8 @@ TsFileSharingPage *ts_file_sharing_page_new(TsWindow *window)
                                    -1);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(page->open), "win.open-shared-folders");
     adw_action_row_add_suffix(ADW_ACTION_ROW(page->others_row), page->open);
-    adw_preferences_group_add(page->others, page->others_row);
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page->widget), page->others);
+    adw_preferences_group_add(others, page->others_row);
+    adw_preferences_page_add(ADW_PREFERENCES_PAGE(page->widget), others);
     return page;
 }
 

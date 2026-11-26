@@ -49,8 +49,8 @@ ts_file_sharing_problem ts_file_sharing_unavailable(const TsSnapshot *snapshot);
 /* What the page says for problem; NULL for TS_FILE_SHARING_AVAILABLE. */
 const char *ts_file_sharing_problem_text(ts_file_sharing_problem problem);
 
-/* Why tailscaled refused a change to the folders shared with 403, as snapshot has it, for
- * ts_file_sharing_problem_text: not connected, or else the tailnet's policy; snapshot may be NULL. */
+/* Why tailscaled refused a change to the folders shared with 403, as snapshot, which may be NULL,
+ * has it, for ts_file_sharing_problem_text: not connected, or else the tailnet's policy. */
 ts_file_sharing_problem ts_file_sharing_refusal(const TsSnapshot *snapshot);
 
 /*
