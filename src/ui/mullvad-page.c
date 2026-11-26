@@ -7,8 +7,8 @@
 #include "core/mullvad.h"
 
 /* What the page's group says, but while the policies lock the exit node. */
-static const char *const description =
-    N_("Send your internet traffic through one of Mullvad VPN's servers, in the city you choose.");
+#define DESCRIPTION \
+    _("Send your internet traffic through one of Mullvad VPN's servers, in the city you choose.")
 
 struct _TsMullvadPage {
     TsWindow *window;
@@ -39,7 +39,7 @@ TsMullvadPage *ts_mullvad_page_new(TsWindow *window)
     page->window = window;
     page->widget = adw_preferences_page_new();
     g_object_ref_sink(page->widget);
-    adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(group), _(description));
+    adw_preferences_group_set_description(ADW_PREFERENCES_GROUP(group), DESCRIPTION);
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page->widget), ADW_PREFERENCES_GROUP(group));
     page->group = ADW_PREFERENCES_GROUP(group);
     page->countries = g_ptr_array_new();
@@ -130,7 +130,7 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
     char *shape;
 
     /* Locked, the switches show the exit node in use, but can't change it. */
-    adw_preferences_group_set_description(page->group, locked != NULL ? locked : _(description));
+    adw_preferences_group_set_description(page->group, locked != NULL ? locked : DESCRIPTION);
 
     if (!ts_mullvad_build(status, prefs->exit_node_id, &list))
         return;
@@ -161,8 +161,8 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
         gboolean in_use = city->in_use_node != TS_MULLVAD_NONE;
         const ts_peer *shown = &status->mullvad[in_use ? city->in_use_node : city->node];
         GObject *row = g_ptr_array_index(page->cities, i);
-        /* Translators: a server's name, as "se-sto-wg-001, offline". */
         char *subtitle = shown->online ? g_strdup(shown->name)
+                                       /* Translators: a server's name, as "se-sto-wg-001, offline". */
                                        : g_strdup_printf(_("%s, offline"), shown->name);
 
         g_object_set_data_full(row, "node-id", g_strdup(status->mullvad[city->node].id), g_free);

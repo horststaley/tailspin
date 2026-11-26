@@ -9,9 +9,7 @@
 
 #include "ui/window.h"
 
-/* Translated from its variable's English. */
-#define TS_SHARE_PORT_HEADING _(ts_share_port_heading)
-extern const char *const ts_share_port_heading;
+#define TS_SHARE_PORT_HEADING _("Share a Port")
 
 /*
  * A dialog for window to present: it takes the local port, whom to share it with, the tailnet or

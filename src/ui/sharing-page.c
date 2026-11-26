@@ -18,11 +18,10 @@ struct _TsSharingPage {
     char *key;         /* what the rows show */
 };
 
-static const char *const intro =
-    N_("Share a web server that runs on this device: devices on your tailnet reach it over HTTPS "
-       "at this device's name, through Tailscale Serve, and with Funnel, anyone on the internet "
-       "does.");
-#define INTRO _(intro)
+#define INTRO                                                                                      \
+    _("Share a web server that runs on this device: devices on your tailnet reach it over HTTPS "  \
+      "at this device's name, through Tailscale Serve, and with Funnel, anyone on the internet "   \
+      "does.")
 
 ts_sharing_problem ts_sharing_unavailable(const TsSnapshot *snapshot)
 {

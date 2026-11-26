@@ -639,25 +639,17 @@ void ts_window_set_auto_exit_node(TsWindow *self, gboolean on)
  * Sends body, an edit of the routes this device offers, which it takes, once the window shows
  * tailscaled's state as it is after every change the window sent, or counted, was answered.
  * Built from the list shown, it would else undo a change not yet shown, so it's dropped, and a
- * toast says so. doing is what it does, as "offer 10.0.0.0/8", for the toasts.
+ * toast says so: not_now. what is what fails, for the toast that says why, as "Couldn't offer
+ * 10.0.0.0/8".
  */
-static void send_routes_edit(TsWindow *self, char *body, const char *doing)
+static void send_routes_edit(TsWindow *self, char *body, const char *what, const char *not_now)
 {
-    char *text;
-
     if (ts_window_shows_last_change(self)) {
-        /* Translators: %s is what failed, as "offer 10.0.0.0/8" or "stop offering this device as
-         * exit node". */
-        text = g_strdup_printf(_("Couldn't %s"), doing);
-        send_edit(self, body, text);
+        send_edit(self, body, what);
     } else {
         free(body);
-        /* Translators: %s is what wasn't done, as "offer 10.0.0.0/8". */
-        text = g_strdup_printf(_("Didn't %s: the last change isn't shown yet. Try again in a moment."),
-                               doing);
-        ts_window_toast(self, text);
+        ts_window_toast(self, not_now);
     }
-    g_free(text);
 }
 
 void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
@@ -668,8 +660,12 @@ void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
                            : _("Couldn't stop offering this device as exit node")))
         return;
     send_routes_edit(self, ts_prefs_edit_advertise_exit_node(&self->snapshot->prefs, advertise),
-                     advertise ? _("offer this device as exit node")
-                               : _("stop offering this device as exit node"));
+                     advertise ? _("Couldn't offer this device as exit node")
+                               : _("Couldn't stop offering this device as exit node"),
+                     advertise ? _("Didn't offer this device as exit node: the last change isn't "
+                                   "shown yet. Try again in a moment.")
+                               : _("Didn't stop offering this device as exit node: the last change "
+                                   "isn't shown yet. Try again in a moment."));
 }
 
 void ts_window_offer_route(TsWindow *self, const char *text, const char *account)
@@ -678,7 +674,7 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
     char route[TS_PREFIX_TEXT_SIZE];
     ts_route_check verdict;
     gboolean exit_node_locked;
-    char *what;
+    char *what, *not_now;
 
     /* Tailscale may have switched accounts, begun logging out, or gone out of reach since the
      * dialog opened, and the route was meant for the account it showed then. */
@@ -713,22 +709,31 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
     }
     if (verdict != TS_ROUTE_OK) /* the dialog lets no other through */
         return;
-    /* Translators: what "Couldn't %s" and "Didn't %s: ..." say wasn't done; %s is a route. */
-    what = g_strdup_printf(_("offer %s"), route);
-    send_routes_edit(self, ts_prefs_edit_add_route(&snapshot->prefs, route), what);
+    /* Translators: %s is a route, as 10.0.0.0/8. */
+    what = g_strdup_printf(_("Couldn't offer %s"), route);
+    not_now = g_strdup_printf(_("Didn't offer %s: the last change isn't shown yet. Try again in a "
+                                "moment."),
+                              route);
+    send_routes_edit(self, ts_prefs_edit_add_route(&snapshot->prefs, route), what, not_now);
+    g_free(not_now);
     g_free(what);
 }
 
 void ts_window_stop_offering_route(TsWindow *self, const char *route)
 {
-    char *doing;
+    char *what, *not_now;
 
     if (self->snapshot == NULL ||
         !allowed(self, TS_POLICY_OFFER_ROUTES, _("Couldn't stop offering the route")))
         return;
-    doing = g_strdup_printf(_("stop offering %s"), route);
-    send_routes_edit(self, ts_prefs_edit_remove_route(&self->snapshot->prefs, route), doing);
-    g_free(doing);
+    /* Translators: %s is a route, as 10.0.0.0/8. */
+    what = g_strdup_printf(_("Couldn't stop offering %s"), route);
+    not_now = g_strdup_printf(_("Didn't stop offering %s: the last change isn't shown yet. Try "
+                                "again in a moment."),
+                              route);
+    send_routes_edit(self, ts_prefs_edit_remove_route(&self->snapshot->prefs, route), what, not_now);
+    g_free(not_now);
+    g_free(what);
 }
 
 static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -1249,11 +1254,9 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
 }
 
 /* What the window says as it doesn't change the control server. */
-static const char *const server_not_changed =
-    N_("Didn't change the control server: Tailscale's state changed meanwhile.");
-static const char *const server_change_failed = N_("Couldn't change the control server");
-#define SERVER_NOT_CHANGED _(server_not_changed)
-#define SERVER_CHANGE_FAILED _(server_change_failed)
+#define SERVER_NOT_CHANGED \
+    _("Didn't change the control server: Tailscale's state changed meanwhile.")
+#define SERVER_CHANGE_FAILED _("Couldn't change the control server")
 
 /* Whether this device is logged out (ts_logged_out), and the window awaits no login link, logout
  * or switch: as the control server may be changed, the policies aside. */
@@ -3663,19 +3666,22 @@ static char *logout_body(const TsSnapshot *snapshot)
     if (strcmp(prefs->operator_user, g_get_user_name()) == 0) {
         char *command = ts_operator_command(prefs->operator_user);
 
-        /* Translators: a sentence after the one before, with its space; %s is a command. */
         g_string_append_printf(body,
+                               /* Translators: a sentence after the one before, with its space; %s
+                                * is a command. */
                                others ? _(" That makes you no longer Tailscale's operator, so "
                                           "before logging in again or switching accounts from "
                                           "Tailspin, run %s again.")
+                                      /* Translators: as the sentence above. */
                                       : _(" That makes you no longer Tailscale's operator, so "
                                           "before logging in again from Tailspin, run %s again."),
                                command);
         g_free(command);
     }
     if (ts_prefs_admin_console_url(prefs) == NULL)
-        /* Translators: a sentence after the one before, with its space; %s is a web address. */
         g_string_append_printf(body,
+                               /* Translators: a sentence after the one before, with its space; %s
+                                * is a web address. */
                                _(" Logging in again from Tailspin will use Tailscale's control "
                                  "server, not %s."),
                                prefs->control_url);

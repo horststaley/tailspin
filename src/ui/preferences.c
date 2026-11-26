@@ -8,13 +8,6 @@
 #include "ui/files.h"
 #include "ui/networks.h"
 
-const char *const ts_preferences_title = N_("Preferences");
-const char *const ts_preferences_networks = N_("Networks");
-const char *const ts_preferences_exit_node = N_("Exit Node on Untrusted Networks");
-const char *const ts_preferences_no_rule = N_("No Rule");
-const char *const ts_preferences_trusted = N_("Trusted");
-const char *const ts_preferences_untrusted = N_("Untrusted");
-
 /* The dialog's rows, kept on it. */
 typedef struct {
     TsWindow *window;

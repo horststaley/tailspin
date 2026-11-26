@@ -6,8 +6,6 @@
 #include "core/prefs.h"
 #include "ui/accounts.h"
 
-const char *const ts_offer_route_heading = N_("Offer a Subnet Route");
-
 /* The dialog's window, account and rows, kept on it. */
 typedef struct {
     TsWindow *window;

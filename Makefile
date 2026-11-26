@@ -165,10 +165,12 @@ pot: $(BUILD)/po/$(GETTEXT_PACKAGE).pot
 	@if diff -I '^"POT-Creation-Date: ' $(POT) $< >/dev/null 2>&1; then \
 		echo "$(POT) is up to date."; else cp $< $(POT) && echo "Made $(POT) again."; fi
 
+# The sources that may mark strings, but for the core's header that defines its marks.
+MARKED_SRC := $(filter-out src/core/i18n.h,$(wildcard src/*/*.c src/*/*.h))
 check-po: $(BUILD)/po/$(GETTEXT_PACKAGE).pot
 	@diff -u -I '^"POT-Creation-Date: ' $(POT) $< || { \
 		echo "$(POT) is out of date: run make pot, and commit it." >&2; exit 1; }
-	@grep -l -E '(^|[^[:alnum:]_])(N?C?_|ngettext)\(' $(CORE_SRC) $(UI_SRC) | LC_ALL=C sort \
+	@grep -l -E '(^|[^[:alnum:]_])(N?C?_|ngettext)\(' $(MARKED_SRC) | LC_ALL=C sort \
 		>$(BUILD)/po/marked
 	@sed -e 's/\#.*//' po/POTFILES | grep '^src/' | LC_ALL=C sort | \
 		diff -u - $(BUILD)/po/marked || { echo "po/POTFILES must list each source that marks" \

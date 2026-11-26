@@ -9,9 +9,7 @@
 
 #include "ui/window.h"
 
-/* Translated from its variable's English. */
-#define TS_OFFER_ROUTE_HEADING _(ts_offer_route_heading)
-extern const char *const ts_offer_route_heading;
+#define TS_OFFER_ROUTE_HEADING _("Offer a Subnet Route")
 
 /* A dialog for window to present: it checks the network again each time the window reads
  * tailscaled's state, and Offer has the window offer it, on the account the dialog opened on. */

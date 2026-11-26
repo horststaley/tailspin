@@ -229,6 +229,7 @@ static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
                 p->policy.values[item] = value;
             } else {
                 value_shown = quoted(text != NULL ? text : "");
+                /* Translators: show, lock and hide are the values a policy takes, as they are. */
                 fail(p, path, FALSE, _("“%s” is “%s”, not show, lock or hide"), key, value_shown);
                 g_free(value_shown);
             }

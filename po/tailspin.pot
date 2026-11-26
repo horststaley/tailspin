@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-25 19:07-0800\n"
+"POT-Creation-Date: 2026-11-25 19:35-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -97,8 +97,8 @@ msgstr ""
 #: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid ""
 "Tailspin needs Tailscale installed and running. To connect, disconnect and "
-"change settings without root, make your user Tailscale's operator once: "
-"<code>sudo tailscale set --operator=$USER</code>"
+"change settings without root, make your user Tailscale's operator once: sudo "
+"tailscale set --operator=$USER"
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
@@ -526,15 +526,15 @@ msgstr ""
 msgid "translator-credits"
 msgstr ""
 
-#: src/ui/accounts.c
+#: src/ui/accounts.h
 msgid "A_dd an Account…"
 msgstr ""
 
-#: src/ui/accounts.c
+#: src/ui/accounts.h
 msgid "Not This Account's Operator"
 msgstr ""
 
-#: src/ui/accounts.c
+#: src/ui/accounts.h
 msgid "Add an Account"
 msgstr ""
 
@@ -929,16 +929,6 @@ msgstr ""
 msgid "The action \"%s\" takes no parameter"
 msgstr ""
 
-#: src/ui/control-server.c
-msgid "Change the Control Server"
-msgstr ""
-
-#: src/ui/control-server.c
-msgid ""
-"This device's account stays on its server: log out first, or add an account "
-"on another server."
-msgstr ""
-
 #: src/ui/control-server.c src/ui/offer-route.c src/ui/share-port.c
 msgid "Tailscale can't be reached now."
 msgstr ""
@@ -982,6 +972,16 @@ msgstr ""
 
 #: src/ui/control-server.c
 msgid "_Use This Server"
+msgstr ""
+
+#: src/ui/control-server.h
+msgid "Change the Control Server"
+msgstr ""
+
+#: src/ui/control-server.h
+msgid ""
+"This device's account stays on its server: log out first, or add an account "
+"on another server."
 msgstr ""
 
 #. Translators: the exit node Tailscale chose itself, with Automatic.
@@ -1528,6 +1528,7 @@ msgid_plural "%zu cities"
 msgstr[0] ""
 msgstr[1] ""
 
+#. Translators: a server's name, as "se-sto-wg-001, offline".
 #: src/ui/mullvad-page.c
 #, c-format
 msgid "%s, offline"
@@ -1583,10 +1584,6 @@ msgstr ""
 
 #: src/ui/notifier.c
 msgid "Open Tailspin"
-msgstr ""
-
-#: src/ui/offer-route.c
-msgid "Offer a Subnet Route"
 msgstr ""
 
 #: src/ui/offer-route.c src/ui/share-port.c
@@ -1647,6 +1644,10 @@ msgstr ""
 
 #: src/ui/offer-route.c
 msgid "_Offer"
+msgstr ""
+
+#: src/ui/offer-route.h
+msgid "Offer a Subnet Route"
 msgstr ""
 
 #: src/ui/peer-page.c
@@ -2024,6 +2025,8 @@ msgstr ""
 msgid "No reply came directly: checking this device's network…"
 msgstr ""
 
+#. Translators: what a relayed connection's likely cause means, then what
+#. * to try: two sentences.
 #: src/ui/peer-page.c
 #, c-format
 msgid "%s %s"
@@ -2249,6 +2252,7 @@ msgstr ""
 msgid "“%s” is set twice"
 msgstr ""
 
+#. Translators: show, lock and hide are the values a policy takes, as they are.
 #: src/ui/policy-file.c
 #, c-format
 msgid "“%s” is “%s”, not show, lock or hide"
@@ -2288,30 +2292,6 @@ msgstr ""
 #: src/ui/policy-file.c
 #, c-format
 msgid "Tailspin locks what its policy can, as %s."
-msgstr ""
-
-#: src/ui/preferences.c
-msgid "Preferences"
-msgstr ""
-
-#: src/ui/preferences.c
-msgid "Networks"
-msgstr ""
-
-#: src/ui/preferences.c
-msgid "Exit Node on Untrusted Networks"
-msgstr ""
-
-#: src/ui/preferences.c
-msgid "No Rule"
-msgstr ""
-
-#: src/ui/preferences.c
-msgid "Trusted"
-msgstr ""
-
-#: src/ui/preferences.c
-msgid "Untrusted"
 msgstr ""
 
 #: src/ui/preferences.c
@@ -2472,6 +2452,30 @@ msgid ""
 "isn't"
 msgstr ""
 
+#: src/ui/preferences.h
+msgid "Preferences"
+msgstr ""
+
+#: src/ui/preferences.h
+msgid "Networks"
+msgstr ""
+
+#: src/ui/preferences.h
+msgid "Exit Node on Untrusted Networks"
+msgstr ""
+
+#: src/ui/preferences.h
+msgid "No Rule"
+msgstr ""
+
+#: src/ui/preferences.h
+msgid "Trusted"
+msgstr ""
+
+#: src/ui/preferences.h
+msgid "Untrusted"
+msgstr ""
+
 #: src/ui/service-page.c src/ui/window.c
 msgid "This device"
 msgstr ""
@@ -2518,10 +2522,6 @@ msgstr ""
 #: src/ui/settings.c
 #, c-format
 msgid "the settings' %s list couldn't be read, so it's left as it is: "
-msgstr ""
-
-#: src/ui/share-port.c
-msgid "Share a Port"
 msgstr ""
 
 #: src/ui/share-port.c
@@ -2599,6 +2599,10 @@ msgstr ""
 
 #: src/ui/share-port.c
 msgid "_Share"
+msgstr ""
+
+#: src/ui/share-port.h
+msgid "Share a Port"
 msgstr ""
 
 #: src/ui/sharing-page.c
@@ -2869,19 +2873,6 @@ msgid ""
 "out with the tailscale command, for example:"
 msgstr ""
 
-#. Translators: %s is what failed, as "offer 10.0.0.0/8" or "stop offering this device as
-#. * exit node".
-#: src/ui/window.c
-#, c-format
-msgid "Couldn't %s"
-msgstr ""
-
-#. Translators: %s is what wasn't done, as "offer 10.0.0.0/8".
-#: src/ui/window.c
-#, c-format
-msgid "Didn't %s: the last change isn't shown yet. Try again in a moment."
-msgstr ""
-
 #: src/ui/window.c
 msgid "Couldn't offer this device as exit node"
 msgstr ""
@@ -2891,11 +2882,15 @@ msgid "Couldn't stop offering this device as exit node"
 msgstr ""
 
 #: src/ui/window.c
-msgid "offer this device as exit node"
+msgid ""
+"Didn't offer this device as exit node: the last change isn't shown yet. Try "
+"again in a moment."
 msgstr ""
 
 #: src/ui/window.c
-msgid "stop offering this device as exit node"
+msgid ""
+"Didn't stop offering this device as exit node: the last change isn't shown "
+"yet. Try again in a moment."
 msgstr ""
 
 #: src/ui/window.c
@@ -2916,19 +2911,33 @@ msgstr ""
 msgid "Couldn't offer %s, which would make this device an exit node: %s"
 msgstr ""
 
-#. Translators: what "Couldn't %s" and "Didn't %s: ..." say wasn't done; %s is a route.
+#. Translators: %s is a route, as 10.0.0.0/8.
 #: src/ui/window.c
 #, c-format
-msgid "offer %s"
+msgid "Couldn't offer %s"
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid ""
+"Didn't offer %s: the last change isn't shown yet. Try again in a moment."
 msgstr ""
 
 #: src/ui/window.c
 msgid "Couldn't stop offering the route"
 msgstr ""
 
+#. Translators: %s is a route, as 10.0.0.0/8.
 #: src/ui/window.c
 #, c-format
-msgid "stop offering %s"
+msgid "Couldn't stop offering %s"
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid ""
+"Didn't stop offering %s: the last change isn't shown yet. Try again in a "
+"moment."
 msgstr ""
 
 #: src/ui/window.c
@@ -3295,6 +3304,8 @@ msgid ""
 "on this device."
 msgstr ""
 
+#. Translators: a sentence after the one before, with its space; %s
+#. * is a command.
 #: src/ui/window.c
 #, c-format
 msgid ""
@@ -3302,6 +3313,7 @@ msgid ""
 "or switching accounts from Tailspin, run %s again."
 msgstr ""
 
+#. Translators: as the sentence above.
 #: src/ui/window.c
 #, c-format
 msgid ""
@@ -3309,6 +3321,8 @@ msgid ""
 "from Tailspin, run %s again."
 msgstr ""
 
+#. Translators: a sentence after the one before, with its space; %s
+#. * is a web address.
 #: src/ui/window.c
 #, c-format
 msgid ""

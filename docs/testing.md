@@ -2,15 +2,16 @@
 
 ## Requirements
 
-- A C compiler, `make`, `pkg-config` and gettext's tools. On Debian and Ubuntu:
-  `sudo apt install gettext`.
+- A C compiler, `make`, `pkg-config`, gettext's tools, and AppStream's rules for reading the
+  metainfo, with which `make` and `make pot` find its strings to translate; without them, gettext's
+  own leave its release notes untranslated. On Debian and Ubuntu:
+  `sudo apt install gettext appstream`.
 - GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
 - Python 3, `dbus-daemon` and `tar`, for the tests only, and `desktop-file-validate`, if it's
   installed, to check the desktop file.
 - `desktop-file-validate` and `appstreamcli`, for `make check-install`. On Debian and Ubuntu:
-  `sudo apt install desktop-file-utils appstream`. `make pot` and `make check-po` read the
-  metainfo with AppStream's rules, which `appstream` installs too.
+  `sudo apt install desktop-file-utils appstream`.
 
 ## Build
 

@@ -29,8 +29,8 @@
     </ul>
     <p>
       Tailspin needs Tailscale installed and running. To connect, disconnect and change settings
-      without root, make your user Tailscale's operator once:
-      <code>sudo tailscale set --operator=$USER</code></p>
+      without root, make your user Tailscale's operator once: sudo tailscale set --operator=$USER
+    </p>
   </description>
 
   <launchable type="desktop-id">io.github.horststaley.Tailspin.desktop</launchable>

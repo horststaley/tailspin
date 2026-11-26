@@ -27,10 +27,8 @@ struct _TsMiniWindow {
 G_DEFINE_FINAL_TYPE(TsMiniWindow, ts_mini_window, ADW_TYPE_WINDOW)
 
 /* What the menu buttons say they do, while they open their menus. */
-static const char *const exit_node_tooltip = N_("Choose an Exit Node");
-static const char *const account_tooltip = N_("Switch Accounts");
-#define EXIT_NODE_TOOLTIP _(exit_node_tooltip)
-#define ACCOUNT_TOOLTIP _(account_tooltip)
+#define EXIT_NODE_TOOLTIP _("Choose an Exit Node")
+#define ACCOUNT_TOOLTIP _("Switch Accounts")
 
 static void update_menus(TsMiniWindow *self);
 

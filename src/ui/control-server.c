@@ -6,10 +6,6 @@
 
 #include "core/prefs.h"
 
-const char *const ts_control_server_heading = N_("Change the Control Server");
-const char *const ts_control_server_held = N_("This device's account stays on its server: log out "
-                                              "first, or add an account on another server.");
-
 /* The dialog's window and rows, kept on it. */
 typedef struct {
     TsWindow *window;

@@ -14,8 +14,9 @@ No language comes with Tailspin yet: it has the framework and the English templa
 What isn't translated: this documentation, the troubleshooting text in the About window, and what
 scripts and the system read, as Tailspin's D-Bus names, its settings and its policy's keys.
 
-The tools come with gettext; `make pot` also reads the metainfo with AppStream's rules. On Debian
-and Ubuntu: `sudo apt install gettext appstream`.
+The tools come with gettext; `make` and `make pot` read the metainfo with AppStream's rules,
+without which its release notes go untranslated. On Debian and Ubuntu:
+`sudo apt install gettext appstream`.
 
 ## A new language
 
@@ -43,14 +44,16 @@ msgmerge --update po/de.po po/tailspin.pot
 - An underscore in a label, as in `_Quit`, marks the key that goes with Alt. Keep one in each such
   label, before a letter of your translation.
 - Leave the names of Tailscale's parts as they are: Tailscale, tailscaled, Taildrop, MagicDNS,
-  DERP, Serve, Funnel, Mullvad, Headscale, NetworkManager; and commands, options and paths, as
-  `sudo tailscale set --operator=$USER`.
+  DERP, Serve, Funnel, Mullvad, Headscale, NetworkManager; commands, options and paths, as
+  `sudo tailscale set --operator=$USER`; and what an administrator writes in Tailspin's policy
+  file: its group, `Policy`, and its values, `show`, `lock` and `hide`.
 - `translator-credits` takes your names, one a line, for the About window's credits.
 
 ## Trying a translation
 
 `make install` installs the translations below `PREFIX`, where Tailspin reads them. To try one
-without root:
+without root, quit Tailspin first if it runs, in the tray too, as a Tailspin started again for the
+same `tailscaled` only shows the window of the one running:
 
 ```sh
 make check-po
@@ -73,9 +76,11 @@ as pull requests here. Each is reviewed like any other pull request.
 - Mark each string people read with `_()`, as GLib's `<glib/gi18n.h>` has it, or, in `src/core`,
   `src/core/i18n.h`'s, and leave out what programs read. A string in a table or a constant takes
   `N_()`, and `_()` where it's shown; a count takes `ngettext`, for languages with more forms than
-  English. `xgettext` reads no string in a `#define`.
-- A comment that starts `Translators:`, right before the line, goes in the template: give one where
-  a string is part of another, or isn't clear alone.
-- A source that marks strings goes in `po/POTFILES`.
+  English. Mark a macro's string in the `#define` itself: `xgettext` reads it there, but not
+  through the macro's name, as in `_(MACRO)`.
+- A comment that starts `Translators:` goes in the template when it ends on the line right before
+  the one that holds the string's `_(`: give one where a string is part of another, or isn't clear
+  alone.
+- A source that marks strings, a header too, goes in `po/POTFILES`.
 - After a change to the strings, `make pot`, and commit `po/tailspin.pot`: CI checks that it's up to
   date, with `make check-po`, as for the translations.

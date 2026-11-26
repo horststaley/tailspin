@@ -8,8 +8,6 @@
 #include "ui/policy-file.h"
 #include "ui/sharing-page.h"
 
-const char *const ts_share_port_heading = N_("Share a Port");
-
 /* The dialog's window, account and rows, kept on it. */
 typedef struct {
     TsWindow *window;

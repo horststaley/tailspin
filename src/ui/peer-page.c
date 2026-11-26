@@ -18,9 +18,9 @@
 #include "ui/traffic-graph.h"
 
 /* What another device's Watch switch does, under it, while notifications tell it. */
-static const char *const watch_subtitle = N_("Notify when it comes online or goes offline, or its "
-                                             "connection changes between direct and relayed");
-#define WATCH_SUBTITLE _(watch_subtitle)
+#define WATCH_SUBTITLE                                                                             \
+    _("Notify when it comes online or goes offline, or its connection changes between direct "     \
+      "and relayed")
 
 /* Rows of one group that are rebuilt together when their contents change. */
 typedef struct {
@@ -748,10 +748,8 @@ static void on_check_network_clicked(GtkButton *button, gpointer data)
 /* The network check's button's labels, without a mnemonic: the dialogs over this page take
  * Alt+C, for Cancel or Close, which GTK would otherwise share with this button behind them, and
  * then neither close nor check. */
-static const char *const check_label = N_("Check");
-static const char *const checking_label = N_("Checking…");
-#define CHECK_LABEL _(check_label)
-#define CHECKING_LABEL _(checking_label)
+#define CHECK_LABEL _("Check")
+#define CHECKING_LABEL _("Checking…")
 
 static void build_network(TsPeerPage *page, GtkWidget *box)
 {
@@ -1163,9 +1161,9 @@ static void build_connection(TsPeerPage *page, GtkWidget *box)
     adw_preferences_group_add(page->connection_group, page->reason_row);
 }
 
-static const char *const connection_about = N_("Whether the connection to the device is direct or "
-                                                "relayed, and if relayed, the likely reason.");
-#define CONNECTION_ABOUT _(connection_about)
+#define CONNECTION_ABOUT \
+    _("Whether the connection to the device is direct or relayed, and if relayed, the likely " \
+      "reason.")
 
 /* What the check came to, or will, beside what its rows show: the group's description. */
 static char *connection_summary(TsPeerPage *page, const TsConnectionCheck *check)
@@ -1211,9 +1209,10 @@ static void show_reason(TsPeerPage *page, const TsConnectionCheck *check)
 {
     const TsNetcheck *network = ts_connection_check_get_network(check);
     const ts_relay_text *text = ts_relay_describe(ts_connection_check_get_cause(check));
-    /* Translators: what a cause of a relayed connection means, then what to try, two sentences. */
     char *detail = network != NULL && network->error != NULL
                        ? g_strdup(network->error)
+                       /* Translators: what a relayed connection's likely cause means, then what
+                        * to try: two sentences. */
                        : g_strdup_printf(_("%s %s"), _(text->explanation), _(text->suggestion));
 
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->reason_row), _(text->title));

@@ -195,11 +195,12 @@ interface do, as of November 2026:
 ## Install
 
 Packages are coming: a Flatpak on Flathub, and a package in the AUR. Until then, build Tailspin
-from source. It needs a C compiler, `make`, `pkg-config`, gettext, and GTK 4.14 or newer and
-libadwaita 1.5 or newer, with their development files. On Debian and Ubuntu:
+from source. It needs a C compiler, `make`, `pkg-config`, gettext and AppStream, whose rules
+translate the metainfo, and GTK 4.14 or newer and libadwaita 1.5 or newer, with their development
+files. On Debian and Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config gettext libgtk-4-dev libadwaita-1-dev
+sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
 make
 sudo make install
 ```
