@@ -421,9 +421,10 @@ tailnet has MagicDNS on, else to its first Tailscale IPv4 address, or else its I
 gives it with `-l`, over a `User` your `~/.ssh/config` names for the device: this computer's user
 name, unless you give another, which Tailspin keeps for the device as you apply it or the terminal
 opens, and forgets as the device leaves the tailnet; emptied, it's this computer's again.
-Tailspin refuses a user name `ssh` wouldn't take from its command line, as OpenSSH 10.1 and newer
-check it, saying why: one that starts with a hyphen, or holds a control character, a hyphen after a
-space, or any of ``' " ` ; & | < > ( ) { }``, or ends with a backslash. Open Terminal runs
+Tailspin refuses, saying why, a user name the newest `ssh`, OpenSSH 10.6, wouldn't take from its
+command line, so that every `ssh` takes what it lets through: one that starts with a hyphen, or
+holds a control character, a hyphen after a space, or any of ``' " ` $ \ ; & | < > ( ) { }``, as
+a winbind user such as `CORP\alex` does, which 10.1 to 10.5 would take. Open Terminal runs
 `xdg-terminal-exec`, which opens the terminal the desktop prefers, where it's installed, and else
 the first it finds of GNOME Console, Ptyxis, GNOME Terminal, MATE Terminal, Xfce Terminal, Konsole
 and xterm, with `ssh -l USER -- HOST` as the command it runs, each argument passed as it is, never

@@ -7442,14 +7442,14 @@ static void test_ssh_host(void)
     ts_status_clear(&s);
 }
 
-/* The user names ssh takes from its command line, as OpenSSH 10.1 and newer check them, and why the
- * others won't do. */
+/* The user names ssh takes from its command line, as OpenSSH 10.6 checks them, which every OpenSSH
+ * takes, and why the others won't do: a winbind user such as CORP\alex among them, which 10.1 to
+ * 10.5 take, but 10.6 refuses. */
 static void test_ssh_user(void)
 {
     static const char *const good[] = {
         "alex", "a", "root", "a.b-c_d", "alex@corp.example", "Alex Example", "jos\xc3\xa9", "100",
         "a-", "a--b", "DOMAIN+user", "%u", "a,b", "a=b", "a[1]", "a#b", "~alex", "a/b", "a:b",
-        "CORP\\alex", "a\\\\b", "$alex", "a$b",
     };
     static const struct {
         const char *user;
@@ -7463,10 +7463,10 @@ static void test_ssh_user(void)
         {"a\nb", "A user name can't hold control characters."},
         {"a\x1b", "A user name can't hold control characters."},
         {"a\x7f", "A user name can't hold control characters."},
-        {"alex\\", "A user name can't end with a backslash."},
-        {"\\", "A user name can't end with a backslash."},
+        {"CORP\\alex", "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }."},
+        {"$alex", "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }."},
     };
-    static const char forbidden[] = "'\"`;&|<>(){}";
+    static const char forbidden[] = "'\"`$\\;&|<>(){}";
     char user[TS_SSH_USER_MAX + 2];
 
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
@@ -7478,8 +7478,11 @@ static void test_ssh_user(void)
         CHECK_STR(ts_ssh_user_problem(bad[i].user), bad[i].why);
     for (size_t i = 0; forbidden[i] != '\0'; i++) {
         char text[] = {'a', forbidden[i], 'b', '\0'};
+        char end[] = {'a', forbidden[i], '\0'};
 
-        CHECK_STR(ts_ssh_user_problem(text), "A user name can't hold any of ' \" ` ; & | < > ( ) { }.");
+        CHECK(ts_ssh_user_problem(end) != NULL);
+        CHECK_STR(ts_ssh_user_problem(text),
+                  "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.");
     }
     memset(user, 'a', TS_SSH_USER_MAX);
     user[TS_SSH_USER_MAX] = '\0';
@@ -7594,9 +7597,8 @@ static void test_ssh_command(void)
     check_argv(ts_ssh_command(xterm, "/opt/my terminals/xterm", "/usr/bin/ssh", "a#b", "100.100.5.5"),
                (const char *const[]){"/opt/my terminals/xterm", "-e", "/usr/bin/ssh", "-l", "a#b",
                                      "--", "100.100.5.5", NULL});
-    check_argv(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "CORP\\alex", host),
-               (const char *const[]){"/usr/bin/xterm", "-e", "/usr/bin/ssh", "-l", "CORP\\alex", "--",
-                                     host, NULL});
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "CORP\\alex", host) == NULL);
+    CHECK(ts_ssh_command(xterm, "/usr/bin/xterm", "/usr/bin/ssh", "$alex", host) == NULL);
     /* Refused: paths that aren't absolute, which a terminal could take for an option; a user or a
      * host ssh could take for one, or that could make a command; an empty one. */
     CHECK(ts_ssh_command(xterm, "xterm", "/usr/bin/ssh", "alex", host) == NULL);

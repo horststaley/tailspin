@@ -83,13 +83,11 @@ const char *ts_ssh_user_problem(const char *user)
 
         if (c < 0x20 || c == 0x7f)
             return "A user name can't hold control characters.";
-        if (strchr("'\"`;&|<>(){}", c) != NULL)
-            return "A user name can't hold any of ' \" ` ; & | < > ( ) { }.";
+        if (strchr("'\"`$\\;&|<>(){}", c) != NULL)
+            return "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.";
         if (c == ' ' && user[i + 1] == '-')
             return "A user name can't have a hyphen after a space.";
     }
-    if (user[n - 1] == '\\')
-        return "A user name can't end with a backslash.";
     return NULL;
 }
 

@@ -31,9 +31,10 @@ const char *ts_ssh_host(const ts_status *status, const ts_prefs *prefs, const ts
 /*
  * Why ssh wouldn't take user as the user to log in as, for people, or NULL if it would: one that's
  * empty, or longer than TS_SSH_USER_MAX bytes, or starts with a hyphen, or holds a control
- * character, a hyphen after a space, or any of ' " ` ; & | < > ( ) { }, or ends with a backslash,
- * as OpenSSH 10.1 and newer refuse a user name from their command line; 9.6 to 10.0 take control
- * characters, and older ones take anything, where their configuration could make it part of a
+ * character, a hyphen after a space, or any of ' " ` $ \ ; & | < > ( ) { }, as OpenSSH 10.6, the
+ * newest, refuses a user name from its command line, so that every OpenSSH takes what it lets
+ * through: 10.1 to 10.5 refuse a backslash only at the end, and take $, 9.6 to 10.0 take control
+ * characters too, and older ones take anything, where their configuration could make it part of a
  * command.
  */
 const char *ts_ssh_user_problem(const char *user);
