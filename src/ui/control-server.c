@@ -1,9 +1,14 @@
 #include "ui/control-server.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "core/prefs.h"
+
+const char *const ts_control_server_heading = N_("Change the Control Server");
+const char *const ts_control_server_held = N_("This device's account stays on its server: log out "
+                                              "first, or add an account on another server.");
 
 /* The dialog's window and rows, kept on it. */
 typedef struct {
@@ -26,9 +31,9 @@ static const char *problem_with(const TsSnapshot *snapshot, const char *text, gb
 
     *ok = FALSE;
     if (snapshot == NULL)
-        return "Tailscale can't be reached now.";
+        return _("Tailscale can't be reached now.");
     if (snapshot->status.backend_state != TS_BACKEND_NEEDS_LOGIN)
-        return "This device isn't logged out any more.";
+        return _("This device isn't logged out any more.");
     if (!ts_logged_out(snapshot->status.backend_state, &snapshot->prefs))
         return TS_CONTROL_SERVER_HELD;
     switch (ts_prefs_check_control_url(text, &url)) {
@@ -37,14 +42,14 @@ static const char *problem_with(const TsSnapshot *snapshot, const char *text, gb
         same = ts_prefs_uses_control_url(&snapshot->prefs, url);
         free(url);
         *ok = !same;
-        return same ? "Log In uses that server already." : NULL;
+        return same ? _("Log In uses that server already.") : NULL;
     case TS_CONTROL_URL_BLANK:
         return NULL;
     case TS_CONTROL_URL_NOT_HTTPS:
-        return "Give the server's address starting with https://.";
+        return _("Give the server's address starting with https://.");
     case TS_CONTROL_URL_BAD:
-        return "That isn't a server's address: give its host name or address, and its port and "
-               "path, if any, without a query or a user name.";
+        return _("That isn't a server's address: give its host name or address, and its port and "
+                 "path, if any, without a query or a user name.");
     }
     free(url);
     return NULL;
@@ -92,8 +97,8 @@ static void on_response(AdwAlertDialog *dialog, const char *response, gpointer d
 AdwDialog *ts_control_server_dialog_new(TsWindow *window)
 {
     AdwDialog *dialog = adw_alert_dialog_new(
-        TS_CONTROL_SERVER_HEADING, "Log In then logs in to this server, such as your own Headscale, "
-                                   "instead of Tailscale's.");
+        TS_CONTROL_SERVER_HEADING, _("Log In then logs in to this server, such as your own "
+                                     "Headscale, instead of Tailscale's."));
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     ControlServer *c = g_new0(ControlServer, 1);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -104,7 +109,7 @@ AdwDialog *ts_control_server_dialog_new(TsWindow *window)
     g_object_set_data_full(G_OBJECT(dialog), "control-server", c, g_free);
     c->entry = adw_entry_row_new();
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(c->entry),
-                                  "Server address, such as https://headscale.example.com");
+                                  _("Server address, such as https://headscale.example.com"));
     adw_entry_row_set_activates_default(ADW_ENTRY_ROW(c->entry), TRUE);
     adw_entry_row_set_input_purpose(ADW_ENTRY_ROW(c->entry), GTK_INPUT_PURPOSE_URL);
     /* Another server in use is there to edit. */
@@ -122,10 +127,10 @@ AdwDialog *ts_control_server_dialog_new(TsWindow *window)
     gtk_box_append(GTK_BOX(box), list);
     gtk_box_append(GTK_BOX(box), c->problem);
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), box);
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel");
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"));
     if (other)
-        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "tailscale", "Use _Tailscale's");
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "use", "_Use This Server");
+        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "tailscale", _("Use _Tailscale's"));
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "use", _("_Use This Server"));
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "use", ADW_RESPONSE_SUGGESTED);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "use");
     adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");

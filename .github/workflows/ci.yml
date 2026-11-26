@@ -17,7 +17,7 @@ defaults:
     shell: bash
 
 env:
-  BUILD_DEPENDENCIES: make gcc pkg-config python3 libgtk-4-dev libadwaita-1-dev
+  BUILD_DEPENDENCIES: make gcc pkg-config python3 gettext libgtk-4-dev libadwaita-1-dev
   # apt keeps the packages it downloads here, and each job caches them for its later runs.
   APT_ARCHIVES: /tmp/apt-archives
   # The throwaway tailscaled's release, and the SHA-256 that pkgs.tailscale.com gives for it.
@@ -67,6 +67,9 @@ jobs:
 
       - name: Build
         run: make
+
+      - name: Check that the translations' template is up to date, and that each translation compiles
+        run: make check-po
 
       - name: Install into a temporary folder, validate the desktop file and the metainfo, and uninstall
         run: make check-install

@@ -1,0 +1,3380 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR horststaley
+# This file is distributed under the same license as the Tailspin package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: Tailspin\n"
+"Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
+"POT-Creation-Date: 2026-11-25 18:33-0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: data/io.github.horststaley.Tailspin.desktop
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "Tailspin"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.desktop
+msgid "An unofficial graphical interface for the Tailscale daemon"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.desktop
+msgid "Connect"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.desktop
+msgid "Disconnect"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.desktop
+msgid "Use Exit Node"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "Use Tailscale from your desktop"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Tailspin shows your tailnet's devices, exit nodes and services, and "
+"connects, changes the exit node, switches accounts and sends files, a click "
+"away. It is an unofficial app for the Tailscale daemon, not made by or "
+"affiliated with Tailscale."
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Choose an exit node, or have Tailscale choose one itself, Mullvad's by "
+"country and city among them"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"See the Tailscale Services this device can reach, with their addresses and "
+"ports"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "Pin devices, exit nodes and services to the top of their lists"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Ping a device to see how each reply came, directly or through a relay, and "
+"check this device's network"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "Send files and folders with Taildrop"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Connect, disconnect and turn the exit node on or off from the tray, or from "
+"a mini window that fits a corner"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Hear when another app connects or disconnects this device, when it must log "
+"in again, and when files come"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Let a computer's administrator lock or hide parts of Tailspin for every user"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Tailspin needs Tailscale installed and running. To connect, disconnect and "
+"change settings without root, make your user Tailscale's operator once: "
+"<code>sudo tailscale set --operator=$USER</code>"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"This device's addresses and settings, beside the tailnet's exit nodes, "
+"services and devices"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "The exit nodes, with Automatic first and the recommended one under it"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"The mini window: the connection, this device's address, the exit node and "
+"the account"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"A Tailscale Service, with its addresses, its ports and the device that hosts "
+"it"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "A device's replies to a ping, and how each came"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "Choosing the device to send a file to"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"The first release: Tailspin's window and mini window, its tray icon and "
+"notifications, exit nodes, Tailscale Services, pins, pings, Taildrop and "
+"accounts, and an administrator's policy."
+msgstr ""
+
+#. Translators: kilobytes, megabytes and so on, a thousand times more each, as in "1.5 kB".
+#: src/core/format.c src/core/traffic.c
+msgid "kB"
+msgstr ""
+
+#: src/core/format.c src/core/traffic.c
+msgid "MB"
+msgstr ""
+
+#: src/core/format.c src/core/traffic.c
+msgid "GB"
+msgstr ""
+
+#: src/core/format.c src/core/traffic.c
+msgid "TB"
+msgstr ""
+
+#: src/core/format.c src/core/traffic.c
+msgid "PB"
+msgstr ""
+
+#: src/core/format.c src/core/traffic.c
+msgid "EB"
+msgstr ""
+
+#. Translators: a count of bytes, as "512 B".
+#: src/core/format.c
+#, c-format
+msgid "%<PRIu64> B"
+msgstr ""
+
+#. Translators: a size, its whole number, its tenths, then its unit, as "1.5 kB".
+#: src/core/format.c
+#, c-format
+msgid "%<PRIu64>.%<PRIu64> %s"
+msgstr ""
+
+#. Translators: a rate, a size a second, as "1.5 kB/s".
+#: src/core/format.c
+#, c-format
+msgid "%s/s"
+msgstr ""
+
+#: src/core/format.c
+#, c-format
+msgid "Never"
+msgstr ""
+
+#: src/core/format.c
+#, c-format
+msgid "Just now"
+msgstr ""
+
+#: src/core/format.c
+#, c-format
+msgid "%<PRId64> minute ago"
+msgid_plural "%<PRId64> minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/core/format.c
+#, c-format
+msgid "%<PRId64> hour ago"
+msgid_plural "%<PRId64> hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/core/format.c
+#, c-format
+msgid "%<PRId64> day ago"
+msgid_plural "%<PRId64> days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "tailscaled answered with status %d: %s"
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "tailscaled answered with status %d."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "There is no tailscaled socket at %s. Is tailscaled running?"
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "Nothing is listening at %s. Is tailscaled running?"
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "Can't connect to tailscaled at %s: %s."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "The connection to tailscaled at %s failed: %s."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "tailscaled at %s didn't answer in time."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "tailscaled's answer was too large."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "tailscaled's answer wasn't a valid HTTP response."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "The request to tailscaled couldn't be built."
+msgstr ""
+
+#: src/core/localapi.c src/ui/actions.c
+#, c-format
+msgid "Cancelled."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "The file changed while it was being sent."
+msgstr ""
+
+#: src/core/localapi.c src/ui/client.c
+#, c-format
+msgid "The file couldn't be read: %s."
+msgstr ""
+
+#: src/core/localapi.c
+#, c-format
+msgid "The file couldn't be written: %s."
+msgstr ""
+
+#: src/core/localapi.c src/ui/actions.c src/ui/window.c
+#, c-format
+msgid "Out of memory."
+msgstr ""
+
+#. Translators: the country of Mullvad's servers whose country isn't known.
+#: src/core/mullvad.c
+msgid "Other"
+msgstr ""
+
+#: src/core/relay.c
+msgid "Can't tell why from this device"
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"This device's network check doesn't show what keeps the connection from "
+"being direct: the cause may be on the device's own network."
+msgstr ""
+
+#: src/core/relay.c
+msgid "Check the network on the device itself too."
+msgstr ""
+
+#: src/core/relay.c
+msgid "UDP is blocked"
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"No DERP server answered this device over UDP, which direct connections need."
+msgstr ""
+
+#: src/core/relay.c
+msgid "Allow outgoing UDP on this device's firewall and its network's."
+msgstr ""
+
+#: src/core/relay.c
+msgid "This device is behind a hard NAT"
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"It has a different address for each server it talks to, so other devices "
+"can't tell where to reach it, and its router offers no port mapping to get "
+"past that."
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"Turn on UPnP or NAT-PMP on the router, so that Tailscale can map a port "
+"through it; if the NAT is your provider's, beyond the router, that won't "
+"help."
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"It has a different address for each server it talks to, so other devices "
+"can't tell where to reach it, and no router was found at a private address, "
+"as a home router's is, the only kind Tailscale maps a port through."
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"From another network, behind a router with UPnP or NAT-PMP, or with IPv6 on "
+"both devices, the connection may be direct."
+msgstr ""
+
+#: src/core/relay.c
+msgid "No port mapping on the router"
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"This device's address doesn't vary with the server, but its router offers no "
+"UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still "
+"reach it directly."
+msgstr ""
+
+#: src/core/relay.c
+msgid ""
+"Turn on UPnP or NAT-PMP on the router, so that Tailscale can map a port "
+"through it, and check the network on the device too."
+msgstr ""
+
+#: src/core/sidebar.c src/ui/window.c
+msgid "Pinned"
+msgstr ""
+
+#: src/core/sidebar.c
+msgid "This Device"
+msgstr ""
+
+#: src/core/sidebar.c
+msgid "Exit Nodes"
+msgstr ""
+
+#: src/core/sidebar.c
+msgid "Services"
+msgstr ""
+
+#: src/core/sidebar.c
+msgid "Online Devices"
+msgstr ""
+
+#: src/core/sidebar.c
+msgid "Offline Devices"
+msgstr ""
+
+#: src/core/status.c
+#, c-format
+msgid "Idle"
+msgstr ""
+
+#. Translators: a connection straight to the device, at its address.
+#: src/core/status.c
+#, c-format
+msgid "Direct, %s"
+msgstr ""
+
+#: src/core/status.c
+#, c-format
+msgid "Through peer relay %s"
+msgstr ""
+
+#: src/core/status.c
+#, c-format
+msgid "Relayed through DERP %s"
+msgstr ""
+
+#: src/core/status.c
+#, c-format
+msgid "Active"
+msgstr ""
+
+#: src/core/taildrop.c
+msgid "Tailscale hasn't loaded the tailnet yet."
+msgstr ""
+
+#: src/core/taildrop.c src/ui/files.c
+msgid "Tailscale isn't connected."
+msgstr ""
+
+#: src/core/taildrop.c
+msgid "Sharing files isn't turned on for this tailnet."
+msgstr ""
+
+#: src/core/taildrop.c
+msgid "The device is offline."
+msgstr ""
+
+#: src/core/taildrop.c
+msgid "Tailscale doesn't know enough about the device yet."
+msgstr ""
+
+#: src/core/taildrop.c
+msgid "The device can't receive files."
+msgstr ""
+
+#: src/core/taildrop.c
+msgid "The device doesn't take files now."
+msgstr ""
+
+#: src/core/taildrop.c
+msgid ""
+"It's someone else's device, and the tailnet doesn't let you send it files."
+msgstr ""
+
+#. Translators: the traffic graph's scale, a whole number and its unit a second, as "5 kB/s".
+#: src/core/traffic.c
+#, c-format
+msgid "%.0f %s/s"
+msgstr ""
+
+#. Translators: a span, which "Nothing received or sent over %s." and "Over %s, received
+#. * %s, ..." take.
+#: src/core/traffic.c
+#, c-format
+msgid "the last hour"
+msgstr ""
+
+#: src/core/traffic.c
+#, c-format
+msgid "the last %d minute"
+msgid_plural "the last %d minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/core/traffic.c
+#, c-format
+msgid "the last minute"
+msgstr ""
+
+#: src/core/traffic.c
+#, c-format
+msgid "the last %d second"
+msgid_plural "the last %d seconds"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/core/traffic.c
+#, c-format
+msgid "the last second"
+msgstr ""
+
+#: src/core/traffic.c
+msgid "No traffic measured yet."
+msgstr ""
+
+#. Translators: %s is a span, as "the last hour".
+#: src/core/traffic.c
+#, c-format
+msgid "Nothing received or sent over %s."
+msgstr ""
+
+#. Translators: a span, as "the last hour", then the size received and the fastest it
+#. * came, as "1.5 MB" and "12 kB/s", then the size sent and the fastest it went.
+#: src/core/traffic.c
+#, c-format
+msgid "Over %s, received %s, at most %s, and sent %s, at most %s."
+msgstr ""
+
+#. Translators: a sentence after the one before, with its space; two rates, as "12 kB/s".
+#: src/core/traffic.c
+#, c-format
+msgid " Now receiving %s and sending %s."
+msgstr ""
+
+#: src/ui/about.c
+msgid ""
+"An unofficial graphical interface for Tailscale.\n"
+"\n"
+"Tailspin is not made by or affiliated with Tailscale."
+msgstr ""
+
+#: src/ui/about.c
+msgid "Inspired by"
+msgstr ""
+
+#. Translators: your names, one a line, for the About window's credits.
+#: src/ui/about.c
+msgid "translator-credits"
+msgstr ""
+
+#: src/ui/accounts.c
+msgid "A_dd an Account…"
+msgstr ""
+
+#: src/ui/accounts.c
+msgid "Not This Account's Operator"
+msgstr ""
+
+#: src/ui/accounts.c
+msgid "Add an Account"
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Couldn't connect"
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Couldn't disconnect"
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Couldn't turn on the exit node"
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Couldn't change the exit node"
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Couldn't stop using the exit node"
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Couldn't switch accounts"
+msgstr ""
+
+#. Translators: what failed, then why, as in "Couldn't connect: Cancelled.".
+#: src/ui/actions.c src/ui/command-line.c src/ui/files.c src/ui/settings.c
+#: src/ui/window.c
+#, c-format
+msgid "%s: %s"
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "%s: only root and Tailscale's operator can switch accounts."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "%s: only root and Tailscale's operator can change its settings."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "this device can't be its own exit node."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "\"%s\" doesn't offer an exit node."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "no device called \"%s\" offers an exit node."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "no device in the tailnet has the address %s."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "there's no device called \"%s\" in the tailnet."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid ""
+"more than one exit node is called \"%s\"; give its MagicDNS name or "
+"Tailscale address instead."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "more than one account is called \"%s\"; give its ID instead: %s."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid ""
+"more than one account is called \"%s\"; give its tailnet too, as in \"%s\"."
+msgstr ""
+
+#: src/ui/actions.c
+#, c-format
+msgid "there's no account called \"%s\" on this device."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "Automatic was in use, and tailscaled recommends no exit node now."
+msgstr ""
+
+#: src/ui/actions.c
+msgid ""
+"tailscaled doesn't remember an exit node to turn back on, nor recommend one "
+"that's online."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "choosing the exit node automatically needs tailscaled 1.86 or newer."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "this device offers to be an exit node, so it can't use one."
+msgstr ""
+
+#: src/ui/actions.c
+msgid ""
+"tailscaled recommends no exit node now, so it can't choose one automatically."
+msgstr ""
+
+#. Translators: what failed, before why.
+#: src/ui/actions.c
+#, c-format
+msgid "%s: "
+msgstr ""
+
+#: src/ui/actions.c
+msgid "only root and Tailscale's operator can switch accounts."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "tailscaled's accounts couldn't be read."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "this device isn't logged in to a tailnet."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "an admin of your tailnet has to approve this device first."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "no device was named."
+msgstr ""
+
+#: src/ui/actions.c
+msgid "no account was named."
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid "Choose Automatically"
+msgstr ""
+
+#: src/ui/automatic-page.c src/ui/window.c
+msgid "Recommended"
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid ""
+"Choosing the exit node automatically needs tailscaled 1.86 or newer, and "
+"this device's tailscaled doesn't say which version it is."
+msgstr ""
+
+#. Translators: %.*s is tailscaled's version, as "1.84.0".
+#: src/ui/automatic-page.c
+#, c-format
+msgid ""
+"Choosing the exit node automatically needs tailscaled 1.86 or newer, and "
+"this device's is %.*s."
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid ""
+"Tailscale uses the exit node it recommends, and moves to another as "
+"conditions change."
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid ""
+"Tailscale hasn't chosen one yet, and blocks internet traffic till it has"
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid "This device offers to be an exit node, so it can't use one"
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid "Tailscale recommends no exit node now"
+msgstr ""
+
+#: src/ui/automatic-page.c
+msgid "Use the exit node Tailscale recommends, whichever it is"
+msgstr ""
+
+#: src/ui/automatic-page.c src/ui/mini-window.c
+msgid "None"
+msgstr ""
+
+#: src/ui/bus.c
+msgid "tailscaled is older than 1.34, which can't send changes as they happen."
+msgstr ""
+
+#: src/ui/bus.c
+#, c-format
+msgid "tailscaled stopped sending changes: %s"
+msgstr ""
+
+#: src/ui/bus.c
+msgid "tailscaled stopped sending changes."
+msgstr ""
+
+#: src/ui/client.c src/ui/window.c
+msgid "tailscaled's answer couldn't be read."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Tailscale's account couldn't be read."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Tailscale is on another account now."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Only files and folders can be sent."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "%s couldn't be read: %s."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "The folder couldn't be read: %s."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Only a folder on this computer's disks can be sent."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Only files of a known size, and folders, can be sent."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "%s changed while it was being sent."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Files can be saved only to this computer's disks."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "tailscaled named a file \"%s\"."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "The file couldn't be written in %s: %s."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "The file couldn't be saved in %s: %s."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "The folder %s couldn't be written: %s."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Tailscale's list of DERP servers couldn't be read."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Tailscale has no DERP servers to check yet."
+msgstr ""
+
+#: src/ui/client.c
+msgid "The network couldn't be checked: out of memory."
+msgstr ""
+
+#: src/ui/client.c
+#, c-format
+msgid "Tailscale's DERP servers couldn't be read: %s"
+msgstr ""
+
+#: src/ui/command-line.c src/ui/mini-window.c src/ui/window.c
+msgid "Connect to the tailnet"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "Disconnect from the tailnet"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"Turn the exit node back on, or else the one tailscaled recommends, as Use "
+"Exit Node does"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"Use DEVICE as exit node: its name, MagicDNS name, host name or Tailscale "
+"address; or auto:any, the one tailscaled recommends, which it changes as "
+"conditions change"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "DEVICE"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "a device's name or address"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"Stop using the exit node, which tailscaled remembers for --use-exit-node"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"Switch to ACCOUNT: its name, its name and tailnet as the menu lists them, or "
+"its ID"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "ACCOUNT"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "an account's name"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"With an action, also say why it failed in a desktop notification, as the "
+"desktop file's actions do"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"--connect and the other actions go to the Tailspin running for the same "
+"tailscaled, which does them, or are done here, without a window, if none is "
+"running. If one can't be done, Tailspin says why and exits with status 1."
+msgstr ""
+
+#: src/ui/command-line.c
+#, c-format
+msgid "--%s and --%s can't go together"
+msgstr ""
+
+#. Translators: an option, then what it lacks, as in "--exit-node needs a device's
+#. * name or address".
+#: src/ui/command-line.c
+#, c-format
+msgid "--%s needs %s"
+msgstr ""
+
+#: src/ui/command-line.c
+#, c-format
+msgid "--notify goes with an action, such as --connect"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "Log in from Tailspin's window."
+msgstr ""
+
+#: src/ui/command-line.c
+#, c-format
+msgid "To make your user the operator of the account in use, run: %s"
+msgstr ""
+
+#: src/ui/command-line.c
+msgid "The Tailspin running for this tailscaled didn't answer in time."
+msgstr ""
+
+#: src/ui/command-line.c
+msgid ""
+"The Tailspin running for this tailscaled quit before saying how the action "
+"went."
+msgstr ""
+
+#: src/ui/command-line.c src/ui/main.c
+#, c-format
+msgid "tailspin: %s\n"
+msgstr ""
+
+#: src/ui/command-line.c
+#, c-format
+msgid "Tailspin has no action called \"%s\""
+msgstr ""
+
+#: src/ui/command-line.c
+#, c-format
+msgid "The action \"%s\" takes a string"
+msgstr ""
+
+#: src/ui/command-line.c
+#, c-format
+msgid "The action \"%s\" takes no parameter"
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "Change the Control Server"
+msgstr ""
+
+#: src/ui/control-server.c
+msgid ""
+"This device's account stays on its server: log out first, or add an account "
+"on another server."
+msgstr ""
+
+#: src/ui/control-server.c src/ui/offer-route.c src/ui/share-port.c
+msgid "Tailscale can't be reached now."
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "This device isn't logged out any more."
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "Log In uses that server already."
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "Give the server's address starting with https://."
+msgstr ""
+
+#: src/ui/control-server.c
+msgid ""
+"That isn't a server's address: give its host name or address, and its port "
+"and path, if any, without a query or a user name."
+msgstr ""
+
+#: src/ui/control-server.c
+msgid ""
+"Log In then logs in to this server, such as your own Headscale, instead of "
+"Tailscale's."
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "Server address, such as https://headscale.example.com"
+msgstr ""
+
+#: src/ui/control-server.c src/ui/files.c src/ui/offer-route.c
+#: src/ui/share-port.c src/ui/window.c
+msgid "_Cancel"
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "Use _Tailscale's"
+msgstr ""
+
+#: src/ui/control-server.c
+msgid "_Use This Server"
+msgstr ""
+
+#. Translators: the exit node Tailscale chose itself, with Automatic.
+#: src/ui/exit-node-menu.c
+#, c-format
+msgid "Automatic: %s"
+msgstr ""
+
+#: src/ui/exit-node-menu.c src/ui/networks.c src/ui/preferences.c
+#: src/ui/window.c
+msgid "Automatic"
+msgstr ""
+
+#: src/ui/exit-node-menu.c
+msgid "Not in your tailnet"
+msgstr ""
+
+#: src/ui/exit-node-menu.c
+msgid "Off"
+msgstr ""
+
+#. Translators: a menu item, an exit node's name, then a note, as "home-server (offline)".
+#. Translators: a DERP region's name, then its code, as "Frankfurt (fra)".
+#. Translators: this device's name, then its address.
+#: src/ui/exit-node-menu.c src/ui/peer-page.c src/ui/tray-status.c
+#, c-format
+msgid "%s (%s)"
+msgstr ""
+
+#: src/ui/exit-node-menu.c
+msgid "recommended"
+msgstr ""
+
+#: src/ui/exit-node-menu.c
+msgid "offline"
+msgstr ""
+
+#: src/ui/exit-node-menu.c
+msgid "_Off"
+msgstr ""
+
+#: src/ui/exit-node-menu.c
+msgid "_Mullvad"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Sent “%s” to %s as “%s”."
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Sent “%s” to %s."
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Sent %u file to %s."
+msgid_plural "Sent %u files to %s."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Saved “%s” as “%s”."
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Saved “%s”."
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Saved %u file."
+msgid_plural "Saved %u files."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Couldn't send “%s” to %s"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Stopped waiting for %s, which may still keep “%s”."
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Couldn't save “%s”"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Saved “%s” as “%s”, but Tailscale kept its copy: %s"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Saved “%s”, but Tailscale kept its copy: %s"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Saved as “%s”, but Tailscale kept its copy: %s"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Not saved: %s"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Didn't send or save the files still waiting: %s"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Couldn't send the files"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Couldn't send files"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Send Folders to %s"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Send Files to %s"
+msgstr ""
+
+#: src/ui/files.c
+msgid "_Send"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Not saved as it came, as its name starts with a dot"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Didn't save “%s” as it came, as its name starts with a dot."
+msgstr ""
+
+#: src/ui/files.c
+msgid "Couldn't save the files"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Couldn't save the file"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Save “%s” To"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Save Files To"
+msgstr ""
+
+#: src/ui/files.c
+msgid "_Save"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Couldn't delete “%s”"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Didn't delete the file"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Couldn't delete the file"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Delete “%s”?"
+msgstr ""
+
+#: src/ui/files.c
+msgid "It's deleted without being saved."
+msgstr ""
+
+#: src/ui/files.c
+msgid "_Delete"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Received files can be saved only on this computer's disks."
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Couldn't keep the setting: %s"
+msgstr ""
+
+#: src/ui/files.c src/ui/window.c
+msgid "Couldn't keep the setting"
+msgstr ""
+
+#: src/ui/files.c src/ui/window.c
+msgid "Couldn't change the setting"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Save Received Files To"
+msgstr ""
+
+#: src/ui/files.c
+msgid "_Select"
+msgstr ""
+
+#: src/ui/files.c
+msgid "No Device Can Take Files"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Tailspin can't reach Tailscale."
+msgstr ""
+
+#: src/ui/files.c
+msgid "None of the devices in your tailnet can be sent files now."
+msgstr ""
+
+#: src/ui/files.c src/ui/window.c
+msgid "_Close"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Send “%s”"
+msgstr ""
+
+#: src/ui/files.c
+#, c-format
+msgid "Send %u File"
+msgid_plural "Send %u Files"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/files.c
+msgid "Choose the device to send to."
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --%s doesn't go with --%s\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --%s doesn't go with files to send\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: can't use \"%s\" as tailscaled's address\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --mini-window doesn't go with --hidden\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --mini-window doesn't go with --screenshot\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --mini-window doesn't go with files to send\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --screenshot-switch goes with --screenshot\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --screenshot-ping goes with --screenshot\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot-policy goes with --screenshot, and takes a name for "
+"the pages\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot-control-server goes with --screenshot, not with --"
+"screenshot-policy, and takes a name for its page\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot-connection goes with --screenshot and --screenshot-"
+"netcheck, not with --screenshot-policy or --screenshot-control-server, and "
+"takes a name for its page\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot-sharing goes with --screenshot, not with --screenshot-"
+"policy, --screenshot-control-server or --screenshot-connection, and takes a "
+"name for its pages\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot-height goes with --screenshot, and takes the window's "
+"height in pixels\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --screenshot-netcheck goes with --screenshot\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: --screenshot-netcheck takes three ports, as 5351,1900,80\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot needs --socket, the address of the tailscaled to "
+"show\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid "tailspin: can't make the folder \"%s\": %s\n"
+msgstr ""
+
+#. Translators: unix:PATH, tcp:IP:PORT and $TAILSPIN_SOCKET are written as they are; %s is
+#. * tailscaled's own socket, as /var/run/tailscale/tailscaled.sock.
+#: src/ui/main.c
+#, c-format
+msgid ""
+"Where tailscaled listens: an absolute socket path, unix:PATH, or tcp:IP:PORT "
+"with a numeric IP ([::1] for IPv6). Default: $TAILSPIN_SOCKET, else %s"
+msgstr ""
+
+#: src/ui/main.c
+msgid "ADDRESS"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --socket, save the pages the window shows as PNG files in FOLDER, then "
+"quit; it only reads tailscaled's state"
+msgstr ""
+
+#: src/ui/main.c
+msgid "FOLDER"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot, also switch tailscaled to another saved account, as the "
+"menu does, and save that page; tailscaled stays on that account. For tests "
+"against a fake tailscaled"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot, also ping the last device listed online from its page, "
+"with the page's Ping button, and save that page with the replies"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot, also check the network and save that page, asking "
+"127.0.0.1 on these ports, a test's, in place of the router's NAT-PMP and "
+"PCP, UPnP and the DERP servers' HTTP"
+msgstr ""
+
+#: src/ui/main.c
+msgid "PXP,UPNP,HTTP"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot and --screenshot-netcheck, while connected, save instead "
+"one page, as NAME: the last device listed online's, once its Connection's "
+"Check has checked the connection"
+msgstr ""
+
+#: src/ui/main.c
+msgid "NAME"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot, save instead the pages that show what the administrator's "
+"policy and tailscaled's lock or hide, as NAME and NAME-..., and check that "
+"the window refuses what Tailspin's policy locks or hides"
+msgstr ""
+
+#. Translators: %s is a web address.
+#: src/ui/main.c
+#, c-format
+msgid ""
+"With --screenshot, while logged out, change the control server to %s as "
+"Change… does, and save instead that page, as NAME; tailscaled stays on that "
+"server. For tests against a fake tailscaled"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot, save instead the Sharing page, as NAME, and while it can "
+"share, its Share a Port dialog sharing port 3000 with the internet, as NAME-"
+"share-port"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot, make the window this many pixels high, rather than 1100"
+msgstr ""
+
+#: src/ui/main.c
+msgid "PIXELS"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"Start with the window hidden, as the desktop's tray shows Tailspin's icon, "
+"which shows the window; if no tray shows the icon within 10 seconds, or the "
+"icon is turned off in Preferences, the window shows"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"Show the mini window, a compact one, in place of the full window, in the "
+"Tailspin running for the same tailscaled, or in a new one; Tailspin then "
+"starts with it till the full window shows again"
+msgstr ""
+
+#: src/ui/main.c
+msgid "Print Tailspin's version, then quit"
+msgstr ""
+
+#: src/ui/main.c
+msgid "[FILE…]"
+msgstr ""
+
+#: src/ui/main.c
+msgid "An unofficial graphical interface for the Tailscale daemon."
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Choose an Exit Node"
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Switch Accounts"
+msgstr ""
+
+#. Translators: a row's subtitle, then why it's locked, two sentences for screen readers.
+#: src/ui/mini-window.c
+#, c-format
+msgid "%s. %s"
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Log in from the full window."
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Account"
+msgstr ""
+
+#. Translators: what screen readers call the row; %s is this device's name.
+#: src/ui/mini-window.c
+#, c-format
+msgid "This device, %s"
+msgstr ""
+
+#: src/ui/mini-window.c src/ui/peer-page.c
+msgid "Exit Node"
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Open the Full Window"
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Open the full window"
+msgstr ""
+
+#: src/ui/mini-window.c src/ui/peer-page.c src/ui/service-page.c
+#: src/ui/sharing-page.c
+msgid "Copy"
+msgstr ""
+
+#: src/ui/mini-window.c
+msgid "Copy this device's address"
+msgstr ""
+
+#: src/ui/mullvad-page.c
+msgid ""
+"Send your internet traffic through one of Mullvad VPN's servers, in the city "
+"you choose."
+msgstr ""
+
+#. Translators: the city whose server is in use.
+#: src/ui/mullvad-page.c
+#, c-format
+msgid "In use: %s"
+msgstr ""
+
+#: src/ui/mullvad-page.c
+#, c-format
+msgid "%zu city"
+msgid_plural "%zu cities"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/mullvad-page.c
+#, c-format
+msgid "%s, offline"
+msgstr ""
+
+#: src/ui/networks.c
+msgid "Exit Node Turned On"
+msgstr ""
+
+#: src/ui/networks.c
+msgid "Exit Node Turned Off"
+msgstr ""
+
+#: src/ui/networks.c
+#, c-format
+msgid ""
+"This computer joined “%s”, a network you don't trust, so Tailspin turned on "
+"the exit node: %s."
+msgstr ""
+
+#: src/ui/networks.c
+#, c-format
+msgid ""
+"This computer joined “%s”, a network you trust, so Tailspin turned the exit "
+"node off."
+msgstr ""
+
+#: src/ui/networks.c
+msgid "Couldn't Turn On the Exit Node"
+msgstr ""
+
+#: src/ui/networks.c
+msgid "Couldn't Turn Off the Exit Node"
+msgstr ""
+
+#: src/ui/networks.c
+#, c-format
+msgid ""
+"This computer joined “%s”, a network you don't trust, but Tailspin couldn't "
+"turn on the exit node: %s"
+msgstr ""
+
+#: src/ui/networks.c
+#, c-format
+msgid ""
+"This computer joined “%s”, a network you trust, but Tailspin couldn't turn "
+"the exit node off: %s"
+msgstr ""
+
+#: src/ui/networks.c
+msgid "the exit node chosen for untrusted networks isn't in this tailnet."
+msgstr ""
+
+#: src/ui/notifier.c
+msgid "Open Tailspin"
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid "Offer a Subnet Route"
+msgstr ""
+
+#: src/ui/offer-route.c src/ui/share-port.c
+msgid "Tailscale has switched to another account since this opened."
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid ""
+"Give the network as an address and a prefix length, such as 192.168.1.0/24."
+msgstr ""
+
+#: src/ui/offer-route.c
+#, c-format
+msgid "The address has bits set past the prefix length: the network is %s."
+msgstr ""
+
+#. Translators: why it's locked, as "Locked by this computer's administrator".
+#: src/ui/offer-route.c
+#, c-format
+msgid "%s: a default route makes this device an exit node."
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid ""
+"That's a default route, which makes this device an exit node, as Run as Exit "
+"Node does."
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid ""
+"A 4via6 route needs a prefix length of 96 or more, and a site ID of 0xffff "
+"or less."
+msgstr ""
+
+#: src/ui/offer-route.c
+#, c-format
+msgid "This device offers %s already."
+msgstr ""
+
+#. Translators: why it's locked, as "Locked by this computer's administrator", then IPv4
+#. * or IPv6.
+#: src/ui/offer-route.c
+#, c-format
+msgid ""
+"%s: with the routes this device offers, that covers every %s address, which "
+"makes this device an exit node."
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid ""
+"Devices on the tailnet that use subnet routes reach the network through this "
+"device, once the route is approved."
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid "Network, such as 192.168.1.0/24"
+msgstr ""
+
+#: src/ui/offer-route.c
+msgid "_Offer"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid ""
+"Notify when it comes online or goes offline, or its connection changes "
+"between direct and relayed"
+msgstr ""
+
+#. Translators: %s is what was copied, as an address.
+#: src/ui/peer-page.c src/ui/service-page.c src/ui/sharing-page.c
+#: src/ui/window.c
+#, c-format
+msgid "Copied %s"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/service-page.c src/ui/sharing-page.c
+#, c-format
+msgid "Copy %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Settings"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Run as Exit Node"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Let other devices send their internet traffic through this one"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Allow Local Network Access"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Keep reaching your local network while using an exit node"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Use Subnet Routes"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Reach the networks other devices advertise"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Use Tailscale DNS"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Use your tailnet's DNS settings"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Use This Exit Node"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Send your internet traffic through this device"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/preferences.c
+msgid "Notifications"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Watch This Device"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Details"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Status"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Operating System"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Owner"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Connection"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Added"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Last Seen"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Last Handshake"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Received"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Sent"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Traffic"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/sharing-page.c
+msgid "Copy the command"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Send Files"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Send Files…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Send Folders…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Received Files"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Save _All…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Save Them as They Come"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Only root and Tailscale's operator can receive files"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No files waiting"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Check"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Checking…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Network"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "UDP"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "IPv4"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "IPv6"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Address Varies by Destination"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Port Mapping"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Captive Portal"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Nearest DERP Region"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Latency to Each Region"
+msgstr ""
+
+#. Translators: a DERP region known only by its number.
+#: src/ui/peer-page.c
+#, c-format
+msgid "Region %lld"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No answer"
+msgstr ""
+
+#. Translators: a latency in milliseconds; "to connect" when it's a connection's time alone.
+#: src/ui/peer-page.c
+#, c-format
+msgid "%.1f ms to connect"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "%.1f ms"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Yes"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Unknown"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Over TCP, as no answer came over UDP"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid ""
+"How this device reaches the tailnet's DERP servers, which relay its traffic "
+"when devices can't connect directly."
+msgstr ""
+
+#. Translators: %s is a time of day.
+#: src/ui/peer-page.c
+#, c-format
+msgid "Checked at %s."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Works"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Blocked"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "None found"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Not on this system"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Found"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Not known"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "None answered"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Ping"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "_Ping"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Direct"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Through a peer relay"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Relayed through DERP"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Reply"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No reply"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Timed out after %d second"
+msgid_plural "Timed out after %d seconds"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/peer-page.c
+msgid "The device is offline, so it may not answer."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid ""
+"How fast the device answers through Tailscale, and whether its answers come "
+"directly or through a relay."
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Pinging %s…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Stopped."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "The device didn't answer."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "The device didn't answer. It's offline."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "The device answered every ping."
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "The device answered %u of %u ping."
+msgid_plural "The device answered %u of %u pings."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/peer-page.c
+msgid "_Stop"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid ""
+"Whether the connection to the device is direct or relayed, and if relayed, "
+"the likely reason."
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Pinging %s until a reply comes directly…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No reply came directly: checking this device's network…"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "%s %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Stop"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/service-page.c
+msgid "Copy DNS name"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Tailscale Addresses"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Subnet Routes"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Offer…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Warnings"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No addresses yet."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Offered Subnet Routes"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Stop offering %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Stop Offering"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Approved"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/tray-status.c
+msgid "Waiting for approval"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "This device offers no subnet routes."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "No subnet routes."
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/service-page.c src/ui/window.c
+msgid "Online"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/service-page.c src/ui/window.c
+msgid "Offline"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Mullvad's exit nodes don't answer Tailscale's pings."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "The device has no Tailscale address to ping."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Show Notifications is off, in Preferences"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Waiting its turn"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Sent, waiting for the device to take it"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/tray-status.c src/ui/window.c
+msgid "Starting"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Received, writing it to the disk"
+msgstr ""
+
+#. Translators: a transfer's progress, two sizes, as "1.5 MB of 12.3 MB".
+#: src/ui/peer-page.c
+#, c-format
+msgid "%s of %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Cancel sending %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Cancel"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Stop waiting for the device to take %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Stop Waiting"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Save %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Delete %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+#, c-format
+msgid "Cancel saving %s"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Save…"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Delete…"
+msgstr ""
+
+#: src/ui/peer-page.c src/ui/preferences.c
+msgid "Into a folder you choose"
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Or drop them on this page."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "Only root and Tailscale's operator can send files."
+msgstr ""
+
+#: src/ui/ping-run.c
+#, c-format
+msgid "tailscaled couldn't ping the device: %s"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "%s couldn't be read: %s"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "%s isn't a valid policy: %s"
+msgstr ""
+
+#: src/ui/policy-file.c
+msgid "it's a link to a file that isn't there"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "%s is a link to a folder that isn't there"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "%s isn't a folder"
+msgstr ""
+
+#: src/ui/policy-file.c
+msgid "it isn't a regular file"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "it's larger than %d KiB"
+msgstr ""
+
+#. Translators: %s is the policy file's group, Policy, which stays as it is.
+#: src/ui/policy-file.c
+#, c-format
+msgid "it has no [%s] group"
+msgstr ""
+
+#. Translators: a group's name, then the policy file's own, Policy.
+#: src/ui/policy-file.c
+#, c-format
+msgid "it has a group [%s]; a policy has [%s] alone"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "“%s” isn't one of its keys"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "“%s” is set twice"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "“%s” is “%s”, not show, lock or hide"
+msgstr ""
+
+#: src/ui/policy-file.c
+msgid "it holds a NUL byte"
+msgstr ""
+
+#: src/ui/policy-file.c
+msgid "this computer's administrator doesn't allow it."
+msgstr ""
+
+#: src/ui/policy-file.c
+msgid "Locked, as Tailspin's policy file has a problem"
+msgstr ""
+
+#: src/ui/policy-file.c
+msgid "Locked by this computer's administrator"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "Chosen by tailscaled's system policy (%s)"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "tailscaled's system policy keeps this device connected (%s)"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "Set by tailscaled's system policy (%s)"
+msgstr ""
+
+#: src/ui/policy-file.c
+#, c-format
+msgid "Tailspin locks what its policy can, as %s."
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Preferences"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Networks"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Exit Node on Untrusted Networks"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "No Rule"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Trusted"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Untrusted"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Exit Node by Network"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Wi-Fi"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Wired"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Window"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Show the Icon in the Tray"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "While a tray shows it, closing the window leaves Tailspin running there"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Refresh Every"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Show Notifications"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Taildrop"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Save Received Files as They Come"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "General"
+msgstr ""
+
+#. Translators: after an exit node's name, in a list to choose from.
+#: src/ui/preferences.c
+msgid " (offline)"
+msgstr ""
+
+#. Translators: Mullvad's exit node, by city and country, then its name and " (offline)".
+#: src/ui/preferences.c
+#, c-format
+msgid "%s, %s: %s%s"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "An exit node not in this tailnet"
+msgstr ""
+
+#. Translators: %s is its ID.
+#: src/ui/preferences.c
+#, c-format
+msgid "Exit node %s"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Connected now"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "NetworkManager has no connection for it"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid ""
+"As this computer joins a network you don't trust, Tailspin turns on the exit "
+"node below; as it joins one you trust, it turns the exit node off. An exit "
+"node you choose meanwhile stays till the network changes."
+msgstr ""
+
+#: src/ui/preferences.c
+msgid ""
+"\n"
+"\n"
+"NetworkManager isn't running, or Tailspin can't reach it, so it can't tell "
+"which network this computer is on."
+msgstr ""
+
+#. Translators: %c%s is why, its first letter made lower case, as "chosen by tailscaled's
+#. * system policy (ExitNodeID)".
+#: src/ui/preferences.c
+#, c-format
+msgid ""
+"\n"
+"\n"
+"The exit node is %c%s, so no mark changes it."
+msgstr ""
+
+#. Translators: %c%s is why, its first letter made lower case, as "locked by this
+#. * computer's administrator".
+#: src/ui/preferences.c
+#, c-format
+msgid ""
+"\n"
+"\n"
+"Choosing exit nodes is %c%s, so no mark changes the exit node."
+msgstr ""
+
+#: src/ui/preferences.c
+msgid ""
+"\n"
+"\n"
+"Choosing exit nodes is hidden by this computer's administrator, so no mark "
+"changes the exit node."
+msgstr ""
+
+#: src/ui/preferences.c
+msgid ""
+"Seconds between readings of what Tailscale doesn't send as it changes: each "
+"device's connection and traffic, and what this device shares"
+msgstr ""
+
+#. Translators: %s says why Tailspin reads everything: why tailscaled's event stream is
+#. * down.
+#: src/ui/preferences.c
+#, c-format
+msgid "Seconds between readings of Tailscale's state. %s"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid "Seconds between readings of Tailscale's state"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid ""
+"When another app or tailscaled connects or disconnects, a login is needed "
+"again, or a network's mark turns the exit node on or off, while no Tailspin "
+"window is active; and when files come, or a device you watch changes, while "
+"the full window isn't"
+msgstr ""
+
+#: src/ui/preferences.c
+msgid ""
+"When another app or tailscaled connects or disconnects, a login is needed "
+"again, or a network's mark turns the exit node on or off, while no Tailspin "
+"window is active; and when a device you watch changes, while the full window "
+"isn't"
+msgstr ""
+
+#: src/ui/service-page.c src/ui/window.c
+msgid "This device"
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "Addresses"
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "Ports"
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "Hosted by"
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "No addresses."
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "No ports."
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "No device hosts it for this device right now."
+msgstr ""
+
+#: src/ui/service-page.c
+msgid "Copy name"
+msgstr ""
+
+#. Translators: a file, then why it couldn't be read.
+#: src/ui/settings.c
+#, c-format
+msgid "%s couldn't be read, so it's left as it is: "
+msgstr ""
+
+#: src/ui/settings.c
+#, c-format
+msgid "%s isn't an absolute path"
+msgstr ""
+
+#: src/ui/settings.c
+#, c-format
+msgid "the settings' %s list couldn't be read, so it's left as it is: "
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "Share a Port"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid ""
+"The tailnet's policy doesn't let this device share with the internet: an "
+"admin of the tailnet gives it the funnel attribute in the admin console's "
+"access controls."
+msgstr ""
+
+#: src/ui/share-port.c
+#, c-format
+msgid "The tailnet lets this device share with the internet only at ports %s."
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "The tailnet lets this device share with the internet at no port."
+msgstr ""
+
+#. Translators: why it's locked, as "Locked by this computer's administrator".
+#: src/ui/share-port.c
+#, c-format
+msgid "%s: sharing with the internet."
+msgstr ""
+
+#: src/ui/share-port.c
+#, c-format
+msgid "Something takes HTTPS port %u already: choose another."
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "Give the local port as a number from 1 to 65535, such as 3000."
+msgstr ""
+
+#: src/ui/share-port.c
+#, c-format
+msgid "At %s, for anyone on the internet"
+msgstr ""
+
+#: src/ui/share-port.c
+#, c-format
+msgid "At %s, for devices on the tailnet"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "The Tailnet"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "The Internet"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid ""
+"Share a web server that runs on this device, at a port of its own, over "
+"HTTPS at this device's name."
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "Local Port, such as 3000"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "Share With"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "HTTPS Port"
+msgstr ""
+
+#: src/ui/share-port.c
+msgid "_Share"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid ""
+"Share a web server that runs on this device: devices on your tailnet reach "
+"it over HTTPS at this device's name, through Tailscale Serve, and with "
+"Funnel, anyone on the internet does."
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid ""
+"This tailscaled can't share ports: it's older than 1.34, or was built "
+"without Tailscale Serve."
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "Only root and Tailscale's operator can share ports"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "What this device shares couldn't be read from tailscaled."
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid ""
+"This device has no MagicDNS name, which sharing needs: an admin of the "
+"tailnet turns MagicDNS on in the admin console's DNS settings."
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid ""
+"HTTPS certificates are off for this tailnet, which sharing needs: an admin "
+"of the tailnet turns them on in the admin console's DNS settings."
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "With the internet"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "With the tailnet"
+msgstr ""
+
+#. Translators: what the formats below end with, for a share a terminal's command holds.
+#: src/ui/sharing-page.c
+msgid ", while a tailscale command runs in a terminal"
+msgstr ""
+
+#. Translators: whom it's shared with, as "With the tailnet", then what's shared, then
+#. * ", while a tailscale command runs in a terminal" or nothing; as the formats below.
+#: src/ui/sharing-page.c
+#, c-format
+msgid "%s: the files at %s%s"
+msgstr ""
+
+#: src/ui/sharing-page.c
+#, c-format
+msgid "%s: text%s"
+msgstr ""
+
+#: src/ui/sharing-page.c
+#, c-format
+msgid "%s: a redirect to %s%s"
+msgstr ""
+
+#: src/ui/sharing-page.c
+#, c-format
+msgid "%s: %s to %s%s"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "TLS, decrypted, then TCP"
+msgstr ""
+
+#: src/ui/sharing-page.c
+#, c-format
+msgid "%s: %s%s"
+msgstr ""
+
+#: src/ui/sharing-page.c
+#, c-format
+msgid "Stop sharing %s"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "Stop Sharing"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "This device shares nothing"
+msgstr ""
+
+#: src/ui/sharing-page.c
+msgid "Share a Port…"
+msgstr ""
+
+#: src/ui/traffic-graph.c
+msgid "1 hour ago"
+msgstr ""
+
+#: src/ui/traffic-graph.c
+msgid "Now"
+msgstr ""
+
+#: src/ui/traffic-graph.c
+msgid "Traffic over the last hour"
+msgstr ""
+
+#: src/ui/traffic-graph.c
+msgid "Receiving"
+msgstr ""
+
+#: src/ui/traffic-graph.c
+msgid "Sending"
+msgstr ""
+
+#: src/ui/traffic-graph.c
+msgid "Measuring…"
+msgstr ""
+
+#. Translators: what "Connected through %s" names while the status doesn't list the exit node.
+#: src/ui/tray-status.c
+msgid "an exit node"
+msgstr ""
+
+#. Translators: the tailnet's name, then the exit node's.
+#: src/ui/tray-status.c
+#, c-format
+msgid "Connected to %s through %s"
+msgstr ""
+
+#: src/ui/tray-status.c
+#, c-format
+msgid "Connected to %s"
+msgstr ""
+
+#: src/ui/tray-status.c
+#, c-format
+msgid "Connected through %s"
+msgstr ""
+
+#: src/ui/tray-status.c src/ui/window.c
+msgid "Connected"
+msgstr ""
+
+#: src/ui/tray-status.c
+msgid "Can't reach Tailscale"
+msgstr ""
+
+#: src/ui/tray-status.c src/ui/window.c
+msgid "Connecting"
+msgstr ""
+
+#: src/ui/tray-status.c src/ui/window.c
+msgid "Disconnected"
+msgstr ""
+
+#: src/ui/tray-status.c
+msgid "Not logged in"
+msgstr ""
+
+#: src/ui/tray-status.c
+msgid "This _Device"
+msgstr ""
+
+#. Translators: a menu item; %s is this device's name and address, as "laptop (100.64.0.1)".
+#: src/ui/tray-status.c
+#, c-format
+msgid "This _Device: %s"
+msgstr ""
+
+#. Translators: how traffic goes, which "Traffic to it %s." and "Traffic to %s, a device
+#. * you watch, %s now." say.
+#: src/ui/watcher.c
+msgid "goes straight to it"
+msgstr ""
+
+#: src/ui/watcher.c
+msgid "goes through a peer relay"
+msgstr ""
+
+#. Translators: %s is a DERP region's code, as "fra".
+#: src/ui/watcher.c
+#, c-format
+msgid "is relayed through DERP %s"
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "%s Is Offline"
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "%s, a device you watch, went offline."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "%s Is Online"
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "%s, a device you watch, came online. Traffic to it %s."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "%s, a device you watch, came online."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "Direct Connection to %s"
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "Relayed Connection to %s"
+msgstr ""
+
+#. Translators: a device's name, then how traffic goes, as "goes straight to it".
+#: src/ui/watcher.c
+#, c-format
+msgid "Traffic to %s, a device you watch, %s now."
+msgstr ""
+
+#: src/ui/watcher.c
+msgid "goes another way"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Permission Needed"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Only root and Tailscale's operator can change its settings, and each account "
+"on this device names its own operator. To make your user the operator of the "
+"account in use, run this command in a terminal:"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Only root and Tailscale's operator can send and receive files, and each "
+"account on this device names its own operator. To make your user the "
+"operator of the account in use, run this command in a terminal:"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't Log Out"
+msgstr ""
+
+#. Translators: %s is why logging out failed.
+#: src/ui/window.c
+#, c-format
+msgid ""
+"%s\n"
+"\n"
+"Tailscale may have disconnected this device without logging it out of your "
+"tailnet. If so, tailscaled has to restart before it can try again; then log "
+"out with the tailscale command, for example:"
+msgstr ""
+
+#. Translators: %s is what failed, as "offer 10.0.0.0/8" or "stop offering this device as
+#. * exit node".
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't %s"
+msgstr ""
+
+#. Translators: %s is what wasn't done, as "offer 10.0.0.0/8".
+#: src/ui/window.c
+#, c-format
+msgid "Didn't %s: the last change isn't shown yet. Try again in a moment."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't offer this device as exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't stop offering this device as exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "offer this device as exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "stop offering this device as exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't offer the route: Tailscale's state changed meanwhile."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't offer the route"
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "Didn't offer %s: this device offers it already."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't offer %s, which would make this device an exit node: %s"
+msgstr ""
+
+#. Translators: what "Couldn't %s" and "Didn't %s: ..." say wasn't done; %s is a route.
+#: src/ui/window.c
+#, c-format
+msgid "offer %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't stop offering the route"
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "stop offering %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't offer a route"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Only root and Tailscale's operator can share ports, and each account on this "
+"device names its own operator. To make your user the operator of the account "
+"in use, run this command in a terminal:"
+msgstr ""
+
+#. Translators: why sharing failed, after "Couldn't share port 3000 at HTTPS port 443: ".
+#: src/ui/window.c
+msgid "another app kept changing what this device shares. Try again."
+msgstr ""
+
+#: src/ui/window.c
+msgid "another app changed it meanwhile."
+msgstr ""
+
+#: src/ui/window.c
+msgid "something else took the HTTPS port meanwhile."
+msgstr ""
+
+#: src/ui/window.c
+msgid "a tailscale command that runs in a terminal holds it."
+msgstr ""
+
+#: src/ui/window.c
+msgid "this device has no MagicDNS name."
+msgstr ""
+
+#: src/ui/window.c
+msgid "out of memory."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't share the port: Tailscale's state changed meanwhile."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't share port %u at HTTPS port %u"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't stop sharing: Tailscale's state changed meanwhile."
+msgstr ""
+
+#. Translators: %s is the share's link, or "it".
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't stop sharing %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't share a port"
+msgstr ""
+
+#: src/ui/window.c
+msgid "tailscaled sent a login link that isn't a web address."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't open the login page"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't change the control server: Tailscale's state changed meanwhile."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't change the control server"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Log In uses Tailscale's control server."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "Log In uses the control server at %s."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Checking with tailscaled that this login link is still valid…"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Waiting for tailscaled to provide a login link…"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Finish logging in in your web browser. If none opened, open this address in "
+"one:"
+msgstr ""
+
+#: src/ui/window.c
+msgid "This device needs to log in to its tailnet again."
+msgstr ""
+
+#: src/ui/window.c
+msgid "This device isn't logged in to a tailnet."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Log In to Tailscale"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Open the Login Page"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Log In…"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't start logging in"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't start logging in to the new control server"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't put the control server back"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Couldn't change the control server: Tailscale's answer couldn't be read."
+msgstr ""
+
+#: src/ui/window.c
+msgid "tailscaled didn't provide a login link. Try again."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "Use %s as the exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Use this exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Use"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Tailscale chooses the exit node it recommends"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Mullvad"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Mullvad's exit nodes, by country and city"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Sharing"
+msgstr ""
+
+#: src/ui/window.c
+msgid "What this device shares with the tailnet or the internet"
+msgstr ""
+
+#. Translators: a row's tooltip, as "Online, pinned".
+#: src/ui/window.c
+#, c-format
+msgid "%s, pinned"
+msgstr ""
+
+#: src/ui/window.c
+msgid "A Tailscale Service"
+msgstr ""
+
+#: src/ui/window.c
+msgid "The exit node in use, which Tailscale recommends"
+msgstr ""
+
+#: src/ui/window.c
+msgid "The exit node in use"
+msgstr ""
+
+#: src/ui/window.c
+msgid "The exit node Tailscale recommends"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Offers an exit node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Offers an exit node, offline"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Accounts"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Accounts"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Use _Exit Node"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Show _Offline Devices"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Mini Window"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Open the _Admin Console"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Log Out…"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Connected"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Tailscale Connected"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Another app, or tailscaled itself, connected this device to its tailnet."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Tailscale Disconnected"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Another app, or tailscaled itself, disconnected this device from its tailnet."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Tailscale Needs a Login"
+msgstr ""
+
+#: src/ui/window.c
+msgid "File Received"
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "“%s” (%s) waits on this device's page."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid "%zu File Received"
+msgid_plural "%zu Files Received"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Translators: a file's name, then how many more came with it.
+#: src/ui/window.c
+#, c-format
+msgid "“%s” and %zu more wait on this device's page."
+msgid_plural "“%s” and %zu more wait on this device's page."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/window.c
+msgid "Can't Reach Tailscale"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Waiting for this device's details."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Tailscale is connecting to your tailnet."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Turn on the switch at the top to connect to your tailnet."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Waiting for Approval"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"An admin of your tailnet has to approve this device before it can connect."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Waiting for tailscaled to start."
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"This account's settings don't name you Tailscale's operator, so Tailspin "
+"can't change them or switch accounts while it's in use. To make your user "
+"its operator, run this command in a terminal:"
+msgstr ""
+
+#: src/ui/window.c
+msgid "No matching devices or services"
+msgstr ""
+
+#: src/ui/window.c
+msgid "No matching devices or services. Offline devices are hidden."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't pin it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't unpin it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't open the admin console"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't log out"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't log out: Tailscale's state changed meanwhile."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Logging Out"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Waiting for tailscaled to log this device out."
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"This device will leave your tailnet, and Tailscale will reset its settings "
+"on this device."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid ""
+" That makes you no longer Tailscale's operator, so before logging in again "
+"or switching accounts from Tailspin, run %s again."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid ""
+" That makes you no longer Tailscale's operator, so before logging in again "
+"from Tailspin, run %s again."
+msgstr ""
+
+#: src/ui/window.c
+#, c-format
+msgid ""
+" Logging in again from Tailspin will use Tailscale's control server, not %s."
+msgstr ""
+
+#: src/ui/window.c
+msgid " Your other accounts stay on this device."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't log out"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Log Out?"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Log Out"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Switching Accounts"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Waiting for tailscaled to switch accounts."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't add an account"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Tailscale starts a new account with the default settings, which name no "
+"operator, so Tailspin can't log in to one. To add an account and stay its "
+"operator, log in to it with this command in a terminal; this device then "
+"switches to it:"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"Tailscale starts a new account with the default settings, which name no "
+"operator, so Tailspin can't log in to one. To add an account on the control "
+"server this one uses and stay its operator, log in to it with this command "
+"in a terminal, or leave out --login-server for Tailscale's; this device then "
+"switches to it:"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't put the icon in the tray"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't watch it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't stop watching it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Preferences"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Refresh"
+msgstr ""
+
+#: src/ui/window.c
+msgid "A_bout Tailspin"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Quit"
+msgstr ""
+
+#: src/ui/window.c
+msgid "_Open Tailspin"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Main Menu"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Change…"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Search devices and services"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Search Devices and Services"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Pin to the Top of the List"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Pin to the top of the list"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Connecting to tailscaled…"
+msgstr ""

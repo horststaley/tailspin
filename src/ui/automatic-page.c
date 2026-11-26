@@ -1,6 +1,7 @@
 #include "ui/automatic-page.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <string.h>
 
 struct _TsAutomaticPage {
@@ -45,12 +46,12 @@ TsAutomaticPage *ts_automatic_page_new(TsWindow *window)
     page->group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
 
     page->use = adw_switch_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->use), "Choose Automatically");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->use), _("Choose Automatically"));
     g_signal_connect(page->use, "notify::active", G_CALLBACK(on_use_toggled), page);
     adw_preferences_group_add(page->group, page->use);
 
     page->recommended = adw_action_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->recommended), "Recommended");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->recommended), _("Recommended"));
     page->recommended_value = gtk_label_new(NULL);
     gtk_label_set_ellipsize(GTK_LABEL(page->recommended_value), PANGO_ELLIPSIZE_END);
     gtk_widget_add_css_class(page->recommended_value, "dim-label");
@@ -82,10 +83,11 @@ static char *unsupported(const char *version)
     size_t n = strcspn(version, "-");
 
     if (n == 0)
-        return g_strdup("Choosing the exit node automatically needs tailscaled 1.86 or newer, and "
-                        "this device's tailscaled doesn't say which version it is.");
-    return g_strdup_printf("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
-                           "and this device's is %.*s.",
+        return g_strdup(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
+                          "and this device's tailscaled doesn't say which version it is."));
+    /* Translators: %.*s is tailscaled's version, as "1.84.0". */
+    return g_strdup_printf(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
+                             "and this device's is %.*s."),
                            (int)n, version);
 }
 
@@ -98,8 +100,8 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     gboolean offered = ts_prefs_advertises_exit_node(prefs);
     gboolean usable = ts_window_get_item_state(page->window, TS_POLICY_EXIT_NODES) == TS_ITEM_SHOWN;
     const char *locked = ts_window_get_item_reason(page->window, TS_POLICY_EXIT_NODES);
-    char *description = supported ? g_strdup("Tailscale uses the exit node it recommends, and "
-                                             "moves to another as conditions change.")
+    char *description = supported ? g_strdup(_("Tailscale uses the exit node it recommends, and "
+                                               "moves to another as conditions change."))
                                    : unsupported(status->version);
     const char *subtitle;
 
@@ -110,13 +112,13 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     if (locked != NULL) /* the switch shows what tailscaled does, but can't change it */
         subtitle = locked;
     else if (on && strncmp(prefs->exit_node_id, "auto:", 5) == 0)
-        subtitle = "Tailscale hasn't chosen one yet, and blocks internet traffic till it has";
+        subtitle = _("Tailscale hasn't chosen one yet, and blocks internet traffic till it has");
     else if (!on && offered)
-        subtitle = "This device offers to be an exit node, so it can't use one";
+        subtitle = _("This device offers to be an exit node, so it can't use one");
     else if (!on && recommended == NULL)
-        subtitle = "Tailscale recommends no exit node now";
+        subtitle = _("Tailscale recommends no exit node now");
     else
-        subtitle = "Use the exit node Tailscale recommends, whichever it is";
+        subtitle = _("Use the exit node Tailscale recommends, whichever it is");
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->use), subtitle);
     /* Setting the switch cancels a toggle the user has just begun: it's left alone if it agrees. */
     if (!adw_switch_row_get_active(ADW_SWITCH_ROW(page->use)) != !on)
@@ -124,7 +126,7 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     gtk_widget_set_sensitive(page->use, usable && (on || (recommended != NULL && !offered)));
 
     gtk_label_set_text(GTK_LABEL(page->recommended_value),
-                       recommended != NULL ? recommended->name : "None");
+                       recommended != NULL ? recommended->name : _("None"));
     gtk_widget_set_visible(page->recommended_arrow, recommended != NULL);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(page->recommended), recommended != NULL);
     g_free(page->recommended_id);

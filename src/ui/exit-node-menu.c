@@ -1,5 +1,6 @@
 #include "ui/exit-node-menu.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/mullvad.h"
@@ -39,16 +40,17 @@ char *ts_exit_node_label(const ts_status *status, const ts_prefs *prefs)
     const ts_peer *exit = ts_status_find_peer(status, prefs->exit_node_id);
 
     if (exit != NULL && ts_prefs_uses_auto_exit_node(prefs))
-        return g_strdup_printf("Automatic: %s", exit->name); /* the one tailscaled chose */
+        /* Translators: the exit node Tailscale chose itself, with Automatic. */
+        return g_strdup_printf(_("Automatic: %s"), exit->name); /* the one tailscaled chose */
     if (exit != NULL)
         return g_strdup(exit->name);
     if (prefs->exit_node_ip[0] != '\0')
         return g_strdup(prefs->exit_node_ip);
     if (g_str_has_prefix(prefs->exit_node_id, "auto:"))
-        return g_strdup("Automatic"); /* tailscaled picks the node, and hasn't found one yet */
+        return g_strdup(_("Automatic")); /* tailscaled picks the node, and hasn't found one yet */
     if (prefs->exit_node_id[0] != '\0')
-        return g_strdup("Not in your tailnet");
-    return g_strdup("Off");
+        return g_strdup(_("Not in your tailnet"));
+    return g_strdup(_("Off"));
 }
 
 /* Appends an item that picks the exit node with this stable ID, "" for none, named name, then
@@ -57,7 +59,8 @@ static void append_choice(GMenu *menu, const char *name, const char *note, const
                           const char *id)
 {
     char *escaped = ts_menu_escape(name);
-    char *label = note != NULL ? g_strdup_printf("%s (%s)", escaped, note) : g_strdup(escaped);
+    /* Translators: a menu item, an exit node's name, then a note, as "home-server (offline)". */
+    char *label = note != NULL ? g_strdup_printf(_("%s (%s)"), escaped, note) : g_strdup(escaped);
     GMenuItem *item = g_menu_item_new(label, NULL);
 
     g_menu_item_set_action_and_target_value(item, action, g_variant_new_string(id));
@@ -101,9 +104,9 @@ static void exit_node_menus(const TsSnapshot *snapshot, const ts_pins *pins, con
         if (node == NULL)
             continue;
         if (rows[i].recommended)
-            append_choice(recommended, node->name, "recommended", action, node->id);
+            append_choice(recommended, node->name, _("recommended"), action, node->id);
         else if (!ts_peer_is_mullvad(node))
-            append_choice(tailnet, node->name, node->online ? NULL : "offline", action, node->id);
+            append_choice(tailnet, node->name, node->online ? NULL : _("offline"), action, node->id);
     }
     g_free(rows);
 }
@@ -133,7 +136,7 @@ static GMenu *mullvad_menu(const TsSnapshot *snapshot, const char *action)
             const ts_peer *node =
                 &status->mullvad[city->in_use_node != TS_MULLVAD_NONE ? city->in_use_node : city->node];
 
-            append_choice(cities, city->name, node->online ? NULL : "offline", action, node->id);
+            append_choice(cities, city->name, node->online ? NULL : _("offline"), action, node->id);
         }
         g_menu_append_submenu(countries, name, G_MENU_MODEL(cities));
         g_object_unref(cities);
@@ -154,7 +157,7 @@ static void append_section(GMenu *sections, GMenu *menu)
 GMenu *ts_exit_node_menu_new(const TsSnapshot *snapshot, const ts_pins *pins, const char *action)
 {
     GMenu *menu = g_menu_new(), *off = g_menu_new();
-    GMenuItem *item = g_menu_item_new("_Off", NULL);
+    GMenuItem *item = g_menu_item_new(_("_Off"), NULL);
 
     g_menu_item_set_action_and_target_value(item, action, g_variant_new_string(""));
     g_menu_append_item(off, item);
@@ -170,7 +173,7 @@ GMenu *ts_exit_node_menu_new(const TsSnapshot *snapshot, const ts_pins *pins, co
         if (countries != NULL) {
             GMenu *mullvad = g_menu_new();
 
-            g_menu_append_submenu(mullvad, "_Mullvad", G_MENU_MODEL(countries));
+            g_menu_append_submenu(mullvad, _("_Mullvad"), G_MENU_MODEL(countries));
             g_object_unref(countries);
             append_section(menu, mullvad);
         }

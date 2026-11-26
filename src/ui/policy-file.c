@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <glib/gi18n.h>
 #include <stdarg.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -38,7 +39,7 @@ static void fail(TsPolicy *p, const char *path, gboolean unreadable, const char 
     reason = g_strdup_vprintf(format, args);
     va_end(args);
     p->policy.state = TS_POLICY_FAILED;
-    p->error = g_strdup_printf(unreadable ? "%s couldn't be read: %s" : "%s isn't a valid policy: %s",
+    p->error = g_strdup_printf(unreadable ? _("%s couldn't be read: %s") : _("%s isn't a valid policy: %s"),
                                shown, reason);
     g_free(reason);
     g_free(shown);
@@ -82,16 +83,16 @@ static gboolean nothing_there(TsPolicy *p, const char *path, int err)
     }
     shown = g_filename_display_name(at);
     if (strcmp(at, path) == 0 && S_ISLNK(st.st_mode))
-        fail(p, path, TRUE, "it's a link to a file that isn't there");
+        fail(p, path, TRUE, _("it's a link to a file that isn't there"));
     else if (strcmp(at, path) == 0) /* there now: it came after the open */
         fail(p, path, TRUE, "%s", g_strerror(err));
     else if (S_ISDIR(st.st_mode) ||
              (S_ISLNK(st.st_mode) && stat(at, &target) == 0 && S_ISDIR(target.st_mode)))
         none = TRUE; /* the folder's there, and what's below it isn't */
     else if (S_ISLNK(st.st_mode) && stat(at, &target) != 0)
-        fail(p, path, TRUE, "%s is a link to a folder that isn't there", shown);
+        fail(p, path, TRUE, _("%s is a link to a folder that isn't there"), shown);
     else
-        fail(p, path, TRUE, "%s isn't a folder", shown);
+        fail(p, path, TRUE, _("%s isn't a folder"), shown);
     g_free(shown);
     g_free(at);
     return none;
@@ -116,9 +117,9 @@ static char *read_contents(TsPolicy *p, const char *path, gsize *len)
     if (fstat(fd, &st) != 0)
         fail(p, path, TRUE, "%s", g_strerror(errno));
     else if (!S_ISREG(st.st_mode))
-        fail(p, path, TRUE, "it isn't a regular file");
+        fail(p, path, TRUE, _("it isn't a regular file"));
     else if (st.st_size > MAX_BYTES)
-        fail(p, path, TRUE, "it's larger than %d KiB", MAX_BYTES / 1024);
+        fail(p, path, TRUE, _("it's larger than %d KiB"), MAX_BYTES / 1024);
     if (p->error != NULL) {
         close(fd);
         return NULL;
@@ -139,7 +140,7 @@ static char *read_contents(TsPolicy *p, const char *path, gsize *len)
     }
     close(fd);
     if (p->error == NULL && n > MAX_BYTES)
-        fail(p, path, TRUE, "it's larger than %d KiB", MAX_BYTES / 1024);
+        fail(p, path, TRUE, _("it's larger than %d KiB"), MAX_BYTES / 1024);
     if (p->error != NULL) {
         g_free(data);
         return NULL;
@@ -193,13 +194,15 @@ static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
 
     /* Empty, or comments alone, as a write cut short may leave it: not a policy that locks nothing. */
     if (groups[0] == NULL)
-        fail(p, path, FALSE, "it has no [" TS_POLICY_GROUP "] group");
+        /* Translators: %s is the policy file's group, Policy, which stays as it is. */
+        fail(p, path, FALSE, _("it has no [%s] group"), TS_POLICY_GROUP);
     for (char **g = groups; *g != NULL; g++) {
         if (strcmp(*g, TS_POLICY_GROUP) != 0) {
             char *group = quoted(*g);
 
-            fail(p, path, FALSE, "it has a group [%s]; a policy has [" TS_POLICY_GROUP "] alone",
-                 group);
+            /* Translators: a group's name, then the policy file's own, Policy. */
+            fail(p, path, FALSE, _("it has a group [%s]; a policy has [%s] alone"), group,
+                 TS_POLICY_GROUP);
             g_free(group);
             g_strfreev(groups);
             return;
@@ -216,9 +219,9 @@ static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
         ts_policy_value value;
 
         if (!ts_policy_item_from_key(*k, &item)) {
-            fail(p, path, FALSE, "“%s” isn't one of its keys", key);
+            fail(p, path, FALSE, _("“%s” isn't one of its keys"), key);
         } else if (seen[item]) { /* GLib keeps each line, but would give the last one's value alone */
-            fail(p, path, FALSE, "“%s” is set twice", key);
+            fail(p, path, FALSE, _("“%s” is set twice"), key);
         } else {
             seen[item] = TRUE;
             text = g_key_file_get_value(keys, TS_POLICY_GROUP, *k, NULL);
@@ -226,7 +229,7 @@ static void take_values(TsPolicy *p, const char *path, GKeyFile *keys)
                 p->policy.values[item] = value;
             } else {
                 value_shown = quoted(text != NULL ? text : "");
-                fail(p, path, FALSE, "“%s” is “%s”, not show, lock or hide", key, value_shown);
+                fail(p, path, FALSE, _("“%s” is “%s”, not show, lock or hide"), key, value_shown);
                 g_free(value_shown);
             }
         }
@@ -250,7 +253,7 @@ TsPolicy *ts_policy_read(const char *path)
         return p;
     /* GLib would read a line only up to a NUL, as if the rest weren't there. */
     if (memchr(data, '\0', len) != NULL) {
-        fail(p, path, FALSE, "it holds a NUL byte");
+        fail(p, path, FALSE, _("it holds a NUL byte"));
         g_free(data);
         return p;
     }
@@ -283,25 +286,25 @@ char *ts_policy_refusal(const TsPolicy *policy)
 {
     char *failed = ts_policy_banner(policy);
 
-    return failed != NULL ? failed : g_strdup("this computer's administrator doesn't allow it.");
+    return failed != NULL ? failed : g_strdup(_("this computer's administrator doesn't allow it."));
 }
 
 const char *ts_policy_lock_reason(const TsPolicy *policy)
 {
     if (policy->policy.state == TS_POLICY_FAILED)
-        return "Locked, as Tailspin's policy file has a problem";
-    return "Locked by this computer's administrator";
+        return _("Locked, as Tailspin's policy file has a problem");
+    return _("Locked by this computer's administrator");
 }
 
 char *ts_policy_enforced_reason(ts_policy_item item, const char *key)
 {
     switch (item) {
     case TS_POLICY_EXIT_NODES:
-        return g_strdup_printf("Chosen by tailscaled's system policy (%s)", key);
+        return g_strdup_printf(_("Chosen by tailscaled's system policy (%s)"), key);
     case TS_POLICY_LOG_OUT:
-        return g_strdup_printf("tailscaled's system policy keeps this device connected (%s)", key);
+        return g_strdup_printf(_("tailscaled's system policy keeps this device connected (%s)"), key);
     default:
-        return g_strdup_printf("Set by tailscaled's system policy (%s)", key);
+        return g_strdup_printf(_("Set by tailscaled's system policy (%s)"), key);
     }
 }
 
@@ -309,5 +312,5 @@ char *ts_policy_banner(const TsPolicy *policy)
 {
     if (policy->policy.state != TS_POLICY_FAILED)
         return NULL;
-    return g_strdup_printf("Tailspin locks what its policy can, as %s.", policy->error);
+    return g_strdup_printf(_("Tailspin locks what its policy can, as %s."), policy->error);
 }

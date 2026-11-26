@@ -1,6 +1,7 @@
 #include "ui/sharing-page.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,9 +18,11 @@ struct _TsSharingPage {
     char *key;         /* what the rows show */
 };
 
-#define INTRO                                                                                      \
-    "Share a web server that runs on this device: devices on your tailnet reach it over HTTPS at " \
-    "this device's name, through Tailscale Serve, and with Funnel, anyone on the internet does."
+static const char *const intro =
+    N_("Share a web server that runs on this device: devices on your tailnet reach it over HTTPS "
+       "at this device's name, through Tailscale Serve, and with Funnel, anyone on the internet "
+       "does.");
+#define INTRO _(intro)
 
 ts_sharing_problem ts_sharing_unavailable(const TsSnapshot *snapshot)
 {
@@ -49,18 +52,18 @@ const char *ts_sharing_problem_text(ts_sharing_problem problem)
 {
     switch (problem) {
     case TS_SHARING_UNSUPPORTED:
-        return "This tailscaled can't share ports: it's older than 1.34, or was built without "
-               "Tailscale Serve.";
+        return _("This tailscaled can't share ports: it's older than 1.34, or was built without "
+                 "Tailscale Serve.");
     case TS_SHARING_NOT_OPERATOR:
-        return "Only root and Tailscale's operator can share ports";
+        return _("Only root and Tailscale's operator can share ports");
     case TS_SHARING_UNREAD:
-        return "What this device shares couldn't be read from tailscaled.";
+        return _("What this device shares couldn't be read from tailscaled.");
     case TS_SHARING_NO_NAME:
-        return "This device has no MagicDNS name, which sharing needs: an admin of the tailnet "
-               "turns MagicDNS on in the admin console's DNS settings.";
+        return _("This device has no MagicDNS name, which sharing needs: an admin of the tailnet "
+                 "turns MagicDNS on in the admin console's DNS settings.");
     case TS_SHARING_NO_HTTPS:
-        return "HTTPS certificates are off for this tailnet, which sharing needs: an admin of the "
-               "tailnet turns them on in the admin console's DNS settings.";
+        return _("HTTPS certificates are off for this tailnet, which sharing needs: an admin of "
+                 "the tailnet turns them on in the admin console's DNS settings.");
     case TS_SHARING_AVAILABLE:
     default:
         return NULL;
@@ -69,7 +72,7 @@ const char *ts_sharing_problem_text(ts_sharing_problem problem)
 
 static void copy_text(TsSharingPage *page, GtkWidget *widget, const char *text)
 {
-    char *message = g_strdup_printf("Copied %s", text);
+    char *message = g_strdup_printf(_("Copied %s"), text);
 
     gdk_clipboard_set_text(gtk_widget_get_clipboard(widget), text);
     ts_window_toast(page->window, message);
@@ -117,23 +120,26 @@ static GtkWidget *text_row(const char *title, const char *subtitle, gboolean sel
  * http://127.0.0.1:3000", and how long, for a terminal's. */
 static char *describe(const ts_share *share)
 {
-    const char *whom = share->funnel ? "With the internet" : "With the tailnet";
-    const char *held = share->foreground ? ", while a tailscale command runs in a terminal" : "";
+    const char *whom = share->funnel ? _("With the internet") : _("With the tailnet");
+    /* Translators: what the formats below end with, for a share a terminal's command holds. */
+    const char *held = share->foreground ? _(", while a tailscale command runs in a terminal") : "";
 
     switch (share->kind) {
     case TS_SHARE_FILES:
-        return g_strdup_printf("%s: the files at %s%s", whom, share->target, held);
+        /* Translators: whom it's shared with, as "With the tailnet", then what's shared, then
+         * ", while a tailscale command runs in a terminal" or nothing; as the formats below. */
+        return g_strdup_printf(_("%s: the files at %s%s"), whom, share->target, held);
     case TS_SHARE_TEXT:
-        return g_strdup_printf("%s: text%s", whom, held);
+        return g_strdup_printf(_("%s: text%s"), whom, held);
     case TS_SHARE_REDIRECT:
-        return g_strdup_printf("%s: a redirect to %s%s", whom, share->target, held);
+        return g_strdup_printf(_("%s: a redirect to %s%s"), whom, share->target, held);
     case TS_SHARE_TCP:
-        return g_strdup_printf("%s: %s to %s%s", whom,
-                               share->https ? "TLS, decrypted, then TCP" : "TCP", share->target,
+        return g_strdup_printf(_("%s: %s to %s%s"), whom,
+                               share->https ? _("TLS, decrypted, then TCP") : "TCP", share->target,
                                held);
     case TS_SHARE_PROXY:
     default:
-        return g_strdup_printf("%s: %s%s", whom, share->target, held);
+        return g_strdup_printf(_("%s: %s%s"), whom, share->target, held);
     }
 }
 
@@ -142,16 +148,16 @@ static GtkWidget *share_row(TsSharingPage *page, const ts_share *share, const ch
 {
     char *link = ts_share_link(share, dns_name);
     char *about = describe(share);
-    char *label = g_strdup_printf("Copy %s", link != NULL ? link : "");
+    char *label = g_strdup_printf(_("Copy %s"), link != NULL ? link : "");
     GtkWidget *row = text_row(link != NULL ? link : "", about, TRUE);
-    GtkWidget *copy = icon_button("edit-copy-symbolic", "Copy", label);
+    GtkWidget *copy = icon_button("edit-copy-symbolic", _("Copy"), label);
 
     g_object_set_data_full(G_OBJECT(copy), "text", g_strdup(link != NULL ? link : ""), g_free);
     g_signal_connect(copy, "clicked", G_CALLBACK(on_copy_clicked), page);
     adw_action_row_add_suffix(ADW_ACTION_ROW(row), copy);
     if (!share->foreground) {
-        char *stop_label = g_strdup_printf("Stop sharing %s", link != NULL ? link : "");
-        GtkWidget *stop = icon_button("list-remove-symbolic", "Stop Sharing", stop_label);
+        char *stop_label = g_strdup_printf(_("Stop sharing %s"), link != NULL ? link : "");
+        GtkWidget *stop = icon_button("list-remove-symbolic", _("Stop Sharing"), stop_label);
 
         g_object_set_data_full(G_OBJECT(stop), "share", ts_client_share_copy(share),
                                ts_client_share_free);
@@ -183,7 +189,7 @@ static GtkWidget *problem_row(TsSharingPage *page, ts_sharing_problem problem)
 
     if (problem == TS_SHARING_NOT_OPERATOR) {
         char *command = ts_operator_command(g_get_user_name());
-        GtkWidget *copy = icon_button("edit-copy-symbolic", "Copy", "Copy the command");
+        GtkWidget *copy = icon_button("edit-copy-symbolic", _("Copy"), _("Copy the command"));
 
         row = text_row(text, command, FALSE);
         g_signal_connect(copy, "clicked", G_CALLBACK(on_copy_operator_clicked), page);
@@ -233,7 +239,7 @@ static void rebuild(TsSharingPage *page, const TsSnapshot *snapshot, ts_sharing_
         g_ptr_array_add(page->rows, share_row(page, &snapshot->shares.shares[i],
                                               snapshot->status.self.dns_name));
     if (snapshot->have_shares && snapshot->shares.n_shares == 0) {
-        GtkWidget *none = text_row("This device shares nothing", NULL, FALSE);
+        GtkWidget *none = text_row(_("This device shares nothing"), NULL, FALSE);
 
         gtk_widget_add_css_class(none, "dim-label");
         g_ptr_array_add(page->rows, none);
@@ -267,7 +273,7 @@ void ts_sharing_page_update(TsSharingPage *page, const TsSnapshot *snapshot)
         /* Stopping needs neither HTTPS certificates nor a MagicDNS name: only the operator's
          * rights. */
         gtk_widget_set_sensitive(stop, state == TS_ITEM_SHOWN && !snapshot->profiles_refused);
-        gtk_widget_set_tooltip_text(stop, why != NULL ? why : "Stop Sharing");
+        gtk_widget_set_tooltip_text(stop, why != NULL ? why : _("Stop Sharing"));
     }
 }
 
@@ -280,7 +286,7 @@ TsSharingPage *ts_sharing_page_new(TsWindow *window)
     g_object_ref_sink(page->widget);
     page->group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_description(page->group, INTRO);
-    page->share = gtk_button_new_with_label("Share a Port…");
+    page->share = gtk_button_new_with_label(_("Share a Port…"));
     gtk_widget_add_css_class(page->share, "flat");
     gtk_widget_set_valign(page->share, GTK_ALIGN_END);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(page->share), "win.share-port");

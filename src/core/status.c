@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "fields.h"
+#include "i18n.h"
 #include "json.h"
 #include "strbuf.h"
 
@@ -370,15 +371,16 @@ void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)
     if (size == 0)
         return;
     if (!peer->active)
-        snprintf(buf, size, "Idle");
+        snprintf(buf, size, _("Idle"));
     else if (peer->cur_addr[0] != '\0')
-        snprintf(buf, size, "Direct, %s", peer->cur_addr);
+        /* Translators: a connection straight to the device, at its address. */
+        snprintf(buf, size, _("Direct, %s"), peer->cur_addr);
     else if (peer->peer_relay[0] != '\0')
-        snprintf(buf, size, "Through peer relay %s", peer->peer_relay);
+        snprintf(buf, size, _("Through peer relay %s"), peer->peer_relay);
     else if (peer->relay[0] != '\0')
-        snprintf(buf, size, "Relayed through DERP %s", peer->relay);
+        snprintf(buf, size, _("Relayed through DERP %s"), peer->relay);
     else
-        snprintf(buf, size, "Active");
+        snprintf(buf, size, _("Active"));
 }
 
 bool ts_status_self_has_cap(const ts_status *status, const char *cap)

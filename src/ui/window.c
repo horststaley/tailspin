@@ -1,5 +1,6 @@
 #include "ui/window.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -367,7 +368,7 @@ static void show_operator_dialog(TsWindow *self, const char *heading, const char
     text = ts_operator_command(g_get_user_name());
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog),
                                      command_label(text));
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(self->permission_dialog), "close", "_Close");
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(self->permission_dialog), "close", _("_Close"));
     g_signal_connect(self->permission_dialog, "closed", G_CALLBACK(on_permission_dialog_closed),
                      self);
     adw_dialog_present(self->permission_dialog, GTK_WIDGET(front(self)));
@@ -376,10 +377,10 @@ static void show_operator_dialog(TsWindow *self, const char *heading, const char
 
 static void show_permission_dialog(TsWindow *self)
 {
-    show_operator_dialog(self, "Permission Needed",
-                         "Only root and Tailscale's operator can change its settings, and each "
-                         "account on this device names its own operator. To make your user the "
-                         "operator of the account in use, run this command in a terminal:");
+    show_operator_dialog(self, _("Permission Needed"),
+                         _("Only root and Tailscale's operator can change its settings, and each "
+                           "account on this device names its own operator. To make your user the "
+                           "operator of the account in use, run this command in a terminal:"));
 }
 
 /* Tells the user why something, what, didn't happen, as tailscaled says. */
@@ -390,7 +391,7 @@ static void tell_failure(TsWindow *self, const ts_localapi_response *resp, const
 
     reveal(self);
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
-    text = g_strdup_printf("%s: %s", what, reason);
+    text = g_strdup_printf(_("%s: %s"), what, reason);
     ts_window_toast(self, text);
     g_free(text);
 }
@@ -406,10 +407,10 @@ static void report_failure(TsWindow *self, const ts_localapi_response *resp, con
 
 void ts_window_report_files_refused(TsWindow *self)
 {
-    show_operator_dialog(self, "Permission Needed",
-                         "Only root and Tailscale's operator can send and receive files, and each "
-                         "account on this device names its own operator. To make your user the "
-                         "operator of the account in use, run this command in a terminal:");
+    show_operator_dialog(self, _("Permission Needed"),
+                         _("Only root and Tailscale's operator can send and receive files, and "
+                           "each account on this device names its own operator. To make your user "
+                           "the operator of the account in use, run this command in a terminal:"));
 }
 
 void ts_window_report_failure(TsWindow *self, const ts_localapi_response *resp, const char *what)
@@ -440,20 +441,22 @@ void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n)
  */
 static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp)
 {
-    AdwDialog *dialog = adw_alert_dialog_new("Couldn't Log Out", NULL);
+    AdwDialog *dialog = adw_alert_dialog_new(_("Couldn't Log Out"), NULL);
     char reason[512];
     char *body;
 
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
-    body = g_strdup_printf("%s\n\nTailscale may have disconnected this device without logging "
-                           "it out of your tailnet. If so, tailscaled has to restart before it "
-                           "can try again; then log out with the tailscale command, for example:",
+    /* Translators: %s is why logging out failed. */
+    body = g_strdup_printf(_("%s\n\n"
+                             "Tailscale may have disconnected this device without logging it out "
+                             "of your tailnet. If so, tailscaled has to restart before it can try "
+                             "again; then log out with the tailscale command, for example:"),
                            reason);
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
     adw_alert_dialog_set_extra_child(
         ADW_ALERT_DIALOG(dialog),
         command_label("sudo systemctl restart tailscaled && sudo tailscale logout"));
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", _("_Close"));
     adw_dialog_present(dialog, GTK_WIDGET(self));
     g_free(body);
 }
@@ -542,7 +545,7 @@ static void send_change(TsWindow *self, const char *method, const char *path, co
 static void send_edit_to(TsWindow *self, char *body, GAsyncReadyCallback callback, char *data)
 {
     if (body == NULL) {
-        ts_window_toast(self, "Out of memory.");
+        ts_window_toast(self, _("Out of memory."));
         g_free(data);
         return;
     }
@@ -581,7 +584,7 @@ static gboolean allowed(TsWindow *self, ts_policy_item item, const char *what)
     if (ts_policy_allows(&ts_window_read_policy(self)->policy, item))
         return TRUE;
     why = ts_policy_refusal(self->policy);
-    text = g_strdup_printf("%s: %s", what, why);
+    text = g_strdup_printf(_("%s: %s"), what, why);
     ts_window_toast(self, text);
     g_free(text);
     g_free(why);
@@ -611,9 +614,9 @@ void ts_window_set_flag(TsWindow *self, ts_pref_flag flag, gboolean value)
 
     if (flag == TS_PREF_WANT_RUNNING)
         return;
-    if (item != TS_POLICY_N_ITEMS && !allowed(self, item, "Couldn't change the setting"))
+    if (item != TS_POLICY_N_ITEMS && !allowed(self, item, _("Couldn't change the setting")))
         return;
-    send_edit(self, ts_prefs_edit_flag(flag, value), "Couldn't change the setting");
+    send_edit(self, ts_prefs_edit_flag(flag, value), _("Couldn't change the setting"));
 }
 
 void ts_window_use_exit_node(TsWindow *self, const char *id)
@@ -643,11 +646,14 @@ static void send_routes_edit(TsWindow *self, char *body, const char *doing)
     char *text;
 
     if (ts_window_shows_last_change(self)) {
-        text = g_strdup_printf("Couldn't %s", doing);
+        /* Translators: %s is what failed, as "offer 10.0.0.0/8" or "stop offering this device as
+         * exit node". */
+        text = g_strdup_printf(_("Couldn't %s"), doing);
         send_edit(self, body, text);
     } else {
         free(body);
-        text = g_strdup_printf("Didn't %s: the last change isn't shown yet. Try again in a moment.",
+        /* Translators: %s is what wasn't done, as "offer 10.0.0.0/8". */
+        text = g_strdup_printf(_("Didn't %s: the last change isn't shown yet. Try again in a moment."),
                                doing);
         ts_window_toast(self, text);
     }
@@ -658,12 +664,12 @@ void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise)
 {
     if (self->snapshot == NULL ||
         !allowed(self, TS_POLICY_RUN_EXIT_NODE,
-                 advertise ? "Couldn't offer this device as exit node"
-                           : "Couldn't stop offering this device as exit node"))
+                 advertise ? _("Couldn't offer this device as exit node")
+                           : _("Couldn't stop offering this device as exit node")))
         return;
     send_routes_edit(self, ts_prefs_edit_advertise_exit_node(&self->snapshot->prefs, advertise),
-                     advertise ? "offer this device as exit node"
-                               : "stop offering this device as exit node");
+                     advertise ? _("offer this device as exit node")
+                               : _("stop offering this device as exit node"));
 }
 
 void ts_window_offer_route(TsWindow *self, const char *text, const char *account)
@@ -678,17 +684,17 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
      * dialog opened, and the route was meant for the account it showed then. */
     if (snapshot == NULL || self->logout_pending || self->switch_pending ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
-        ts_window_toast(self, "Didn't offer the route: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't offer the route: Tailscale's state changed meanwhile."));
         return;
     }
-    if (!allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't offer the route"))
+    if (!allowed(self, TS_POLICY_OFFER_ROUTES, _("Couldn't offer the route")))
         return;
     /* As the policy just read has Run as Exit Node, which may have come to lock it since the
      * dialog last checked. */
     exit_node_locked = !ts_policy_allows(&self->policy->policy, TS_POLICY_RUN_EXIT_NODE);
     verdict = ts_prefs_check_route(&snapshot->prefs, text, exit_node_locked, route);
     if (verdict == TS_ROUTE_OFFERED) {
-        what = g_strdup_printf("Didn't offer %s: this device offers it already.", route);
+        what = g_strdup_printf(_("Didn't offer %s: this device offers it already."), route);
         ts_window_toast(self, what);
         g_free(what);
         return;
@@ -696,7 +702,7 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
     if (verdict == TS_ROUTE_EXIT_LOCKED) {
         char *why = ts_policy_refusal(self->policy);
 
-        what = g_strdup_printf("Couldn't offer %s, which would make this device an exit node: %s",
+        what = g_strdup_printf(_("Couldn't offer %s, which would make this device an exit node: %s"),
                                route, why);
         ts_window_toast(self, what);
         g_free(what);
@@ -707,7 +713,8 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
     }
     if (verdict != TS_ROUTE_OK) /* the dialog lets no other through */
         return;
-    what = g_strdup_printf("offer %s", route);
+    /* Translators: what "Couldn't %s" and "Didn't %s: ..." say wasn't done; %s is a route. */
+    what = g_strdup_printf(_("offer %s"), route);
     send_routes_edit(self, ts_prefs_edit_add_route(&snapshot->prefs, route), what);
     g_free(what);
 }
@@ -717,9 +724,9 @@ void ts_window_stop_offering_route(TsWindow *self, const char *route)
     char *doing;
 
     if (self->snapshot == NULL ||
-        !allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't stop offering the route"))
+        !allowed(self, TS_POLICY_OFFER_ROUTES, _("Couldn't stop offering the route")))
         return;
-    doing = g_strdup_printf("stop offering %s", route);
+    doing = g_strdup_printf(_("stop offering %s"), route);
     send_routes_edit(self, ts_prefs_edit_remove_route(&self->snapshot->prefs, route), doing);
     g_free(doing);
 }
@@ -731,7 +738,7 @@ static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gp
     (void)action;
     (void)parameter;
     /* The policy may lock it since the action was last enabled: see allowed. */
-    if (!allowed(self, TS_POLICY_OFFER_ROUTES, "Couldn't offer a route"))
+    if (!allowed(self, TS_POLICY_OFFER_ROUTES, _("Couldn't offer a route")))
         return;
     /* One at a time: asked again while it's open, it stays as it is. */
     if (self->offer_route == NULL) {
@@ -755,43 +762,44 @@ static void report_share_change(TsWindow *self, const TsShareChange *change, con
         if (ts_localapi_succeeded(resp))
             return;
         if (resp->error == TS_LOCALAPI_OK && resp->status == 403) {
-            show_operator_dialog(self, "Permission Needed",
-                                 "Only root and Tailscale's operator can share ports, and each "
-                                 "account on this device names its own operator. To make your "
-                                 "user the operator of the account in use, run this command in a "
-                                 "terminal:");
+            show_operator_dialog(self, _("Permission Needed"),
+                                 _("Only root and Tailscale's operator can share ports, and each "
+                                   "account on this device names its own operator. To make your "
+                                   "user the operator of the account in use, run this command in a "
+                                   "terminal:"));
             return;
         }
         if (resp->error != TS_LOCALAPI_OK || resp->status != 412) {
             tell_failure(self, resp, what);
             return;
         }
-        why = "another app kept changing what this device shares. Try again.";
+        /* Translators: why sharing failed, after "Couldn't share port 3000 at HTTPS port 443: ". */
+        why = _("another app kept changing what this device shares. Try again.");
         break;
     case TS_SERVE_GONE:
         return;
     case TS_SERVE_CHANGED:
-        why = "another app changed it meanwhile.";
+        why = _("another app changed it meanwhile.");
         break;
     case TS_SERVE_TAKEN:
-        why = "something else took the HTTPS port meanwhile.";
+        why = _("something else took the HTTPS port meanwhile.");
         break;
     case TS_SERVE_HELD:
-        why = "a tailscale command that runs in a terminal holds it.";
+        why = _("a tailscale command that runs in a terminal holds it.");
         break;
     case TS_SERVE_MALFORMED:
-        why = "tailscaled's answer couldn't be read.";
+        why = _("tailscaled's answer couldn't be read.");
         break;
     case TS_SERVE_INVALID:
-        why = "this device has no MagicDNS name.";
+        why = _("this device has no MagicDNS name.");
         break;
     case TS_SERVE_NOMEM:
     default:
-        why = "out of memory.";
+        why = _("out of memory.");
         break;
     }
     reveal(self);
-    text = g_strdup_printf("%s: %s", what, why);
+    text = g_strdup_printf(_("%s: %s"), what, why);
     ts_window_toast(self, text);
     g_free(text);
 }
@@ -819,10 +827,10 @@ void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboo
      * dialog opened, and the port was meant for the account it showed then. */
     if (snapshot == NULL || self->logout_pending || self->switch_pending ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
-        ts_window_toast(self, "Didn't share the port: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't share the port: Tailscale's state changed meanwhile."));
         return;
     }
-    what = g_strdup_printf("Couldn't share port %u at HTTPS port %u", (unsigned)local_port,
+    what = g_strdup_printf(_("Couldn't share port %u at HTTPS port %u"), (unsigned)local_port,
                            (unsigned)port);
     if (allowed(self, TS_POLICY_SERVE, what) && (!funnel || allowed(self, TS_POLICY_FUNNEL, what))) {
         change_sent(self);
@@ -840,11 +848,12 @@ void ts_window_stop_share(TsWindow *self, const ts_share *share)
     /* The page listed the share as the account it read had it, which a logout or a switch under
      * way, or done but not yet shown, changes: another account's share at the port would go. */
     if (self->snapshot == NULL || self->logout_pending || self->switch_pending) {
-        ts_window_toast(self, "Didn't stop sharing: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't stop sharing: Tailscale's state changed meanwhile."));
         return;
     }
     link = ts_share_link(share, self->snapshot->status.self.dns_name);
-    what = g_strdup_printf("Couldn't stop sharing %s", link != NULL ? link : "it");
+    /* Translators: %s is the share's link, or "it". */
+    what = g_strdup_printf(_("Couldn't stop sharing %s"), link != NULL ? link : _("it"));
     free(link);
     if (allowed(self, TS_POLICY_SERVE, what) &&
         (!share->funnel || allowed(self, TS_POLICY_FUNNEL, what))) {
@@ -863,7 +872,7 @@ static void on_share_port_action(GSimpleAction *action, GVariant *parameter, gpo
     (void)action;
     (void)parameter;
     /* The policy may lock it since the action was last enabled: see allowed. */
-    if (!allowed(self, TS_POLICY_SERVE, "Couldn't share a port"))
+    if (!allowed(self, TS_POLICY_SERVE, _("Couldn't share a port")))
         return;
     /* One at a time: asked again while it's open, it stays as it is. */
     if (self->share_port == NULL) {
@@ -880,7 +889,7 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
 
     if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error)) {
         if (!g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
-            char *text = g_strdup_printf("%s: %s", (const char *)g_object_get_data(source, "what"),
+            char *text = g_strdup_printf(_("%s: %s"), (const char *)g_object_get_data(source, "what"),
                                          error->message);
             ts_window_toast(self, text);
             g_free(text);
@@ -903,10 +912,10 @@ static void open_web_page(TsWindow *self, const char *url, const char *what)
 static void open_login_page(TsWindow *self, const char *url)
 {
     if (!g_str_has_prefix(url, "https://") && !g_str_has_prefix(url, "http://")) {
-        ts_window_toast(self, "tailscaled sent a login link that isn't a web address.");
+        ts_window_toast(self, _("tailscaled sent a login link that isn't a web address."));
         return;
     }
-    open_web_page(self, url, "Couldn't open the login page");
+    open_web_page(self, url, _("Couldn't open the login page"));
 }
 
 /* ---- The folders this device shares through Taildrive ---- */
@@ -1238,8 +1247,11 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
 }
 
 /* What the window says as it doesn't change the control server. */
-#define SERVER_NOT_CHANGED "Didn't change the control server: Tailscale's state changed meanwhile."
-#define SERVER_CHANGE_FAILED "Couldn't change the control server"
+static const char *const server_not_changed =
+    N_("Didn't change the control server: Tailscale's state changed meanwhile.");
+static const char *const server_change_failed = N_("Couldn't change the control server");
+#define SERVER_NOT_CHANGED _(server_not_changed)
+#define SERVER_CHANGE_FAILED _(server_change_failed)
 
 /* Whether this device is logged out (ts_logged_out), and the window awaits no login link, logout
  * or switch: as the control server may be changed, the policies aside. */
@@ -1277,9 +1289,9 @@ static void show_control_server(TsWindow *self)
     char *uses;
 
     if (prefs == NULL || ts_prefs_tailscale_control(prefs))
-        uses = g_strdup("Log In uses Tailscale's control server.");
+        uses = g_strdup(_("Log In uses Tailscale's control server."));
     else
-        uses = g_strdup_printf("Log In uses the control server at %s.", prefs->control_url);
+        uses = g_strdup_printf(_("Log In uses the control server at %s."), prefs->control_url);
     gtk_label_set_text(GTK_LABEL(self->control_server), uses);
     gtk_widget_set_visible(self->control_server_change, state != TS_ITEM_HIDDEN);
     if (why == NULL && state == TS_ITEM_SHOWN && holds_login(self->snapshot))
@@ -1296,19 +1308,19 @@ static void show_login(TsWindow *self)
     const char *description;
 
     if (self->login_pending && url[0] != '\0')
-        description = "Checking with tailscaled that this login link is still valid…";
+        description = _("Checking with tailscaled that this login link is still valid…");
     else if (self->login_pending)
-        description = "Waiting for tailscaled to provide a login link…";
+        description = _("Waiting for tailscaled to provide a login link…");
     else if (url[0] != '\0')
-        description = "Finish logging in in your web browser. If none opened, open this address in one:";
+        description = _("Finish logging in in your web browser. If none opened, open this address in one:");
     else if (holds_login(self->snapshot))
-        description = "This device needs to log in to its tailnet again.";
+        description = _("This device needs to log in to its tailnet again.");
     else
-        description = "This device isn't logged in to a tailnet.";
-    show_message(self, "avatar-default-symbolic", "Log In to Tailscale", description, FALSE, TRUE);
+        description = _("This device isn't logged in to a tailnet.");
+    show_message(self, "avatar-default-symbolic", _("Log In to Tailscale"), description, FALSE, TRUE);
     gtk_widget_set_sensitive(self->login_button, !self->login_pending);
     gtk_button_set_label(GTK_BUTTON(self->login_button),
-                         url[0] != '\0' ? "_Open the Login Page" : "_Log In…");
+                         url[0] != '\0' ? _("_Open the Login Page") : _("_Log In…"));
     gtk_label_set_text(GTK_LABEL(self->auth_url), url);
     gtk_widget_set_visible(self->auth_url, url[0] != '\0');
     show_control_server(self);
@@ -1325,7 +1337,7 @@ static void on_login_sent(GObject *source, GAsyncResult *result, gpointer data)
     self = TS_WINDOW(source);
     if (!ts_localapi_succeeded(resp)) {
         self->login_pending = FALSE;
-        report_failure(self, resp, "Couldn't start logging in");
+        report_failure(self, resp, _("Couldn't start logging in"));
     }
     ts_client_response_free(resp);
     ts_window_refresh(self);
@@ -1371,11 +1383,11 @@ static void on_control_url_set(GObject *source, GAsyncResult *result, gpointer d
         /* Sent before this change counts as answered, so no fetch shows the server half changed. */
         if (parsed && !ts_prefs_hold_login(&after)) {
             send_change(self, "POST", "/localapi/v0/start", "{}", TS_LOCALAPI_TIMEOUT_MS,
-                        on_change_sent, g_strdup("Couldn't start logging in to the new control server"));
+                        on_change_sent, g_strdup(_("Couldn't start logging in to the new control server")));
         } else {
             ts_window_toast(self, SERVER_NOT_CHANGED);
             send_edit(self, ts_prefs_edit_control_url(previous),
-                      "Couldn't put the control server back");
+                      _("Couldn't put the control server back"));
         }
         if (parsed)
             ts_prefs_clear(&after);
@@ -1406,7 +1418,8 @@ static void on_control_server_read(GObject *source, GAsyncResult *result, gpoint
     if (!ts_localapi_succeeded(resp)) {
         report_failure(self, resp, SERVER_CHANGE_FAILED);
     } else if (!ts_prefs_parse(resp->body, resp->body_len, &before)) {
-        ts_window_toast(self, SERVER_CHANGE_FAILED ": Tailscale's answer couldn't be read.");
+        ts_window_toast(self, _("Couldn't change the control server: Tailscale's answer couldn't "
+                                "be read."));
     } else {
         if (ts_prefs_hold_login(&before))
             ts_window_toast(self, SERVER_NOT_CHANGED);
@@ -1459,7 +1472,7 @@ static void check_login(TsWindow *self)
         open_login_page(self, status->auth_url);
     } else if (elapsed >= LOGIN_WAIT_SECONDS * G_USEC_PER_SEC) {
         self->login_pending = FALSE;
-        ts_window_toast(self, "tailscaled didn't provide a login link. Try again.");
+        ts_window_toast(self, _("tailscaled didn't provide a login link. Try again."));
     }
 }
 
@@ -1574,7 +1587,7 @@ static GtkListBoxRow *sidebar_row_new(const char *id)
     gtk_label_set_ellipsize(GTK_LABEL(data->label), PANGO_ELLIPSIZE_END);
     gtk_widget_set_hexpand(data->names, TRUE);
     gtk_widget_set_valign(data->names, GTK_ALIGN_CENTER);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(data->pin), GTK_ACCESSIBLE_PROPERTY_LABEL, "Pinned",
+    gtk_accessible_update_property(GTK_ACCESSIBLE(data->pin), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Pinned"),
                                    -1);
     gtk_widget_set_visible(data->pin, FALSE);
     gtk_box_append(GTK_BOX(data->names), data->label);
@@ -1590,7 +1603,7 @@ static GtkListBoxRow *sidebar_row_new(const char *id)
 /* Says, in the button's own name, which device the row's Use button uses. */
 static void name_use_button(SidebarRow *data, const char *name)
 {
-    char *label = g_strdup_printf("Use %s as the exit node", name);
+    char *label = g_strdup_printf(_("Use %s as the exit node"), name);
 
     gtk_accessible_update_property(GTK_ACCESSIBLE(data->use), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
                                    -1);
@@ -1608,17 +1621,17 @@ static void show_recommended(GtkListBoxRow *row, const ts_peer *peer, gboolean r
                              ts_item_state exit_nodes, const char *why)
 {
     SidebarRow *data = sidebar_row_data(row);
-    const char *tooltip = why != NULL ? why : "Use this exit node";
+    const char *tooltip = why != NULL ? why : _("Use this exit node");
 
     if (data->note == NULL) {
         if (!recommended)
             return;
-        data->note = gtk_label_new("Recommended");
+        data->note = gtk_label_new(_("Recommended"));
         gtk_label_set_xalign(GTK_LABEL(data->note), 0.0f);
         gtk_widget_add_css_class(data->note, "caption");
         gtk_widget_add_css_class(data->note, "dim-label");
         gtk_box_append(GTK_BOX(data->names), data->note);
-        data->use = gtk_button_new_with_label("Use");
+        data->use = gtk_button_new_with_label(_("Use"));
         gtk_widget_set_valign(data->use, GTK_ALIGN_CENTER);
         g_signal_connect(data->use, "clicked", G_CALLBACK(on_use_clicked), row);
         gtk_box_insert_child_after(GTK_BOX(gtk_widget_get_parent(data->names)), data->use,
@@ -1640,9 +1653,9 @@ static GtkListBoxRow *automatic_row_new(void)
     SidebarRow *data = sidebar_row_data(row);
 
     gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "emblem-synchronizing-symbolic");
-    gtk_label_set_text(GTK_LABEL(data->label), "Automatic");
-    gtk_widget_set_tooltip_text(GTK_WIDGET(row), "Tailscale chooses the exit node it recommends");
-    data->search_text = ts_search_fold("Automatic");
+    gtk_label_set_text(GTK_LABEL(data->label), _("Automatic"));
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row), _("Tailscale chooses the exit node it recommends"));
+    data->search_text = ts_search_fold(_("Automatic"));
     return row;
 }
 
@@ -1653,10 +1666,10 @@ static GtkListBoxRow *mullvad_row_new(void)
     SidebarRow *data = sidebar_row_data(row);
 
     gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "mark-location-symbolic");
-    gtk_label_set_text(GTK_LABEL(data->label), "Mullvad");
+    gtk_label_set_text(GTK_LABEL(data->label), _("Mullvad"));
     gtk_widget_set_visible(data->check, FALSE);
-    gtk_widget_set_tooltip_text(GTK_WIDGET(row), "Mullvad's exit nodes, by country and city");
-    data->search_text = ts_search_fold("Mullvad");
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row), _("Mullvad's exit nodes, by country and city"));
+    data->search_text = ts_search_fold(_("Mullvad"));
     return row;
 }
 
@@ -1667,12 +1680,12 @@ static GtkListBoxRow *sharing_row_new(void)
     SidebarRow *data = sidebar_row_data(row);
 
     gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "emblem-shared-symbolic");
-    gtk_label_set_text(GTK_LABEL(data->label), "Web Sharing");
+    gtk_label_set_text(GTK_LABEL(data->label), _("Web Sharing"));
     gtk_widget_set_visible(data->check, FALSE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(row),
-                                "The web servers this device shares with the tailnet or the "
-                                "internet");
-    data->search_text = ts_search_fold("Web Sharing");
+                                _("The web servers this device shares with the tailnet or the "
+                                  "internet"));
+    data->search_text = ts_search_fold(_("Web Sharing"));
     return row;
 }
 
@@ -1708,7 +1721,8 @@ static GtkListBoxRow *service_row_new(const char *name)
 static void set_pinned(GtkListBoxRow *row, gboolean pinned, const char *tooltip)
 {
     SidebarRow *data = sidebar_row_data(row);
-    char *text = pinned ? g_strdup_printf("%s, pinned", tooltip) : g_strdup(tooltip);
+    /* Translators: a row's tooltip, as "Online, pinned". */
+    char *text = pinned ? g_strdup_printf(_("%s, pinned"), tooltip) : g_strdup(tooltip);
 
     gtk_widget_set_visible(data->pin, pinned);
     if (g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), text) != 0)
@@ -1727,7 +1741,7 @@ static gboolean service_row_fill(GtkListBoxRow *row, const ts_service *service,
 
     if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), service->label) != 0)
         gtk_label_set_text(GTK_LABEL(data->label), service->label);
-    set_pinned(row, pinned, "A Tailscale Service");
+    set_pinned(row, pinned, _("A Tailscale Service"));
     g_free(data->search_text);
     data->search_text = search_text;
     free(dns_name);
@@ -1745,16 +1759,16 @@ static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboole
     gboolean search_changed = g_strcmp0(data->search_text, search_text) != 0;
 
     if (is_self)
-        tooltip = "This device";
+        tooltip = _("This device");
     else if (peer->exit_node)
-        tooltip = recommended ? "The exit node in use, which Tailscale recommends"
-                              : "The exit node in use";
+        tooltip = recommended ? _("The exit node in use, which Tailscale recommends")
+                              : _("The exit node in use");
     else if (peer->exit_node_option)
-        tooltip = recommended    ? "The exit node Tailscale recommends"
-                  : peer->online ? "Offers an exit node"
-                                 : "Offers an exit node, offline";
+        tooltip = recommended    ? _("The exit node Tailscale recommends")
+                  : peer->online ? _("Offers an exit node")
+                                 : _("Offers an exit node, offline");
     else
-        tooltip = peer->online ? "Online" : "Offline";
+        tooltip = peer->online ? _("Online") : _("Offline");
     if (g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(data->icon)), icon) != 0)
         gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), icon);
     if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), peer->name) != 0) {
@@ -1928,7 +1942,7 @@ static void update_content(TsWindow *self)
         return;
     }
     if (self->sharing_shown) {
-        adw_navigation_page_set_title(self->content, "Web Sharing");
+        adw_navigation_page_set_title(self->content, _("Web Sharing"));
         self->updating = TRUE;
         ts_sharing_page_update(self->sharing_page, self->snapshot);
         self->updating = FALSE;
@@ -1946,7 +1960,7 @@ static void update_content(TsWindow *self)
         return;
     }
     if (self->automatic_shown) {
-        adw_navigation_page_set_title(self->content, "Automatic");
+        adw_navigation_page_set_title(self->content, _("Automatic"));
         self->updating = TRUE;
         ts_automatic_page_update(self->automatic_page, status, &self->snapshot->prefs,
                                  &self->snapshot->suggestion);
@@ -1956,7 +1970,7 @@ static void update_content(TsWindow *self)
         return;
     }
     if (self->mullvad_shown) {
-        adw_navigation_page_set_title(self->content, "Mullvad");
+        adw_navigation_page_set_title(self->content, _("Mullvad"));
         self->updating = TRUE;
         ts_mullvad_page_update(self->mullvad_page, status, &self->snapshot->prefs);
         self->updating = FALSE;
@@ -2700,9 +2714,9 @@ static void update_accounts(TsWindow *self)
     if (locked != NULL) /* a line that says why, which can't be picked */
         g_menu_append(self->accounts, locked, "win." TS_WINDOW_WHY_LOCKED);
     if (self->accounts_shown == NULL) {
-        g_menu_insert_section(self->menu, ACCOUNTS_SECTION, "Accounts",
+        g_menu_insert_section(self->menu, ACCOUNTS_SECTION, _("Accounts"),
                               G_MENU_MODEL(self->accounts));
-        g_menu_append_submenu(self->tray_accounts, "_Accounts", G_MENU_MODEL(self->accounts));
+        g_menu_append_submenu(self->tray_accounts, _("_Accounts"), G_MENU_MODEL(self->accounts));
     }
     g_free(self->accounts_shown);
     self->accounts_shown = g_string_free(shown, FALSE);
@@ -2746,16 +2760,16 @@ static void update_menus(TsWindow *self)
     g_free(self->menus_shown);
     self->menus_shown = g_string_free(shown, FALSE);
     g_menu_remove_all(self->menu_view);
-    append_item(self, self->menu_view, "Use _Exit Node", "win.use-exit-node", TS_POLICY_EXIT_NODES);
-    g_menu_append(self->menu_view, "Show _Offline Devices", "win.show-offline");
-    g_menu_append(self->menu_view, "_Mini Window", "win.mini-window");
+    append_item(self, self->menu_view, _("Use _Exit Node"), "win.use-exit-node", TS_POLICY_EXIT_NODES);
+    g_menu_append(self->menu_view, _("Show _Offline Devices"), "win.show-offline");
+    g_menu_append(self->menu_view, _("_Mini Window"), "win.mini-window");
     g_menu_remove_all(self->menu_tailnet);
-    append_item(self, self->menu_tailnet, "Open the _Admin Console", "win.admin-console",
+    append_item(self, self->menu_tailnet, _("Open the _Admin Console"), "win.admin-console",
                 TS_POLICY_ADMIN_CONSOLE);
-    append_item(self, self->menu_tailnet, "_Log Out…", "win.logout", TS_POLICY_LOG_OUT);
+    append_item(self, self->menu_tailnet, _("_Log Out…"), "win.logout", TS_POLICY_LOG_OUT);
     g_menu_remove_all(self->tray_state);
-    g_menu_append(self->tray_state, "_Connected", "win.connected");
-    append_item(self, self->tray_state, "Use _Exit Node", "win.use-exit-node",
+    g_menu_append(self->tray_state, _("_Connected"), "win.connected");
+    append_item(self, self->tray_state, _("Use _Exit Node"), "win.use-exit-node",
                 TS_POLICY_EXIT_NODES);
     if (self->device_label != NULL)
         g_menu_append(self->tray_state, self->device_label, "win.show-this-device");
@@ -2956,14 +2970,14 @@ gboolean ts_window_connection_notice(const ts_notices *notices, const char **sum
                                      const char **body)
 {
     if (notices->connected) {
-        *summary = "Tailscale Connected";
-        *body = "Another app, or tailscaled itself, connected this device to its tailnet.";
+        *summary = _("Tailscale Connected");
+        *body = _("Another app, or tailscaled itself, connected this device to its tailnet.");
     } else if (notices->disconnected) {
-        *summary = "Tailscale Disconnected";
-        *body = "Another app, or tailscaled itself, disconnected this device from its tailnet.";
+        *summary = _("Tailscale Disconnected");
+        *body = _("Another app, or tailscaled itself, disconnected this device from its tailnet.");
     } else if (notices->login_needed) {
-        *summary = "Tailscale Needs a Login";
-        *body = "This device needs to log in to its tailnet again.";
+        *summary = _("Tailscale Needs a Login");
+        *body = _("This device needs to log in to its tailnet again.");
     } else {
         return FALSE;
     }
@@ -2976,12 +2990,14 @@ void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summa
         char size[32];
 
         ts_format_bytes(first->size, size, sizeof size); /* as this device's page has it */
-        *summary = g_strdup("File Received");
-        *body = g_strdup_printf("“%s” (%s) waits on this device's page.", first->name, size);
+        *summary = g_strdup(_("File Received"));
+        *body = g_strdup_printf(_("“%s” (%s) waits on this device's page."), first->name, size);
     } else {
-        *summary = g_strdup_printf("%zu Files Received", n);
-        *body = g_strdup_printf("“%s” and %zu more wait on this device's page.", first->name,
-                                n - 1);
+        *summary = g_strdup_printf(ngettext("%zu File Received", "%zu Files Received", n), n);
+        /* Translators: a file's name, then how many more came with it. */
+        *body = g_strdup_printf(ngettext("“%s” and %zu more wait on this device's page.",
+                                         "“%s” and %zu more wait on this device's page.", n - 1),
+                                first->name, n - 1);
     }
 }
 
@@ -3129,7 +3145,7 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     self->switch_pending = FALSE;
     g_clear_pointer(&self->fetch_error, g_free);
     if (!snapshot->ok) {
-        show_message(self, "network-offline-symbolic", "Can't Reach Tailscale", snapshot->error, FALSE,
+        show_message(self, "network-offline-symbolic", _("Can't Reach Tailscale"), snapshot->error, FALSE,
                      FALSE);
         set_switches(self, FALSE, FALSE);
         update_policy(self);
@@ -3185,31 +3201,31 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
         if (status->have_self)
             show_peers(self);
         else
-            show_message(self, "network-vpn-acquiring-symbolic", "Connecting",
-                         "Waiting for this device's details.", TRUE, FALSE);
+            show_message(self, "network-vpn-acquiring-symbolic", _("Connecting"),
+                         _("Waiting for this device's details."), TRUE, FALSE);
         break;
     case TS_BACKEND_STARTING:
-        show_message(self, "network-vpn-acquiring-symbolic", "Connecting",
-                     "Tailscale is connecting to your tailnet.", TRUE, FALSE);
+        show_message(self, "network-vpn-acquiring-symbolic", _("Connecting"),
+                     _("Tailscale is connecting to your tailnet."), TRUE, FALSE);
         break;
     case TS_BACKEND_STOPPED:
-        show_message(self, "network-vpn-disabled-symbolic", "Disconnected",
-                     "Turn on the switch at the top to connect to your tailnet.", FALSE,
+        show_message(self, "network-vpn-disabled-symbolic", _("Disconnected"),
+                     _("Turn on the switch at the top to connect to your tailnet."), FALSE,
                      FALSE);
         break;
     case TS_BACKEND_NEEDS_LOGIN:
         show_login(self);
         break;
     case TS_BACKEND_NEEDS_MACHINE_AUTH:
-        show_message(self, "dialog-password-symbolic", "Waiting for Approval",
-                     "An admin of your tailnet has to approve this device before it can connect.",
+        show_message(self, "dialog-password-symbolic", _("Waiting for Approval"),
+                     _("An admin of your tailnet has to approve this device before it can connect."),
                      FALSE, FALSE);
         break;
     case TS_BACKEND_NO_STATE:
     case TS_BACKEND_UNKNOWN:
     default:
-        show_message(self, "network-vpn-acquiring-symbolic", "Starting",
-                     "Waiting for tailscaled to start.", TRUE, FALSE);
+        show_message(self, "network-vpn-acquiring-symbolic", _("Starting"),
+                     _("Waiting for tailscaled to start."), TRUE, FALSE);
         break;
     }
     if (self->files != NULL)
@@ -3219,9 +3235,9 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
      * menu with them, so say why, and how to switch from Tailspin again. */
     if (switched && snapshot->profiles_refused)
         show_operator_dialog(self, TS_NOT_OPERATOR_HEADING,
-                             "This account's settings don't name you Tailscale's operator, so "
-                             "Tailspin can't change them or switch accounts while it's in use. To "
-                             "make your user its operator, run this command in a terminal:");
+                             _("This account's settings don't name you Tailscale's operator, so "
+                               "Tailspin can't change them or switch accounts while it's in use. "
+                               "To make your user its operator, run this command in a terminal:"));
 }
 
 /*
@@ -3525,7 +3541,7 @@ static void on_search_action(GSimpleAction *action, GVariant *parameter, gpointe
 /* Says in a toast what didn't happen, and why: error, which it frees. */
 static void toast_error(TsWindow *self, const char *what, GError *error)
 {
-    char *text = g_strdup_printf("%s: %s", what, error->message);
+    char *text = g_strdup_printf(_("%s: %s"), what, error->message);
 
     ts_window_toast(self, text);
     g_free(text);
@@ -3537,8 +3553,8 @@ static void show_offline(TsWindow *self, gboolean shown)
 {
     self->show_offline = shown;
     gtk_label_set_text(GTK_LABEL(self->placeholder),
-                       shown ? "No matching devices or services"
-                             : "No matching devices or services. Offline devices are hidden.");
+                       shown ? _("No matching devices or services")
+                             : _("No matching devices or services. Offline devices are hidden."));
     gtk_list_box_invalidate_filter(self->sidebar);
     sync_rows(self);
 }
@@ -3551,7 +3567,7 @@ static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpoi
     g_simple_action_set_state(action, value);
     show_offline(self, g_variant_get_boolean(value));
     if (!ts_settings_set_show_offline(self->settings, self->show_offline, &error))
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
 }
 
 /* Pins the device or service shown to the top of its section, or unpins it. The action's state
@@ -3567,7 +3583,7 @@ static void on_pin_changed(GSimpleAction *action, GVariant *value, gpointer data
     if (!g_action_get_enabled(G_ACTION(action)) || !shown_pin(self, &id))
         return;
     if (!ts_settings_set_pinned(self->settings, self->pins_account, id, pinned, &error))
-        toast_error(self, pinned ? "Couldn't pin it" : "Couldn't unpin it", error);
+        toast_error(self, pinned ? _("Couldn't pin it") : _("Couldn't unpin it"), error);
     update_sidebar(self);
     update_pin(self);
 }
@@ -3580,8 +3596,8 @@ static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, 
 
     (void)action;
     (void)parameter;
-    if (url != NULL && allowed(self, TS_POLICY_ADMIN_CONSOLE, "Couldn't open the admin console"))
-        open_web_page(self, url, "Couldn't open the admin console");
+    if (url != NULL && allowed(self, TS_POLICY_ADMIN_CONSOLE, _("Couldn't open the admin console")))
+        open_web_page(self, url, _("Couldn't open the admin console"));
 }
 
 static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpointer data)
@@ -3591,14 +3607,14 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     const TsSnapshot *snapshot = self->snapshot;
 
     if (strcmp(response, "logout") != 0 || self->logout_pending || self->switch_pending ||
-        !allowed(self, TS_POLICY_LOG_OUT, "Didn't log out")) /* locked while the dialog was open */
+        !allowed(self, TS_POLICY_LOG_OUT, _("Didn't log out"))) /* locked while the dialog was open */
         return;
     /* Another client may have begun a logout, or switched accounts, while the
      * dialog was open; it spoke of the account current when it opened, and a
      * logout ends whichever is current. */
     if (snapshot == NULL || !ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs) ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
-        ts_window_toast(self, "Didn't log out: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't log out: Tailscale's state changed meanwhile."));
         return;
     }
     self->logout_pending = TRUE;
@@ -3606,8 +3622,8 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     self->login_pending = FALSE;
     update_actions(self);
     /* Fetches are dropped until the answer, which a fetch then shows. */
-    show_message(self, "system-log-out-symbolic", "Logging Out",
-                 "Waiting for tailscaled to log this device out.", TRUE, FALSE);
+    show_message(self, "system-log-out-symbolic", _("Logging Out"),
+                 _("Waiting for tailscaled to log this device out."), TRUE, FALSE);
     /* tailscaled takes a closed connection as cancelling the logout, which it
      * can't try again until it restarts. So closing the window only hides it
      * until the answer (see on_close_request), which keeps Tailspin running,
@@ -3638,25 +3654,30 @@ static char *logout_body(const TsSnapshot *snapshot)
 {
     const ts_prefs *prefs = &snapshot->prefs;
     gboolean others = has_other_accounts(snapshot);
-    GString *body = g_string_new("This device will leave your tailnet, and Tailscale will reset "
-                                 "its settings on this device.");
+    GString *body = g_string_new(_("This device will leave your tailnet, and Tailscale will reset "
+                                   "its settings on this device."));
 
     if (strcmp(prefs->operator_user, g_get_user_name()) == 0) {
         char *command = ts_operator_command(prefs->operator_user);
 
+        /* Translators: a sentence after the one before, with its space; %s is a command. */
         g_string_append_printf(body,
-                               " That makes you no longer Tailscale's operator, so before logging "
-                               "in again%s from Tailspin, run %s again.",
-                               others ? " or switching accounts" : "", command);
+                               others ? _(" That makes you no longer Tailscale's operator, so "
+                                          "before logging in again or switching accounts from "
+                                          "Tailspin, run %s again.")
+                                      : _(" That makes you no longer Tailscale's operator, so "
+                                          "before logging in again from Tailspin, run %s again."),
+                               command);
         g_free(command);
     }
     if (ts_prefs_admin_console_url(prefs) == NULL)
+        /* Translators: a sentence after the one before, with its space; %s is a web address. */
         g_string_append_printf(body,
-                               " Logging in again from Tailspin will use Tailscale's control "
-                               "server, not %s.",
+                               _(" Logging in again from Tailspin will use Tailscale's control "
+                                 "server, not %s."),
                                prefs->control_url);
     if (others)
-        g_string_append(body, " Your other accounts stay on this device.");
+        g_string_append(body, _(" Your other accounts stay on this device."));
     return g_string_free(body, FALSE);
 }
 
@@ -3668,14 +3689,14 @@ static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointe
 
     (void)action;
     (void)parameter;
-    if (self->snapshot == NULL || !allowed(self, TS_POLICY_LOG_OUT, "Couldn't log out"))
+    if (self->snapshot == NULL || !allowed(self, TS_POLICY_LOG_OUT, _("Couldn't log out")))
         return;
-    dialog = adw_alert_dialog_new("Log Out?", NULL);
+    dialog = adw_alert_dialog_new(_("Log Out?"), NULL);
     body = logout_body(self->snapshot);
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
     g_free(body);
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "logout",
-                                   "_Log Out", NULL);
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "logout",
+                                   _("_Log Out"), NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "logout",
                                              ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
@@ -3753,8 +3774,8 @@ static void on_action_sent(TsActions *actions, int action, gpointer data)
     /* A login asked for before can't finish under another account. */
     self->login_pending = FALSE;
     update_actions(self);
-    show_message(self, "system-switch-user-symbolic", "Switching Accounts",
-                 "Waiting for tailscaled to switch accounts.", TRUE, FALSE);
+    show_message(self, "system-switch-user-symbolic", _("Switching Accounts"),
+                 _("Waiting for tailscaled to switch accounts."), TRUE, FALSE);
     set_switches(self, self->snapshot != NULL && self->snapshot->prefs.want_running, FALSE);
 }
 
@@ -3817,24 +3838,24 @@ static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gp
     (void)action;
     (void)parameter;
     reveal(self); /* picked in the tray's menu */
-    if (!allowed(self, TS_POLICY_ACCOUNTS, "Couldn't add an account"))
+    if (!allowed(self, TS_POLICY_ACCOUNTS, _("Couldn't add an account")))
         return;
     dialog = adw_alert_dialog_new(TS_ADD_ACCOUNT_HEADING, NULL);
     command = ts_add_account_command(g_get_user_name(), server);
     adw_alert_dialog_set_body(
         ADW_ALERT_DIALOG(dialog),
         server == NULL
-            ? "Tailscale starts a new account with the default settings, which name no "
-              "operator, so Tailspin can't log in to one. To add an account and stay its "
-              "operator, log in to it with this command in a terminal; this device then "
-              "switches to it:"
-            : "Tailscale starts a new account with the default settings, which name no "
-              "operator, so Tailspin can't log in to one. To add an account on the control "
-              "server this one uses and stay its operator, log in to it with this command in "
-              "a terminal, or leave out --login-server for Tailscale's; this device then "
-              "switches to it:");
+            ? _("Tailscale starts a new account with the default settings, which name no "
+                "operator, so Tailspin can't log in to one. To add an account and stay its "
+                "operator, log in to it with this command in a terminal; this device then "
+                "switches to it:")
+            : _("Tailscale starts a new account with the default settings, which name no "
+                "operator, so Tailspin can't log in to one. To add an account on the control "
+                "server this one uses and stay its operator, log in to it with this command in "
+                "a terminal, or leave out --login-server for Tailscale's; this device then "
+                "switches to it:"));
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), command_label(command));
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
+    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", _("_Close"));
     adw_dialog_present(dialog, GTK_WIDGET(front(self)));
     g_free(command);
 }
@@ -3923,7 +3944,7 @@ static void copy_address(TsWindow *self)
     if (address == NULL)
         return;
     gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(self)), address);
-    text = g_strdup_printf("Copied %s", address);
+    text = g_strdup_printf(_("Copied %s"), address);
     ts_window_toast(self, text);
     g_free(text);
 }
@@ -4124,7 +4145,7 @@ static void switch_window(TsWindow *self, gboolean mini)
     if (from != front(self))
         gtk_widget_set_visible(GTK_WIDGET(from), FALSE);
     if (!kept)
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
 }
 
 gboolean ts_window_shows_last_change(TsWindow *self)
@@ -4250,7 +4271,7 @@ static void make_tray(TsWindow *self)
                                          G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
                                          G_ACTION_GROUP(self), &callbacks, self, &error);
     if (self->tray == NULL) {
-        toast_error(self, "Couldn't put the icon in the tray", error);
+        toast_error(self, _("Couldn't put the icon in the tray"), error);
         return;
     }
     update_tray(self, self->snapshot);
@@ -4270,7 +4291,7 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
     GError *error = NULL;
 
     if (!ts_settings_set_tray_icon(self->settings, shown, &error)) {
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
         return;
     }
     if (shown) {
@@ -4302,7 +4323,7 @@ void ts_window_set_notifications(TsWindow *self, gboolean shown)
     GError *error = NULL;
 
     if (!ts_settings_set_notifications(self->settings, shown, &error))
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
     update_watch(self); /* a device's page says whether its Watch switch tells anything */
 }
 
@@ -4329,7 +4350,7 @@ void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched)
     if (self->pins_account == NULL || id[0] == '\0')
         return;
     if (!ts_settings_set_watched(self->settings, self->pins_account, id, watched, &error)) {
-        toast_error(self, watched ? "Couldn't watch it" : "Couldn't stop watching it", error);
+        toast_error(self, watched ? _("Couldn't watch it") : _("Couldn't stop watching it"), error);
         update_watch(self); /* the switch as the setting is */
     }
 }
@@ -4538,10 +4559,10 @@ void ts_window_set_network_trust(TsWindow *self, const char *key, ts_trust trust
     GError *error = NULL;
 
     if (self->networks == NULL ||
-        !allowed(self, TS_POLICY_TRUSTED_NETWORKS, "Couldn't keep the setting"))
+        !allowed(self, TS_POLICY_TRUSTED_NETWORKS, _("Couldn't keep the setting")))
         return;
     if (!ts_networks_set_trust(self->networks, key, trust, &error))
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
 }
 
 void ts_window_set_untrusted_exit_node(TsWindow *self, const char *id)
@@ -4549,10 +4570,10 @@ void ts_window_set_untrusted_exit_node(TsWindow *self, const char *id)
     GError *error = NULL;
 
     if (self->networks == NULL ||
-        !allowed(self, TS_POLICY_TRUSTED_NETWORKS, "Couldn't keep the setting"))
+        !allowed(self, TS_POLICY_TRUSTED_NETWORKS, _("Couldn't keep the setting")))
         return;
     if (!ts_networks_set_exit_node(self->networks, id, &error))
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
 }
 
 void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
@@ -4561,7 +4582,7 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds)
     GError *error = NULL;
 
     if (!ts_settings_set_refresh_seconds(self->settings, seconds, &error)) {
-        toast_error(self, "Couldn't keep the setting", error);
+        toast_error(self, _("Couldn't keep the setting"), error);
         return;
     }
     if (self->poll_id == 0 || seconds == was) /* not once the window has left the application */
@@ -4676,11 +4697,11 @@ static void build_menu(TsWindow *self)
     self->menu_view = g_menu_new();
     self->menu_tailnet = g_menu_new();
     self->accounts = g_menu_new();
-    g_menu_append(app, "_Preferences", "win.preferences");
-    g_menu_append(app, "_Refresh", "win.refresh");
+    g_menu_append(app, _("_Preferences"), "win.preferences");
+    g_menu_append(app, _("_Refresh"), "win.refresh");
     /* B, as Open the Admin Console has A. */
-    g_menu_append(app, "A_bout Tailspin", "win.about");
-    g_menu_append(app, "_Quit", "app.quit");
+    g_menu_append(app, _("A_bout Tailspin"), "win.about");
+    g_menu_append(app, _("_Quit"), "app.quit");
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_view));
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_tailnet));
     g_menu_append_section(self->menu, NULL, G_MENU_MODEL(app));
@@ -4700,9 +4721,9 @@ static void build_tray_menu(TsWindow *self)
     self->tray_menu = g_menu_new();
     self->tray_state = g_menu_new();
     self->tray_accounts = g_menu_new();
-    g_menu_append(open, "_Open Tailspin", "win.present");
-    g_menu_append(open, "_Mini Window", "win.mini-window");
-    g_menu_append(app, "_Quit", "app.quit");
+    g_menu_append(open, _("_Open Tailspin"), "win.present");
+    g_menu_append(open, _("_Mini Window"), "win.mini-window");
+    g_menu_append(app, _("_Quit"), "app.quit");
     g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(open));
     g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(self->tray_state));
     g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(self->tray_accounts));
@@ -4718,7 +4739,7 @@ static GtkWidget *menu_button(TsWindow *self)
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), G_MENU_MODEL(self->menu));
     gtk_menu_button_set_primary(GTK_MENU_BUTTON(button), TRUE);
-    gtk_widget_set_tooltip_text(button, "Main Menu");
+    gtk_widget_set_tooltip_text(button, _("Main Menu"));
     return button;
 }
 
@@ -4727,8 +4748,8 @@ static GtkWidget *connect_switch(TsWindow *self)
     GtkWidget *sw = gtk_switch_new();
 
     gtk_widget_set_valign(sw, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(sw, "Connect to the tailnet");
-    gtk_accessible_update_property(GTK_ACCESSIBLE(sw), GTK_ACCESSIBLE_PROPERTY_LABEL, "Connected",
+    gtk_widget_set_tooltip_text(sw, _("Connect to the tailnet"));
+    gtk_accessible_update_property(GTK_ACCESSIBLE(sw), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Connected"),
                                    -1);
     g_signal_connect(sw, "notify::active", G_CALLBACK(on_switch_toggled), self);
     return sw;
@@ -4762,7 +4783,7 @@ static GtkWidget *build_message_view(TsWindow *self)
     gtk_spinner_set_spinning(GTK_SPINNER(self->spinner), TRUE);
     gtk_widget_set_size_request(self->spinner, 32, 32);
 
-    self->login_button = gtk_button_new_with_mnemonic("_Log In…");
+    self->login_button = gtk_button_new_with_mnemonic(_("_Log In…"));
     gtk_widget_set_halign(self->login_button, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(self->login_button, "suggested-action");
     gtk_widget_add_css_class(self->login_button, "pill");
@@ -4778,7 +4799,7 @@ static GtkWidget *build_message_view(TsWindow *self)
     gtk_label_set_justify(GTK_LABEL(self->control_server), GTK_JUSTIFY_CENTER);
     gtk_widget_add_css_class(self->control_server, "dim-label");
     /* No mnemonic, as its dialog's Cancel and Use take Alt+C and Alt+U over it. */
-    self->control_server_change = gtk_button_new_with_label("Change…");
+    self->control_server_change = gtk_button_new_with_label(_("Change…"));
     gtk_widget_set_halign(self->control_server_change, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(self->control_server_change, "flat");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(self->control_server_change), "win.control-server");
@@ -4865,7 +4886,7 @@ static GtkWidget *build_search(TsWindow *self)
 {
     self->search_entry = gtk_search_entry_new();
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(self->search_entry),
-                                          "Search devices and services");
+                                          _("Search devices and services"));
     gtk_widget_set_hexpand(self->search_entry, TRUE);
     g_signal_connect(self->search_entry, "search-changed", G_CALLBACK(on_search_changed), self);
     g_signal_connect(self->search_entry, "activate", G_CALLBACK(on_search_activate), self);
@@ -4880,9 +4901,9 @@ static GtkWidget *search_button(TsWindow *self)
     GtkWidget *button = gtk_toggle_button_new();
 
     gtk_button_set_icon_name(GTK_BUTTON(button), "system-search-symbolic");
-    gtk_widget_set_tooltip_text(button, "Search Devices and Services");
+    gtk_widget_set_tooltip_text(button, _("Search Devices and Services"));
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Search devices and services", -1);
+                                   _("Search devices and services"), -1);
     g_object_bind_property(button, "active", self->search_bar, "search-mode-enabled",
                            G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
     return button;
@@ -4893,9 +4914,9 @@ static GtkWidget *pin_button(TsWindow *self)
 {
     self->pin_button = gtk_toggle_button_new();
     gtk_button_set_icon_name(GTK_BUTTON(self->pin_button), "view-pin-symbolic");
-    gtk_widget_set_tooltip_text(self->pin_button, "Pin to the Top of the List");
+    gtk_widget_set_tooltip_text(self->pin_button, _("Pin to the Top of the List"));
     gtk_accessible_update_property(GTK_ACCESSIBLE(self->pin_button), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Pin to the top of the list", -1);
+                                   _("Pin to the top of the list"), -1);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(self->pin_button), "win.pin");
     gtk_widget_set_visible(self->pin_button, FALSE);
     return self->pin_button;
@@ -4935,7 +4956,7 @@ static GtkWidget *build_peers_view(TsWindow *self)
     gtk_list_box_set_sort_func(self->sidebar, compare_sidebar_rows, self, NULL);
     gtk_list_box_set_header_func(self->sidebar, section_header, self, NULL);
     gtk_list_box_set_filter_func(self->sidebar, filter_sidebar_row, self, NULL);
-    self->placeholder = gtk_label_new("No matching devices or services");
+    self->placeholder = gtk_label_new(_("No matching devices or services"));
     gtk_widget_add_css_class(self->placeholder, "dim-label");
     gtk_label_set_wrap(GTK_LABEL(self->placeholder), TRUE);
     gtk_label_set_justify(GTK_LABEL(self->placeholder), GTK_JUSTIFY_CENTER);
@@ -5136,8 +5157,8 @@ static void ts_window_init(TsWindow *self)
     g_value_unset(&collapsed);
     adw_application_window_add_breakpoint(ADW_APPLICATION_WINDOW(self), breakpoint);
 
-    show_message(self, "network-vpn-acquiring-symbolic", "Starting",
-                 "Connecting to tailscaled…", TRUE, FALSE);
+    show_message(self, "network-vpn-acquiring-symbolic", _("Starting"),
+                 _("Connecting to tailscaled…"), TRUE, FALSE);
     set_switches(self, FALSE, FALSE);
     update_policy(self);
     update_actions(self);

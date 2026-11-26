@@ -1,5 +1,6 @@
 #include "ui/notifier.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #define NAME "org.freedesktop.Notifications"
@@ -85,7 +86,7 @@ static void notify(TsNotifier *n, const char *kind, const char *summary, const c
 {
     /* A click is the default action, which a server that shows no actions isn't sent, as the
      * specification asks: notify-osd shows a notification with one as a dialog box instead. */
-    const char *const actions[] = {"default", "Open Tailspin", NULL};
+    const char *const actions[] = {"default", _("Open Tailspin"), NULL};
     const char *const none[] = {NULL};
     guint32 replaces = GPOINTER_TO_UINT(g_hash_table_lookup(n->shown, kind));
     char *text = n->markup == MARKUP_YES ? ts_notifier_body_markup(body) : g_strdup(body);

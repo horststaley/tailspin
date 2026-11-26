@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "format.h"
+#include "i18n.h"
 #include "strbuf.h"
 
 #define USEC_PER_SEC 1000000
@@ -389,7 +390,7 @@ double ts_traffic_scale(double peak)
 
 void ts_traffic_format_scale(double scale, char *buf, size_t size)
 {
-    static const char *const units[] = {"kB", "MB", "GB", "TB", "PB", "EB"};
+    static const char *const units[] = {N_("kB"), N_("MB"), N_("GB"), N_("TB"), N_("PB"), N_("EB")};
     double whole = scale >= 1000 ? scale / 1000 : 1;
     size_t u = 0;
 
@@ -397,7 +398,8 @@ void ts_traffic_format_scale(double scale, char *buf, size_t size)
         whole /= 1000;
         u++;
     }
-    snprintf(buf, size, "%.0f %s/s", whole, units[u]);
+    /* Translators: the traffic graph's scale, a whole number and its unit a second, as "5 kB/s". */
+    snprintf(buf, size, _("%.0f %s/s"), whole, _(units[u]));
 }
 
 /* A count of bytes, rounded, for ts_format_bytes. */
@@ -416,50 +418,61 @@ static void span_text(const ts_traffic_hour *hour, char *buf, size_t size)
 
     /* since may be too far before end to subtract: far more than an hour. */
     if (hour->since < 0 && hour->end > INT64_MAX + hour->since) {
-        snprintf(buf, size, "the last hour");
+        /* Translators: a span, which "Nothing received or sent over %s." and "Over %s, received
+         * %s, ..." take. */
+        snprintf(buf, size, _("the last hour"));
         return;
     }
     span = hour->end - hour->since;
     seconds = span / USEC_PER_SEC + (span % USEC_PER_SEC >= USEC_PER_SEC / 2);
     minutes = (seconds + 30) / 60;
     if (minutes >= 60)
-        snprintf(buf, size, "the last hour");
+        snprintf(buf, size, _("the last hour"));
     else if (seconds >= 60 && minutes > 1)
-        snprintf(buf, size, "the last %d minutes", (int)minutes);
+        snprintf(buf, size, ngettext("the last %d minute", "the last %d minutes",
+                                     (unsigned long)minutes),
+                 (int)minutes);
     else if (seconds >= 60)
-        snprintf(buf, size, "the last minute");
+        snprintf(buf, size, _("the last minute"));
     else if (seconds > 1)
-        snprintf(buf, size, "the last %d seconds", (int)seconds);
+        snprintf(buf, size, ngettext("the last %d second", "the last %d seconds",
+                                     (unsigned long)seconds),
+                 (int)seconds);
     else
-        snprintf(buf, size, "the last second");
+        snprintf(buf, size, _("the last second"));
 }
 
 char *ts_traffic_describe(const ts_traffic_hour *hour)
 {
-    char span[48], rx[32], tx[32], rx_peak[32], tx_peak[32], text[256];
+    /* Room for a translation's longer sentences, in more bytes a letter than English's. */
+    char span[128], rx[32], tx[32], rx_peak[32], tx_peak[32], text[1024];
     ts_strbuf b;
 
     ts_strbuf_init(&b);
     if (hour->since >= hour->end) {
-        ts_strbuf_append_str(&b, "No traffic measured yet.");
+        ts_strbuf_append_str(&b, _("No traffic measured yet."));
         return ts_strbuf_finish(&b, NULL);
     }
     span_text(hour, span, sizeof span);
     if (whole_bytes(hour->rx_total) == 0 && whole_bytes(hour->tx_total) == 0) {
-        snprintf(text, sizeof text, "Nothing received or sent over %s.", span);
+        /* Translators: %s is a span, as "the last hour". */
+        snprintf(text, sizeof text, _("Nothing received or sent over %s."), span);
     } else {
         ts_format_bytes(whole_bytes(hour->rx_total), rx, sizeof rx);
         ts_format_bytes(whole_bytes(hour->tx_total), tx, sizeof tx);
         ts_format_rate(hour->rx_peak, rx_peak, sizeof rx_peak);
         ts_format_rate(hour->tx_peak, tx_peak, sizeof tx_peak);
-        snprintf(text, sizeof text, "Over %s, received %s, at most %s, and sent %s, at most %s.",
+        /* Translators: a span, as "the last hour", then the size received and the fastest it
+         * came, as "1.5 MB" and "12 kB/s", then the size sent and the fastest it went. */
+        snprintf(text, sizeof text, _("Over %s, received %s, at most %s, and sent %s, at most %s."),
                  span, rx, rx_peak, tx, tx_peak);
     }
     ts_strbuf_append_str(&b, text);
     if (hour->have_now) {
         ts_format_rate(hour->rx_now, rx, sizeof rx);
         ts_format_rate(hour->tx_now, tx, sizeof tx);
-        snprintf(text, sizeof text, " Now receiving %s and sending %s.", rx, tx);
+        /* Translators: a sentence after the one before, with its space; two rates, as "12 kB/s". */
+        snprintf(text, sizeof text, _(" Now receiving %s and sending %s."), rx, tx);
         ts_strbuf_append_str(&b, text);
     }
     return ts_strbuf_finish(&b, NULL);

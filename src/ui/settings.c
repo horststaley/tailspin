@@ -1,6 +1,7 @@
 #include "ui/settings.h"
 
 #include <errno.h>
+#include <glib/gi18n.h>
 #include <glib/gstdio.h>
 #include <string.h>
 
@@ -425,7 +426,8 @@ static gboolean write_edit(TsSettings *settings, Edit edit, gpointer data, GErro
         !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
         char *shown = g_filename_display_name(settings->path);
 
-        g_propagate_prefixed_error(error, unreadable, "%s couldn't be read, so it's left as it is: ",
+        /* Translators: a file, then why it couldn't be read. */
+        g_propagate_prefixed_error(error, unreadable, _("%s couldn't be read, so it's left as it is: "),
                                    shown);
         g_free(shown);
         g_key_file_unref(keys);
@@ -439,7 +441,7 @@ static gboolean write_edit(TsSettings *settings, Edit edit, gpointer data, GErro
     dir = g_path_get_dirname(settings->path);
     if (g_mkdir_with_parents(dir, 0700) != 0) {
         int err = errno;
-        g_set_error(error, G_FILE_ERROR, g_file_error_from_errno(err), "%s: %s", dir, g_strerror(err));
+        g_set_error(error, G_FILE_ERROR, g_file_error_from_errno(err), _("%s: %s"), dir, g_strerror(err));
         g_free(dir);
         g_key_file_unref(keys);
         return FALSE;
@@ -484,7 +486,7 @@ gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder
 
     if (folder != NULL && !g_path_is_absolute(folder)) {
         char *shown = g_filename_display_name(folder);
-        g_set_error(error, G_FILE_ERROR, G_FILE_ERROR_INVAL, "%s isn't an absolute path", shown);
+        g_set_error(error, G_FILE_ERROR, G_FILE_ERROR_INVAL, _("%s isn't an absolute path"), shown);
         g_free(shown);
         return FALSE;
     }
@@ -878,7 +880,7 @@ static gboolean list_readable(GKeyFile *keys, const char *list, GError **error)
         return TRUE;
     }
     g_propagate_prefixed_error(error, unreadable,
-                               "the settings' %s list couldn't be read, so it's left as it is: ",
+                               _("the settings' %s list couldn't be read, so it's left as it is: "),
                                list);
     return FALSE;
 }

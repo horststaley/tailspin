@@ -1,5 +1,6 @@
 #include "ui/traffic-graph.h"
 
+#include <glib/gi18n.h>
 #include <pango/pangocairo.h>
 #include <stdlib.h>
 #include <string.h>
@@ -143,8 +144,8 @@ static void draw_plot(GtkDrawingArea *area, cairo_t *cr, int width, int height, 
     band = draw_label(GTK_WIDGET(area), cr, &fg, text, 0, 0, FALSE) + LABEL_GAP;
     top = band + 0.5;
     bottom = height - band - 0.5;
-    draw_label(GTK_WIDGET(area), cr, &fg, "1 hour ago", 0, bottom + LABEL_GAP, FALSE);
-    draw_label(GTK_WIDGET(area), cr, &fg, "Now", width, bottom + LABEL_GAP, TRUE);
+    draw_label(GTK_WIDGET(area), cr, &fg, _("1 hour ago"), 0, bottom + LABEL_GAP, FALSE);
+    draw_label(GTK_WIDGET(area), cr, &fg, _("Now"), width, bottom + LABEL_GAP, TRUE);
 
     /* Hairlines at the scale's top, its middle and the baseline. */
     cairo_set_line_width(cr, 1);
@@ -207,16 +208,16 @@ TsTrafficGraph *ts_traffic_graph_new(AdwPreferencesGroup *group)
     graph->row = adw_preferences_row_new();
     /* Screen readers read the row the keyboard lands on, as the image in it, by the summary. */
     gtk_accessible_update_property(GTK_ACCESSIBLE(graph->plot), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Traffic over the last hour", -1);
+                                   _("Traffic over the last hour"), -1);
     gtk_accessible_update_property(GTK_ACCESSIBLE(graph->row), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Traffic over the last hour", -1);
+                                   _("Traffic over the last hour"), -1);
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(graph->row), graph->plot);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(graph->row), FALSE);
     g_signal_connect(focus, "leave", G_CALLBACK(on_row_left), NULL);
     gtk_widget_add_controller(graph->row, focus);
     adw_preferences_group_add(group, graph->row);
-    legend_row(group, "Receiving", &RECEIVED_COLOR, &graph->receiving);
-    legend_row(group, "Sending", &SENT_COLOR, &graph->sending);
+    legend_row(group, _("Receiving"), &RECEIVED_COLOR, &graph->receiving);
+    legend_row(group, _("Sending"), &SENT_COLOR, &graph->sending);
     ts_traffic_graph_update(graph, NULL, NULL);
     return graph;
 }
@@ -234,7 +235,7 @@ static void show_rate(GtkWidget *label, gboolean have, double rate)
 
     if (have)
         ts_format_rate(rate, text, sizeof text);
-    gtk_label_set_text(GTK_LABEL(label), have ? text : "Measuring…");
+    gtk_label_set_text(GTK_LABEL(label), have ? text : _("Measuring…"));
 }
 
 void ts_traffic_graph_update(TsTrafficGraph *graph, const ts_traffic *traffic, const char *id)

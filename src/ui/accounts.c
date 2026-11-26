@@ -1,6 +1,11 @@
 #include "ui/accounts.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
+
+const char *const ts_add_account_label = N_("A_dd an Account…");
+const char *const ts_not_operator_heading = N_("Not This Account's Operator");
+const char *const ts_add_account_heading = N_("Add an Account");
 
 char *ts_menu_escape(const char *text)
 {

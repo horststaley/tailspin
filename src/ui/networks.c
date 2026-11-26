@@ -1,5 +1,6 @@
 #include "ui/networks.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/policy.h"
@@ -266,20 +267,20 @@ static void tell(Rule *rule, const char *reason)
     if (reason != NULL && rule->attempt > 0)
         return;
     if (reason == NULL) {
-        summary = on ? "Exit Node Turned On" : "Exit Node Turned Off";
-        body = on ? g_strdup_printf("This computer joined “%s”, a network you don't trust, so "
-                                    "Tailspin turned on the exit node: %s.",
+        summary = on ? _("Exit Node Turned On") : _("Exit Node Turned Off");
+        body = on ? g_strdup_printf(_("This computer joined “%s”, a network you don't trust, so "
+                                      "Tailspin turned on the exit node: %s."),
                                     rule->name, rule->label)
-                  : g_strdup_printf("This computer joined “%s”, a network you trust, so Tailspin "
-                                    "turned the exit node off.",
+                  : g_strdup_printf(_("This computer joined “%s”, a network you trust, so Tailspin "
+                                      "turned the exit node off."),
                                     rule->name);
     } else {
-        summary = on ? "Couldn't Turn On the Exit Node" : "Couldn't Turn Off the Exit Node";
-        body = on ? g_strdup_printf("This computer joined “%s”, a network you don't trust, but "
-                                    "Tailspin couldn't turn on the exit node: %s",
+        summary = on ? _("Couldn't Turn On the Exit Node") : _("Couldn't Turn Off the Exit Node");
+        body = on ? g_strdup_printf(_("This computer joined “%s”, a network you don't trust, but "
+                                      "Tailspin couldn't turn on the exit node: %s"),
                                     rule->name, reason)
-                  : g_strdup_printf("This computer joined “%s”, a network you trust, but Tailspin "
-                                    "couldn't turn the exit node off: %s",
+                  : g_strdup_printf(_("This computer joined “%s”, a network you trust, but "
+                                      "Tailspin couldn't turn the exit node off: %s"),
                                     rule->name, reason);
     }
     g_signal_emit(rule->self, signals[RULED], 0, reason != NULL, summary, body);
@@ -436,12 +437,12 @@ static void on_rule_fetched(GObject *source, GAsyncResult *result, gpointer data
         switch (ts_netrule_decide(rule->trust, rule->chosen, &snapshot->prefs)) {
         case TS_NETRULE_USE_EXIT_NODE:
             if (ts_is_auto_exit_node(rule->chosen)) {
-                rule->label = g_strdup("Automatic");
+                rule->label = g_strdup(_("Automatic"));
             } else if ((node = find_exit_node(&snapshot->status, rule->chosen)) != NULL) {
                 rule->label = g_strdup(node->name);
             } else { /* as before tailscaled has the tailnet's map, or on another account */
                 rule->again = TRUE;
-                tell(rule, "the exit node chosen for untrusted networks isn't in this tailnet.");
+                tell(rule, _("the exit node chosen for untrusted networks isn't in this tailnet."));
                 break;
             }
             run_action(rule, TS_ACTION_EXIT_NODE, rule->chosen);

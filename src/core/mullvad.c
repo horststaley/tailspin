@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "i18n.h"
 #include "sidebar.h"
 
 /* A node, with the names and keys of its country and city. */
@@ -108,7 +109,8 @@ bool ts_mullvad_build(const ts_status *status, const char *exit_node_id, ts_mull
 
         entries[i].peer = p;
         entries[i].node = i;
-        entries[i].country = first_set(loc->country, loc->country_code, "Other");
+        /* Translators: the country of Mullvad's servers whose country isn't known. */
+        entries[i].country = first_set(loc->country, loc->country_code, _("Other"));
         entries[i].country_key = first_set(loc->country_code, loc->country, "");
         entries[i].city = first_set(loc->city, loc->city_code, p->name);
         entries[i].city_key = first_set(loc->city_code, loc->city, p->id);

@@ -1,11 +1,19 @@
 #include "ui/preferences.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/status.h"
 #include "core/suggest.h"
 #include "ui/files.h"
 #include "ui/networks.h"
+
+const char *const ts_preferences_title = N_("Preferences");
+const char *const ts_preferences_networks = N_("Networks");
+const char *const ts_preferences_exit_node = N_("Exit Node on Untrusted Networks");
+const char *const ts_preferences_no_rule = N_("No Rule");
+const char *const ts_preferences_trusted = N_("Trusted");
+const char *const ts_preferences_untrusted = N_("Untrusted");
 
 /* The dialog's rows, kept on it. */
 typedef struct {
@@ -188,14 +196,14 @@ static GtkWidget *networks_page(AdwDialog *dialog, Preferences *p)
 
     adw_preferences_page_set_title(ADW_PREFERENCES_PAGE(page), TS_PREFERENCES_NETWORKS);
     adw_preferences_page_set_icon_name(ADW_PREFERENCES_PAGE(page), "network-wireless-symbolic");
-    group = add_group(ADW_PREFERENCES_PAGE(page), "Exit Node by Network");
+    group = add_group(ADW_PREFERENCES_PAGE(page), _("Exit Node by Network"));
     p->rules = GTK_WIDGET(group);
     p->exit_node = combo_row(TS_PREFERENCES_EXIT_NODE);
     adw_combo_row_set_enable_search(ADW_COMBO_ROW(p->exit_node), TRUE);
     g_signal_connect(p->exit_node, "notify::selected", G_CALLBACK(on_exit_node_changed), dialog);
     adw_preferences_group_add(group, p->exit_node);
-    p->wifi = GTK_WIDGET(add_group(ADW_PREFERENCES_PAGE(page), "Wi-Fi"));
-    p->wired = GTK_WIDGET(add_group(ADW_PREFERENCES_PAGE(page), "Wired"));
+    p->wifi = GTK_WIDGET(add_group(ADW_PREFERENCES_PAGE(page), _("Wi-Fi")));
+    p->wired = GTK_WIDGET(add_group(ADW_PREFERENCES_PAGE(page), _("Wired")));
     return page;
 }
 
@@ -213,29 +221,29 @@ AdwDialog *ts_preferences_new(TsWindow *window, TsSettings *settings)
     g_object_set_data_full(G_OBJECT(dialog), "preferences", p, preferences_free);
     adw_dialog_set_title(dialog, TS_PREFERENCES_TITLE);
 
-    group = add_group(ADW_PREFERENCES_PAGE(page), "Window");
-    p->tray_icon = switch_row(group, "Show the Icon in the Tray",
-                              "While a tray shows it, closing the window leaves Tailspin running there",
+    group = add_group(ADW_PREFERENCES_PAGE(page), _("Window"));
+    p->tray_icon = switch_row(group, _("Show the Icon in the Tray"),
+                              _("While a tray shows it, closing the window leaves Tailspin running there"),
                               G_CALLBACK(on_tray_icon_toggled), dialog);
     p->refresh = adw_spin_row_new_with_range(TS_SETTINGS_REFRESH_MIN, TS_SETTINGS_REFRESH_MAX, 1);
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->refresh), "Refresh Every");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->refresh), _("Refresh Every"));
     /* Its subtitle, which says what it reads, follows tailscaled's event stream: see
      * ts_preferences_update. */
     g_signal_connect(p->refresh, "notify::value", G_CALLBACK(on_refresh_changed), dialog);
     adw_preferences_group_add(group, p->refresh);
 
-    group = add_group(ADW_PREFERENCES_PAGE(page), "Notifications");
-    p->notifications = switch_row(group, "Show Notifications", "",
+    group = add_group(ADW_PREFERENCES_PAGE(page), _("Notifications"));
+    p->notifications = switch_row(group, _("Show Notifications"), "",
                                   G_CALLBACK(on_notifications_toggled), dialog);
 
-    group = add_group(ADW_PREFERENCES_PAGE(page), "Taildrop");
+    group = add_group(ADW_PREFERENCES_PAGE(page), _("Taildrop"));
     p->taildrop = GTK_WIDGET(group);
-    p->auto_save = switch_row(group, "Save Received Files as They Come", "",
+    p->auto_save = switch_row(group, _("Save Received Files as They Come"), "",
                               G_CALLBACK(on_auto_save_toggled), dialog);
     /* The folder's name, from the disk, is text, not markup. */
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(p->auto_save), FALSE);
 
-    adw_preferences_page_set_title(ADW_PREFERENCES_PAGE(page), "General");
+    adw_preferences_page_set_title(ADW_PREFERENCES_PAGE(page), _("General"));
     adw_preferences_page_set_icon_name(ADW_PREFERENCES_PAGE(page), "preferences-system-symbolic");
     adw_preferences_dialog_add(ADW_PREFERENCES_DIALOG(dialog), ADW_PREFERENCES_PAGE(page));
     p->networks_page = g_object_ref_sink(networks_page(dialog, p));
@@ -267,10 +275,12 @@ static int compare_choices(gconstpointer a, gconstpointer b)
 static void add_choice(GArray *choices, const ts_peer *node)
 {
     Choice c = {NULL, node->id};
-    const char *offline = node->online ? "" : " (offline)";
+    /* Translators: after an exit node's name, in a list to choose from. */
+    const char *offline = node->online ? "" : _(" (offline)");
 
     if (node->location.city[0] != '\0' && node->location.country[0] != '\0')
-        c.label = g_strdup_printf("%s, %s: %s%s", node->location.city, node->location.country,
+        /* Translators: Mullvad's exit node, by city and country, then its name and " (offline)". */
+        c.label = g_strdup_printf(_("%s, %s: %s%s"), node->location.city, node->location.country,
                                   node->name, offline);
     else
         c.label = g_strdup_printf("%s%s", node->name, offline);
@@ -295,7 +305,7 @@ static void update_exit_node(Preferences *p)
 
     g_ptr_array_set_size(p->exit_node_ids, 0);
     g_ptr_array_add(p->exit_node_ids, g_strdup(TS_AUTO_EXIT_NODE));
-    gtk_string_list_append(labels, "Automatic");
+    gtk_string_list_append(labels, _("Automatic"));
     if (snapshot != NULL && snapshot->ok) {
         const ts_status *status = &snapshot->status;
 
@@ -321,8 +331,9 @@ static void update_exit_node(Preferences *p)
     if (selected == 0 && !ts_is_auto_exit_node(chosen)) {
         /* Not listed: not in this tailnet, as the window read it, or, before a read that worked,
          * Tailspin can't tell yet. */
-        char *label = snapshot != NULL && snapshot->ok ? g_strdup("An exit node not in this tailnet")
-                                                       : g_strdup_printf("Exit node %s", chosen);
+        char *label = snapshot != NULL && snapshot->ok ? g_strdup(_("An exit node not in this tailnet"))
+                                                       /* Translators: %s is its ID. */
+                                                       : g_strdup_printf(_("Exit node %s"), chosen);
 
         selected = p->exit_node_ids->len;
         g_ptr_array_add(p->exit_node_ids, g_strdup(chosen));
@@ -350,17 +361,17 @@ static void update_exit_node(Preferences *p)
  * connection for it, and its mark. */
 static GtkWidget *network_row(AdwDialog *dialog, const TsNetwork *network, gboolean current)
 {
-    static const char *const marks[] = {TS_PREFERENCES_NO_RULE, TS_PREFERENCES_TRUSTED,
-                                        TS_PREFERENCES_UNTRUSTED, NULL};
+    const char *const marks[] = {TS_PREFERENCES_NO_RULE, TS_PREFERENCES_TRUSTED,
+                                 TS_PREFERENCES_UNTRUSTED, NULL};
     GtkWidget *row = combo_row(network->name);
     GtkStringList *items = gtk_string_list_new(marks);
 
     adw_combo_row_set_model(ADW_COMBO_ROW(row), G_LIST_MODEL(items));
     g_object_unref(items);
     if (current)
-        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), "Connected now");
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), _("Connected now"));
     else if (!network->saved)
-        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), "NetworkManager has no connection for it");
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(row), _("NetworkManager has no connection for it"));
     g_object_set_data_full(G_OBJECT(row), "key", g_strdup(network->key), g_free);
     g_signal_connect(row, "notify::selected", G_CALLBACK(on_trust_changed), dialog);
     return row;
@@ -424,26 +435,30 @@ static char *rules_description(Preferences *p, TsNetworks *networks)
     ts_item_state exit_nodes = ts_window_get_item_state(p->window, TS_POLICY_EXIT_NODES);
     const char *why = ts_window_get_item_reason(p->window, TS_POLICY_EXIT_NODES);
     const char *locked = ts_window_get_item_reason(p->window, TS_POLICY_TRUSTED_NETWORKS);
-    GString *text = g_string_new("As this computer joins a network you don't trust, Tailspin turns "
-                                 "on the exit node below; as it joins one you trust, it turns the "
-                                 "exit node off. An exit node you choose meanwhile stays till the "
-                                 "network changes.");
+    GString *text = g_string_new(_("As this computer joins a network you don't trust, Tailspin "
+                                   "turns on the exit node below; as it joins one you trust, it "
+                                   "turns the exit node off. An exit node you choose meanwhile "
+                                   "stays till the network changes."));
 
     if (networks == NULL || !ts_networks_has_manager(networks))
-        g_string_append(text, "\n\nNetworkManager isn't running, or Tailspin can't reach it, so "
-                              "it can't tell which network this computer is on.");
+        g_string_append(text, _("\n\nNetworkManager isn't running, or Tailspin can't reach it, so "
+                                "it can't tell which network this computer is on."));
     /* Why is "Chosen by tailscaled's system policy (KEY)" or "Locked by this computer's
      * administrator", or another lock's reason, as ts_policy_lock_reason gives it. */
     if (exit_nodes == TS_ITEM_ENFORCED && why != NULL)
-        g_string_append_printf(text, "\n\nThe exit node is %c%s, so no mark changes it.",
+        /* Translators: %c%s is why, its first letter made lower case, as "chosen by tailscaled's
+         * system policy (ExitNodeID)". */
+        g_string_append_printf(text, _("\n\nThe exit node is %c%s, so no mark changes it."),
                                g_ascii_tolower(why[0]), why + 1);
     else if (exit_nodes == TS_ITEM_LOCKED && why != NULL)
-        g_string_append_printf(text, "\n\nChoosing exit nodes is %c%s, so no mark changes the "
-                               "exit node.",
+        /* Translators: %c%s is why, its first letter made lower case, as "locked by this
+         * computer's administrator". */
+        g_string_append_printf(text, _("\n\nChoosing exit nodes is %c%s, so no mark changes the "
+                                 "exit node."),
                                g_ascii_tolower(why[0]), why + 1);
     else if (exit_nodes != TS_ITEM_SHOWN)
-        g_string_append(text, "\n\nChoosing exit nodes is hidden by this computer's "
-                              "administrator, so no mark changes the exit node.");
+        g_string_append(text, _("\n\nChoosing exit nodes is hidden by this computer's "
+                                "administrator, so no mark changes the exit node."));
     if (locked != NULL)
         g_string_append_printf(text, "\n\n%s.", locked);
     return g_string_free(text, FALSE);
@@ -484,13 +499,15 @@ static void update_refresh(Preferences *p)
     char *subtitle;
 
     if (ts_window_is_live(p->window, &why))
-        subtitle = g_strdup("Seconds between readings of what Tailscale doesn't send as it "
-                            "changes: each device's connection and traffic, and what this "
-                            "device shares");
+        subtitle = g_strdup(_("Seconds between readings of what Tailscale doesn't send as it "
+                              "changes: each device's connection and traffic, and what this "
+                              "device shares"));
     else if (why != NULL)
-        subtitle = g_strdup_printf("Seconds between readings of Tailscale's state. %s", why);
+        /* Translators: %s says why Tailspin reads everything: why tailscaled's event stream is
+         * down. */
+        subtitle = g_strdup_printf(_("Seconds between readings of Tailscale's state. %s"), why);
     else
-        subtitle = g_strdup("Seconds between readings of Tailscale's state");
+        subtitle = g_strdup(_("Seconds between readings of Tailscale's state"));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(p->refresh), subtitle);
     g_free(subtitle);
 }
@@ -500,7 +517,7 @@ void ts_preferences_update(AdwDialog *dialog)
     Preferences *p = preferences_of(dialog);
     TsFiles *files = ts_window_get_files(p->window);
     const char *folder = files != NULL ? ts_files_get_receive_folder(files) : NULL;
-    char *where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
+    char *where = folder != NULL ? g_filename_display_name(folder) : g_strdup(_("Into a folder you choose"));
     ts_item_state taildrop = ts_window_get_item_state(p->window, TS_POLICY_TAILDROP);
     const char *locked = ts_window_get_item_reason(p->window, TS_POLICY_TAILDROP);
 
@@ -509,15 +526,16 @@ void ts_preferences_update(AdwDialog *dialog)
                               ts_settings_get_notifications(p->settings));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(p->notifications),
                                 ts_window_tells_of_files(p->window)
-                                    ? "When another app or tailscaled connects or disconnects, a "
-                                      "login is needed again, or a network's mark turns the exit "
-                                      "node on or off, while no Tailspin window is active; and when "
-                                      "files come, or a device you watch changes, while the full "
-                                      "window isn't"
-                                    : "When another app or tailscaled connects or disconnects, a "
-                                      "login is needed again, or a network's mark turns the exit "
-                                      "node on or off, while no Tailspin window is active; and when "
-                                      "a device you watch changes, while the full window isn't");
+                                    ? _("When another app or tailscaled connects or disconnects, a "
+                                        "login is needed again, or a network's mark turns the exit "
+                                        "node on or off, while no Tailspin window is active; and "
+                                        "when files come, or a device you watch changes, while the "
+                                        "full window isn't")
+                                    : _("When another app or tailscaled connects or disconnects, a "
+                                        "login is needed again, or a network's mark turns the exit "
+                                        "node on or off, while no Tailspin window is active; and "
+                                        "when a device you watch changes, while the full window "
+                                        "isn't"));
     /* Set only when it changed, as setting it rewrites what the user may be typing in it. */
     if (adw_spin_row_get_value(ADW_SPIN_ROW(p->refresh)) != ts_settings_get_refresh_seconds(p->settings))
         adw_spin_row_set_value(ADW_SPIN_ROW(p->refresh), ts_settings_get_refresh_seconds(p->settings));

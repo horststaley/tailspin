@@ -1,10 +1,11 @@
 # Tailspin: an unofficial graphical interface for the Tailscale daemon.
 #
-#   make              builds ./tailspin
-#   make install      installs it, with its desktop file, its icons, its AppStream metainfo, its
-#                     search provider for GNOME Shell's search and the D-Bus service file that
-#                     starts it for that search, under PREFIX, /usr/local unless set, and below
-#                     DESTDIR, if set, as a package's build does
+#   make              builds ./tailspin, its translations, and its desktop file and AppStream
+#                     metainfo with theirs, in build
+#   make install      installs it, with its translations, its desktop file, its icons, its
+#                     AppStream metainfo, its search provider for GNOME Shell's search and the
+#                     D-Bus service file that starts it for that search, under PREFIX,
+#                     /usr/local unless set, and below DESTDIR, if set, as a package's build does
 #   make uninstall    removes what make install installed, given the same PREFIX and DESTDIR
 #   make check-install
 #                     installs into build/install-test, as a package's build does, lists what
@@ -12,6 +13,11 @@
 #                     desktop-file-validate and appstreamcli, runs tailspin --version, and
 #                     checks that make uninstall removes it all
 #   make check        builds everything and runs the tests against a fake tailscaled
+#   make pot          makes po/tailspin.pot again, the template of the translations, from the
+#                     files po/POTFILES lists
+#   make check-po     checks that po/tailspin.pot is up to date, that po/POTFILES lists each
+#                     source that marks strings for translation, that po/LINGUAS names each
+#                     translation, and that each compiles
 #   make check-daemon TAILSCALED=unix:PATH
 #                     runs the tests against a real tailscaled that has never logged in:
 #                     a throwaway one, as CI starts, never this machine's own
@@ -40,12 +46,15 @@ VERSION := 0.1.0
 CC ?= cc
 PKG_CONFIG ?= pkg-config
 PYTHON ?= python3
+MSGFMT ?= msgfmt
+XGETTEXT ?= xgettext
 CFLAGS ?= -O2 -g
 
 # Where make install puts Tailspin, below DESTDIR, the folder a package's build installs into.
 PREFIX ?= /usr/local
 BINDIR = $(PREFIX)/bin
 DATADIR = $(PREFIX)/share
+LOCALEDIR = $(DATADIR)/locale
 APP_ID := io.github.horststaley.Tailspin
 
 BUILD := build
@@ -80,11 +89,35 @@ FAKE := tests/fake_tailscaled.py
 # The tests' Tailspin, and the tests, read the administrator's policy here, never under /etc.
 TEST_POLICY := $(abspath $(BUILD))/test/policy.ini
 TEST_POLICY_DEFINE := -DTS_POLICY_FILE='"$(TEST_POLICY)"'
+# And their translations here, never where make install puts them: the translations test's alone.
+TEST_LOCALEDIR := $(abspath $(BUILD))/test/locale
+TEST_LOCALEDIR_DEFINE := -DTS_LOCALEDIR='"$(TEST_LOCALEDIR)"'
 
-.PHONY: all install uninstall check-install check declarations check-daemon screenshots \
-	readme-images check-window clean
+# The translations: po/LINGUAS names their languages, each translated in po/LANGUAGE.po from
+# po/tailspin.pot, the template, which make pot makes from the files po/POTFILES lists. The desktop
+# file and the metainfo get theirs from the same files.
+GETTEXT_PACKAGE := tailspin
+LINGUAS := $(shell sed -e 's/\#.*//' po/LINGUAS)
+PO := $(LINGUAS:%=po/%.po)
+MO := $(LINGUAS:%=$(BUILD)/locale/%/LC_MESSAGES/$(GETTEXT_PACKAGE).mo)
+DESKTOP := $(BUILD)/data/$(APP_ID).desktop
+METAINFO := $(BUILD)/data/$(APP_ID).metainfo.xml
+POT := po/$(GETTEXT_PACKAGE).pot
+# GLib's _(), N_(), C_() and NC_(), and the formats of the functions that take them.
+XGETTEXT_FLAGS := --from-code=UTF-8 --add-comments=Translators: --add-location=file \
+	--package-name=Tailspin --copyright-holder=horststaley \
+	--msgid-bugs-address=https://github.com/horststaley/tailspin/issues \
+	--keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2 \
+	--flag=N_:1:pass-c-format --flag=C_:2:pass-c-format --flag=NC_:2:pass-c-format \
+	--flag=g_strdup_printf:1:c-format --flag=g_string_printf:2:c-format \
+	--flag=g_string_append_printf:2:c-format --flag=g_set_error:4:c-format \
+	--flag=g_error_new:3:c-format --flag=g_markup_printf_escaped:1:c-format \
+	--flag=g_printerr:1:c-format --flag=g_print:1:c-format
 
-all: tailspin
+.PHONY: all install uninstall check-install check declarations pot check-po check-daemon \
+	screenshots readme-images check-window clean FORCE
+
+all: tailspin $(MO) $(DESKTOP) $(METAINFO)
 
 tailspin: $(APP_OBJ)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS) -lm
@@ -98,6 +131,53 @@ $(VERSION_STAMP):
 	@touch $@
 
 $(APP_OBJ): $(VERSION_STAMP)
+
+# A file that holds LOCALEDIR, written again as it changes, as with PREFIX=... on the command
+# line: Tailspin is built again then, so that it reads its translations where they're installed.
+LOCALEDIR_STAMP := $(BUILD)/localedir
+$(LOCALEDIR_STAMP): FORCE
+	@mkdir -p $(@D)
+	@if [ "$$(cat $@ 2>/dev/null)" != '$(LOCALEDIR)' ]; then printf '%s\n' '$(LOCALEDIR)' >$@; fi
+
+$(BUILD)/app/ui/translations.o: src/ui/translations.c $(LOCALEDIR_STAMP)
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_LOCALEDIR='"$(LOCALEDIR)"' $(CPPFLAGS) \
+		$(CFLAGS) -c -o $@ $<
+
+$(BUILD)/locale/%/LC_MESSAGES/$(GETTEXT_PACKAGE).mo: po/%.po
+	@mkdir -p $(@D)
+	$(MSGFMT) --check --output-file=$@ $<
+
+$(DESKTOP): data/$(APP_ID).desktop po/LINGUAS $(PO)
+	@mkdir -p $(@D)
+	$(MSGFMT) --desktop --template=$< -d po --output-file=$@
+
+$(METAINFO): data/$(APP_ID).metainfo.xml po/LINGUAS $(PO)
+	@mkdir -p $(@D)
+	$(MSGFMT) --xml --template=$< -d po --output-file=$@
+
+$(BUILD)/po/$(GETTEXT_PACKAGE).pot: po/POTFILES $(shell sed -e 's/\#.*//' po/POTFILES)
+	@mkdir -p $(@D)
+	$(XGETTEXT) $(XGETTEXT_FLAGS) --files-from=po/POTFILES --output=$@
+
+# Its creation date alone isn't a change.
+pot: $(BUILD)/po/$(GETTEXT_PACKAGE).pot
+	@if diff -I '^"POT-Creation-Date: ' $(POT) $< >/dev/null 2>&1; then \
+		echo "$(POT) is up to date."; else cp $< $(POT) && echo "Made $(POT) again."; fi
+
+check-po: $(BUILD)/po/$(GETTEXT_PACKAGE).pot
+	@diff -u -I '^"POT-Creation-Date: ' $(POT) $< || { \
+		echo "$(POT) is out of date: run make pot, and commit it." >&2; exit 1; }
+	@grep -l -E '(^|[^[:alnum:]_])(N?C?_|ngettext)\(' $(CORE_SRC) $(UI_SRC) | LC_ALL=C sort \
+		>$(BUILD)/po/marked
+	@sed -e 's/\#.*//' po/POTFILES | grep '^src/' | LC_ALL=C sort | \
+		diff -u - $(BUILD)/po/marked || { echo "po/POTFILES must list each source that marks" \
+		"strings for translation, and no other." >&2; exit 1; }
+	@test "$(sort $(LINGUAS))" = "$(sort $(patsubst po/%.po,%,$(wildcard po/*.po)))" || { \
+		echo "po/LINGUAS must name the language of each po/LANGUAGE.po, and no other." >&2; \
+		exit 1; }
+	@for po in $(wildcard po/*.po); do $(MSGFMT) --check --output-file=/dev/null $$po || exit 1; done
+	@echo "The translations are up to date, and each compiles."
 
 # GTK reads an icon theme's cache, where it finds one, in place of the theme's folders: install and
 # uninstall bring one that's there up to date, as packages do, but leave it alone below DESTDIR,
@@ -118,11 +198,10 @@ UPDATE_ICON_CACHE = if [ -z "$(DESTDIR)" ] && [ -f "$(ICON_THEME)/icon-theme.cac
 			"then run it on that folder, or Tailspin's icon may not show." >&2; \
 	fi
 
-install: tailspin
+install: tailspin $(MO) $(DESKTOP) $(METAINFO)
 	install -D -m 755 tailspin "$(DESTDIR)$(BINDIR)/tailspin"
-	install -D -m 644 data/$(APP_ID).desktop "$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop"
-	install -D -m 644 data/$(APP_ID).metainfo.xml \
-		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
+	install -D -m 644 $(DESKTOP) "$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop"
+	install -D -m 644 $(METAINFO) "$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
 	install -D -m 644 data/$(APP_ID).search-provider.ini "$(DESTDIR)$(SEARCH_PROVIDER)"
 	install -d "$(DESTDIR)$(DBUS_SERVICES)"
 	sed "s|@PROGRAM@|'$$(printf '%s' "$(BINDIR)/tailspin" | sed 's/[\\&|]/\\&/g')'|" \
@@ -132,6 +211,10 @@ install: tailspin
 		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg"
 	install -D -m 644 data/icons/hicolor/symbolic/apps/$(APP_ID)-symbolic.svg \
 		"$(DESTDIR)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
+	for lang in $(LINGUAS); do \
+		install -D -m 644 $(BUILD)/locale/$$lang/LC_MESSAGES/$(GETTEXT_PACKAGE).mo \
+			"$(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/$(GETTEXT_PACKAGE).mo" || exit 1; \
+	done
 	@$(UPDATE_ICON_CACHE)
 
 uninstall:
@@ -140,6 +223,9 @@ uninstall:
 		"$(DESTDIR)$(DBUS_SERVICE)" \
 		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg" \
 		"$(DESTDIR)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
+	for lang in $(LINGUAS); do \
+		rm -f "$(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/$(GETTEXT_PACKAGE).mo"; \
+	done
 	@$(UPDATE_ICON_CACHE)
 
 # desktop-file-validate must say nothing, as it passes a file it warns of. The desktop file must
@@ -169,10 +255,10 @@ check-install: tailspin
 	@left="$$(cd "$(INSTALL_TEST)" && find . ! -type d)"; \
 	if [ -n "$$left" ]; then echo "make uninstall left:" $$left >&2; exit 1; fi
 
-# Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its window, while shown,
-# takes itself for active or not as TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs
-# for notifications, and tells a watched device's change once it has lasted 4 seconds, not a
-# minute.
+# Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its translations from
+# TEST_LOCALEDIR, and its window, while shown, takes itself for active or not as
+# TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs for notifications, and tells a
+# watched device's change once it has lasted 4 seconds, not a minute.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -182,7 +268,13 @@ $(BUILD)/test-app/ui/window.o: src/ui/window.c
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_ACTIVE_ENV='"TAILSPIN_TEST_ACTIVE"' \
 		-DTS_WATCH_HOLD_SECONDS=4 $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-TEST_APP_OBJ := $(BUILD)/test-app/ui/policy-file.o $(BUILD)/test-app/ui/window.o
+$(BUILD)/test-app/ui/translations.o: src/ui/translations.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_LOCALEDIR_DEFINE) $(CPPFLAGS) $(CFLAGS) -c \
+		-o $@ $<
+
+TEST_APP_OBJ := $(BUILD)/test-app/ui/policy-file.o $(BUILD)/test-app/ui/window.o \
+	$(BUILD)/test-app/ui/translations.o
 $(BUILD)/test/tailspin: $(filter-out $(TEST_APP_OBJ:$(BUILD)/test-app/%=$(BUILD)/app/%),$(APP_OBJ)) \
 		$(TEST_APP_OBJ)
 	@mkdir -p $(@D)
@@ -215,7 +307,7 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
 	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o \
 	$(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/networkmanager.o \
-	$(BUILD)/test/tests/search_provider_test.o
+	$(BUILD)/test/tests/search_provider_test.o $(BUILD)/test/tests/translations_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -249,6 +341,9 @@ $(BUILD)/test/ui/networks.o: TEST_DEFINES := $(NETWORKS_TEST_DEFINES)
 $(BUILD)/test/tests/networks_test.o: TEST_DEFINES := $(NETWORKS_TEST_DEFINES)
 # The tests read the administrator's policy from TEST_POLICY.
 $(BUILD)/test/ui/policy-file.o: TEST_DEFINES := $(TEST_POLICY_DEFINE)
+# And the translations test its translations from TEST_LOCALEDIR.
+$(BUILD)/test/ui/translations.o: TEST_DEFINES := $(TEST_LOCALEDIR_DEFINE)
+$(BUILD)/test/tests/translations_test.o: TEST_DEFINES := $(TEST_LOCALEDIR_DEFINE)
 
 $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
@@ -341,6 +436,14 @@ $(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-
 		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+# The translations test's own, of a language that's none: what the fake locale reads.
+$(TEST_LOCALEDIR)/xx/LC_MESSAGES/$(GETTEXT_PACKAGE).mo: tests/xx.po
+	@mkdir -p $(@D)
+	$(MSGFMT) --check --output-file=$@ $<
+
+$(BUILD)/test/translations: $(BUILD)/test/tests/translations_test.o $(BUILD)/test/ui/translations.o
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
@@ -377,7 +480,8 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 		$(BUILD)/test/accounts $(BUILD)/test/tray \
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
 		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher \
-		$(BUILD)/test/networks $(BUILD)/test/networkmanager
+		$(BUILD)/test/networks $(BUILD)/test/networkmanager $(BUILD)/test/translations \
+		$(TEST_LOCALEDIR)/xx/LC_MESSAGES/$(GETTEXT_PACKAGE).mo
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -397,6 +501,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/actions $(PYTHON) $(FAKE) tests/dbus.conf $(BUILD)/test/tailspin \
 		data/io.github.horststaley.Tailspin.desktop
 	$(BUILD)/test/networks $(PYTHON) $(FAKE) tests/dbus.conf
+	$(BUILD)/test/translations $(BUILD)/test/tailspin
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)

@@ -1,11 +1,14 @@
 #include "ui/share-port.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
 
 #include "core/serve.h"
 #include "ui/accounts.h"
 #include "ui/policy-file.h"
 #include "ui/sharing-page.h"
+
+const char *const ts_share_port_heading = N_("Share a Port");
 
 /* The dialog's window, account and rows, kept on it. */
 typedef struct {
@@ -52,16 +55,16 @@ static char *funnel_problem(const ts_status *status, guint16 port)
 
     switch (ts_share_allowed(status, true, port)) {
     case TS_SHARE_NO_FUNNEL:
-        return g_strdup("The tailnet's policy doesn't let this device share with the internet: an "
-                        "admin of the tailnet gives it the funnel attribute in the admin console's "
-                        "access controls.");
+        return g_strdup(_("The tailnet's policy doesn't let this device share with the internet: "
+                          "an admin of the tailnet gives it the funnel attribute in the admin "
+                          "console's access controls."));
     case TS_SHARE_FUNNEL_PORT:
         ports = ts_funnel_ports(status->self_caps, status->n_self_caps);
-        text = ports != NULL ? g_strdup_printf("The tailnet lets this device share with the "
-                                               "internet only at ports %s.",
+        text = ports != NULL ? g_strdup_printf(_("The tailnet lets this device share with the "
+                                                 "internet only at ports %s."),
                                                ports)
-                             : g_strdup("The tailnet lets this device share with the internet at "
-                                        "no port.");
+                             : g_strdup(_("The tailnet lets this device share with the internet at "
+                                          "no port."));
         free(ports);
         return text;
     case TS_SHARE_ALLOWED:
@@ -91,14 +94,15 @@ static char *problem_with(SharePort *p, const char *text, gboolean funnel, guint
     *ok = FALSE;
     /* Without what the window read, what's shared isn't known. */
     if (snapshot == NULL)
-        return g_strdup("Tailscale can't be reached now.");
+        return g_strdup(_("Tailscale can't be reached now."));
     /* Shared on another account, it would be shared where the user didn't mean it. */
     if (!ts_account_is_current(p->account, snapshot->have_profiles ? &snapshot->profile : NULL))
-        return g_strdup("Tailscale has switched to another account since this opened.");
+        return g_strdup(_("Tailscale has switched to another account since this opened."));
     if (!ts_policy_allows(&policy->policy, TS_POLICY_SERVE))
         return g_strdup_printf("%s.", ts_policy_lock_reason(policy));
     if (funnel && !ts_policy_allows(&policy->policy, TS_POLICY_FUNNEL))
-        return g_strdup_printf("%s: sharing with the internet.", ts_policy_lock_reason(policy));
+        /* Translators: why it's locked, as "Locked by this computer's administrator". */
+        return g_strdup_printf(_("%s: sharing with the internet."), ts_policy_lock_reason(policy));
     unavailable = ts_sharing_unavailable(snapshot);
     /* The page's line for the operator is a heading; here it ends a sentence. */
     if (unavailable != TS_SHARING_AVAILABLE)
@@ -107,7 +111,7 @@ static char *problem_with(SharePort *p, const char *text, gboolean funnel, guint
     if (funnel && (problem = funnel_problem(&snapshot->status, port)) != NULL)
         return problem;
     if (ts_shares_port_taken(&snapshot->shares, port))
-        return g_strdup_printf("Something takes HTTPS port %u already: choose another.",
+        return g_strdup_printf(_("Something takes HTTPS port %u already: choose another."),
                                (unsigned)port);
     trimmed = g_strstrip(g_strdup(text));
     blank = trimmed[0] == '\0';
@@ -115,7 +119,7 @@ static char *problem_with(SharePort *p, const char *text, gboolean funnel, guint
     if (blank)
         return NULL;
     if (!ts_serve_parse_port(text, &local))
-        return g_strdup("Give the local port as a number from 1 to 65535, such as 3000.");
+        return g_strdup(_("Give the local port as a number from 1 to 65535, such as 3000."));
     *ok = TRUE;
     return NULL;
 }
@@ -132,8 +136,8 @@ static char *link_text(const TsSnapshot *snapshot, gboolean funnel, guint16 port
     share.host = snapshot->status.self.dns_name;
     share.mount = (char *)"/";
     link = ts_share_link(&share, share.host);
-    text = link != NULL ? g_strdup_printf(funnel ? "At %s, for anyone on the internet"
-                                                 : "At %s, for devices on the tailnet",
+    text = link != NULL ? g_strdup_printf(funnel ? _("At %s, for anyone on the internet")
+                                                 : _("At %s, for devices on the tailnet"),
                                           link)
                         : NULL;
     free(link);
@@ -222,12 +226,12 @@ static GtkWidget *note_label(const char *css_class)
 
 AdwDialog *ts_share_port_dialog_new(TsWindow *window)
 {
-    static const char *const whom[] = {"The Tailnet", "The Internet", NULL};
+    const char *const whom[] = {_("The Tailnet"), _("The Internet"), NULL};
     const char *ports[TS_SERVE_N_PORTS + 1];
     char texts[TS_SERVE_N_PORTS][8];
     AdwDialog *dialog = adw_alert_dialog_new(
-        TS_SHARE_PORT_HEADING, "Share a web server that runs on this device, at a port of its "
-                               "own, over HTTPS at this device's name.");
+        TS_SHARE_PORT_HEADING, _("Share a web server that runs on this device, at a port of its "
+                                 "own, over HTTPS at this device's name."));
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     SharePort *p = g_new0(SharePort, 1);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -249,11 +253,11 @@ AdwDialog *ts_share_port_dialog_new(TsWindow *window)
         free_port++;
 
     p->local = adw_entry_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->local), "Local Port, such as 3000");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->local), _("Local Port, such as 3000"));
     adw_entry_row_set_activates_default(ADW_ENTRY_ROW(p->local), TRUE);
     gtk_editable_set_max_width_chars(GTK_EDITABLE(p->local), 5);
-    p->whom = choice_row("Share With", whom);
-    p->port = choice_row("HTTPS Port", ports);
+    p->whom = choice_row(_("Share With"), whom);
+    p->port = choice_row(_("HTTPS Port"), ports);
     adw_combo_row_set_selected(ADW_COMBO_ROW(p->port), free_port);
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
     gtk_widget_add_css_class(list, "boxed-list");
@@ -267,7 +271,7 @@ AdwDialog *ts_share_port_dialog_new(TsWindow *window)
     gtk_box_append(GTK_BOX(box), p->link);
     gtk_box_append(GTK_BOX(box), p->problem);
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), box);
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "share", "_Share",
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "share", _("_Share"),
                                    NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "share",
                                              ADW_RESPONSE_SUGGESTED);

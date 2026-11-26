@@ -41,7 +41,8 @@ typedef enum {
  */
 ts_relay_cause ts_relay_cause_of(const ts_netcheck_report *report, bool udp_got_through);
 
-/* A cause for people: its title, what it means, and what to try. Never NULL. */
+/* A cause for people: its title, what it means, and what to try, in English, for gettext to
+ * translate where they're shown. Never NULL. */
 typedef struct {
     const char *title;
     const char *explanation;

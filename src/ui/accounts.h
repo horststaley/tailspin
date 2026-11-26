@@ -3,18 +3,23 @@
 #define TAILSPIN_ACCOUNTS_H
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 #include "core/profiles.h"
 
-/* The menu item that offers to add an account; D, as the admin console's item takes A. */
-#define TS_ADD_ACCOUNT_LABEL "A_dd an Account…"
+/* The menu item that offers to add an account; D, as the admin console's item takes A. Each of
+ * these is translated from its variable's English. */
+#define TS_ADD_ACCOUNT_LABEL _(ts_add_account_label)
+extern const char *const ts_add_account_label;
 
 /* The heading of the dialog after a switch to an account whose settings don't
  * name the user its operator. */
-#define TS_NOT_OPERATOR_HEADING "Not This Account's Operator"
+#define TS_NOT_OPERATOR_HEADING _(ts_not_operator_heading)
+extern const char *const ts_not_operator_heading;
 
 /* The heading of the dialog that says how to add an account. */
-#define TS_ADD_ACCOUNT_HEADING "Add an Account"
+#define TS_ADD_ACCOUNT_HEADING _(ts_add_account_heading)
+extern const char *const ts_add_account_heading;
 
 /* Text as a menu shows it: underscores doubled, as a menu takes one for a mnemonic. */
 char *ts_menu_escape(const char *text);

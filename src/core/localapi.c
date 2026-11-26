@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "http.h"
+#include "i18n.h"
 #include "ipnbus.h"
 #include "json.h"
 
@@ -808,50 +809,50 @@ void ts_localapi_describe_failure(const ts_localapi_addr *addr, const ts_localap
     case TS_LOCALAPI_OK:
         error_detail(resp->body, resp->body_len, detail, sizeof detail);
         if (detail[0] != '\0')
-            snprintf(buf, size, "tailscaled answered with status %d: %s", resp->status, detail);
+            snprintf(buf, size, _("tailscaled answered with status %d: %s"), resp->status, detail);
         else
-            snprintf(buf, size, "tailscaled answered with status %d.", resp->status);
+            snprintf(buf, size, _("tailscaled answered with status %d."), resp->status);
         break;
     case TS_LOCALAPI_ERR_SOCKET:
         if (resp->sys_errno == ENOENT)
-            snprintf(buf, size, "There is no tailscaled socket at %s. Is tailscaled running?", where);
+            snprintf(buf, size, _("There is no tailscaled socket at %s. Is tailscaled running?"), where);
         else if (resp->sys_errno == ECONNREFUSED)
-            snprintf(buf, size, "Nothing is listening at %s. Is tailscaled running?", where);
+            snprintf(buf, size, _("Nothing is listening at %s. Is tailscaled running?"), where);
         else
-            snprintf(buf, size, "Can't connect to tailscaled at %s: %s.", where,
+            snprintf(buf, size, _("Can't connect to tailscaled at %s: %s."), where,
                      strerror(resp->sys_errno));
         break;
     case TS_LOCALAPI_ERR_IO:
-        snprintf(buf, size, "The connection to tailscaled at %s failed: %s.", where,
+        snprintf(buf, size, _("The connection to tailscaled at %s failed: %s."), where,
                  strerror(resp->sys_errno));
         break;
     case TS_LOCALAPI_ERR_TIMEOUT:
-        snprintf(buf, size, "tailscaled at %s didn't answer in time.", where);
+        snprintf(buf, size, _("tailscaled at %s didn't answer in time."), where);
         break;
     case TS_LOCALAPI_ERR_TOO_LARGE:
-        snprintf(buf, size, "tailscaled's answer was too large.");
+        snprintf(buf, size, _("tailscaled's answer was too large."));
         break;
     case TS_LOCALAPI_ERR_PROTOCOL:
-        snprintf(buf, size, "tailscaled's answer wasn't a valid HTTP response.");
+        snprintf(buf, size, _("tailscaled's answer wasn't a valid HTTP response."));
         break;
     case TS_LOCALAPI_ERR_REQUEST:
-        snprintf(buf, size, "The request to tailscaled couldn't be built.");
+        snprintf(buf, size, _("The request to tailscaled couldn't be built."));
         break;
     case TS_LOCALAPI_ERR_CANCELLED:
-        snprintf(buf, size, "Cancelled.");
+        snprintf(buf, size, _("Cancelled."));
         break;
     case TS_LOCALAPI_ERR_READ:
         if (resp->sys_errno == 0)
-            snprintf(buf, size, "The file changed while it was being sent.");
+            snprintf(buf, size, _("The file changed while it was being sent."));
         else
-            snprintf(buf, size, "The file couldn't be read: %s.", strerror(resp->sys_errno));
+            snprintf(buf, size, _("The file couldn't be read: %s."), strerror(resp->sys_errno));
         break;
     case TS_LOCALAPI_ERR_WRITE:
-        snprintf(buf, size, "The file couldn't be written: %s.", strerror(resp->sys_errno));
+        snprintf(buf, size, _("The file couldn't be written: %s."), strerror(resp->sys_errno));
         break;
     case TS_LOCALAPI_ERR_NOMEM:
     default:
-        snprintf(buf, size, "Out of memory.");
+        snprintf(buf, size, _("Out of memory."));
         break;
     }
 }

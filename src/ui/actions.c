@@ -1,5 +1,6 @@
 #include "ui/actions.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,15 +22,15 @@ static const struct {
     const char *what;    /* what failed, for people */
     ts_policy_item item; /* what of it the administrator's policy can lock, or NO_ITEM */
 } action_info[TS_N_ACTIONS] = {
-    [TS_ACTION_CONNECT] = {"connect", FALSE, "Couldn't connect", NO_ITEM},
-    [TS_ACTION_DISCONNECT] = {"disconnect", FALSE, "Couldn't disconnect", NO_ITEM},
-    [TS_ACTION_USE_EXIT_NODE] = {"use-exit-node", FALSE, "Couldn't turn on the exit node",
+    [TS_ACTION_CONNECT] = {"connect", FALSE, N_("Couldn't connect"), NO_ITEM},
+    [TS_ACTION_DISCONNECT] = {"disconnect", FALSE, N_("Couldn't disconnect"), NO_ITEM},
+    [TS_ACTION_USE_EXIT_NODE] = {"use-exit-node", FALSE, N_("Couldn't turn on the exit node"),
                                  TS_POLICY_EXIT_NODES},
-    [TS_ACTION_EXIT_NODE] = {"exit-node", TRUE, "Couldn't change the exit node",
+    [TS_ACTION_EXIT_NODE] = {"exit-node", TRUE, N_("Couldn't change the exit node"),
                              TS_POLICY_EXIT_NODES},
     [TS_ACTION_STOP_USING_EXIT_NODE] = {"stop-using-exit-node", FALSE,
-                                        "Couldn't stop using the exit node", TS_POLICY_EXIT_NODES},
-    [TS_ACTION_SWITCH_ACCOUNT] = {"switch-account", TRUE, "Couldn't switch accounts",
+                                        N_("Couldn't stop using the exit node"), TS_POLICY_EXIT_NODES},
+    [TS_ACTION_SWITCH_ACCOUNT] = {"switch-account", TRUE, N_("Couldn't switch accounts"),
                                   TS_POLICY_ACCOUNTS},
 };
 
@@ -79,7 +80,7 @@ gboolean ts_action_takes_target(ts_action action)
 const char *ts_action_get_failure(ts_action action)
 {
     g_return_val_if_fail(action < TS_N_ACTIONS, NULL);
-    return action_info[action].what;
+    return _(action_info[action].what);
 }
 
 struct _TsActions {
@@ -116,7 +117,7 @@ static void run_free(gpointer data)
 
 static const char *what(const Run *run)
 {
-    return action_info[run->action].what;
+    return _(action_info[run->action].what);
 }
 
 static void start_next(TsActions *self);
@@ -146,7 +147,8 @@ static void fail(TsActions *self, GTask *task, TsActionsError code, const char *
 {
     Run *run = g_task_get_task_data(task);
 
-    finish(self, task, g_error_new(TS_ACTIONS_ERROR, code, "%s: %s", what(run), reason));
+    /* Translators: what failed, then why, as in "Couldn't connect: Cancelled.". */
+    finish(self, task, g_error_new(TS_ACTIONS_ERROR, code, _("%s: %s"), what(run), reason));
 }
 
 /* Why tailscaled's answer, which wasn't 2xx, or its absence means the action wasn't done. */
@@ -156,14 +158,16 @@ static GError *response_error(TsActions *self, const Run *run, const ts_localapi
 
     if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
         return g_error_new(TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR,
-                           "%s: only root and Tailscale's operator can %s.", what(run),
-                           run->action == TS_ACTION_SWITCH_ACCOUNT ? "switch accounts"
-                                                                   : "change its settings");
+                           run->action == TS_ACTION_SWITCH_ACCOUNT
+                               ? _("%s: only root and Tailscale's operator can switch accounts.")
+                               : _("%s: only root and Tailscale's operator can change its "
+                                   "settings."),
+                           what(run));
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
     return g_error_new(TS_ACTIONS_ERROR,
                        resp->error == TS_LOCALAPI_OK ? TS_ACTIONS_ERROR_REFUSED
                                                      : TS_ACTIONS_ERROR_FAILED,
-                       "%s: %s", what(run), reason);
+                       _("%s: %s"), what(run), reason);
 }
 
 static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
@@ -173,7 +177,7 @@ static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
     ts_localapi_response *resp = ts_client_send_finish(result);
 
     if (resp == NULL) { /* only a cancel does that, and the actions never cancel */
-        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Cancelled.");
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, _("Cancelled."));
         return;
     }
     finish(self, task,
@@ -203,7 +207,7 @@ static void send_change(TsActions *self, GTask *task, const char *method, const 
 static void send_edit(TsActions *self, GTask *task, char *body)
 {
     if (body == NULL) {
-        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Out of memory.");
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, _("Out of memory."));
         return;
     }
     send_change(self, task, "PATCH", "/localapi/v0/prefs", body);
@@ -297,19 +301,19 @@ static void no_exit_node(const ts_status *status, const Target *t, guint others,
 {
     if (others == 1 && other == &status->self)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "this device can't be its own exit node.");
+                    _("this device can't be its own exit node."));
     else if (others == 1)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "\"%s\" doesn't offer an exit node.", other->name);
+                    _("\"%s\" doesn't offer an exit node."), other->name);
     else if (others > 1)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "no device called \"%s\" offers an exit node.", t->text);
+                    _("no device called \"%s\" offers an exit node."), t->text);
     else if (t->address != NULL)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "no device in the tailnet has the address %s.", t->text);
+                    _("no device in the tailnet has the address %s."), t->text);
     else
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "there's no device called \"%s\" in the tailnet.", t->text);
+                    _("there's no device called \"%s\" in the tailnet."), t->text);
 }
 
 /*
@@ -351,8 +355,8 @@ static const ts_peer *find_exit_node(const ts_status *status, const char *text, 
     }
     if (exits > 1)
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                    "more than one exit node is called \"%s\"; give its MagicDNS name or Tailscale "
-                    "address instead.",
+                    _("more than one exit node is called \"%s\"; give its MagicDNS name or "
+                      "Tailscale address instead."),
                     text);
     else if (exits == 0)
         no_exit_node(status, &t, others, other, error);
@@ -413,12 +417,12 @@ static void several_accounts(GPtrArray *found, const char *text, GError **error)
             g_string_append_printf(ids, "%s%s", i > 0 ? ", " : "",
                                    ((const ts_profile *)g_ptr_array_index(found, i))->id);
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
-                    "more than one account is called \"%s\"; give its ID instead: %s.", text,
+                    _("more than one account is called \"%s\"; give its ID instead: %s."), text,
                     ids->str);
         g_string_free(ids, TRUE);
     } else {
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
-                    "more than one account is called \"%s\"; give its tailnet too, as in \"%s\".",
+                    _("more than one account is called \"%s\"; give its tailnet too, as in \"%s\"."),
                     text, hint);
     }
     g_free(hint);
@@ -446,7 +450,7 @@ static const ts_profile *find_account(const TsSnapshot *snapshot, const char *te
         several_accounts(found, text, error);
     else
         g_set_error(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_ACCOUNT,
-                    "there's no account called \"%s\" on this device.", text);
+                    _("there's no account called \"%s\" on this device."), text);
     g_ptr_array_unref(found);
     return account;
 }
@@ -464,15 +468,15 @@ static void use_exit_node(TsActions *self, GTask *task, const TsSnapshot *snapsh
     else if (ts_prefs_remembers_auto_exit_node(prefs) && recommended == NULL)
         /* tailscaled would choose none, and block internet traffic till it could */
         fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-             "Automatic was in use, and tailscaled recommends no exit node now.");
+             _("Automatic was in use, and tailscaled recommends no exit node now."));
     else if (prefs->exit_node_prior[0] != '\0')
         send_change(self, task, "POST", ts_prefs_use_exit_node_path(TRUE), NULL);
     else if (recommended != NULL)
         send_edit(self, task, ts_prefs_edit_exit_node(recommended->id));
     else
         fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-             "tailscaled doesn't remember an exit node to turn back on, nor recommend one that's "
-             "online.");
+             _("tailscaled doesn't remember an exit node to turn back on, nor recommend one that's "
+               "online."));
 }
 
 static void use_named_exit_node(TsActions *self, GTask *task, const TsSnapshot *snapshot)
@@ -484,24 +488,25 @@ static void use_named_exit_node(TsActions *self, GTask *task, const TsSnapshot *
     if (ts_is_auto_exit_node(run->target)) { /* tailscaled chooses it */
         if (!ts_auto_exit_node_supported(snapshot->status.version))
             fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                 "choosing the exit node automatically needs tailscaled 1.86 or newer.");
+                 _("choosing the exit node automatically needs tailscaled 1.86 or newer."));
         else if (ts_prefs_advertises_exit_node(&snapshot->prefs))
             /* tailscaled would take it, then refuse every edit while it uses an exit node too */
             fail(self, task, TS_ACTIONS_ERROR_REFUSED,
-                 "this device offers to be an exit node, so it can't use one.");
+                 _("this device offers to be an exit node, so it can't use one."));
         else if (ts_prefs_uses_auto_exit_node(&snapshot->prefs))
             finish(self, task, NULL); /* on already */
         else if (ts_suggestion_find(&snapshot->suggestion, &snapshot->status) == NULL)
             /* tailscaled would choose none, and block internet traffic till it could */
             fail(self, task, TS_ACTIONS_ERROR_NO_EXIT_NODE,
-                 "tailscaled recommends no exit node now, so it can't choose one automatically.");
+                 _("tailscaled recommends no exit node now, so it can't choose one automatically."));
         else
             send_edit(self, task, ts_prefs_edit_auto_exit_node());
         return;
     }
     node = find_exit_node(&snapshot->status, run->target, &error);
     if (node == NULL) {
-        g_prefix_error(&error, "%s: ", what(run));
+        /* Translators: what failed, before why. */
+        g_prefix_error(&error, _("%s: "), what(run));
         finish(self, task, error);
         return;
     }
@@ -517,16 +522,17 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
 
     if (snapshot->profiles_refused) {
         fail(self, task, TS_ACTIONS_ERROR_NOT_OPERATOR,
-             "only root and Tailscale's operator can switch accounts.");
+             _("only root and Tailscale's operator can switch accounts."));
         return;
     }
     if (!snapshot->have_profiles) {
-        fail(self, task, TS_ACTIONS_ERROR_FAILED, "tailscaled's accounts couldn't be read.");
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, _("tailscaled's accounts couldn't be read."));
         return;
     }
     profile = find_account(snapshot, run->target, &error);
     if (profile == NULL) {
-        g_prefix_error(&error, "%s: ", what(run));
+        /* Translators: what failed, before why. */
+        g_prefix_error(&error, _("%s: "), what(run));
         finish(self, task, error);
         return;
     }
@@ -536,7 +542,7 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
     }
     path = ts_profile_switch_path(profile->id);
     if (path == NULL) {
-        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Out of memory.");
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, _("Out of memory."));
         return;
     }
     send_change(self, task, "POST", path, NULL);
@@ -548,12 +554,12 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
 static gboolean in_tailnet(TsActions *self, GTask *task, const ts_status *status)
 {
     if (status->backend_state == TS_BACKEND_NEEDS_LOGIN) {
-        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN, "this device isn't logged in to a tailnet.");
+        fail(self, task, TS_ACTIONS_ERROR_NOT_LOGGED_IN, _("this device isn't logged in to a tailnet."));
         return FALSE;
     }
     if (status->backend_state == TS_BACKEND_NEEDS_MACHINE_AUTH) {
         fail(self, task, TS_ACTIONS_ERROR_NOT_APPROVED,
-             "an admin of your tailnet has to approve this device first.");
+             _("an admin of your tailnet has to approve this device first."));
         return FALSE;
     }
     return TRUE;
@@ -568,7 +574,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     TsSnapshot *snapshot = ts_client_fetch_finish(result);
 
     if (snapshot == NULL) { /* only a cancel does that */
-        fail(self, task, TS_ACTIONS_ERROR_FAILED, "Cancelled.");
+        fail(self, task, TS_ACTIONS_ERROR_FAILED, _("Cancelled."));
         return;
     }
     if (!snapshot->ok) {
@@ -641,8 +647,8 @@ static void start_next(TsActions *self)
             fail(self, task,
                  run->action == TS_ACTION_EXIT_NODE ? TS_ACTIONS_ERROR_NO_EXIT_NODE
                                                     : TS_ACTIONS_ERROR_NO_ACCOUNT,
-                 run->action == TS_ACTION_EXIT_NODE ? "no device was named."
-                                                    : "no account was named.");
+                 run->action == TS_ACTION_EXIT_NODE ? _("no device was named.")
+                                                    : _("no account was named."));
             break;
         }
         ts_client_fetch_async(&self->addr, self, NULL, on_fetched, task);

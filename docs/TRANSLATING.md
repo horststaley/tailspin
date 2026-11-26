@@ -1,0 +1,76 @@
+# Translating Tailspin
+
+Tailspin's window, mini window, tray menu, notifications and command line, its desktop file and
+its AppStream metainfo are translated with gettext, from the files in `po`:
+
+- `po/tailspin.pot`, the template: every string to translate, with notes for translators.
+  `make pot` makes it again from the files `po/POTFILES` lists.
+- `po/LANGUAGE.po`, one for each language, as `po/de.po` for German.
+- `po/LINGUAS`, the languages `make` builds and `make install` installs, by their codes.
+
+What isn't translated: this documentation, the troubleshooting text in the About window, and what
+scripts and the system read, as Tailspin's D-Bus names, its settings and its policy's keys.
+
+The tools come with gettext; `make pot` also reads the metainfo with AppStream's rules. On Debian
+and Ubuntu: `sudo apt install gettext appstream`.
+
+## A new language
+
+```sh
+msginit --input=po/tailspin.pot --locale=de --output=po/de.po
+```
+
+Then add its code to `po/LINGUAS`, on a line of its own, and translate `po/de.po` in a PO editor,
+such as Poedit or GNOME's Translation Editor, or by hand.
+
+## A language that's there
+
+The template changes as Tailspin does. Bring a translation up to date with it, then translate what
+it marks new or fuzzy:
+
+```sh
+msgmerge --update po/de.po po/tailspin.pot
+```
+
+## Notes for translators
+
+- Keep each `%s`, `%d` and the like, which Tailspin fills in: `make check-po` refuses a
+  translation that drops one or adds another. A comment in the template says what each stands
+  for. Write `%2$s` and `%1$s` to take them in another order.
+- An underscore in a label, as in `_Quit`, marks the key that goes with Alt. Keep one in each such
+  label, before a letter of your translation.
+- Leave the names of Tailscale's parts as they are: Tailscale, tailscaled, Taildrop, MagicDNS,
+  DERP, Serve, Funnel, Mullvad, Headscale, NetworkManager; and commands, options and paths, as
+  `sudo tailscale set --operator=$USER`.
+- `translator-credits` takes your names, one a line, for the About window's credits.
+
+## Trying a translation
+
+`make install` installs the translations below `PREFIX`, where Tailspin reads them. To try one
+without root:
+
+```sh
+make check-po
+make install PREFIX="$HOME/.local"
+LANGUAGE=de "$HOME/.local/bin/tailspin"
+```
+
+`LANGUAGE` picks the translation, but only in a locale other than C and C.UTF-8, such as
+`en_US.UTF-8`.
+
+## Sending it
+
+Send a translation as a pull request that adds or changes `po/LANGUAGE.po`, and `po/LINGUAS` for a
+new language. CI checks that each translation compiles.
+
+## For developers
+
+- Mark each string people read with `_()`, as GLib's `<glib/gi18n.h>` has it, or, in `src/core`,
+  `src/core/i18n.h`'s, and leave out what programs read. A string in a table or a constant takes
+  `N_()`, and `_()` where it's shown; a count takes `ngettext`, for languages with more forms than
+  English. `xgettext` reads no string in a `#define`.
+- A comment that starts `Translators:`, right before the line, goes in the template: give one where
+  a string is part of another, or isn't clear alone.
+- A source that marks strings goes in `po/POTFILES`.
+- After a change to the strings, `make pot`, and commit `po/tailspin.pot`: CI checks that it's up to
+  date, with `make check-po`, as for the translations.

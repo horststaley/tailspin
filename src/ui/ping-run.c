@@ -1,5 +1,7 @@
 #include "ui/ping-run.h"
 
+#include <glib/gi18n.h>
+
 /* The ping awaiting its answer, which outlives its run once dropped. */
 typedef struct {
     TsPingRun *run; /* NULL once dropped */
@@ -68,7 +70,7 @@ static void on_pinged(GObject *source, GAsyncResult *result, gpointer data)
         run->state = TS_PING_FAILED;
         run->error = pinged->error != NULL
                          ? g_strdup(pinged->error)
-                         : g_strdup_printf("tailscaled couldn't ping the device: %s",
+                         : g_strdup_printf(_("tailscaled couldn't ping the device: %s"),
                                            pinged->result.err);
         ts_pinged_free(pinged);
     } else {

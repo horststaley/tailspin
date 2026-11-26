@@ -1,5 +1,7 @@
 #include "ui/watcher.h"
 
+#include <glib/gi18n.h>
+
 struct _TsWatcher {
     char *account;       /* whose devices these are, or NULL before a read */
     GHashTable *watches; /* stable ID to its Watched */
@@ -44,11 +46,14 @@ static char *way(const ts_peer *peer, ts_path path)
 {
     switch (path) {
     case TS_PATH_DIRECT:
-        return g_strdup("goes straight to it");
+        /* Translators: how traffic goes, which "Traffic to it %s." and "Traffic to %s, a device
+         * you watch, %s now." say. */
+        return g_strdup(_("goes straight to it"));
     case TS_PATH_PEER_RELAY:
-        return g_strdup("goes through a peer relay");
+        return g_strdup(_("goes through a peer relay"));
     case TS_PATH_DERP:
-        return g_strdup_printf("is relayed through DERP %s", peer->relay);
+        /* Translators: %s is a DERP region's code, as "fra". */
+        return g_strdup_printf(_("is relayed through DERP %s"), peer->relay);
     case TS_PATH_NONE:
     default:
         return NULL;
@@ -61,20 +66,22 @@ void ts_watcher_notice(const ts_peer *peer, unsigned changes, ts_path path, char
     char *went = (changes & TS_WATCH_PATH) != 0 ? way(peer, path) : NULL;
 
     if ((changes & TS_WATCH_OFFLINE) != 0) {
-        *summary = g_strdup_printf("%s Is Offline", peer->name);
-        *body = g_strdup_printf("%s, a device you watch, went offline.", peer->name);
+        *summary = g_strdup_printf(_("%s Is Offline"), peer->name);
+        *body = g_strdup_printf(_("%s, a device you watch, went offline."), peer->name);
     } else if ((changes & TS_WATCH_ONLINE) != 0) {
-        *summary = g_strdup_printf("%s Is Online", peer->name);
-        *body = went != NULL ? g_strdup_printf("%s, a device you watch, came online. Traffic to it "
-                                               "%s.",
-                                               peer->name, went)
-                             : g_strdup_printf("%s, a device you watch, came online.", peer->name);
+        *summary = g_strdup_printf(_("%s Is Online"), peer->name);
+        /* Translators: a device's name, then how traffic goes, as "goes straight to it". */
+        *body = went != NULL
+                    ? g_strdup_printf(_("%s, a device you watch, came online. Traffic to it %s."),
+                                      peer->name, went)
+                    : g_strdup_printf(_("%s, a device you watch, came online."), peer->name);
     } else {
-        *summary = g_strdup_printf(path == TS_PATH_DIRECT ? "Direct Connection to %s"
-                                                          : "Relayed Connection to %s",
+        *summary = g_strdup_printf(path == TS_PATH_DIRECT ? _("Direct Connection to %s")
+                                                          : _("Relayed Connection to %s"),
                                    peer->name);
-        *body = g_strdup_printf("Traffic to %s, a device you watch, %s now.", peer->name,
-                                went != NULL ? went : "goes another way");
+        /* Translators: a device's name, then how traffic goes, as "goes straight to it". */
+        *body = g_strdup_printf(_("Traffic to %s, a device you watch, %s now."), peer->name,
+                                went != NULL ? went : _("goes another way"));
     }
     g_free(went);
 }
