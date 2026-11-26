@@ -2111,6 +2111,105 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     g_free(cmd.socket);
 }
 
+/* Keeps the names Tailspin takes on the test's bus, as NameOwnerChanged tells of them. */
+static void on_name_taken(GDBusConnection *connection, const char *sender, const char *path,
+                          const char *interface, const char *signal, GVariant *parameters,
+                          gpointer data)
+{
+    const char *name, *old_owner, *new_owner;
+
+    (void)connection;
+    (void)sender;
+    (void)path;
+    (void)interface;
+    (void)signal;
+    g_variant_get(parameters, "(&s&s&s)", &name, &old_owner, &new_owner);
+    if (new_owner[0] != '\0')
+        g_ptr_array_add(data, g_strdup(name));
+}
+
+/*
+ * Tailspin started by D-Bus for the desktop's search, as its service file starts it, with
+ * --gapplication-service and no --socket, takes the default socket's name, which D-Bus started it
+ * for, though TAILSPIN_SOCKET names another tailscaled's, the fake's. Without a display, it ends as
+ * it starts GTK, once it has taken its name, before it could read any tailscaled.
+ */
+static void test_service_name(const fake_daemon *fake, const char *address, const char *tailspin)
+{
+    GDBusConnection *client = test_bus_connect("actions", address);
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+    char *socket = g_strdup_printf("tcp:%s:%s", fake->addr.host, fake->addr.port);
+    char *dir = g_dir_make_tmp("tailspin-actions-XXXXXX", NULL);
+    Child c = {FALSE, -1, NULL, NULL};
+    GSubprocessLauncher *launcher;
+    GSubprocess *process;
+    GError *error = NULL;
+    GVariant *reply;
+    guint subscription;
+
+    CHECK(client != NULL && dir != NULL);
+    if (client == NULL || dir == NULL)
+        goto out;
+    subscription = g_dbus_connection_signal_subscribe(
+        client, "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+        "/org/freedesktop/DBus", APP_ID, G_DBUS_SIGNAL_FLAGS_MATCH_ARG0_NAMESPACE, on_name_taken,
+        names, NULL);
+    /* A call answered after the bus took the match, which it then applies. */
+    reply = g_dbus_connection_call_sync(client, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                        "org.freedesktop.DBus", "GetId", NULL, NULL,
+                                        G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                         G_SUBPROCESS_FLAGS_STDERR_PIPE);
+    g_subprocess_launcher_setenv(launcher, "DBUS_SESSION_BUS_ADDRESS", address, TRUE);
+    g_subprocess_launcher_setenv(launcher, "GIO_USE_VFS", "local", TRUE);
+    g_subprocess_launcher_setenv(launcher, "XDG_CONFIG_HOME", dir, TRUE);
+    g_subprocess_launcher_setenv(launcher, "TAILSPIN_SOCKET", socket, TRUE);
+    g_subprocess_launcher_unsetenv(launcher, "DISPLAY");
+    g_subprocess_launcher_unsetenv(launcher, "WAYLAND_DISPLAY");
+    process = g_subprocess_launcher_spawn(launcher, &error, tailspin, "--gapplication-service",
+                                          NULL);
+    g_object_unref(launcher);
+    CHECK(process != NULL);
+    if (process == NULL) {
+        fprintf(stderr, "actions: can't run %s: %s\n", tailspin, error->message);
+        g_error_free(error);
+    } else {
+        g_subprocess_communicate_utf8_async(process, NULL, NULL, on_child_done, &c);
+        CHECK(wait_for(&c.done));
+        if (!c.done) {
+            g_subprocess_force_exit(process);
+            CHECK(wait_for(&c.done));
+        }
+        /* It ended as GTK found no display to start on. */
+        CHECK(c.status != 0);
+        g_object_unref(process);
+    }
+    /* What the bus said before it answers this has come in. */
+    reply = g_dbus_connection_call_sync(client, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                        "org.freedesktop.DBus", "GetId", NULL, NULL,
+                                        G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+    if (reply != NULL)
+        g_variant_unref(reply);
+    while (g_main_context_iteration(NULL, FALSE))
+        ;
+    CHECK(names->len == 1);
+    if (names->len == 1)
+        CHECK_STR(g_ptr_array_index(names, 0), APP_ID);
+    g_dbus_connection_signal_unsubscribe(client, subscription);
+    g_free(c.out);
+    g_free(c.err);
+out:
+    if (dir != NULL)
+        g_rmdir(dir);
+    if (client != NULL)
+        g_object_unref(client);
+    g_free(dir);
+    g_free(socket);
+    g_ptr_array_unref(names);
+}
+
 int main(int argc, char **argv)
 {
     char *address = NULL;
@@ -2145,6 +2244,7 @@ int main(int argc, char **argv)
         /* An application connects to the session bus as it starts: the test's. */
         test_held(&fake);
         test_bus(&fake, address, argv[4], argv[5]);
+        test_service_name(&fake, address, argv[4]);
     } else if (missing && getenv("TAILSPIN_REQUIRE_DBUS") == NULL) {
         printf("actions: skipped the tests on a bus: dbus-daemon isn't installed\n");
         test_desktop_file(&fake, argv[5], NULL, NULL);

@@ -107,8 +107,11 @@ command line do, runs `build/test/tailspin` with each action, without a display,
 done alone, hands `--mini-window` over too, and runs the desktop file's actions; with an
 administrator's policy, it checks each action it locks or hides is refused, asking `tailscaled`
 nothing, each way. On that bus, it also checks that an application runs on till the fake has
-answered the actions it was asked for, though its last window closes meanwhile. It too skips the
-bus without `dbus-daemon`. The notifier's test, on a bus of its own too, stands in for the
+answered the actions it was asked for, though its last window closes meanwhile; and that
+`build/test/tailspin`, started as D-Bus starts it for the desktop's search, takes the default
+socket's name, which D-Bus started it for, though `TAILSPIN_SOCKET` names the fake's, ending without
+a display as it starts GTK, before it could read any `tailscaled`. It too skips the bus without
+`dbus-daemon`. The notifier's test, on a bus of its own too, stands in for the
 desktop's notification server: it checks what each notification is sent as, each of a kind in place
 of the one before, its body as markup only for a server that reads it, and that a click on one
 hands its kind back. The networks' test, on a bus of its own too, stands in for NetworkManager

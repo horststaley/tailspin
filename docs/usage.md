@@ -326,8 +326,9 @@ more; while Tailspin doesn't run, the search starts it, through D-Bus, in the ba
 window, reading `tailscaled`'s state for each new search, and it quits 10 seconds after the search's
 last question, unless a result chosen opened its window. The search asks the Tailspin of the default
 socket, `io.github.horststaley.Tailspin`, not one started with another `--socket` or
-`TAILSPIN_SOCKET`. [The README](../README.md#gnomes-search) says where `make install` puts the files
-it needs.
+`TAILSPIN_SOCKET`, and the one it starts talks to the default socket too, whatever
+`TAILSPIN_SOCKET` says. [The README](../README.md#gnomes-search) says where `make install` puts the
+files it needs.
 
 Watch This Device, on another device's page, watches it, but for Mullvad's exit nodes, which the
 list shows only while one is in use or recommended: a notification tells when it comes online or

@@ -106,8 +106,10 @@ ICON_THEME = $(DATADIR)/icons/hicolor
 # GNOME Shell reads its search providers from the system's data folders alone, not the user's.
 SEARCH_PROVIDER = $(DATADIR)/gnome-shell/search-providers/$(APP_ID).search-provider.ini
 # D-Bus starts Tailspin with this for that search while it isn't running; it runs the program as
-# installed, whose path install writes in.
-DBUS_SERVICE = $(DATADIR)/dbus-1/services/$(APP_ID).service
+# installed, whose path install writes in, quoted as D-Bus reads it, for a PREFIX with a space, and
+# straight into place, as a file left in the build folder would be root's after sudo make install.
+DBUS_SERVICES = $(DATADIR)/dbus-1/services
+DBUS_SERVICE = $(DBUS_SERVICES)/$(APP_ID).service
 UPDATE_ICON_CACHE = if [ -z "$(DESTDIR)" ] && [ -f "$(ICON_THEME)/icon-theme.cache" ]; then \
 		for tool in gtk4-update-icon-cache gtk-update-icon-cache; do \
 			if command -v $$tool >/dev/null; then exec $$tool -q -t -f "$(ICON_THEME)"; fi; \
@@ -122,9 +124,10 @@ install: tailspin
 	install -D -m 644 data/$(APP_ID).metainfo.xml \
 		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
 	install -D -m 644 data/$(APP_ID).search-provider.ini "$(DESTDIR)$(SEARCH_PROVIDER)"
-	@mkdir -p $(BUILD)
-	sed 's|@BINDIR@|$(BINDIR)|' data/$(APP_ID).service.in >$(BUILD)/$(APP_ID).service
-	install -D -m 644 $(BUILD)/$(APP_ID).service "$(DESTDIR)$(DBUS_SERVICE)"
+	install -d "$(DESTDIR)$(DBUS_SERVICES)"
+	sed "s|@PROGRAM@|'$$(printf '%s' "$(BINDIR)/tailspin" | sed 's/[\\&|]/\\&/g')'|" \
+		data/$(APP_ID).service.in >"$(DESTDIR)$(DBUS_SERVICE)"
+	chmod 644 "$(DESTDIR)$(DBUS_SERVICE)"
 	install -D -m 644 data/icons/hicolor/scalable/apps/$(APP_ID).svg \
 		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg"
 	install -D -m 644 data/icons/hicolor/symbolic/apps/$(APP_ID)-symbolic.svg \
@@ -158,7 +161,7 @@ check-install: tailspin
 	test -f "$(INSTALL_TEST)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
 	grep -qx 'DesktopId=$(APP_ID).desktop' "$(INSTALL_TEST)$(SEARCH_PROVIDER)"
 	grep -Fqx 'Name=$(APP_ID)' "$(INSTALL_TEST)$(DBUS_SERVICE)"
-	grep -Fqx 'Exec=$(BINDIR)/tailspin --gapplication-service' "$(INSTALL_TEST)$(DBUS_SERVICE)"
+	grep -Fqx "Exec='$(BINDIR)/tailspin' --gapplication-service" "$(INSTALL_TEST)$(DBUS_SERVICE)"
 	test "$$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' \
 		"$(INSTALL_TEST)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" | head -n 1)" = "$(VERSION)"
 	test "$$("$(INSTALL_TEST)$(BINDIR)/tailspin" --version)" = "Tailspin $(VERSION)"

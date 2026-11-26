@@ -63,8 +63,10 @@ tailspin: Couldn't change the exit node: "laptop" doesn't offer an exit node.
 ```
 
 On D-Bus, the Tailspin running offers them as its application's actions, which `gapplication`
-runs; scripts can activate them with any D-Bus library. A device or an account goes as a GVariant
-string, in single quotes:
+runs; scripts can activate them with any D-Bus library. While none runs, D-Bus starts one for an
+action, as for [GNOME's search](#gnomes-search), once `make install` has installed the D-Bus service
+file: it runs in the background, with no window, does the action, and quits 10 seconds after it. A
+device or an account goes as a GVariant string, in single quotes:
 
 ```sh
 gapplication action io.github.horststaley.Tailspin connect
@@ -73,10 +75,11 @@ gapplication action io.github.horststaley.Tailspin switch-account "'alex@example
 ```
 
 When an action asked for over D-Bus can't be done, the Tailspin running says why in its window,
-and asks the desktop to bring the window forward, as for its own menus; with no window open, it
-says why in a desktop notification. It leaves the command line's to the command line, unless that
-was asked to notify and the desktop shows no notifications. D-Bus gets no answer once the action
-is done, so a script that needs the error, or an exit status, uses the command line.
+and asks the desktop to bring the window forward, as for its own menus; with no window open, as in
+one D-Bus started, it says why in a desktop notification. It leaves the command line's to the
+command line, unless that was asked to notify and the desktop shows no notifications. D-Bus gets no
+answer once the action is done, so a script that needs the error, or an exit status, uses the
+command line.
 `io.github.horststaley.Tailspin` is the ID of the Tailspin that talks to the default socket; one
 started with another address has an ID of its own, ending in `.Socket_` and a checksum, which
 `busctl --user list | grep Tailspin` shows. The command line, given the same `--socket`, finds
@@ -96,6 +99,7 @@ GNOME Shell asks Tailspin for the results of its Activities search, described in
 Tailspin](usage.md), through `org.gnome.Shell.SearchProvider2`, under the name
 `io.github.horststaley.Tailspin` at `/io/github/horststaley/Tailspin/SearchProvider`, as the search
 provider's file `make install` installs says; while no Tailspin owns the name, D-Bus starts one with
-`tailspin --gapplication-service`, as the D-Bus service file says. A result's ID is `device:` and a
-device's stable ID, `device:` alone for this device, or `service:` and a service's name, as
+`tailspin --gapplication-service`, as the D-Bus service file says, which talks to the default
+socket, whose Tailspin that name is, whatever `TAILSPIN_SOCKET` says. A result's ID is `device:`
+and a device's stable ID, `device:` alone for this device, or `service:` and a service's name, as
 `svc:web`; `copy:` before one of those is its Copy Address, which GNOME Shell copies itself.

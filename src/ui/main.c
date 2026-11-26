@@ -152,7 +152,9 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         return EXIT_SUCCESS;
     }
     socket_given = g_variant_dict_lookup(options, "socket", "&s", &spec);
-    if (!socket_given)
+    /* Started by D-Bus for the desktop's search, as its service file has it, Tailspin is the
+     * default socket's, whose name D-Bus started it for, whatever TAILSPIN_SOCKET says. */
+    if (!socket_given && (g_application_get_flags(app) & G_APPLICATION_IS_SERVICE) == 0)
         spec = g_getenv("TAILSPIN_SOCKET");
     if (!ts_localapi_addr_parse(spec, &daemon_addr)) {
         g_printerr("tailspin: can't use \"%s\" as tailscaled's address\n", spec);

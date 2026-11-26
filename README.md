@@ -230,7 +230,8 @@ by name, host name, DNS name or address, from the second character you type, and
 its addresses. Choosing one opens its page in Tailspin; the Copy Address under it copies its address,
 the IPv4 one, without opening Tailspin. While Tailspin runs, the search finds what it shows, which
 follows `tailscaled` as it changes; while it doesn't, the search starts it in the background, with
-no window, and it quits 10 seconds after the search's last question unless you choose a result.
+no window, and it quits 10 seconds after the search's last question, unless you open a device's or
+a service's page from it.
 
 `make install` puts the two files it needs beside the desktop file, which is in
 `PREFIX/share/applications`: the search provider's file, in
