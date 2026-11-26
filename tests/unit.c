@@ -17,6 +17,7 @@
 #include "core/http.h"
 #include "core/ipnbus.h"
 #include "core/derpmap.h"
+#include "core/drive.h"
 #include "core/fields.h"
 #include "core/json.h"
 #include "core/localapi.h"
@@ -5492,7 +5493,7 @@ static void test_policy_names(void)
     static const char *const keys[TS_POLICY_N_ITEMS] = {
         "ExitNodesPicker", "Accounts", "LogOut", "AdminConsole", "Taildrop",
         "RunExitNode", "OfferRoutes", "LocalNetworkAccess", "SubnetRoutes", "TailscaleDNS",
-        "ControlServer", "TrustedNetworks", "Serve", "Funnel", "SSH",
+        "ControlServer", "TrustedNetworks", "Serve", "Funnel", "SSH", "Taildrive",
     };
     ts_policy_value value = TS_POLICY_LOCK;
     ts_policy_item item;
@@ -7288,6 +7289,21 @@ static void test_status_caps(void)
                             &s));
     CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "\\u0000") == 0);
     ts_status_clear(&s);
+    /* Whether this device has a capability: one of its CapMap's names, or Capabilities' strings. */
+    {
+        const char *json = "{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"n1\","
+                           "\"CapMap\":{\"drive:share\":null,\"https\":null},"
+                           "\"Capabilities\":[\"funnel\"]}}";
+        ts_status st;
+
+        CHECK(ts_status_parse(json, strlen(json), &st));
+        CHECK(ts_status_self_has_cap(&st, "drive:share") && ts_status_self_has_cap(&st, "https") &&
+              ts_status_self_has_cap(&st, "funnel"));
+        CHECK(!ts_status_self_has_cap(&st, "drive:access") &&
+              !ts_status_self_has_cap(&st, "drive") && !ts_status_self_has_cap(&st, ""));
+        ts_status_clear(&st);
+        CHECK(!ts_status_self_has_cap(&st, "drive:share"));
+    }
 }
 
 /* Which devices run Tailscale SSH, as the status lists their host keys: the fixture's Linux
@@ -7706,6 +7722,237 @@ static void test_http_etag(void)
     CHECK(resp.status == 412 && resp.etag_len == 0);
 }
 
+/* ---- Taildrive ---- */
+
+static bool parse_drive(const char *json, ts_drive_shares *out)
+{
+    return ts_drive_shares_parse(json, strlen(json), out);
+}
+
+static void test_drive_shares(void)
+{
+    ts_drive_shares d;
+
+    /* None, as tailscaled encodes the nil slice of none, or an empty one. */
+    CHECK(parse_drive("null\n", &d) && d.n_shares == 0 && d.shares == NULL);
+    ts_drive_shares_clear(&d);
+    CHECK(parse_drive("[]", &d) && d.n_shares == 0);
+    ts_drive_shares_clear(&d);
+    /* As tailscaled lists them, by name: a share made as root, one of the user's, and one made
+     * where tailscaled shares as no user, which leaves "who" out, with bookmarkData, as the Mac's
+     * app keeps, and a field Tailspin doesn't know. */
+    CHECK(parse_drive("[{\"name\":\"backups\",\"path\":\"/srv/backups\",\"who\":\"root\"},"
+                      "{\"name\":\"my docs (2)\",\"path\":\"/home/alex/My \\u0026 Docs\","
+                      "\"who\":\"alex\"},"
+                      "{\"name\":\"photos\",\"path\":\"/Users/alex/Pictures\","
+                      "\"bookmarkData\":\"Ym9vaw==\",\"later\":{\"x\":[1]}}]\n",
+                      &d));
+    CHECK(d.n_shares == 3);
+    if (d.n_shares == 3) {
+        CHECK_STR(d.shares[0].name, "backups");
+        CHECK_STR(d.shares[0].path, "/srv/backups");
+        CHECK_STR(d.shares[0].as, "root");
+        CHECK_STR(d.shares[1].name, "my docs (2)");
+        CHECK_STR(d.shares[1].path, "/home/alex/My & Docs");
+        CHECK_STR(d.shares[1].as, "alex");
+        CHECK_STR(d.shares[2].name, "photos");
+        CHECK_STR(d.shares[2].as, "");
+    }
+    CHECK(ts_drive_shares_find(&d, "photos") == &d.shares[2]);
+    CHECK(ts_drive_shares_find(&d, "Photos") == NULL && ts_drive_shares_find(&d, "photo") == NULL);
+    CHECK(ts_drive_shares_find(&d, NULL) == NULL && ts_drive_shares_find(NULL, "photos") == NULL);
+    ts_drive_shares_clear(&d);
+    CHECK(d.n_shares == 0 && d.shares == NULL);
+    /* Names are kept as tailscaled sends them, as a later one may take more characters; a path
+     * or user left out is "". */
+    CHECK(parse_drive("[{\"name\":\"caf\\u00e9-2\"}]", &d) && d.n_shares == 1);
+    if (d.n_shares == 1) {
+        CHECK_STR(d.shares[0].name, "caf\xc3\xa9-2");
+        CHECK_STR(d.shares[0].path, "");
+        CHECK_STR(d.shares[0].as, "");
+    }
+    ts_drive_shares_clear(&d);
+    /* What isn't such a list: not JSON, not a list, an element that isn't a share, a share
+     * without a name, a field of another type, null among them, or holding U+0000; nothing kept. */
+    {
+        static const char *const malformed[] = {
+            "", " ", "[", "nul", "[{\"name\":\"a\"}", "[] []", "{}", "\"docs\"", "1", "true",
+            "[1]", "[\"docs\"]", "[null]", "[[]]", "[{\"name\":\"a\"},2]",
+            "[{\"path\":\"/x\"}]", "[{\"name\":\"\"}]", "[{\"name\":null}]", "[{\"name\":1}]",
+            "[{\"name\":[\"a\"]}]", "[{\"name\":\"a\",\"path\":2}]",
+            "[{\"name\":\"a\",\"path\":null}]", "[{\"name\":\"a\",\"who\":null}]",
+            "[{\"name\":\"a\",\"who\":{}}]", "[{\"name\":\"a\\u0000b\"}]",
+            "[{\"name\":\"a\",\"path\":\"/x\\u0000\"}]", "[{\"name\":\"a\",\"who\":\"\\u0000\"}]",
+            "[{\"name\":\"\xff\"}]", "[{\"name\":\"a\",\"path\":\"/\xc3\"}]",
+            "[{\"name\":\"ok\"},{\"name\":\"\"}]",
+        };
+
+        for (size_t i = 0; i < sizeof malformed / sizeof malformed[0]; i++) {
+            bool ok = parse_drive(malformed[i], &d);
+
+            if (ok)
+                fprintf(stderr, "drive shares %zu parsed: %s\n", i, malformed[i]);
+            CHECK(!ok && d.n_shares == 0 && d.shares == NULL);
+        }
+    }
+    /* A long list. */
+    {
+        char *json = malloc(1000 * 64 + 2);
+        size_t len = 0;
+
+        json[len++] = '[';
+        for (int i = 0; i < 1000; i++)
+            len += (size_t)sprintf(json + len, "%s{\"name\":\"s%d\",\"path\":\"/p/%d\"}",
+                                   i > 0 ? "," : "", i, i);
+        json[len++] = ']';
+        CHECK(ts_drive_shares_parse(json, len, &d) && d.n_shares == 1000);
+        if (d.n_shares == 1000)
+            CHECK_STR(d.shares[999].path, "/p/999");
+        ts_drive_shares_clear(&d);
+        free(json);
+    }
+}
+
+static void test_drive_names(void)
+{
+    char out[64];
+
+    /* As tailscaled keeps a name: in lower case, the spaces around it trimmed, as Go's TrimSpace
+     * trims ASCII's. */
+    CHECK(ts_drive_name_normalize("Docs", out) == TS_DRIVE_NAME_OK);
+    CHECK_STR(out, "docs");
+    CHECK(ts_drive_name_normalize(" \t My Photos (2018)_old \r\n\v\f", out) == TS_DRIVE_NAME_OK);
+    CHECK_STR(out, "my photos (2018)_old");
+    CHECK(ts_drive_name_normalize("0123456789", out) == TS_DRIVE_NAME_OK);
+    CHECK_STR(out, "0123456789");
+    CHECK(ts_drive_name_normalize("a", out) == TS_DRIVE_NAME_OK);
+    CHECK_STR(out, "a");
+    /* Nothing but spaces. */
+    CHECK(ts_drive_name_normalize("", out) == TS_DRIVE_NAME_EMPTY && out[0] == '\0');
+    CHECK(ts_drive_name_normalize(" \t\n", out) == TS_DRIVE_NAME_EMPTY && out[0] == '\0');
+    /* Characters tailscaled refuses, ASCII's and others, as Tailspin takes ASCII alone, and a
+     * space Go would trim but ASCII hasn't. */
+    {
+        static const char *const refused[] = {
+            "my-docs", "docs.old", "a/b", "a\\b", "a\tb", "a\nb", "~", "caf\xc3\xa9",
+            "docs\xc2\xa0", "\xe2\x80\x83" "docs", "[x]", "a:b", "\xff",
+        };
+
+        for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+            CHECK(ts_drive_name_normalize(refused[i], out) == TS_DRIVE_NAME_INVALID);
+            CHECK(out[0] == '\0');
+        }
+    }
+}
+
+/* The name ts_drive_name_for_folder gives folder against taken, NULL for none, freed. */
+static void check_folder_name(const char *folder, const ts_drive_shares *taken, const char *want)
+{
+    char *name = ts_drive_name_for_folder(folder, taken);
+    char *normal = name != NULL ? malloc(strlen(name) + 1) : NULL;
+
+    CHECK_STR(name, want);
+    /* tailscaled takes it as it is. */
+    CHECK(normal != NULL && ts_drive_name_normalize(name, normal) == TS_DRIVE_NAME_OK &&
+          strcmp(normal, name) == 0);
+    CHECK(ts_drive_shares_find(taken, name) == NULL);
+    free(normal);
+    free(name);
+}
+
+static void test_drive_folder_names(void)
+{
+    ts_drive_shares taken;
+
+    /* Named after the folder, as tailscaled takes it. */
+    check_folder_name("Documents", NULL, "documents");
+    check_folder_name("My Photos (2018)", NULL, "my photos (2018)");
+    check_folder_name("music_lib", NULL, "music_lib");
+    /* Each run of characters tailscaled refuses as one underscore, a character's every byte in
+     * UTF-8 among them; spaces around it trimmed, as tailscaled does. */
+    check_folder_name("photos-2024.old", NULL, "photos_2024_old");
+    check_folder_name("Caf\xc3\xa9 & Co", NULL, "caf_ _ co");
+    check_folder_name("a--..--b", NULL, "a_b");
+    check_folder_name("  spaced  out  ", NULL, "spaced  out");
+    check_folder_name(".config", NULL, "_config");
+    check_folder_name("2024", NULL, "2024");
+    check_folder_name("bad\xff\xfe" "bytes", NULL, "bad_bytes");
+    /* Neither a letter nor a digit: "folder". */
+    check_folder_name("\xe5\x86\x99\xe7\x9c\x9f", NULL, "folder");
+    check_folder_name("___", NULL, "folder");
+    check_folder_name("()", NULL, "folder");
+    check_folder_name("   ", NULL, "folder");
+    check_folder_name("", NULL, "folder");
+    check_folder_name("/", NULL, "folder");
+    /* A name taken gets " (2)", or the first number after it not taken. */
+    CHECK(parse_drive("[{\"name\":\"documents\"},{\"name\":\"documents (2)\"},"
+                      "{\"name\":\"documents (4)\"},{\"name\":\"folder\"},{\"name\":\"x\"}]",
+                      &taken));
+    check_folder_name("Documents", &taken, "documents (3)");
+    check_folder_name("documents (2)", &taken, "documents (2) (2)");
+    check_folder_name("\xe5\x86\x99", &taken, "folder (2)");
+    check_folder_name("Pictures", &taken, "pictures");
+    ts_drive_shares_clear(&taken);
+    /* Every number up to the shares' count taken: the next. */
+    {
+        char json[512];
+        size_t len = (size_t)sprintf(json, "[{\"name\":\"x\"}");
+
+        for (int i = 2; i <= 9; i++)
+            len += (size_t)sprintf(json + len, ",{\"name\":\"x (%d)\"}", i);
+        sprintf(json + len, "]");
+        CHECK(parse_drive(json, &taken) && taken.n_shares == 9);
+        check_folder_name("X", &taken, "x (10)");
+        ts_drive_shares_clear(&taken);
+    }
+}
+
+static void test_drive_bodies(void)
+{
+    char *body;
+
+    body = ts_drive_share_body("my docs (2)", "/home/alex/My \"Docs\"\\\x01");
+    CHECK_STR(body, "{\"name\":\"my docs (2)\",\"path\":\"/home/alex/My \\\"Docs\\\"\\\\\\u0001\"}");
+    free(body);
+    body = ts_drive_share_body("caf", "/srv/caf\xc3\xa9");
+    CHECK_STR(body, "{\"name\":\"caf\",\"path\":\"/srv/caf\xc3\xa9\"}");
+    free(body);
+    /* A path that isn't UTF-8 can't go as JSON. */
+    CHECK(ts_drive_share_body("x", "/srv/\xff") == NULL);
+    body = ts_drive_rename_body("docs", "my docs");
+    CHECK_STR(body, "[\"docs\",\"my docs\"]");
+    free(body);
+    CHECK(ts_drive_rename_body("\xc3", "x") == NULL);
+}
+
+static void test_drive_uri(void)
+{
+    char *uri;
+
+    uri = ts_drive_folder_uri("example-tailnet.ts.net");
+    CHECK_STR(uri, "dav://100.100.100.100:8080/example-tailnet.ts.net/");
+    free(uri);
+    /* An older tailnet's name, a user's address, and what a segment can't hold, percent-encoded. */
+    uri = ts_drive_folder_uri("alex@example.com");
+    CHECK_STR(uri, "dav://100.100.100.100:8080/alex%40example.com/");
+    free(uri);
+    uri = ts_drive_folder_uri("a b/c?d#e%f~g_h\xc3\xa9");
+    CHECK_STR(uri, "dav://100.100.100.100:8080/a%20b%2Fc%3Fd%23e%25f~g_h%C3%A9/");
+    free(uri);
+    /* Dots alone would name another folder. */
+    uri = ts_drive_folder_uri("..");
+    CHECK_STR(uri, "dav://100.100.100.100:8080/%2E%2E/");
+    free(uri);
+    uri = ts_drive_folder_uri(".a.");
+    CHECK_STR(uri, "dav://100.100.100.100:8080/.a./");
+    free(uri);
+    /* No tailnet's name: Taildrive's server, whose one folder is the tailnet's. */
+    uri = ts_drive_folder_uri("");
+    CHECK_STR(uri, TS_DRIVE_URI);
+    CHECK_STR(uri, "dav://100.100.100.100:8080/");
+    free(uri);
+}
+
 /* ---- tailscaled's IPN bus ---- */
 
 /* The messages a reader handed on, each as text, "(unread)" for one passed over; and, to stop
@@ -8054,6 +8301,10 @@ static void test_notify_parse(void)
             {"{\"Health\":{\"Warnings\":null}}", TS_NOTIFY_HEALTH},
             {"{\"SuggestedExitNode\":\"nExit1\"}", TS_NOTIFY_SUGGESTION},
             {"{\"Engine\":{\"RBytes\":1,\"LivePeers\":{}}}", TS_NOTIFY_ENGINE},
+            {"{\"DriveShares\":[{\"name\":\"docs\",\"path\":\"/srv/docs\",\"who\":\"root\"}]}",
+             TS_NOTIFY_DRIVE},
+            {"{\"DriveShares\":[]}", TS_NOTIFY_DRIVE},
+            {"{\"DriveShares\":null,\"State\":4}", TS_NOTIFY_STATE},
             {"{\"Version\":\"1.104.7\",\"SessionID\":\"x\",\"OutgoingFiles\":[],\"ClientVersion\":{},"
              "\"PeerState\":{},\"LocalTCPPort\":41641,\"Suspended\":true}",
              0},
@@ -8167,6 +8418,10 @@ static void test_notify_reads(void)
           reads == TS_READ_FILES);
     CHECK(ts_notify_reads(TS_NOTIFY_POLICY, &reads) && reads == TS_READ_POLICY);
     CHECK(ts_notify_reads(TS_NOTIFY_SUGGESTION, &reads) && reads == TS_READ_SUGGESTION);
+    CHECK(ts_notify_reads(TS_NOTIFY_DRIVE, &reads) && reads == TS_READ_DRIVE);
+    CHECK(ts_notify_reads(TS_NOTIFY_DRIVE | TS_NOTIFY_DEVICES, &reads) &&
+          reads == (TS_READ_DRIVE | TS_READ_SERVICES | TS_READ_SUGGESTION));
+    CHECK((TS_READ_ALL & TS_READ_DRIVE) != 0);
     CHECK(ts_notify_reads(TS_NOTIFY_LOGIN_URL, &reads) && reads == 0);
     CHECK(ts_notify_reads(TS_NOTIFY_HEALTH, &reads) && reads == 0);
     CHECK(ts_notify_reads(TS_NOTIFY_FILES | TS_NOTIFY_DEVICES | TS_NOTIFY_ENGINE, &reads) &&
@@ -8183,6 +8438,12 @@ static void test_notify_reads(void)
     CHECK(!ts_notify_spaced(TS_NOTIFY_FILES_WAITING));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_STATE));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_FILES));
+    /* Taildrive's shares too, which tailscaled 1.64 to 1.72 send with each network map. */
+    CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE) &&
+          ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_DRIVE));
+    CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_FILES_WAITING | TS_NOTIFY_ENGINE));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_STATE) &&
+          !ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_FILES));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_PREFS | TS_NOTIFY_POLICY));
     CHECK(!ts_notify_spaced(TS_NOTIFY_LOGIN_URL) && !ts_notify_spaced(TS_NOTIFY_HEALTH));
     CHECK(!ts_notify_spaced(TS_NOTIFY_ENGINE) && !ts_notify_spaced(0));
@@ -8428,6 +8689,15 @@ static bool read_waiting(const char *json, size_t len)
     return ok;
 }
 
+static bool read_drive(const char *json, size_t len)
+{
+    ts_drive_shares shares;
+    bool ok = ts_drive_shares_parse(json, len, &shares);
+
+    ts_drive_shares_clear(&shares);
+    return ok;
+}
+
 /* Reads json once whole, which must succeed, then with each allocation of that read failing in
  * turn, alone, the later ones succeeding: the reads that succeeded all the same. */
 static size_t reads_despite_failure(read_answer *read, const char *json, size_t *made)
@@ -8490,6 +8760,9 @@ static void test_reads_out_of_memory(void)
          "\"Nodes\":[{\"HostName\":\"derp2.example\"}]}}}"},
         {"files waiting", read_waiting,
          "[{\"Name\":\"a.txt\",\"Size\":12},{\"Name\":\"b c.pdf\",\"Size\":3}]"},
+        {"Taildrive's shares", read_drive,
+         "[{\"name\":\"docs\",\"path\":\"/srv/docs\",\"who\":\"root\"},"
+         "{\"name\":\"photos\",\"path\":\"/home/a/Pictures\"}]"},
     };
 
     for (size_t i = 0; i < sizeof reads / sizeof reads[0]; i++) {
@@ -8504,6 +8777,38 @@ static void test_reads_out_of_memory(void)
     free(prefs);
     free(profiles);
     free(services);
+}
+
+/* What makes a share's name, a request's body or Taildrive's address, built whole, or NULL as an
+ * allocation fails: none is cut short. */
+static void test_drive_out_of_memory(void)
+{
+    ts_drive_shares taken;
+    enum { NAME, SHARE, RENAME, URI, N_BUILDS };
+
+    CHECK(parse_drive("[{\"name\":\"docs\"}]", &taken));
+    for (int b = 0; b < N_BUILDS; b++) {
+        char *built = NULL;
+        size_t made = 0;
+
+        for (size_t n = 0; n == 0 || n <= made; n++) {
+            alloc_calls = 0;
+            alloc_fail_at = n == 0 ? SIZE_MAX : n;
+            built = b == NAME     ? ts_drive_name_for_folder("Docs", &taken)
+                    : b == SHARE  ? ts_drive_share_body("docs (2)", "/home/a/Docs")
+                    : b == RENAME ? ts_drive_rename_body("docs", "my docs")
+                                  : ts_drive_folder_uri("example-tailnet.ts.net");
+            alloc_fail_at = 0;
+            if (n == 0) {
+                made = alloc_calls;
+                CHECK(built != NULL && made > 0);
+            } else {
+                CHECK(built == NULL);
+            }
+            free(built);
+        }
+    }
+    ts_drive_shares_clear(&taken);
 }
 
 int main(int argc, char **argv)
@@ -8616,6 +8921,12 @@ int main(int argc, char **argv)
     test_ssh_user();
     test_ssh_command();
     test_http_etag();
+    test_drive_shares();
+    test_drive_names();
+    test_drive_folder_names();
+    test_drive_bodies();
+    test_drive_uri();
+    test_drive_out_of_memory();
     test_ipnbus_reader();
     test_notify_parse();
     test_notify_reads();

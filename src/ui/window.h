@@ -243,18 +243,46 @@ gboolean ts_window_shows_last_change(TsWindow *self);
 
 /*
  * Shares local_port over HTTPS at port, with the tailnet, and the internet too if funnel, as the
- * dialog from the Sharing page's Share a Port… asks: unless Tailscale left account, the profile ID
- * tailscaled showed as the dialog opened (any, if NULL), is logging out or switching accounts, or
- * can't be reached, or the administrator's policy, read again, locks sharing, or sharing with the
- * internet, as a toast says; as one says why it didn't happen, if it didn't.
+ * dialog from the Web Sharing page's Share a Port… asks: unless Tailscale left account, the
+ * profile ID tailscaled showed as the dialog opened (any, if NULL), is logging out or switching
+ * accounts, or can't be reached, or the administrator's policy, read again, locks sharing, or
+ * sharing with the internet, as a toast says; as one says why it didn't happen, if it didn't.
  */
 void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboolean funnel,
                           const char *account);
 
-/* Stops a share the Sharing page lists, unless Tailscale is logging out or switching accounts, or
- * can't be reached, or the administrator's policy, read again, locks sharing, or sharing with the
- * internet, for one it shares with: as ts_window_share_port. */
+/* Stops a share the Web Sharing page lists, unless Tailscale is logging out or switching accounts,
+ * or can't be reached, or the administrator's policy, read again, locks sharing, or sharing with
+ * the internet, for one it shares with: as ts_window_share_port. */
 void ts_window_stop_share(TsWindow *self, const ts_share *share);
+
+/*
+ * Shares folder through Taildrive, as the File Sharing page's Add Folder… chose it on account, the
+ * profile ID tailscaled showed as its dialog opened (any, if NULL): unless Tailscale has switched
+ * accounts, is logging out or switching, or can't be reached, or the administrator's policy, read
+ * again, locks Taildrive, or the folder isn't one tailscaled can find, as one GVfs mounted, or its
+ * path isn't UTF-8, as a toast says; as one says why it didn't happen, if it didn't.
+ */
+void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account);
+
+/* Opens the dialog that renames the folder this device shares through Taildrive as name, unless
+ * the administrator's policy, read again, locks Taildrive, as a toast says. */
+void ts_window_ask_rename_share(TsWindow *self, const char *name);
+
+/*
+ * Renames the share from to to, a name as tailscaled keeps it (ts_drive_name_normalize), as the
+ * dialog from the File Sharing page's Rename asks: unless Tailscale left account, the profile ID
+ * tailscaled showed as the dialog opened (any, if NULL), is logging out or switching accounts, or
+ * can't be reached, or the administrator's policy, read again, locks Taildrive, as a toast says;
+ * as one says why it didn't happen, if it didn't.
+ */
+void ts_window_rename_share(TsWindow *self, const char *from, const char *to, const char *account);
+
+/* Stops sharing the folder the File Sharing page lists as name, unless Tailscale is logging out or
+ * switching accounts, or can't be reached, or the administrator's policy, read again, locks
+ * Taildrive: as ts_window_rename_share. One stopped already, as by another app, is taken as
+ * stopped. */
+void ts_window_stop_sharing_folder(TsWindow *self, const char *name);
 
 /* Has tailscaled choose the exit node itself, the one it recommends; FALSE stops using an exit
  * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */
@@ -377,9 +405,13 @@ void ts_window_show_mullvad(TsWindow *self);
  * and selects its row unless the search leaves it out of the sidebar. */
 void ts_window_show_automatic(TsWindow *self);
 
-/* Shows the Sharing page, while the sidebar lists it, and selects its row unless the search leaves
- * it out of the sidebar. */
+/* Shows the Web Sharing page, while the sidebar lists it, and selects its row unless the search
+ * leaves it out of the sidebar. */
 void ts_window_show_sharing(TsWindow *self);
+
+/* Shows the File Sharing page, while the sidebar lists it, and selects its row unless the search
+ * leaves it out of the sidebar. */
+void ts_window_show_file_sharing(TsWindow *self);
 
 /* Shows the page of the service with this name, and selects its row unless
  * the search leaves it out of the sidebar; FALSE if the window doesn't list

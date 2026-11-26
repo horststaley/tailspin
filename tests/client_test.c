@@ -137,9 +137,10 @@ static void test_fetch(const fake_daemon *fake)
     CHECK(s->profiles_refused);
     ts_snapshot_free(s);
 
-    /* The traffic's time is when the status came, not when the fetch's seven other reads, the
-     * prefs, the profiles, the files, the services, the policy and the recommendation, are done:
-     * from a tailscaled that takes a tenth of a second over each, 0.7 seconds before. */
+    /* The traffic's time is when the status came, not when the fetch's eight other reads, the
+     * prefs, the profiles, the files, the services, the policy, the recommendation and Taildrive's
+     * shares, are done: from a tailscaled that takes a tenth of a second over each, 0.8 seconds
+     * before. */
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"read_delay\": 0.1}") == 200);
     before = ts_client_boot_time();
     s = fetch(&fake->addr, NULL, FALSE);
@@ -2416,6 +2417,200 @@ static void test_fetch_shares(const fake_daemon *fake)
     }
 }
 
+static char *requested_paths(const fake_daemon *fake);
+
+/* Taildrive's shares: tailscaled lists them to any user from 1.64 on, while the tailnet's policy
+ * lets this device share, as it does once it has a network map; else it refuses with 403, or,
+ * older, has none, 404. An answer that can't be read leaves the snapshot without any. */
+static void test_fetch_drive(const fake_daemon *fake)
+{
+    static const struct {
+        const char *scenario;
+        gboolean read, missing, refused;
+        size_t shares;
+    } cases[] = {
+        {"{}", TRUE, FALSE, FALSE, 0},
+        {"{\"drive\":[{\"name\":\"docs\",\"path\":\"/srv/docs\",\"who\":\"root\"},"
+         "{\"name\":\"a\",\"path\":\"/a\"}]}",
+         TRUE, FALSE, FALSE, 2},
+        {"{\"deny_writes\":true,\"drive\":[{\"name\":\"docs\",\"path\":\"/srv/docs\"}]}", TRUE,
+         FALSE, FALSE, 1},
+        {"{\"state\":\"stopped\",\"drive\":[{\"name\":\"docs\",\"path\":\"/srv/docs\"}]}", TRUE,
+         FALSE, FALSE, 1},
+        {"{\"drive_share\":false,\"drive\":[{\"name\":\"docs\",\"path\":\"/srv/docs\"}]}", FALSE,
+         FALSE, TRUE, 0},
+        {"{\"state\":\"needs-login\"}", FALSE, FALSE, TRUE, 0},
+        /* Disconnected, after a restart, without a network map: refused as by the policy. */
+        {"{\"state\":\"stopped\",\"no_netmap\":true,\"drive\":[{\"name\":\"docs\","
+         "\"path\":\"/srv/docs\"}]}",
+         FALSE, FALSE, TRUE, 0},
+        {"{\"version\":\"1.64.0\"}", TRUE, FALSE, FALSE, 0},
+        {"{\"version\":\"1.62.1\"}", FALSE, TRUE, FALSE, 0},
+        {"{\"broken_drive\":true}", FALSE, FALSE, FALSE, 0},
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        TsSnapshot *s;
+
+        CHECK(fake_control(fake, "POST", "/fake/scenario", cases[i].scenario) == 200);
+        s = fetch(&fake->addr, NULL, FALSE);
+        CHECK(s != NULL && s->ok);
+        if (s == NULL)
+            continue;
+        CHECK(s->have_drive == cases[i].read && s->drive_missing == cases[i].missing &&
+              s->drive_refused == cases[i].refused);
+        CHECK(s->drive.n_shares == cases[i].shares);
+        if (i == 1 && s->drive.n_shares == 2) {
+            /* By name, each as the user tailscaled shares it as: the client's but for root's. */
+            CHECK_STR(s->drive.shares[0].name, "a");
+            CHECK_STR(s->drive.shares[0].as, g_get_user_name());
+            CHECK_STR(s->drive.shares[1].path, "/srv/docs");
+            CHECK_STR(s->drive.shares[1].as, "root");
+        }
+        /* The attributes are in the status, but without a network map, as tailscaled's is. */
+        CHECK(ts_status_self_has_cap(&s->status, TS_DRIVE_ACCESS_ATTR) ==
+              (strstr(cases[i].scenario, "no_netmap") == NULL));
+        ts_snapshot_free(s);
+    }
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+}
+
+typedef struct {
+    GMainLoop *loop;
+    TsDriveShared *shared;
+} DriveWaiter;
+
+static void on_drive_shared(GObject *source, GAsyncResult *result, gpointer data)
+{
+    DriveWaiter *w = data;
+
+    (void)source;
+    w->shared = ts_client_drive_share_finish(result);
+    g_main_loop_quit(w->loop);
+}
+
+static gboolean on_drive_timeout(gpointer data)
+{
+    g_main_loop_quit(((DriveWaiter *)data)->loop);
+    return G_SOURCE_REMOVE;
+}
+
+/* Shares the folder at path as one named folder; NULL if it didn't finish in 20 seconds. */
+static TsDriveShared *share_folder(const fake_daemon *fake, const char *path, const char *folder)
+{
+    DriveWaiter w = {g_main_loop_new(NULL, FALSE), NULL};
+    guint timeout = g_timeout_add_seconds(20, on_drive_timeout, &w);
+
+    ts_client_drive_share_async(&fake->addr, path, folder, NULL, NULL, on_drive_shared, &w);
+    g_main_loop_run(w.loop);
+    CHECK(w.shared != NULL);
+    if (w.shared != NULL)
+        g_source_remove(timeout);
+    g_main_loop_unref(w.loop);
+    return w.shared;
+}
+
+/* The fake's shares, as a list's JSON, or NULL. */
+static char *drive_listed(const fake_daemon *fake)
+{
+    char *body = NULL;
+
+    if (fake_control_body(fake, "GET", "/localapi/v0/drive/shares", NULL, &body) != 200) {
+        free(body);
+        return NULL;
+    }
+    return body;
+}
+
+/* A folder is shared under a name none of the shares tailscaled has then has, those another app
+ * made since the window read them among them; renamed and stopped as tailscaled takes it, and
+ * refused as it refuses. */
+static void test_drive_share(const fake_daemon *fake)
+{
+    char *dir = g_dir_make_tmp("tailspin-drive-XXXXXX", NULL);
+    char *docs = g_build_filename(dir, "Documents", NULL);
+    char *file = g_build_filename(dir, "notes.txt", NULL);
+    char *json, *paths, *body;
+    TsDriveShared *shared;
+    ts_localapi_response *resp;
+
+    CHECK(dir != NULL && g_mkdir(docs, 0700) == 0);
+    write_text(file, "x");
+    /* "documents (2)" too, as another app may have shared since the window read the shares. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"drive\":[{\"name\":\"documents\",\"path\":\"/srv/docs\"},"
+                       "{\"name\":\"documents (2)\",\"path\":\"/srv/other\"}]}") == 200);
+    shared = share_folder(fake, docs, "Documents");
+    CHECK(shared != NULL && ts_localapi_succeeded(&shared->response) &&
+          shared->response.status == 201 && !shared->malformed && !shared->nomem);
+    if (shared != NULL)
+        CHECK_STR(shared->name, "documents (3)");
+    paths = requested_paths(fake);
+    CHECK_STR(paths, "/localapi/v0/drive/shares /localapi/v0/drive/shares ");
+    g_free(paths);
+    if (shared != NULL)
+        ts_drive_shared_free(shared);
+    json = drive_listed(fake);
+    body = g_strdup_printf("{\"name\":\"documents (3)\",\"path\":\"%s\",\"who\":\"%s\"}", docs,
+                           g_get_user_name());
+    CHECK(json != NULL && strstr(json, body) != NULL && strstr(json, "/srv/other") != NULL);
+    g_free(body);
+    free(json);
+
+    /* Renamed, then stopped, as the window sends them. */
+    body = ts_drive_rename_body("documents (3)", "my docs");
+    resp = send_request(&fake->addr, "POST", TS_DRIVE_SHARES_PATH, body, TS_LOCALAPI_TIMEOUT_MS);
+    CHECK(resp != NULL && resp->status == 204);
+    ts_client_response_free(resp);
+    free(body);
+    resp = send_request(&fake->addr, "DELETE", TS_DRIVE_SHARES_PATH, "my docs",
+                        TS_LOCALAPI_TIMEOUT_MS);
+    CHECK(resp != NULL && resp->status == 204);
+    ts_client_response_free(resp);
+    /* Stopped again, as by another app: gone. */
+    resp = send_request(&fake->addr, "DELETE", TS_DRIVE_SHARES_PATH, "my docs",
+                        TS_LOCALAPI_TIMEOUT_MS);
+    CHECK(resp != NULL && resp->status == 404);
+    ts_client_response_free(resp);
+    json = drive_listed(fake);
+    CHECK(json != NULL && strstr(json, "my docs") == NULL && strstr(json, docs) == NULL);
+    free(json);
+
+    /* What tailscaled refuses: a file, not a folder; any share while the tailnet's policy doesn't
+     * let this device share, which the list's read already refuses, so nothing is shared. */
+    shared = share_folder(fake, file, "notes.txt");
+    CHECK(shared != NULL && shared->response.error == TS_LOCALAPI_OK &&
+          shared->response.status == 400 && shared->response.body != NULL &&
+          strcmp(shared->response.body, "not a directory\n") == 0);
+    if (shared != NULL)
+        ts_drive_shared_free(shared);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"drive_share\":false}") == 200);
+    shared = share_folder(fake, docs, "Documents");
+    CHECK(shared != NULL && shared->response.status == 403 && shared->name == NULL &&
+          !shared->malformed);
+    if (shared != NULL)
+        ts_drive_shared_free(shared);
+    paths = requested_paths(fake);
+    CHECK_STR(paths, "/localapi/v0/drive/shares ");
+    g_free(paths);
+    /* A list that can't be read: nothing is shared, as its names aren't known. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"broken_drive\":true}") == 200);
+    shared = share_folder(fake, docs, "Documents");
+    CHECK(shared != NULL && shared->malformed && shared->name == NULL &&
+          shared->response.status == 200);
+    if (shared != NULL)
+        ts_drive_shared_free(shared);
+    paths = requested_paths(fake);
+    CHECK_STR(paths, "/localapi/v0/drive/shares ");
+    g_free(paths);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+
+    CHECK(g_remove(file) == 0 && g_rmdir(docs) == 0 && g_rmdir(dir) == 0);
+    g_free(file);
+    g_free(docs);
+    g_free(dir);
+}
+
 static void test_share(const fake_daemon *fake)
 {
     TsSnapshot *s;
@@ -2783,6 +2978,19 @@ static void test_bus(const fake_daemon *fake)
     CHECK_EVENTS(&log, 6,
                  "0x400 0 | down: tailscaled stopped sending changes: IPN bus consumer fell behind; "
                  "closing watch | up | 0x103 4");
+    /* Another app shares a folder through Taildrive, then stops: each told at once. */
+    {
+        char *dir = g_dir_make_tmp("tailspin-bus-XXXXXX", NULL);
+        char *body = g_strdup_printf("{\"name\":\"docs\",\"path\":\"%s\"}", dir);
+
+        CHECK(fake_control(fake, "PUT", "/localapi/v0/drive/shares", body) == 201);
+        CHECK(fake_control(fake, "DELETE", "/localapi/v0/drive/shares", "docs") == 204);
+        CHECK(bus_wait(&log, 12, 5000));
+        CHECK_EVENTS(&log, 10, "0x2000 0 | 0x2000 0");
+        CHECK(g_rmdir(dir) == 0);
+        g_free(body);
+        g_free(dir);
+    }
 
     /* Freed: nothing more, and the watch goes. */
     ts_bus_free(bus);
@@ -2809,6 +3017,19 @@ static void test_bus(const fake_daemon *fake)
     CHECK(bus_wait(&log, n + 2, 5000));
     CHECK_EVENTS(&log, n, "up | 0x103 6");
     CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
+    ts_bus_free(bus);
+
+    /* tailscaled 1.70 sends this device's shares after each network map, changed or not: a device
+     * that changes tells of both. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.70.0\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 2, 5000));
+    CHECK_EVENTS(&log, n, "up | 0x3 6");
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\":\"nLaptop2CNTRL\",\"online\":false}") ==
+          200);
+    CHECK(bus_wait(&log, n + 4, 5000));
+    CHECK_EVENTS(&log, n + 2, "0x10 0 | 0x2000 0");
     ts_bus_free(bus);
 
     /* Too old: down, saying why, and not tried again for a minute, a tenth of that here, unless
@@ -2882,6 +3103,8 @@ int main(int argc, char **argv)
     test_fetch_suggestion(&fake);
     test_fetch_some(&fake);
     test_fetch_shares(&fake);
+    test_fetch_drive(&fake);
+    test_drive_share(&fake);
     test_share(&fake);
     test_switch_to_other_operator(&fake);
     test_send(&fake);

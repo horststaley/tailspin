@@ -380,3 +380,12 @@ void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)
     else
         snprintf(buf, size, "Active");
 }
+
+bool ts_status_self_has_cap(const ts_status *status, const char *cap)
+{
+    for (size_t i = 0; i < status->n_self_caps; i++) {
+        if (strcmp(status->self_caps[i], cap) == 0)
+            return true;
+    }
+    return false;
+}

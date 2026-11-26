@@ -27,9 +27,10 @@ typedef enum {
     TS_POLICY_CONTROL_SERVER, /* the login page: changing the control server Log In uses */
     /* Preferences: marking networks trusted or untrusted, and the exit node for untrusted ones */
     TS_POLICY_TRUSTED_NETWORKS,
-    TS_POLICY_SERVE,          /* the Sharing page: sharing a port, and stopping a share */
-    TS_POLICY_FUNNEL,         /* the Sharing page: sharing with the internet, and stopping it */
+    TS_POLICY_SERVE,          /* the Web Sharing page: sharing a port, and stopping a share */
+    TS_POLICY_FUNNEL,         /* the Web Sharing page: sharing with the internet, and stopping it */
     TS_POLICY_SSH,            /* another device's page: opening a terminal with ssh to it */
+    TS_POLICY_TAILDRIVE,      /* the File Sharing page: sharing folders, renaming and removing them */
     TS_POLICY_N_ITEMS,
 } ts_policy_item;
 

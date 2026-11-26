@@ -17,6 +17,8 @@ import ipaddress
 import json
 import math
 import os
+import posixpath
+import pwd
 import re
 import select
 import socket
@@ -228,6 +230,52 @@ def funnel_on(config):
     """Whether a serve configuration, or a terminal's in it, lets Funnel reach anything."""
     return any((config.get("AllowFunnel") or {}).values()) or any(
         funnel_on(c) for c in (config.get("Foreground") or {}).values() if c)
+
+
+# The node attributes the tailnet's policy gives a device that may share folders through Taildrive,
+# and one that may open other devices' shares.
+DRIVE_SHARE_ATTR = "drive:share"
+DRIVE_ACCESS_ATTR = "drive:access"
+DRIVE_NOT_ENABLED = ('taildrive sharing not enabled, please add the attribute "drive:share" to this '
+                     'node in your ACLs\' "nodeAttrs" section\n')
+# drive.ErrInvalidShareName's text.
+INVALID_SHARE_NAME = "Share names may only contain the letters a-z, underscore _, parentheses (), or spaces"
+
+
+def client_user():
+    """The client's user name, as tailscaled shares a folder as the user who asks: this process's
+    user's, as the tests run as it; GLib's "somebody", which Tailspin then compares it with, for a
+    user the system's database doesn't list, as in a container run as an arbitrary user."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return "somebody"
+
+
+def drive_share_name(name):
+    """A share's name as tailscaled's NormalizeShareName makes it: in lower case, without the spaces
+    around it; None for one it refuses."""
+    name = name.lower().strip()
+    return name if re.fullmatch(r"[a-z0-9_() ]+", name) else None
+
+
+def go_drive_share(value):
+    """A drive.Share as Go's decoder reads one from a PUT's body: its name, path and user, by their
+    JSON names, as strings."""
+    obj = go_object(value, "drive.Share") or {}
+    return {key: go_field(obj.get(key), str, "Share." + key) for key in ("name", "path", "who")}
+
+
+def go_clean(path):
+    """path as Go's path.Clean has it."""
+    path = posixpath.normpath(path)
+    return "/" + path.lstrip("/") if path.startswith("//") else path
+
+
+def go_stat_error(path, e):
+    """os.Stat's error, as Go writes it."""
+    reason = e.strerror or "error"
+    return "stat %s: %s" % (path, reason[:1].lower() + reason[1:])
 
 
 def go_time(text):
@@ -996,6 +1044,23 @@ class Daemon:
         # Once each GET's answer is sent, another client changes the configuration to the next of
         # these, as the tailscale command might, before the next request: see serve_config.
         self.serve_meanwhile = list(options.get("serve_meanwhile") or [])
+        # Taildrive: the folders this device shares, which tailscaled keeps in the current
+        # account's prefs, as DriveShares, sorted by name, each {"name", "path", "who"}, "who" the
+        # user tailscaled shares it as, the client's unless a scenario's share names another; and
+        # whether the tailnet's policy lets this device share folders, or open other devices'
+        # shares, as the fixture's does unless a scenario says false. tailscaled before 1.64 has
+        # no Taildrive.
+        self.drive_user = options.get("drive_user") or client_user()
+        drive = [{"name": share["name"], "path": share["path"], "who": share.get("who") or self.drive_user}
+                 for share in options.get("drive") or []]
+        self.prefs["DriveShares"] = sorted(drive, key=lambda share: share["name"]) or None
+        self.pre_drive = release < (1, 64)
+        # The list's answer is cut short, as one that can't be read.
+        self.broken_drive = bool(options.get("broken_drive", False))
+        # tailscaled holds no network map, as one disconnected may after a restart: it can't tell
+        # whether the tailnet's policy lets this device share folders, and its status lists none of
+        # this device's capabilities (see below).
+        self.no_netmap = bool(options.get("no_netmap", False))
         # tailscaled before 1.34 has no serve configuration; before 1.36, it shows it to root and
         # its operator alone; before 1.50, it sends no ETag, and doesn't check If-Match.
         self.pre_serve = release < (1, 34)
@@ -1017,6 +1082,11 @@ class Daemon:
         for cap in ("https", "funnel"):
             if options.get(cap, True) is False:
                 cap_map.pop(cap, None)
+        for cap, option in ((DRIVE_SHARE_ATTR, "drive_share"), (DRIVE_ACCESS_ATTR, "drive_access")):
+            if options.get(option, True) is not False:
+                cap_map[cap] = None
+        if self.no_netmap:
+            del self.status["Self"]["CapMap"]
         if "funnel_ports" in options:
             for cap in [c for c in cap_map if c.startswith(FUNNEL_PORTS_CAP)]:
                 del cap_map[cap]
@@ -1074,6 +1144,16 @@ class Daemon:
         # to: the one the prefs name then, "" for tailscaled's default (see start).
         self.login_server = self.prefs.get("ControlURL", "")
         self.sync()
+
+    def drive_sharing(self):
+        """Whether tailscaled lets this device share folders through Taildrive: while its network
+        map gives it the drive:share attribute."""
+        has_map = self.state in ("running", "stopped", "starting") and not self.no_netmap
+        return has_map and DRIVE_SHARE_ATTR in ((self.status.get("Self") or {}).get("CapMap") or {})
+
+    def drive_shares(self):
+        """The folders this device shares through Taildrive, as tailscaled lists them."""
+        return self.prefs.get("DriveShares") or []
 
     def policy(self, key):
         """A setting of tailscaled's policy that it could read, or None."""
@@ -1599,14 +1679,19 @@ class Daemon:
                 "LastSeen": entry.get("LastSeen"), "HomeDERP": entry.get("Relay", "")}
 
     def observe(self):
-        """What the bus tells of: tailscaled's state, its prefs, a login link, this device and the
-        others as the control server says them, the files received, and its system policy."""
+        """What the bus tells of: tailscaled's state, its prefs, Taildrive's shares, a login link,
+        this device and the others as the control server says them, the files received, and its
+        system policy."""
         def told(entry):
             return {k: v for k, v in (entry or {}).items() if k not in UNSTREAMED_FIELDS}
 
+        prefs = {k: v for k, v in self.prefs.items() if k != "DriveShares"}
         return {
             "state": self.status["BackendState"],
-            "prefs": json.dumps(self.prefs, sort_keys=True),
+            # Taildrive's shares change apart from the prefs, as tailscaled tells of them apart.
+            "prefs": json.dumps(prefs, sort_keys=True),
+            # The shares, as tailscaled tells of them: none while it doesn't let this device share.
+            "drive": json.dumps(self.drive_shares() if self.drive_sharing() else []),
             "auth_url": self.status.get("AuthURL", ""),
             "self": told(self.status.get("Self")),
             "peers": {p["ID"]: told(p) for p in (self.status.get("Peer") or {}).values()},
@@ -1658,6 +1743,10 @@ class Daemon:
             fields["BrowseToURL"] = seen["auth_url"]
         if [f for f in seen["files"] if f not in before["files"]]:
             fields["IncomingFiles"] = []
+        # From 1.64, the shares whenever they change, [] for none, as tailscaled's
+        # driveNotifyShares sends them to every watch.
+        if seen["drive"] != before["drive"] and release >= (1, 64):
+            fields["DriveShares"] = json.loads(seen["drive"])
         self_changed = seen["self"] != before["self"]
         changed_ids = [i for i in seen["peers"] if seen["peers"][i] != before["peers"].get(i)]
         removed = [i for i in before["peers"] if i not in seen["peers"]]
@@ -1717,6 +1806,13 @@ class Daemon:
                 mine["FilesWaiting"] = {}
             if mine:
                 w.push(notify(version, **mine))
+            # 1.64 to 1.72 send the shares after each network map, changed or not, as they never
+            # keep which they sent last.
+            if "NetMap" in mine and "DriveShares" not in mine and (1, 64) <= release < (1, 74):
+                extra = {"DriveShares": json.loads(seen["drive"])}
+                if seen["files"]:
+                    extra["FilesWaiting"] = {}
+                w.push(notify(version, **extra))
 
     def watch(self, query):
         """Answers a watch of the IPN bus as tailscaled's serveWatchIPNBus does: (status, text) for
@@ -2144,6 +2240,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 services = go_json(dict(sorted(d.services.items())))
                 self.send_bytes(200, "application/json", services, chunked=d.chunked)
+        elif path == "/localapi/v0/drive/shares" and d.pre_drive:
+            self.send_text(404, "404 page not found\n")
+        elif path == "/localapi/v0/drive/shares":
+            self.drive_api(method, body)
         elif path == "/localapi/v0/serve-config" and d.pre_serve:
             self.send_text(404, "404 page not found\n")
         elif path == "/localapi/v0/serve-config":
@@ -2321,6 +2421,79 @@ class Handler(BaseHTTPRequestHandler):
         d.serve = config
         self.send_empty(200)
 
+    def drive_api(self, method, body):
+        """The folders this device shares through Taildrive, as tailscaled's serveShares answers,
+        to any user: refused with 403 while the tailnet's policy doesn't let this device share;
+        GET lists them; PUT shares the folder its body names, as the client's user, replacing the
+        share of its name; DELETE removes the share its body names; POST renames the share the
+        first of its body's two names names to the second. Called with the lock held."""
+        d = self.daemon
+        if not d.drive_sharing():
+            self.send_text(403, DRIVE_NOT_ENABLED)
+            return
+        shares = d.drive_shares()
+        if method == "GET":
+            if d.broken_drive:
+                self.send_bytes(200, "text/plain; charset=utf-8", b'[{"name":"do')
+                return
+            # Go encodes the nil slice of none as null, and sniffs the answer's type.
+            self.send_bytes(200, "text/plain; charset=utf-8", go_json(shares or None))
+        elif method == "PUT":
+            try:
+                share = go_drive_share(json.loads(body))
+            except (ValueError, TypeError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            share["path"] = go_clean(share["path"])
+            try:
+                os.stat(share["path"])
+            except OSError as e:
+                self.send_text(400, "%s\n" % go_stat_error(share["path"], e))
+                return
+            if not os.path.isdir(share["path"]):
+                self.send_text(400, "not a directory\n")
+                return
+            share["who"] = d.drive_user
+            share["name"] = drive_share_name(share["name"])
+            if share["name"] is None:
+                self.send_text(400, "invalid share name\n")
+                return
+            kept = [s for s in shares if s["name"] != share["name"]]
+            d.prefs["DriveShares"] = sorted(kept + [share], key=lambda s: s["name"])
+            self.send_empty(201)
+        elif method == "DELETE":
+            name = drive_share_name(body.decode("utf-8", "replace"))
+            if name is None:
+                self.send_text(500, INVALID_SHARE_NAME + "\n")
+            elif name not in [s["name"] for s in shares]:
+                self.send_text(404, "share not found\n")
+            else:
+                d.prefs["DriveShares"] = [s for s in shares if s["name"] != name] or None
+                self.send_no_content()
+        elif method == "POST":
+            try:
+                names = json.loads(body)
+                if not isinstance(names, list):
+                    raise GoDecodeError("json: cannot unmarshal into Go value of type [2]string")
+                # Go reads two strings, null as "", passing over more.
+                old, new = (go_field(n, str, "[2]string") for n in (names + [None, None])[:2])
+            except (ValueError, TypeError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            new = drive_share_name(new)
+            if new is None:
+                self.send_text(400, "invalid share name\n")
+            elif new in [s["name"] for s in shares]:
+                self.send_text(400, "share name already used\n")
+            elif old not in [s["name"] for s in shares]:
+                self.send_text(404, "share not found\n")
+            else:
+                renamed = [dict(s, name=new) if s["name"] == old else s for s in shares]
+                d.prefs["DriveShares"] = sorted(renamed, key=lambda s: s["name"])
+                self.send_no_content()
+        else:
+            self.send_text(405, "unsupported method\n")
+
     def profiles_api(self, method, suffix):
         """The accounts, as tailscaled serves them: only to root and its operator."""
         d = self.daemon
@@ -2449,6 +2622,24 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, KeyError) as e:
                 self.send_text(400, "%s\n" % e)
                 return
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/self-caps":
+            # The control server gives this device a capability, or takes it away, as the
+            # tailnet's policy changes: {CAP: BOOL, ...}.
+            try:
+                change = json.loads(body or b"{}")
+                if not isinstance(change, dict) or not all(isinstance(v, bool) for v in change.values()):
+                    raise TypeError("not an object of booleans")
+            except (ValueError, TypeError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            with d.lock:
+                cap_map = d.status["Self"].setdefault("CapMap", {})
+                for cap, given in change.items():
+                    if given:
+                        cap_map[cap] = None
+                    else:
+                        cap_map.pop(cap, None)
             self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/syspolicy":
             # tailscaled's system policy changes, as its administrator's file does: {KEY: VALUE,

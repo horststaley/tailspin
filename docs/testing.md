@@ -61,14 +61,20 @@ against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which li
 keys of the devices that run Tailscale SSH, as `tailscaled`'s status does, and has a device start or
 stop running it as the tests ask, and keeps what this device shares as `tailscaled` keeps its serve
 configuration, for each account: it shows it with its ETag, and takes a change from root and the
-operator alone, refusing one sent with an ETag no longer its own, as `tailscaled` 1.50 and newer
-do, and one that serves a file or folder, or a Unix socket, unless the client is root. The fake
-streams its event bus to each watch as its state changes, as the
+operator alone, refusing one sent with an ETag no longer its own, as `tailscaled` 1.50 and newer do,
+and one that serves a file or folder, or a Unix socket, unless the client is root. It keeps the
+folders this device shares through Taildrive as `tailscaled` 1.64 and newer keep them, in each
+account's prefs: it lists them to any user, shares a folder as the client's user, renames and stops
+a share, and refuses what `tailscaled` refuses, a path that isn't a folder, a name it doesn't take,
+and all of it while this device hasn't the `drive:share` attribute, or a network map, as one
+disconnected may not; no test opens Taildrive's address, so nothing is mounted. The fake streams its
+event bus to each watch as its state changes, as the
 `tailscaled` of its version does: none before 1.34, which answers 404, nor to a client that isn't
 root or the operator before 1.44, nor from 1.54 to 1.90 to one whose watch doesn't ask for no
 private keys; whole network maps before 1.98; in 1.98, to a watch that asks for devices' changes,
 each device's changes as its `PeerChanges`, and whole network maps for the rest; from 1.100 on, each
-device that changed, as a patch where it fits, to a watch that asks for them; its policy, from 1.102
+device that changed, as a patch where it fits, to a watch that asks for them; Taildrive's shares as
+they change, from 1.64 on, and after each network map too, from 1.64 to 1.72; its policy, from 1.102
 on; refusing the rate limit beside devices' changes from 1.102 on, and the bits 1.104 no longer
 takes; and files that come, but not a file deleted, nor which way traffic goes, as `tailscaled`
 doesn't say. The core's tests watch it as another app connects and disconnects, the stream quiet
@@ -143,26 +149,32 @@ a `tailscaled` too old for it, a service, a peer, the same peer watched, the fir
 that runs Tailscale SSH, its user typed and Open Terminal pressed, an exit node and a device
 pinned, a search that finds them, listing them as Pinned, a search, the main menu, the Add an
 Account dialog, the preferences window, the About window, the dialog that offers a subnet route
-from this device, the Sharing page, listing what this device shares, a share a `tailscale serve`
+from this device, the Web Sharing page, listing what this device shares, a share a `tailscale serve`
 that runs in a terminal holds among it, and Share a Port's dialog, sharing port 3000 with the
-tailnet, the question of which device to send a file named on the command line to, the
-tray icon's menu as GTK draws it, the notifications Tailspin sends as a login is needed, files come
-and the device watched comes online, as GTK draws them too, the mini window, with its exit node
-menu and its
+tailnet, the File Sharing page, listing the folders this device shares through Taildrive, one shared
+as root among them, and its first share's Rename dialog, which must refuse a name `tailscaled`
+refuses, and another share's, typed in capitals, and take a new one, the question of which device to
+send a file named on the command line to, the tray icon's menu as GTK draws it, the notifications
+Tailspin sends as a login is needed, files come and the device watched comes online, as GTK draws
+them too, the mini window, with its exit node menu and its
 account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
 exit node itself, the switch to another account, a device's connection, checked with its page's
 Check, relayed through DERP for each likely reason the fake's STUN servers and router stage, and for
 none, and direct, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
-changed, and put back as a login came meanwhile, and needs login; the Sharing page alone where
+changed, and put back as a login came meanwhile, and needs login; the Web Sharing page alone where
 this device can't share, saying why: without HTTPS certificates for the tailnet, for a user who
 isn't Tailscale's operator, with the command that makes them it, and from a `tailscaled` before
 1.34; and where the tailnet's policy doesn't let it use Funnel, with Share a Port's dialog saying so
-as the internet is chosen; then, with an administrator's
+as the internet is chosen; the File Sharing page alone where the tailnet's policy lets this device
+neither share folders nor open other devices', from a `tailscaled` before 1.64, and where the policy
+lets it share but not open other devices' folders; a share's Rename dialog, then the File Sharing
+page once the window renamed that share with it, shared a folder and stopped another share, which
+the test checks are the changes it sent, and that the fake shows; then, with an administrator's
 policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
 which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
-hides, the login page and the Sharing page among them; and with one that locks Run as Exit Node
-alone, while this device
+hides, the login page, the Web Sharing page and the File Sharing page among them; and with one that
+locks Run as Exit Node alone, while this device
 offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
 `128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
 `tailscaled`'s state is read, as Tailspin does when it was open last. Connected, it reads
@@ -172,10 +184,11 @@ online with a connection, so that each device's page graphs an hour of it; it ch
 graph gives screen readers its summary. It also checks the tray's menu, as it goes to the tray, in
 each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
-Tailspin's policy locks or hides, offering and stopping offering a route among it, opening a
-terminal with `ssh` and keeping the user it logs in as, and a connect or disconnect as one of this
-device's settings, which only the actions make, and, with Run as Exit Node locked alone, offering
-`128.0.0.0/1`, which mustn't ask `tailscaled` anything;
+Tailspin's policy locks or hides, offering and stopping offering a route, opening a terminal with
+`ssh` and keeping the user it logs in as, sharing a folder, and renaming and stopping a folder's
+share among it, and a connect or disconnect as one of this device's settings, which only the actions
+make, and, with Run as Exit Node locked alone, offering `128.0.0.0/1`, which mustn't ask
+`tailscaled` anything;
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
@@ -202,16 +215,23 @@ account: don't use it on your own. With `--screenshot-control-server=NAME`, logg
 instead one page, named `NAME`, once it changed the control server to
 `https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
 on that server unless a login came meanwhile: don't use it on your own either. With
-`--screenshot-sharing=NAME`, connected, it saves instead the Sharing page, named `NAME`, and, while
-this device can share, Share a Port's dialog, named `NAME-share-port`, with port 3000 typed and the
-internet chosen, checking the page shows what `tailscaled` shares, or why it can't share, and that
-the dialog refuses what isn't a port, and enables Share as the tailnet lets this device share with
-the internet. With
-`--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
-named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides, and a
-connect or disconnect as one of this device's settings. With `--screenshot-height=PIXELS`, the
-window is that many pixels high, rather than 1100. It finds Tailspin's icons in `data/icons`, as an
-installed Tailspin finds them, for the About window and the notifications.
+`--screenshot-sharing=NAME`, connected, it saves instead the Web Sharing page, named `NAME`, and,
+while this device can share, Share a Port's dialog, named `NAME-share-port`, with port 3000 typed
+and the internet chosen, checking the page shows what `tailscaled` shares, or why it can't share,
+and that the dialog refuses what isn't a port, and enables Share as the tailnet lets this device
+share with the internet. With `--screenshot-file-sharing=NAME`, connected, it saves instead the File
+Sharing page, named `NAME`, checking it shows the folders `tailscaled` shares, or why it can't share
+them, and why other devices' folders can't be opened, if they can't. With
+`--screenshot-file-sharing-change` too, while this device can share folders and shares two, it saves
+instead the first share's Rename dialog, named `NAME`, then renames that share with it to "old
+backups", shares the root folder and stops the second share, through the window, and saves the page
+once it shows them, named `NAME-changed`: that changes `tailscaled`'s shares, so don't use it on
+your own. With `--screenshot-policy=NAME`, it saves instead the pages that show what the policies
+lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
+hides, and a connect or disconnect as one of this device's settings. With
+`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds
+Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About window and the
+notifications.
 
 ```sh
 make readme-images
@@ -284,11 +304,14 @@ system policy changed while Tailspin reads what a device's change called for, it
 read, which would show the policy it had, and read the services again with the policy; against a
 `tailscaled` 1.104, reading every 5 seconds, as another app changes a setting a second after a
 poll's read, Tailspin must read everything, and poll again 5 seconds after that read, not nearly 9,
-as the poll counts from the last read of what the stream doesn't carry; and last, against a
+as the poll counts from the last read of what the stream doesn't carry; and, against a
 `tailscaled` 1.104, reading every 40 seconds, nothing changing, it must read everything with its
 poll's first read, 40 seconds on, as the minute would go by before the poll's next, 80 seconds on,
-and make no other read before it. It needs an X display that no window manager runs on, such as
-Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+and make no other read before it; and last, against a `tailscaled` 1.104 that shares no folder,
+reading every 5 seconds, as the tailnet's policy takes the `drive:share` attribute from this
+device, and gives it back, which the stream says nothing of, it must read Taildrive's shares within
+seconds each time, without reading everything. It needs an X display that no window manager runs
+on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

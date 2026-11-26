@@ -134,10 +134,10 @@
     </td>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/sharing-dark.png">
-        <img src="docs/images/sharing-light.png" width="380" alt="The Sharing page, listing what this device shares with the tailnet and the internet">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-sharing-dark.png">
+        <img src="docs/images/web-sharing-light.png" width="380" alt="The Web Sharing page, listing what this device shares with the tailnet and the internet">
       </picture>
-      <p><b>Sharing.</b> Share a web server on this device with your tailnet, over HTTPS at its name, or with the internet through Funnel; copy each link, and stop sharing.</p>
+      <p><b>Web Sharing.</b> Share a web server on this device with your tailnet, over HTTPS at its name, or with the internet through Funnel; copy each link, and stop sharing.</p>
     </td>
   </tr>
   <tr>
@@ -148,7 +148,13 @@
       </picture>
       <p><b>SSH.</b> Open a terminal on a device that runs Tailscale SSH, from its page, logged in as the user you choose for it.</p>
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/file-sharing-dark.png">
+        <img src="docs/images/file-sharing-light.png" width="380" alt="The File Sharing page, listing the folders this device shares with the tailnet through Taildrive">
+      </picture>
+      <p><b>File Sharing.</b> Share folders on this device with your tailnet through Taildrive: add one, rename it, or stop sharing it; open the folders other devices share with this one in your file manager.</p>
+    </td>
   </tr>
 </table>
 

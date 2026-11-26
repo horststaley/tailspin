@@ -21,6 +21,7 @@ static const char *const keys[TS_POLICY_N_ITEMS] = {
     [TS_POLICY_SERVE] = "Serve",
     [TS_POLICY_FUNNEL] = "Funnel",
     [TS_POLICY_SSH] = "SSH",
+    [TS_POLICY_TAILDRIVE] = "Taildrive",
 };
 
 const char *ts_policy_key(ts_policy_item item)

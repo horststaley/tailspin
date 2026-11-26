@@ -11,12 +11,14 @@
  *   map; in 1.98, as that, or for a watch that asks for them, as Tailspin's does, as each device's
  *   changes but for whole network maps; from 1.100 on, on Linux, as this device's own node, and
  *   each device that changed, only to a watch that asks for them;
+ * - the folders this device shares through Taildrive, as they change, from 1.64 on;
  * - never which way traffic to each device goes, nor whether any goes, nor the bytes counted for
- *   it, nor what this device shares (its serve configuration), nor the Tailscale Services this
- *   device can reach, nor a file another app deleted, nor an account another app removed but the
- *   one in use. The status, the serve configuration and the files are read every so often, the
- *   services as the devices change, and everything once a minute, which also covers a message
- *   tailscaled dropped: before 1.104, it drops those a watch's queue has no room for.
+ *   it, nor what this device shares through Tailscale Serve (its serve configuration), nor the
+ *   Tailscale Services this device can reach, nor a file another app deleted, nor an account
+ *   another app removed but the one in use. The status, the serve configuration and the files are
+ *   read every so often, the services as the devices change, and everything once a minute, which
+ *   also covers a message tailscaled dropped: before 1.104, it drops those a watch's queue has no
+ *   room for.
  *
  * Reading the stream is pure here: the reader takes the answer's bytes as they come, in whatever
  * pieces, and hands on each message; ts_notify_parse says what one tells of.
@@ -158,6 +160,9 @@ enum {
     TS_NOTIFY_FILES_WAITING = 1u << 12, /* FilesWaiting: files wait to be saved, which tailscaled
                                          * says with every message while they do, so that it's a
                                          * change only to a reader that knows of none */
+    TS_NOTIFY_DRIVE = 1u << 13, /* DriveShares: the folders this device shares through Taildrive,
+                                 * which tailscaled sends as they change, and 1.64 to 1.72 with
+                                 * each network map too */
 };
 
 typedef struct {
@@ -187,26 +192,28 @@ enum {
     TS_READ_SHARES = 1u << 4,     /* what this device shares */
     TS_READ_POLICY = 1u << 5,     /* tailscaled's system policy */
     TS_READ_SUGGESTION = 1u << 6, /* the exit node it recommends, when it's time to ask */
+    TS_READ_DRIVE = 1u << 7,      /* the folders this device shares through Taildrive */
 };
 #define TS_READ_ALL                                                                                \
     (TS_READ_PREFS | TS_READ_PROFILES | TS_READ_FILES | TS_READ_SERVICES | TS_READ_SHARES |        \
-     TS_READ_POLICY | TS_READ_SUGGESTION)
+     TS_READ_POLICY | TS_READ_SUGGESTION | TS_READ_DRIVE)
 
 /*
  * Whether a message that tells this calls for a read of tailscaled's state, and of what, in *reads
  * (TS_READ_*): everything after a change of state or prefs, a login finished, an error, or one
  * unread; the services and the exit node recommended after the devices change; the files as they
- * come; its policy as it changes; the status alone for a login awaited and its problems. Engine
- * updates, which another watch may ask for, call for none, nor files said to wait, which the
- * reader that knows of none adds as TS_NOTIFY_FILES.
+ * come; its policy as it changes; Taildrive's shares as they change; the status alone for a login
+ * awaited and its problems. Engine updates, which another watch may ask for, call for none, nor
+ * files said to wait, which the reader that knows of none adds as TS_NOTIFY_FILES.
  */
 bool ts_notify_reads(unsigned tells, unsigned *reads);
 
 /* Whether the read a message that tells this calls for may wait, spaced from the read before it,
  * as a large tailnet's tailscaled sends such messages many times a second, as its own rate limit
  * for watches spaced them only from 1.80 to 1.100 (TS_IPNBUS_RATE_LIMIT): one that tells of devices
- * alone, or is unread, as an old tailscaled's network map too long to keep is. Engine updates
- * aside, as they call for none, and files said to wait, as every message says so while they do. */
+ * alone, or of Taildrive's shares, which 1.64 to 1.72 send with each network map, or is unread, as
+ * an old tailscaled's network map too long to keep is. Engine updates aside, as they call for none,
+ * and files said to wait, as every message says so while they do. */
 bool ts_notify_spaced(unsigned tells);
 
 /*

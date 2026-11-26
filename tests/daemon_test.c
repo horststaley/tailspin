@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "core/derpmap.h"
+#include "core/drive.h"
 #include "core/ipnbus.h"
 #include "core/localapi.h"
 #include "core/ping.h"
@@ -185,6 +186,19 @@ static void test_serve_config(void)
     ts_localapi_response_free(&r);
 }
 
+/* What a tailscaled that never logged in says of Taildrive's shares: it lets this device share
+ * none, as it has no network map to give it the drive:share attribute, and says so, as the fake
+ * does. */
+static void test_drive_shares(void)
+{
+    ts_localapi_response r;
+
+    CHECK(get(TS_DRIVE_SHARES_PATH, &r) == TS_LOCALAPI_OK && r.status == 403);
+    CHECK_STR(r.body, "taildrive sharing not enabled, please add the attribute \"drive:share\" to "
+                      "this node in your ACLs' \"nodeAttrs\" section\n");
+    ts_localapi_response_free(&r);
+}
+
 static bool on_first_message(const char *json, size_t len, void *data)
 {
     if (!ts_notify_parse(json, len, data))
@@ -299,6 +313,8 @@ static void test_client_fetch(void)
         CHECK(w.snapshot->services.n_services == 0);
         CHECK(w.snapshot->have_shares && !w.snapshot->serve_missing &&
               w.snapshot->shares.n_shares == 0);
+        /* nor may it share folders through Taildrive */
+        CHECK(!w.snapshot->have_drive && w.snapshot->drive_refused && !w.snapshot->drive_missing);
     }
     ts_snapshot_free(w.snapshot);
 }
@@ -370,6 +386,7 @@ int main(int argc, char **argv)
     test_prefs();
     test_profiles();
     test_serve_config();
+    test_drive_shares();
     test_not_found();
     test_ping();
     test_client_fetch();

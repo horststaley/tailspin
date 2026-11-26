@@ -1,4 +1,4 @@
-/* The Sharing page: what this device shares, with the tailnet through Tailscale Serve, and with
+/* The Web Sharing page: what this device shares, with the tailnet through Tailscale Serve, and with
  * the internet through Funnel, and Share a Port…, which opens the dialog that shares one. */
 #ifndef TAILSPIN_SHARING_PAGE_H
 #define TAILSPIN_SHARING_PAGE_H
