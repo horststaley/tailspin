@@ -557,7 +557,8 @@ static void test_twice(const Shell *shell, Window *w)
     }
 }
 
-/* Nothing is found without a state, or from a read that failed. */
+/* Nothing is found without a state, from a read that failed, or from one without this device's
+ * details, though tailscaled runs, as the window lists no devices then. */
 static void test_nothing(const Shell *shell, Window *w, const fake_daemon *fake)
 {
     int states = w->states;
@@ -572,6 +573,11 @@ static void test_nothing(const Shell *shell, Window *w, const fake_daemon *fake)
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
     read_state(w, fake);
     CHECK(w->snapshot->ok);
+    CHECK_FOUND(shell, "laptop", " device:nLaptop2CNTRL");
+    CHECK(w->snapshot->status.backend_state == TS_BACKEND_RUNNING);
+    w->snapshot->status.have_self = false;
+    CHECK_FOUND(shell, "laptop", "");
+    w->snapshot->status.have_self = true;
     CHECK_FOUND(shell, "laptop", " device:nLaptop2CNTRL");
 }
 
