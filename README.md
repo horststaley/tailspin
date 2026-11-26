@@ -134,10 +134,10 @@
     </td>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/sharing-dark.png">
-        <img src="docs/images/sharing-light.png" width="380" alt="The Sharing page, listing what this device shares with the tailnet and the internet">
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/web-sharing-dark.png">
+        <img src="docs/images/web-sharing-light.png" width="380" alt="The Web Sharing page, listing what this device shares with the tailnet and the internet">
       </picture>
-      <p><b>Sharing.</b> Share a web server on this device with your tailnet, over HTTPS at its name, or with the internet through Funnel; copy each link, and stop sharing.</p>
+      <p><b>Web Sharing.</b> Share a web server on this device with your tailnet, over HTTPS at its name, or with the internet through Funnel; copy each link, and stop sharing.</p>
     </td>
   </tr>
   <tr>

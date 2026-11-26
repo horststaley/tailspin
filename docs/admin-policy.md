@@ -37,7 +37,7 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 | `TailscaleDNS` | Use Tailscale DNS, on this device's page |
 | `ControlServer` | Change…, on the login page, which changes the control server Log In uses |
 | `TrustedNetworks` | Preferences' Networks page, which marks networks trusted or untrusted, and chooses the exit node for untrusted ones: locked, the marks still act as they are; hidden, none acts |
-| `Serve` | Sharing a port, and stopping a share, on the Sharing page, which still lists what's shared while they're locked; hidden, the page goes from the list too |
+| `Serve` | Sharing a port, and stopping a share, on the Web Sharing page, which still lists what's shared while they're locked; hidden, the page goes from the list too |
 | `Funnel` | Sharing with the internet, through Funnel: Share a Port…'s choice of the internet, and stopping a share the internet reaches |
 | `SSH` | Open Terminal, and the user it logs in as, in the SSH group of a device's page, which opens a terminal with `ssh` to a device that runs Tailscale SSH; hidden, the group goes |
 | `Taildrive` | Add Folder…, Rename and Stop Sharing, on the File Sharing page, which still lists the folders this device shares, and opens other devices', while they're locked; hidden, the page goes from the list too |

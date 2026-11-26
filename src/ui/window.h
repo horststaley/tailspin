@@ -243,7 +243,7 @@ gboolean ts_window_shows_last_change(TsWindow *self);
 
 /*
  * Shares local_port over HTTPS at port, with the tailnet, and the internet too if funnel, as the
- * dialog from the Sharing page's Share a Port… asks: unless Tailscale left account, the profile ID
+ * dialog from the Web Sharing page's Share a Port… asks: unless Tailscale left account, the profile ID
  * tailscaled showed as the dialog opened (any, if NULL), is logging out or switching accounts, or
  * can't be reached, or the administrator's policy, read again, locks sharing, or sharing with the
  * internet, as a toast says; as one says why it didn't happen, if it didn't.
@@ -251,7 +251,7 @@ gboolean ts_window_shows_last_change(TsWindow *self);
 void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboolean funnel,
                           const char *account);
 
-/* Stops a share the Sharing page lists, unless Tailscale is logging out or switching accounts, or
+/* Stops a share the Web Sharing page lists, unless Tailscale is logging out or switching accounts, or
  * can't be reached, or the administrator's policy, read again, locks sharing, or sharing with the
  * internet, for one it shares with: as ts_window_share_port. */
 void ts_window_stop_share(TsWindow *self, const ts_share *share);
@@ -403,7 +403,7 @@ void ts_window_show_mullvad(TsWindow *self);
  * and selects its row unless the search leaves it out of the sidebar. */
 void ts_window_show_automatic(TsWindow *self);
 
-/* Shows the Sharing page, while the sidebar lists it, and selects its row unless the search leaves
+/* Shows the Web Sharing page, while the sidebar lists it, and selects its row unless the search leaves
  * it out of the sidebar. */
 void ts_window_show_sharing(TsWindow *self);
 

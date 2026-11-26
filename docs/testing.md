@@ -149,7 +149,7 @@ a `tailscaled` too old for it, a service, a peer, the same peer watched, the fir
 that runs Tailscale SSH, its user typed and Open Terminal pressed, an exit node and a device
 pinned, a search that finds them, listing them as Pinned, a search, the main menu, the Add an
 Account dialog, the preferences window, the About window, the dialog that offers a subnet route
-from this device, the Sharing page, listing what this device shares, a share a `tailscale serve`
+from this device, the Web Sharing page, listing what this device shares, a share a `tailscale serve`
 that runs in a terminal holds among it, and Share a Port's dialog, sharing port 3000 with the
 tailnet, the File Sharing page, listing the folders this device shares through Taildrive, one
 shared as root among them, and its first share's Rename dialog, which must refuse a name
@@ -162,7 +162,7 @@ exit node itself, the switch to another account, a device's connection, checked 
 Check, relayed through DERP for each likely reason the fake's STUN servers and router stage, and for
 none, and direct, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
-changed, and put back as a login came meanwhile, and needs login; the Sharing page alone where
+changed, and put back as a login came meanwhile, and needs login; the Web Sharing page alone where
 this device can't share, saying why: without HTTPS certificates for the tailnet, for a user who
 isn't Tailscale's operator, with the command that makes them it, and from a `tailscaled` before
 1.34; and where the tailnet's policy doesn't let it use Funnel, with Share a Port's dialog saying so
@@ -173,8 +173,8 @@ page once the window renamed that share with it, shared a folder and stopped ano
 the test checks are the changes it sent, and that the fake shows; then, with an administrator's
 policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
 which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
-hides, the login page, the Sharing page and the File Sharing page among them; and with one that locks Run as Exit Node
-alone, while this device
+hides, the login page, the Web Sharing page and the File Sharing page among them; and with one that
+locks Run as Exit Node alone, while this device
 offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
 `128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
 `tailscaled`'s state is read, as Tailspin does when it was open last. Connected, it reads
@@ -215,23 +215,23 @@ account: don't use it on your own. With `--screenshot-control-server=NAME`, logg
 instead one page, named `NAME`, once it changed the control server to
 `https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
 on that server unless a login came meanwhile: don't use it on your own either. With
-`--screenshot-sharing=NAME`, connected, it saves instead the Sharing page, named `NAME`, and, while
-this device can share, Share a Port's dialog, named `NAME-share-port`, with port 3000 typed and the
-internet chosen, checking the page shows what `tailscaled` shares, or why it can't share, and that
-the dialog refuses what isn't a port, and enables Share as the tailnet lets this device share with
-the internet. With `--screenshot-file-sharing=NAME`, connected, it saves instead the File Sharing
-page, named `NAME`, checking it shows the folders `tailscaled` shares, or why it can't share them,
-and why other devices' folders can't be opened, if they can't. With
-`--screenshot-file-sharing-change` too, while this device can share folders and shares two, it
-saves instead the first share's Rename dialog, named `NAME`, then renames that share with it to
-"old backups", shares the root folder and stops the second share, through the window, and saves the
-page once it shows them, named `NAME-changed`: that changes `tailscaled`'s shares, so don't use it
-on your own. With
-`--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
-named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides, and a
-connect or disconnect as one of this device's settings. With `--screenshot-height=PIXELS`, the
-window is that many pixels high, rather than 1100. It finds Tailspin's icons in `data/icons`, as an
-installed Tailspin finds them, for the About window and the notifications.
+`--screenshot-sharing=NAME`, connected, it saves instead the Web Sharing page, named `NAME`, and,
+while this device can share, Share a Port's dialog, named `NAME-share-port`, with port 3000 typed
+and the internet chosen, checking the page shows what `tailscaled` shares, or why it can't share,
+and that the dialog refuses what isn't a port, and enables Share as the tailnet lets this device
+share with the internet. With `--screenshot-file-sharing=NAME`, connected, it saves instead the File
+Sharing page, named `NAME`, checking it shows the folders `tailscaled` shares, or why it can't share
+them, and why other devices' folders can't be opened, if they can't. With
+`--screenshot-file-sharing-change` too, while this device can share folders and shares two, it saves
+instead the first share's Rename dialog, named `NAME`, then renames that share with it to "old
+backups", shares the root folder and stops the second share, through the window, and saves the page
+once it shows them, named `NAME-changed`: that changes `tailscaled`'s shares, so don't use it on
+your own. With `--screenshot-policy=NAME`, it saves instead the pages that show what the policies
+lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
+hides, and a connect or disconnect as one of this device's settings. With
+`--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds
+Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the About window and the
+notifications.
 
 ```sh
 make readme-images

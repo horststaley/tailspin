@@ -42,7 +42,7 @@ PICTURES = [
     ("notifications", "notifications"),
     ("admin-policy", "policy-locked-menu"),
     ("relayed", "connection"),
-    ("sharing", "sharing"),
+    ("web-sharing", "sharing"),
     ("file-sharing", "file-sharing"),
     ("ssh", "ssh"),
 ]

@@ -506,7 +506,7 @@ int main(int argc, char **argv)
                                   "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-sharing", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
-                                  "With --screenshot, save instead the Sharing page, as NAME, and "
+                                  "With --screenshot, save instead the Web Sharing page, as NAME, and "
                                   "while it can share, its Share a Port dialog sharing port 3000 "
                                   "with the internet, as NAME-share-port",
                                   "NAME");

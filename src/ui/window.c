@@ -212,8 +212,8 @@ struct _TsWindow {
     gboolean automatic_shown;     /* the content shows the Automatic choice, not selected_id's page */
     GtkListBoxRow *mullvad_row; /* leads to Mullvad's exit nodes, while the status lists any */
     gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
-    GtkListBoxRow *sharing_row; /* leads to the Sharing page, unless the policies hide sharing */
-    gboolean sharing_shown;     /* the content shows the Sharing page, not selected_id's page */
+    GtkListBoxRow *sharing_row; /* leads to the Web Sharing page, unless the policies hide sharing */
+    gboolean sharing_shown;     /* the content shows the Web Sharing page, not selected_id's page */
     /* leads to the File Sharing page, unless the policies hide Taildrive */
     GtkListBoxRow *file_sharing_row;
     gboolean file_sharing_shown; /* the content shows the File Sharing page, not selected_id's */
@@ -1668,22 +1668,23 @@ static GtkListBoxRow *mullvad_row_new(void)
     return row;
 }
 
-/* The row that leads to the Sharing page, under this device's. */
+/* The row that leads to the Web Sharing page, under this device's. */
 static GtkListBoxRow *sharing_row_new(void)
 {
     GtkListBoxRow *row = sidebar_row_new(NULL);
     SidebarRow *data = sidebar_row_data(row);
 
     gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "emblem-shared-symbolic");
-    gtk_label_set_text(GTK_LABEL(data->label), "Sharing");
+    gtk_label_set_text(GTK_LABEL(data->label), "Web Sharing");
     gtk_widget_set_visible(data->check, FALSE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(row),
-                                "What this device shares with the tailnet or the internet");
-    data->search_text = ts_search_fold("Sharing");
+                                "The web servers this device shares with the tailnet or the "
+                                "internet");
+    data->search_text = ts_search_fold("Web Sharing");
     return row;
 }
 
-/* The row that leads to the File Sharing page, under the Sharing page's. */
+/* The row that leads to the File Sharing page, under the Web Sharing page's. */
 static GtkListBoxRow *file_sharing_row_new(void)
 {
     GtkListBoxRow *row = sidebar_row_new(NULL);
@@ -1891,7 +1892,7 @@ static void sync_rows(TsWindow *self)
 }
 
 /* The device or service whose page shows, which the Pin button pins: none on this device's page,
- * Mullvad's, the Automatic choice's, the Sharing page or the File Sharing page, while the window
+ * Mullvad's, the Automatic choice's, the Web Sharing page or the File Sharing page, while the window
  * shows a message in the pages' stead, or while the account isn't known. */
 static gboolean shown_pin(TsWindow *self, const char **id)
 {
@@ -1926,7 +1927,7 @@ static void update_content(TsWindow *self)
 
     update_pin(self);
     /* The ping's page closes as another device's, this device's, Mullvad's, the Automatic choice's,
-     * a service's, the Sharing page or the File Sharing page shows. */
+     * a service's, the Web Sharing page or the File Sharing page shows. */
     if (service != NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
         self->file_sharing_shown || is_self || g_strcmp0(self->ping_peer, self->selected_id) != 0)
         drop_ping(self);
@@ -1940,7 +1941,7 @@ static void update_content(TsWindow *self)
         return;
     }
     if (self->sharing_shown) {
-        adw_navigation_page_set_title(self->content, "Sharing");
+        adw_navigation_page_set_title(self->content, "Web Sharing");
         self->updating = TRUE;
         ts_sharing_page_update(self->sharing_page, self->snapshot);
         self->updating = FALSE;
@@ -2224,8 +2225,8 @@ static void update_sidebar(TsWindow *self)
      * chooses it. */
     n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL,
                          exit_nodes != TS_ITEM_HIDDEN, entries, cap - 2);
-    /* The Sharing row, under this device's, unless the policies hide sharing, then the File
-     * Sharing row, unless they hide Taildrive. */
+    /* The Web Sharing row, under this device's, unless the policies hide sharing, then the File
+     * Web Sharing row, unless they hide Taildrive. */
     if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
         self->item_states[TS_POLICY_SERVE] != TS_ITEM_HIDDEN) {
         memmove(&entries[under_self + 1], &entries[under_self], (n - under_self) * sizeof *entries);
@@ -5080,7 +5081,7 @@ static void ts_window_init(TsWindow *self)
         {"add-account", on_add_account_action, NULL, NULL, NULL, {0}},
         /* This device's page's Offer… */
         {"offer-route", on_offer_route_action, NULL, NULL, NULL, {0}},
-        /* The Sharing page's Share a Port… */
+        /* The Web Sharing page's Share a Port… */
         {"share-port", on_share_port_action, NULL, NULL, NULL, {0}},
         /* The File Sharing page's Add Folder… and Open in Files */
         {"share-folder", on_share_folder_action, NULL, NULL, NULL, {0}},

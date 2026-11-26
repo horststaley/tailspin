@@ -30,7 +30,7 @@ typedef enum {
 /* ts_sidebar_entry.peer of the row of one of Mullvad's exit nodes the status lists apart, when
  * tailscaled recommends it. */
 #define TS_SIDEBAR_MULLVAD_NODE (SIZE_MAX - 4)
-/* ts_sidebar_entry.peer of the Sharing page's row, which the window puts under this device's:
+/* ts_sidebar_entry.peer of the Web Sharing page's row, which the window puts under this device's:
  * ts_sidebar_build writes none. */
 #define TS_SIDEBAR_SHARING (SIZE_MAX - 5)
 /* ts_sidebar_entry.peer of the File Sharing page's row, which the window puts under the Sharing

@@ -70,7 +70,7 @@ typedef struct {
     gboolean check_connection;  /* checks the device's connection with its page's Check */
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
     gboolean automatic;         /* shows the Automatic choice */
-    gboolean sharing;           /* shows the Sharing page: sharing_matches */
+    gboolean sharing;           /* shows the Web Sharing page: sharing_matches */
     gboolean file_sharing;      /* shows the File Sharing page: file_sharing_matches */
     char *rename;               /* opens this share's Rename dialog over it, typing names into it,
                                  * rename_to last: rename_follows */
@@ -105,7 +105,7 @@ typedef struct {
     char *policy;            /* the pages show the policies, named after this: see ts_screenshot_start */
     char *control_server;    /* the one page, after changing the control server: see ts_screenshot_start */
     char *connection;        /* the one page, after checking a connection: see ts_screenshot_start */
-    char *sharing;           /* the Sharing pages alone, named after this: see ts_screenshot_start */
+    char *sharing;           /* the Web Sharing pages alone, named after this: see ts_screenshot_start */
     char *file_sharing;      /* the File Sharing page alone, so named: see ts_screenshot_start */
     gboolean file_sharing_change; /* changes its shares then: see ts_screenshot_start */
     GPtrArray *names;        /* the pages' names made for them */
@@ -1611,7 +1611,7 @@ static void collect_stops(GtkWidget *widget, GPtrArray *stops)
 }
 
 /*
- * Whether the Sharing page lists what tailscaled shares, a row for each share titled with its
+ * Whether the Web Sharing page lists what tailscaled shares, a row for each share titled with its
  * link, or a row that says nothing is shared, and says why it can't share, if it can't; whether
  * Share a Port… can be pressed just while it can, and the policies let it, and each share's stop
  * button, but a terminal's, follows them, Funnel's for those the internet reaches: drawn but while
@@ -2886,7 +2886,7 @@ static gboolean is_automatic_row(GtkListBoxRow *row)
            g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "emblem-synchronizing-symbolic") == 0;
 }
 
-/* Whether a sidebar row is the Sharing page's, by its icon (see the window's sharing_row_new). */
+/* Whether a sidebar row is the Web Sharing page's, by its icon (see the window's sharing_row_new). */
 static gboolean is_sharing_row(GtkListBoxRow *row)
 {
     GtkWidget *icon = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
@@ -2937,8 +2937,8 @@ static gboolean lists_automatic(const ts_status *status)
  * the Automatic choice listed, and the exit node recommended offered with its
  * Use button, unless it's the one in use, but neither while they hide it; the
  * button can be pressed just while they let the exit node be changed. The
- * Sharing page's row is listed, second, unless they hide sharing, then the File
- * Sharing page's, unless they hide Taildrive.
+ * Web Sharing page's row is listed, second, unless they hide sharing, then the File
+ * Web Sharing page's, unless they hide Taildrive.
  */
 static gboolean sidebar_follows(TsWindow *window)
 {
@@ -3222,7 +3222,7 @@ static void show_next(Screenshots *s)
     if (page->sharing) {
         ts_window_show_sharing(s->window);
         if (!page->policy_rows && !sharing_matches(s->window)) {
-            fail(s, "the Sharing page doesn't show what tailscaled shares, or why it can't share");
+            fail(s, "the Web Sharing page doesn't show what tailscaled shares, or why it can't share");
             return;
         }
     }
@@ -3242,7 +3242,7 @@ static void show_next(Screenshots *s)
         fail(s, "the window didn't show the service's page");
         return;
     }
-    /* Another device's page, Mullvad's, the Automatic choice's, a service's, the Sharing page or the
+    /* Another device's page, Mullvad's, the Automatic choice's, a service's, the Web Sharing page or the
      * File Sharing page closes the one pinged, and the ping with it. */
     if (s->pinged_peer != NULL &&
         (page->mullvad || page->automatic || page->sharing || page->file_sharing ||
@@ -3430,7 +3430,7 @@ static const char *file_sharing_page(Screenshots *s, const char *suffix)
     return name;
 }
 
-/* A page's name made from the Sharing run's, as policy_page. */
+/* A page's name made from the Web Sharing run's, as policy_page. */
 static const char *sharing_page(Screenshots *s, const char *suffix)
 {
     char *name = g_strconcat(s->sharing, suffix, NULL);
@@ -3444,7 +3444,7 @@ static const char *sharing_page(Screenshots *s, const char *suffix)
  * this device's, with the routes it offers, and the sidebar; the exit node's,
  * while they lock or hide choosing it, Taildrop or SSH; while the exit node is
  * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
- * that can choose it; the Sharing page, while they lock sharing, or Funnel,
+ * that can choose it; the Web Sharing page, while they lock sharing, or Funnel,
  * but don't hide sharing; the File Sharing page, while they lock Taildrive;
  * the main menu, while they lock or hide one of its
  * items; while Tailspin's policy locks or hides Run as Exit Node, but not
@@ -3474,7 +3474,7 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
         ts_auto_exit_node_supported(snapshot->status.version))
         add_page(s, (Page){.name = policy_page(s, "-automatic"), .automatic = TRUE,
                            .policy_rows = TRUE});
-    /* The Sharing page, while the policies lock sharing, or Funnel, and don't hide sharing. */
+    /* The Web Sharing page, while the policies lock sharing, or Funnel, and don't hide sharing. */
     if (shown(s->window, TS_POLICY_SERVE) &&
         (ts_window_get_item_state(s->window, TS_POLICY_SERVE) != TS_ITEM_SHOWN ||
          ts_window_get_item_state(s->window, TS_POLICY_FUNNEL) == TS_ITEM_LOCKED))
@@ -3521,7 +3521,7 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * (mullvad-in-use while one of them is the exit node in use), the Automatic
  * choice while there are exit nodes (automatic-in-use while tailscaled chooses
  * the exit node itself, automatic-unsupported from a tailscaled that can't),
- * the first service listed, the Sharing page, the File Sharing page, the first device listed
+ * the first service listed, the Web Sharing page, the File Sharing page, the first device listed
  * online or else offline,
  * the first device listed online that runs Tailscale SSH, its terminal opened as SSH_USER,
  * then, with exit nodes and devices online, the last exit node and device
@@ -3538,7 +3538,7 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * else mini-mullvad while one of Mullvad's exit nodes is in use), its exit
  * node picker and, while the main menu lists accounts, its account switcher,
  * and then, if asked to switch accounts and another is saved, the window
- * switched to it. Asked for the Sharing page alone, connected, it and, while
+ * switched to it. Asked for the Web Sharing page alone, connected, it and, while
  * this device can share, Share a Port's dialog, sharing port 3000 with the
  * internet; asked for the File Sharing page alone, connected, it.
  */
@@ -3605,7 +3605,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         }
         return;
     }
-    /* The Sharing page alone, with Share a Port's dialog while it can share, sharing with the
+    /* The Web Sharing page alone, with Share a Port's dialog while it can share, sharing with the
      * internet. */
     if (s->sharing != NULL) {
         add_page(s, (Page){.name = s->sharing, .sharing = TRUE});

@@ -34,7 +34,7 @@
  * dialog, typing it and pressing Use This Server, which leaves tailscaled on
  * that server unless a login came meanwhile; it checks the server stayed
  * changed only if none did. With sharing, while connected, it saves instead the
- * Sharing page, so named, checking it shows what tailscaled shares, or why it
+ * Web Sharing page, so named, checking it shows what tailscaled shares, or why it
  * can't share, and, while it can, Share a Port's dialog, named sharing and
  * "-share-port", with port 3000 typed and the internet chosen, checking it
  * refuses what isn't a port, and enables Share as the tailnet's policy lets

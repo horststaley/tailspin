@@ -14,7 +14,7 @@ Automatic choice; the tray icon; connected, a network check against the fake's
 DERP, router and HTTP servers, exit nodes, with the one recommended under
 Automatic, a device's replies to a ping, the same device's traffic over the
 hour the first reads made up, Mullvad's exit nodes, the Automatic choice, a
-service, the Sharing page, the File Sharing page, a peer, the same peer
+service, the Web Sharing page, the File Sharing page, a peer, the same peer
 watched, its Watch switch turned on, the first device online that runs
 Tailscale SSH, its Open Terminal pressed, which opens no terminal, but gives
 Tailspin the command line it would run, a device and an exit node pinned, a
@@ -41,7 +41,7 @@ and the dialog that changes the control server; holding a login whose key
 expired; needs login. Then, with --screenshot-policy, the pages that show what
 the administrator's policy locks, hides, or locks all of as it's malformed, and
 what tailscaled's own policy sets, the mini window's, the login page's, the
-Sharing page and the File Sharing page among them; Tailspin checks they show it, this device's page
+Web Sharing page and the File Sharing page among them; Tailspin checks they show it, this device's page
 listing the subnet route it offers, with the buttons that offer a route and
 stop offering it hidden or locked as the policy has them, and tries what's
 locked, offering a route and stopping offering one among it, sharing a port and
@@ -174,7 +174,7 @@ POLICY_EXIT_LOCKED = "[Policy]\nRunExitNode=lock\n"
 def policy_pages(name, exit_node_locked=True, preferences=True, tray_menu=True, sharing=True,
                  file_sharing=True):
     """The pages --screenshot-policy=NAME saves: Mullvad's and the Automatic choice's while the
-    policies lock the exit node; the Sharing page while they lock sharing; the File Sharing page
+    policies lock the exit node; the Web Sharing page while they lock sharing; the File Sharing page
     while they lock Taildrive; and the mini window's last, with its menus as they lock or hide them,
     as each of these policies does one or the other."""
     return [name, name + "-peer"] + ([name + "-mullvad", name + "-automatic"] if exit_node_locked else []) + \
@@ -398,7 +398,7 @@ STATES = [
      {PING}),
     (DIRECT, [NETCHECK, "--screenshot-connection=connection-direct"], ["connection-direct"], {PING}),
     (DISCONNECTED, [], ["mini-disconnected"], set()),
-    # The Sharing page alone, where this device can't share, saying why: then Share a Port… can't be
+    # The Web Sharing page alone, where this device can't share, saying why: then Share a Port… can't be
     # pressed, but where the tailnet doesn't let it use Funnel, whose dialog says so as the internet
     # is chosen.
     (HTTPS_OFF, ["--screenshot-sharing=sharing-https-off"], ["sharing-https-off"], set()),
