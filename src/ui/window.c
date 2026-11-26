@@ -889,9 +889,8 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
     g_object_unref(self);
 }
 
-/* Opens a URI with the app the desktop has for it, as a web page in the user's browser; what says
- * what failed if it can't. */
-static void open_uri(TsWindow *self, const char *url, const char *what)
+/* Opens a web page in the user's browser; what says what failed if it can't. */
+static void open_web_page(TsWindow *self, const char *url, const char *what)
 {
     GtkUriLauncher *launcher = gtk_uri_launcher_new(url);
 
@@ -906,7 +905,7 @@ static void open_login_page(TsWindow *self, const char *url)
         ts_window_toast(self, "tailscaled sent a login link that isn't a web address.");
         return;
     }
-    open_uri(self, url, "Couldn't open the login page");
+    open_web_page(self, url, "Couldn't open the login page");
 }
 
 /* ---- The folders this device shares through Taildrive ---- */
@@ -1120,6 +1119,25 @@ void ts_window_stop_sharing_folder(TsWindow *self, const char *name)
 
 #define OPEN_FOLDERS_FAILED "Couldn't open other devices' folders"
 
+static void on_shared_folders_launched(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TsWindow *self = data;
+    GError *error = NULL;
+
+    (void)source;
+    if (!g_app_info_launch_default_for_uri_finish(result, &error)) {
+        if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            char *text = g_strdup_printf(OPEN_FOLDERS_FAILED ": %s", error->message);
+
+            reveal(self);
+            ts_window_toast(self, text);
+            g_free(text);
+        }
+        g_error_free(error);
+    }
+    g_object_unref(self);
+}
+
 static void on_shared_folders_mounted(GObject *source, GAsyncResult *result, gpointer data)
 {
     TsWindow *self = data;
@@ -1128,9 +1146,17 @@ static void on_shared_folders_mounted(GObject *source, GAsyncResult *result, gpo
 
     if (g_file_mount_enclosing_volume_finish(folder, result, &error) ||
         g_error_matches(error, G_IO_ERROR, G_IO_ERROR_ALREADY_MOUNTED)) {
+        GdkAppLaunchContext *context =
+            gdk_display_get_app_launch_context(gtk_widget_get_display(GTK_WIDGET(self)));
         char *uri = g_file_get_uri(folder);
 
-        open_uri(self, uri, OPEN_FOLDERS_FAILED);
+        /* Through GIO, which opens the mounted folder with the app for folders, the file manager:
+         * GTK 4.14's URI launcher hands it to the desktop's portal, which looks for an app for
+         * dav: addresses, as no file manager is. */
+        g_app_info_launch_default_for_uri_async(uri, G_APP_LAUNCH_CONTEXT(context),
+                                                self->cancellable, on_shared_folders_launched,
+                                                g_object_ref(self));
+        g_object_unref(context);
         g_free(uri);
     } else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED) &&
                !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_FAILED_HANDLED)) {
@@ -3557,7 +3583,7 @@ static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, 
     (void)action;
     (void)parameter;
     if (url != NULL && allowed(self, TS_POLICY_ADMIN_CONSOLE, "Couldn't open the admin console"))
-        open_uri(self, url, "Couldn't open the admin console");
+        open_web_page(self, url, "Couldn't open the admin console");
 }
 
 static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpointer data)

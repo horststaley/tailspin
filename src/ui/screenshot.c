@@ -2553,9 +2553,6 @@ static void on_switched(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
-/* After changing the control server, the first fetch the window shows, which comes after the
- * login started again or the server put back: the server stays changed only while no login came
- * meanwhile, which kept its own. */
 /* Whether the shares are as change_shares makes them of the run's: the first renamed, the root
  * shared as "folder", and the second stopped, the third kept. */
 static gboolean shares_changed(const TsSnapshot *snapshot)
@@ -2592,6 +2589,9 @@ static void on_shares_changed(TsWindow *window, gpointer data)
     draw_page(s);
 }
 
+/* After changing the control server, the first fetch the window shows, which comes after the
+ * login started again or the server put back: the server stays changed only while no login came
+ * meanwhile, which kept its own. */
 static void on_control_server_changed(TsWindow *window, gpointer data)
 {
     Screenshots *s = data;

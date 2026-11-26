@@ -2467,6 +2467,9 @@ static void test_fetch_drive(const fake_daemon *fake)
             CHECK_STR(s->drive.shares[1].path, "/srv/docs");
             CHECK_STR(s->drive.shares[1].as, "root");
         }
+        /* The attributes are in the status, but without a network map, as tailscaled's is. */
+        CHECK(ts_status_self_has_cap(&s->status, TS_DRIVE_ACCESS_ATTR) ==
+              (strstr(cases[i].scenario, "no_netmap") == NULL));
         ts_snapshot_free(s);
     }
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);

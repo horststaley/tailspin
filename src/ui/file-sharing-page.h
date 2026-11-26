@@ -55,8 +55,8 @@ ts_file_sharing_problem ts_file_sharing_refusal(const TsSnapshot *snapshot);
 
 /*
  * Why the folders other devices share with this one can't be opened now, for people, or NULL if
- * they can: tailscaled has no Taildrive; the tailnet's policy doesn't give this device the
- * drive:access attribute; Tailscale isn't connected, as Taildrive's address is reached only then.
+ * they can: tailscaled has no Taildrive; Tailscale isn't connected, as Taildrive's address is
+ * reached only then; the tailnet's policy doesn't give this device the drive:access attribute.
  */
 const char *ts_drive_access_problem(const TsSnapshot *snapshot);
 

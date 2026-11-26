@@ -1058,7 +1058,8 @@ class Daemon:
         # The list's answer is cut short, as one that can't be read.
         self.broken_drive = bool(options.get("broken_drive", False))
         # tailscaled holds no network map, as one disconnected may after a restart: it can't tell
-        # whether the tailnet's policy lets this device share folders.
+        # whether the tailnet's policy lets this device share folders, and its status lists none of
+        # this device's capabilities (see below).
         self.no_netmap = bool(options.get("no_netmap", False))
         # tailscaled before 1.34 has no serve configuration; before 1.36, it shows it to root and
         # its operator alone; before 1.50, it sends no ETag, and doesn't check If-Match.
@@ -1084,6 +1085,8 @@ class Daemon:
         for cap, option in ((DRIVE_SHARE_ATTR, "drive_share"), (DRIVE_ACCESS_ATTR, "drive_access")):
             if options.get(option, True) is not False:
                 cap_map[cap] = None
+        if self.no_netmap:
+            del self.status["Self"]["CapMap"]
         if "funnel_ports" in options:
             for cap in [c for c in cap_map if c.startswith(FUNNEL_PORTS_CAP)]:
                 del cap_map[cap]
@@ -2619,6 +2622,24 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, KeyError) as e:
                 self.send_text(400, "%s\n" % e)
                 return
+            self.send_json(200, {})
+        elif method == "POST" and url.path == "/fake/self-caps":
+            # The control server gives this device a capability, or takes it away, as the
+            # tailnet's policy changes: {CAP: BOOL, ...}.
+            try:
+                change = json.loads(body or b"{}")
+                if not isinstance(change, dict) or not all(isinstance(v, bool) for v in change.values()):
+                    raise TypeError("not an object of booleans")
+            except (ValueError, TypeError) as e:
+                self.send_text(400, "%s\n" % e)
+                return
+            with d.lock:
+                cap_map = d.status["Self"].setdefault("CapMap", {})
+                for cap, given in change.items():
+                    if given:
+                        cap_map[cap] = None
+                    else:
+                        cap_map.pop(cap, None)
             self.send_json(200, {})
         elif method == "POST" and url.path == "/fake/syspolicy":
             # tailscaled's system policy changes, as its administrator's file does: {KEY: VALUE,

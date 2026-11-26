@@ -87,6 +87,10 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
 - run an eighteenth time hidden in the tray, reading every 40 seconds, against a tailscaled 1.104,
   nothing changing: it reads everything with its poll's first read, 40 seconds on, as the minute
   would go by before the poll's next, 80 seconds on, and makes no other read before it.
+- run a nineteenth time hidden in the tray, reading every 5 seconds, against a tailscaled 1.104
+  that shares no folder, whose event stream says nothing of Taildrive's shares as the tailnet's
+  policy takes the drive:share attribute from this device, or gives it back: it reads the shares
+  within seconds each time, as the attribute in the status changes, without reading everything.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -1140,6 +1144,40 @@ def check_full(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+DRIVE_READ = ("GET", "/localapi/v0/drive/shares")
+
+
+def drive_reads(address):
+    """How many reads of Taildrive's shares the fake has had since its state was last set."""
+    return [(r["method"], r["path"]) for r in requests_made(address)].count(DRIVE_READ)
+
+
+def check_drive_attribute(bus, address, tailspin):
+    """The test, Tailspin run a nineteenth time, hidden in the tray, reading every 5 seconds,
+    against a tailscaled 1.104 that shares no folder: as the tailnet's policy takes the
+    drive:share attribute from this device, and gives it back, tailscaled's event stream says
+    nothing of Taildrive's shares, which are none either way, but the window reads them within
+    seconds, as the attribute in the status changes, without reading everything."""
+    app_id = wait_for_window(bus, tailspin)
+    wait_until("Tailspin watching tailscaled's event stream", lambda: watching(address))
+    # Its first reads of everything: as it starts, and as the stream's first message says the state.
+    wait_until("the window's first reads", lambda: prefs_reads(address) >= 2)
+    settled_requests(address, 1)
+    everything = prefs_reads(address)
+    for given in (False, True):
+        reads = drive_reads(address)
+        status, _ = request(address, "POST", "/fake/self-caps", json.dumps({"drive:share": given}))
+        if status != 200:
+            raise Failed("the fake didn't change this device's capabilities: status %d" % status)
+        wait_until("the read of Taildrive's shares as the drive:share attribute %s" %
+                   ("came back" if given else "went"),
+                   lambda: drive_reads(address) > reads, POLL_SECONDS + LIVE_SECONDS)
+    if prefs_reads(address) != everything:
+        raise Failed("the window read everything as the drive:share attribute changed, not the "
+                     "shares alone")
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1305,6 +1343,9 @@ def main():
             set_state(address, {"state": "running", "version": "1.104.7"})
             write_settings(SETTINGS_FULL)
             check_full(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running", "version": "1.104.7"})
+            write_settings(SETTINGS_POLL)
+            check_drive_attribute(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
         except Failed as e:
             problems.append(str(e))
         finally:

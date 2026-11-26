@@ -67,12 +67,13 @@ const char *ts_drive_access_problem(const TsSnapshot *snapshot)
 {
     if (snapshot->drive_missing)
         return "This tailscaled has no Taildrive: it's older than 1.64, or was built without it.";
+    /* Before the attribute, as the status lists none without a network map. */
+    if (snapshot->status.backend_state != TS_BACKEND_RUNNING)
+        return "Connect to open other devices' folders.";
     if (!ts_status_self_has_cap(&snapshot->status, TS_DRIVE_ACCESS_ATTR))
         return "The tailnet's policy doesn't let this device open other devices' folders: an "
                "admin of the tailnet gives it the " TS_DRIVE_ACCESS_ATTR " attribute in the "
                "policy's nodeAttrs.";
-    if (snapshot->status.backend_state != TS_BACKEND_RUNNING)
-        return "Connect to open other devices' folders.";
     return NULL;
 }
 
