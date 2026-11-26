@@ -3,14 +3,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A copy of token i, malloc'd, in *out; NULL if it's no string or holds U+0000, found before the
+ * copy is tried, so that a copy that fails failed for want of memory: false then. */
+static bool copy_string(const ts_json_doc *doc, size_t i, char **out)
+{
+    *out = NULL;
+    if (ts_json_type_at(doc, i) != TS_JSON_STRING || ts_json_string_holds_nul(doc, i))
+        return true;
+    *out = ts_json_get_string(doc, i);
+    return *out != NULL;
+}
+
 bool ts_field_string(const ts_json_doc *doc, size_t obj, const char *key, char **out)
 {
-    char *s = ts_json_get_string(doc, ts_json_object_get(doc, obj, key));
-
-    if (s == NULL)
-        s = strdup("");
-    *out = s;
-    return s != NULL;
+    if (!copy_string(doc, ts_json_object_get(doc, obj, key), out))
+        return false;
+    if (*out == NULL)
+        *out = strdup("");
+    return *out != NULL;
 }
 
 bool ts_field_strings(const ts_json_doc *doc, size_t obj, const char *key, char ***out, size_t *n)
@@ -28,12 +38,12 @@ bool ts_field_strings(const ts_json_doc *doc, size_t obj, const char *key, char 
     if (strings == NULL)
         return false;
     for (size_t m = 0; m < count && i != TS_JSON_NONE; m++, i = ts_json_skip(doc, i)) {
-        char *s;
-        if (ts_json_type_at(doc, i) != TS_JSON_STRING)
-            continue;
-        s = ts_json_get_string(doc, i);
-        if (s != NULL) /* NULL: the string holds U+0000, or memory ran out */
-            strings[kept++] = s;
+        if (!copy_string(doc, i, &strings[kept])) {
+            ts_strings_free(strings, kept);
+            return false;
+        }
+        if (strings[kept] != NULL)
+            kept++;
     }
     if (kept == 0) {
         free(strings);
@@ -61,15 +71,17 @@ int64_t ts_field_int64(const ts_json_doc *doc, size_t obj, const char *key)
     return value;
 }
 
-ts_time ts_field_time(const ts_json_doc *doc, size_t obj, const char *key)
+bool ts_field_time(const ts_json_doc *doc, size_t obj, const char *key, ts_time *out)
 {
-    char *s = ts_json_get_string(doc, ts_json_object_get(doc, obj, key));
-    ts_time t = TS_TIME_NONE;
+    char *s;
 
-    if (s != NULL && !ts_time_parse_rfc3339(s, &t))
-        t = TS_TIME_NONE;
+    *out = TS_TIME_NONE;
+    if (!copy_string(doc, ts_json_object_get(doc, obj, key), &s))
+        return false;
+    if (s != NULL && !ts_time_parse_rfc3339(s, out))
+        *out = TS_TIME_NONE;
     free(s);
-    return t;
+    return true;
 }
 
 void ts_strings_free(char **strings, size_t n)

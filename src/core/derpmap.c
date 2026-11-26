@@ -35,21 +35,28 @@ void ts_derp_map_clear(ts_derp_map *map)
     map->n_regions = 0;
 }
 
-/* A region ID from a map's key, string token i: an integer more than 0, else 0. */
-static int64_t region_id(const ts_json_doc *doc, size_t i)
+/* A region ID from a map's key, string token i, in *id: an integer more than 0, else 0. A key
+ * holding U+0000 is found before the copy is tried, so that a copy that fails failed for want of
+ * memory: false then. */
+static bool region_id(const ts_json_doc *doc, size_t i, int64_t *id)
 {
-    char *key = ts_json_get_string(doc, i);
-    int64_t id = 0;
+    char *key;
 
-    for (size_t k = 0; key != NULL && key[k] != '\0'; k++) {
-        if (key[k] < '0' || key[k] > '9' || id > (MAX_REGION_ID - (key[k] - '0')) / 10) {
-            id = 0;
+    *id = 0;
+    if (ts_json_string_holds_nul(doc, i))
+        return true;
+    key = ts_json_get_string(doc, i);
+    if (key == NULL)
+        return false;
+    for (size_t k = 0; key[k] != '\0'; k++) {
+        if (key[k] < '0' || key[k] > '9' || *id > (MAX_REGION_ID - (key[k] - '0')) / 10) {
+            *id = 0;
             break;
         }
-        id = id * 10 + (key[k] - '0');
+        *id = *id * 10 + (key[k] - '0');
     }
     free(key);
-    return id;
+    return true;
 }
 
 /* A JSON number token's value, read without the locale's decimal point. */
@@ -150,8 +157,9 @@ static int compare_regions(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-/* The regions' scores from HomeParams.RegionScore, keyed as Regions is. */
-static void parse_scores(const ts_json_doc *doc, ts_derp_map *map)
+/* The regions' scores from HomeParams.RegionScore, keyed as Regions is. False only when memory runs
+ * out. */
+static bool parse_scores(const ts_json_doc *doc, ts_derp_map *map)
 {
     size_t params = ts_json_object_get(doc, 0, "HomeParams");
     size_t scores = ts_json_type_at(doc, params) == TS_JSON_OBJECT
@@ -161,15 +169,18 @@ static void parse_scores(const ts_json_doc *doc, ts_derp_map *map)
     size_t key = ts_json_first(doc, scores);
 
     for (size_t m = 0; m < count && key != TS_JSON_NONE; m++) {
-        int64_t id = region_id(doc, key);
+        int64_t id;
         double score;
 
+        if (!region_id(doc, key, &id))
+            return false;
         for (size_t r = 0; id > 0 && r < map->n_regions; r++) {
             if (map->regions[r].id == id && number_value(doc, key + 1, &score) && score > 0)
                 map->regions[r].score = score;
         }
         key = ts_json_skip(doc, key + 1);
     }
+    return true;
 }
 
 bool ts_derp_map_parse(const char *json, size_t len, ts_derp_map *out)
@@ -197,10 +208,11 @@ bool ts_derp_map_parse(const char *json, size_t len, ts_derp_map *out)
         ok = out->regions != NULL;
     }
     for (size_t m = 0; ok && m < count && key != TS_JSON_NONE; m++) {
-        int64_t id = region_id(&doc, key);
+        int64_t id;
         ts_derp_region *r = &out->regions[out->n_regions];
 
-        if (id > 0 && ts_derp_map_find(out, id) == NULL &&
+        ok = region_id(&doc, key, &id);
+        if (ok && id > 0 && ts_derp_map_find(out, id) == NULL &&
             ts_json_type_at(&doc, key + 1) == TS_JSON_OBJECT) {
             r->id = id;
             ok = parse_region(&doc, key + 1, r);
@@ -208,8 +220,9 @@ bool ts_derp_map_parse(const char *json, size_t len, ts_derp_map *out)
         }
         key = ts_json_skip(&doc, key + 1);
     }
+    if (ok)
+        ok = parse_scores(&doc, out);
     if (ok) {
-        parse_scores(&doc, out);
         if (out->n_regions > 1)
             qsort(out->regions, out->n_regions, sizeof *out->regions, compare_regions);
     } else {

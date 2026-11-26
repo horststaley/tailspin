@@ -21,6 +21,10 @@
   "18 bytes".
 - **Network check:** port mapping shows as unknown, not as none found, when no router was asked, as when this device's gateway isn't a private address, as a home router's is.
 
+### Fixed
+
+- **Running out of memory:** a read of `tailscaled`'s state now fails when memory runs out, as one of an answer that can't be read does, rather than take a value it couldn't copy for empty or missing, which could leave a device out of the list, show a time as Never, or take `tailscaled`'s version for unknown, so that Sharing said HTTPS certificates were off for a `tailscaled` older than 1.48.
+
 ### Known limits
 
 - Sharing needs `tailscaled` 1.34 or newer. Before 1.50, `tailscaled` can't tell Tailspin that another app changed what's shared since Tailspin read it, so a share made at the same moment as Tailspin's change may be lost.
