@@ -8,7 +8,7 @@
   <name>Tailspin</name>
   <summary>Use Tailscale from your desktop</summary>
   <developer id="io.github.horststaley">
-    <name>Horst Staley</name>
+    <name translate="no">Horst Staley</name>
   </developer>
 
   <description>
@@ -29,8 +29,7 @@
     </ul>
     <p>
       Tailspin needs Tailscale installed and running. To connect, disconnect and change settings
-      without root, make your user Tailscale's operator once:
-      <code>sudo tailscale set --operator=$USER</code>
+      without root, make your user Tailscale's operator once: sudo tailscale set --operator=$USER
     </p>
   </description>
 

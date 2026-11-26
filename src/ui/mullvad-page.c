@@ -1,13 +1,14 @@
 #include "ui/mullvad-page.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/mullvad.h"
 
 /* What the page's group says, but while the policies lock the exit node. */
 #define DESCRIPTION \
-    "Send your internet traffic through one of Mullvad VPN's servers, in the city you choose."
+    _("Send your internet traffic through one of Mullvad VPN's servers, in the city you choose.")
 
 struct _TsMullvadPage {
     TsWindow *window;
@@ -147,11 +148,11 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
         char *subtitle;
 
         if (country->in_use_city != TS_MULLVAD_NONE)
-            subtitle = g_strdup_printf("In use: %s", list.cities[country->in_use_city].name);
-        else if (country->n_cities == 1)
-            subtitle = g_strdup("1 city");
+            /* Translators: the city whose server is in use. */
+            subtitle = g_strdup_printf(_("In use: %s"), list.cities[country->in_use_city].name);
         else
-            subtitle = g_strdup_printf("%zu cities", country->n_cities);
+            subtitle = g_strdup_printf(ngettext("%zu city", "%zu cities", country->n_cities),
+                                       country->n_cities);
         adw_expander_row_set_subtitle(g_ptr_array_index(page->countries, i), subtitle);
         g_free(subtitle);
     }
@@ -161,7 +162,8 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
         const ts_peer *shown = &status->mullvad[in_use ? city->in_use_node : city->node];
         GObject *row = g_ptr_array_index(page->cities, i);
         char *subtitle = shown->online ? g_strdup(shown->name)
-                                       : g_strdup_printf("%s, offline", shown->name);
+                                       /* Translators: a server, as "se-sto-wg-001, offline". */
+                                       : g_strdup_printf(_("%s, offline"), shown->name);
 
         g_object_set_data_full(row, "node-id", g_strdup(status->mullvad[city->node].id), g_free);
         adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);

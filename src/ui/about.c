@@ -1,5 +1,6 @@
 #include "ui/about.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
 
 #include "core/status.h"
@@ -39,13 +40,15 @@ AdwDialog *ts_about_dialog_new(const TsSnapshot *snapshot, const char *error)
         gtk_icon_theme_has_icon(gtk_icon_theme_get_for_display(display), TS_APP_ID))
         adw_about_dialog_set_application_icon(about, TS_APP_ID);
     adw_about_dialog_set_developer_name(about, "horststaley");
-    adw_about_dialog_set_comments(about, "An unofficial graphical interface for Tailscale.\n\n"
-                                         "Tailspin is not made by or affiliated with Tailscale.");
+    adw_about_dialog_set_comments(about, _("An unofficial graphical interface for Tailscale.\n\n"
+                                           "Tailspin is not made by or affiliated with Tailscale."));
     adw_about_dialog_set_website(about, "https://github.com/horststaley/tailspin");
     adw_about_dialog_set_issue_url(about, "https://github.com/horststaley/tailspin/issues");
     adw_about_dialog_set_copyright(about, "© 2026 horststaley");
     adw_about_dialog_set_license_type(about, GTK_LICENSE_MIT_X11);
-    adw_about_dialog_add_acknowledgement_section(about, "Inspired by", inspired_by);
+    adw_about_dialog_add_acknowledgement_section(about, _("Inspired by"), inspired_by);
+    /* Translators: your names, one a line, for the About window's credits. */
+    adw_about_dialog_set_translator_credits(about, _("translator-credits"));
     adw_about_dialog_set_debug_info(about, text);
     adw_about_dialog_set_debug_info_filename(about, "tailspin-debug-info.txt");
     g_free(text);

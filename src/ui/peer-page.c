@@ -1,6 +1,7 @@
 #include "ui/peer-page.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,8 +19,8 @@
 
 /* What another device's Watch switch does, under it, while notifications tell it. */
 #define WATCH_SUBTITLE                                                                             \
-    "Notify when it comes online or goes offline, or its connection changes between direct and "   \
-    "relayed"
+    _("Notify when it comes online or goes offline, or its connection changes between direct "     \
+      "and relayed")
 
 /* Rows of one group that are rebuilt together when their contents change. */
 typedef struct {
@@ -238,7 +239,8 @@ static GtkWidget *switch_row(TsPeerPage *page, AdwPreferencesGroup *group, const
 
 static void copy_text(TsPeerPage *page, GtkWidget *widget, const char *text)
 {
-    char *message = g_strdup_printf("Copied %s", text);
+    /* Translators: %s is what was copied, as an address. */
+    char *message = g_strdup_printf(_("Copied %s"), text);
 
     gdk_clipboard_set_text(gtk_widget_get_clipboard(widget), text);
     ts_window_toast(page->window, message);
@@ -271,13 +273,13 @@ static GtkWidget *icon_button(const char *icon, const char *tooltip, const char 
 
 static GtkWidget *copy_button(const char *label)
 {
-    return icon_button("edit-copy-symbolic", "Copy", label);
+    return icon_button("edit-copy-symbolic", _("Copy"), label);
 }
 
 static GtkWidget *address_row(TsPeerPage *page, const char *address)
 {
     GtkWidget *row = text_row(address, TRUE);
-    char *label = g_strdup_printf("Copy %s", address);
+    char *label = g_strdup_printf(_("Copy %s"), address);
     GtkWidget *copy = copy_button(label);
 
     g_object_set_data_full(G_OBJECT(copy), "text", g_strdup(address), g_free);
@@ -352,10 +354,10 @@ static GtkWidget *flag_row(TsPeerPage *page, const char *title, const char *subt
 
 static void build_settings(TsPeerPage *page, GtkWidget *box)
 {
-    page->settings = add_group(box, "Settings");
+    page->settings = add_group(box, _("Settings"));
 
     page->exit_node_row = adw_action_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->exit_node_row), "Exit Node");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->exit_node_row), _("Exit Node"));
     page->exit_node_value = gtk_label_new(NULL);
     gtk_label_set_ellipsize(GTK_LABEL(page->exit_node_value), PANGO_ELLIPSIZE_END);
     gtk_widget_add_css_class(page->exit_node_value, "dim-label");
@@ -365,15 +367,15 @@ static void build_settings(TsPeerPage *page, GtkWidget *box)
     g_signal_connect(page->exit_node_row, "activated", G_CALLBACK(on_exit_node_activated), page);
     adw_preferences_group_add(page->settings, page->exit_node_row);
 
-    page->advertise_exit = switch_row(page, page->settings, "Run as Exit Node",
-                                      "Let other devices send their internet traffic through this one",
+    page->advertise_exit = switch_row(page, page->settings, _("Run as Exit Node"),
+                                      _("Let other devices send their internet traffic through this one"),
                                       G_CALLBACK(on_advertise_toggled));
-    page->allow_lan = flag_row(page, "Allow Local Network Access",
-                               "Keep reaching your local network while using an exit node",
+    page->allow_lan = flag_row(page, _("Allow Local Network Access"),
+                               _("Keep reaching your local network while using an exit node"),
                                TS_PREF_EXIT_NODE_ALLOW_LAN_ACCESS);
-    page->accept_routes = flag_row(page, "Use Subnet Routes",
-                                   "Reach the networks other devices advertise", TS_PREF_ROUTE_ALL);
-    page->accept_dns = flag_row(page, "Use Tailscale DNS", "Use your tailnet's DNS settings",
+    page->accept_routes = flag_row(page, _("Use Subnet Routes"),
+                                   _("Reach the networks other devices advertise"), TS_PREF_ROUTE_ALL);
+    page->accept_dns = flag_row(page, _("Use Tailscale DNS"), _("Use your tailnet's DNS settings"),
                                 TS_PREF_CORP_DNS);
 }
 
@@ -401,11 +403,15 @@ static void show_ssh(TsPeerPage *page)
         text = g_strdup(locked);
     else if (page->ssh_problem != NULL)
         text = g_strdup(page->ssh_problem);
+    else if (page->ssh_online)
+        /* Translators: %s is the device's MagicDNS name, or its address. */
+        text = g_strdup_printf(_("Log in to %s in a terminal, through Tailscale SSH."),
+                               page->ssh_host);
     else
-        text = g_strdup_printf("Log in to %s in a terminal, through Tailscale SSH.%s",
-                               page->ssh_host,
-                               page->ssh_online ? ""
-                                                : " The device is offline, so it may not answer.");
+        /* Translators: %s is the device's MagicDNS name, or its address; the device is offline. */
+        text = g_strdup_printf(_("Log in to %s in a terminal, through Tailscale SSH. The device is "
+                                 "offline, so it may not answer."),
+                               page->ssh_host);
     markup = g_markup_escape_text(text, -1);
     adw_preferences_group_set_description(page->ssh_group, markup);
     g_free(markup);
@@ -488,7 +494,7 @@ static void on_open_terminal_clicked(GtkButton *button, gpointer data)
 
 static void build_ssh(TsPeerPage *page, GtkWidget *box)
 {
-    page->ssh_group = add_group(box, "SSH");
+    page->ssh_group = add_group(box, _("SSH"));
     /* No mnemonic, as Check's has none (see CHECK_LABEL). */
     page->open_terminal = gtk_button_new_with_label(TS_OPEN_TERMINAL_LABEL);
     gtk_widget_add_css_class(page->open_terminal, "flat");
@@ -538,29 +544,31 @@ static void update_ssh(TsPeerPage *page, const ts_status *status, const ts_prefs
 
 static void build_details(TsPeerPage *page, GtkWidget *box)
 {
-    page->exit_group = add_group(box, "Exit Node");
-    page->use_exit = switch_row(page, page->exit_group, "Use This Exit Node",
-                                "Send your internet traffic through this device",
+    page->exit_group = add_group(box, _("Exit Node"));
+    page->use_exit = switch_row(page, page->exit_group, _("Use This Exit Node"),
+                                _("Send your internet traffic through this device"),
                                 G_CALLBACK(on_use_exit_toggled));
 
     build_ssh(page, box);
 
-    page->watch_group = add_group(box, "Notifications");
-    page->watch = switch_row(page, page->watch_group, "Watch This Device", WATCH_SUBTITLE,
+    page->watch_group = add_group(box, _("Notifications"));
+    page->watch = switch_row(page, page->watch_group, _("Watch This Device"), WATCH_SUBTITLE,
                              G_CALLBACK(on_watch_toggled));
 
-    page->details = add_group(box, "Details");
-    value_row(page->details, "Status", &page->online);
-    value_row(page->details, "Operating System", &page->os);
-    page->owner_row = value_row(page->details, "Owner", &page->owner);
-    value_row(page->details, "Connection", &page->connection);
-    value_row(page->details, "Added", &page->created);
-    page->last_seen_row = value_row(page->details, "Last Seen", &page->last_seen);
-    value_row(page->details, "Last Handshake", &page->handshake);
-    value_row(page->details, "Received", &page->received);
-    value_row(page->details, "Sent", &page->sent);
+    page->details = add_group(box, _("Details"));
+    value_row(page->details, _("Status"), &page->online);
+    value_row(page->details, _("Operating System"), &page->os);
+    page->owner_row = value_row(page->details, _("Owner"), &page->owner);
+    value_row(page->details, _("Connection"), &page->connection);
+    /* Translators: when the device was added to the tailnet. */
+    value_row(page->details, _("Added"), &page->created);
+    page->last_seen_row = value_row(page->details, _("Last Seen"), &page->last_seen);
+    value_row(page->details, _("Last Handshake"), &page->handshake);
+    /* Translators: how much traffic came from the device, and below, went to it. */
+    value_row(page->details, _("Received"), &page->received);
+    value_row(page->details, _("Sent"), &page->sent);
 
-    page->traffic_group = add_group(box, "Traffic");
+    page->traffic_group = add_group(box, _("Traffic"));
     page->traffic = ts_traffic_graph_new(page->traffic_group);
 }
 
@@ -701,30 +709,30 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
 static void build_files(TsPeerPage *page, GtkWidget *box)
 {
     char *command = ts_operator_command(g_get_user_name());
-    GtkWidget *copy = copy_button("Copy the command");
+    GtkWidget *copy = copy_button(_("Copy the command"));
 
-    page->send_group = add_group(box, "Send Files");
-    page->send_files = activatable_row(page->send_group, "Send Files…", "document-send-symbolic",
+    page->send_group = add_group(box, _("Send Files"));
+    page->send_files = activatable_row(page->send_group, _("Send Files…"), "document-send-symbolic",
                                        G_CALLBACK(on_send_activated), page);
-    page->send_folders = activatable_row(page->send_group, "Send Folders…", "folder-symbolic",
+    page->send_folders = activatable_row(page->send_group, _("Send Folders…"), "folder-symbolic",
                                          G_CALLBACK(on_send_activated), page);
     g_object_set_data(G_OBJECT(page->send_folders), "folders", GINT_TO_POINTER(1));
     page->send_rows = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 
-    page->received_group = add_group(box, "Received Files");
-    page->save_all = gtk_button_new_with_mnemonic("Save _All…");
+    page->received_group = add_group(box, _("Received Files"));
+    page->save_all = gtk_button_new_with_mnemonic(_("Save _All…"));
     gtk_widget_add_css_class(page->save_all, "flat");
     g_signal_connect(page->save_all, "clicked", G_CALLBACK(on_save_all_clicked), page);
     adw_preferences_group_set_header_suffix(page->received_group, page->save_all);
-    page->auto_save = switch_row(page, page->received_group, "Save Them as They Come", "",
+    page->auto_save = switch_row(page, page->received_group, _("Save Them as They Come"), "",
                                  G_CALLBACK(on_auto_save_toggled));
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(page->auto_save), FALSE);
-    page->refused_row = text_row("Only root and Tailscale's operator can receive files", FALSE);
+    page->refused_row = text_row(_("Only root and Tailscale's operator can receive files"), FALSE);
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->refused_row), command);
     g_signal_connect(copy, "clicked", G_CALLBACK(on_copy_operator_clicked), page);
     adw_action_row_add_suffix(ADW_ACTION_ROW(page->refused_row), copy);
     adw_preferences_group_add(page->received_group, page->refused_row);
-    page->none_row = text_row("No files waiting", FALSE);
+    page->none_row = text_row(_("No files waiting"), FALSE);
     gtk_widget_add_css_class(page->none_row, "dim-label");
     adw_preferences_group_add(page->received_group, page->none_row);
     page->file_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
@@ -744,27 +752,27 @@ static void on_check_network_clicked(GtkButton *button, gpointer data)
 /* The network check's button's labels, without a mnemonic: the dialogs over this page take
  * Alt+C, for Cancel or Close, which GTK would otherwise share with this button behind them, and
  * then neither close nor check. */
-#define CHECK_LABEL "Check"
-#define CHECKING_LABEL "Checking…"
+#define CHECK_LABEL _("Check")
+#define CHECKING_LABEL _("Checking…")
 
 static void build_network(TsPeerPage *page, GtkWidget *box)
 {
-    page->network_group = add_group(box, "Network");
+    page->network_group = add_group(box, _("Network"));
     page->check_network = gtk_button_new_with_label(CHECK_LABEL);
     gtk_widget_add_css_class(page->check_network, "flat");
     g_signal_connect(page->check_network, "clicked", G_CALLBACK(on_check_network_clicked), page);
     adw_preferences_group_set_header_suffix(page->network_group, page->check_network);
     page->network_error = text_row("", FALSE);
     adw_preferences_group_add(page->network_group, page->network_error);
-    page->network_rows[0] = value_row(page->network_group, "UDP", &page->udp);
-    page->network_rows[1] = value_row(page->network_group, "IPv4", &page->ipv4);
-    page->network_rows[2] = value_row(page->network_group, "IPv6", &page->ipv6);
-    page->network_rows[3] = value_row(page->network_group, "Address Varies by Destination", &page->varies);
-    page->network_rows[4] = value_row(page->network_group, "Port Mapping", &page->port_mapping);
-    page->captive_row = value_row(page->network_group, "Captive Portal", &page->captive);
-    page->network_rows[5] = value_row(page->network_group, "Nearest DERP Region", &page->nearest);
+    page->network_rows[0] = value_row(page->network_group, _("UDP"), &page->udp);
+    page->network_rows[1] = value_row(page->network_group, _("IPv4"), &page->ipv4);
+    page->network_rows[2] = value_row(page->network_group, _("IPv6"), &page->ipv6);
+    page->network_rows[3] = value_row(page->network_group, _("Address Varies by Destination"), &page->varies);
+    page->network_rows[4] = value_row(page->network_group, _("Port Mapping"), &page->port_mapping);
+    page->captive_row = value_row(page->network_group, _("Captive Portal"), &page->captive);
+    page->network_rows[5] = value_row(page->network_group, _("Nearest DERP Region"), &page->nearest);
     page->latency_row = adw_expander_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->latency_row), "Latency to Each Region");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->latency_row), _("Latency to Each Region"));
     adw_preferences_group_add(page->network_group, page->latency_row);
     page->network_rows[6] = page->latency_row;
     page->latency_rows = g_ptr_array_new();
@@ -779,20 +787,22 @@ static char *region_label(const ts_derp_map *map, int64_t id)
         return g_strdup(r->name);
     if (r != NULL && r->code[0] != '\0')
         return g_strdup(r->code);
-    return g_strdup_printf("Region %" G_GINT64_FORMAT, id);
+    /* Translators: a DERP region known only by its number. */
+    return g_strdup_printf(_("Region %lld"), (long long)id);
 }
 
 /* A connection's time alone may be answered by something on the way: said so. */
 static char *latency_text(const ts_netcheck_latency *lat)
 {
     if (lat->latency_us < 0)
-        return g_strdup("No answer");
-    return g_strdup_printf(lat->by_connect ? "%.1f ms to connect" : "%.1f ms", (double)lat->latency_us / 1000.0);
+        return g_strdup(_("No answer"));
+    /* Translators: a latency in milliseconds; "to connect" when it's a connection's time alone. */
+    return g_strdup_printf(lat->by_connect ? _("%.1f ms to connect") : _("%.1f ms"), (double)lat->latency_us / 1000.0);
 }
 
 static const char *found_text(ts_found found)
 {
-    return found == TS_FOUND_YES ? "Yes" : found == TS_FOUND_NO ? "No" : "Unknown";
+    return found == TS_FOUND_YES ? _("Yes") : found == TS_FOUND_NO ? _("No") : _("Unknown");
 }
 
 /* The latencies' list, rebuilt for a new result. */
@@ -804,7 +814,7 @@ static void show_latencies(TsPeerPage *page, const TsNetcheck *check)
         adw_expander_row_remove(ADW_EXPANDER_ROW(page->latency_row), page->latency_rows->pdata[i]);
     g_ptr_array_set_size(page->latency_rows, 0);
     adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(page->latency_row),
-                                  r->over_tcp ? "Over TCP, as no answer came over UDP" : "");
+                                  r->over_tcp ? _("Over TCP, as no answer came over UDP") : "");
     for (size_t i = 0; i < r->n_latencies; i++) {
         const ts_netcheck_latency *lat = &r->latencies[i];
         const ts_derp_region *region = ts_derp_map_find(&check->map, lat->region_id);
@@ -846,14 +856,15 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     if (check == NULL) {
         adw_preferences_group_set_description(
             page->network_group,
-            "How this device reaches the tailnet's DERP servers, which relay its traffic when "
-            "devices can't connect directly.");
+            _("How this device reaches the tailnet's DERP servers, which relay its traffic when "
+              "devices can't connect directly."));
     } else {
         GDateTime *when = g_date_time_new_from_unix_local(check->when / G_USEC_PER_SEC);
         char *time = when != NULL ? g_date_time_format(when, "%X") : g_strdup("");
         char *escaped = g_markup_escape_text(time != NULL ? time : "", -1);
 
-        text = g_strdup_printf("Checked at %s.", escaped);
+        /* Translators: %s is a time of day. */
+        text = g_strdup_printf(_("Checked at %s."), escaped);
         adw_preferences_group_set_description(page->network_group, text);
         g_free(text);
         g_free(escaped);
@@ -865,11 +876,12 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
         return;
     page->network_shown = check->when;
     r = &check->report;
-    gtk_label_set_text(GTK_LABEL(page->udp), r->udp ? "Works" : "Blocked");
-    gtk_label_set_text(GTK_LABEL(page->ipv4), r->global_v4[0] != '\0' ? r->global_v4 : "None found");
+    /* Translators: whether UDP works, on this device's network. */
+    gtk_label_set_text(GTK_LABEL(page->udp), r->udp ? _("Works") : _("Blocked"));
+    gtk_label_set_text(GTK_LABEL(page->ipv4), r->global_v4[0] != '\0' ? r->global_v4 : _("None found"));
     gtk_label_set_text(GTK_LABEL(page->ipv6), r->global_v6[0] != '\0' ? r->global_v6
-                                              : r->os_has_ipv6       ? "None found"
-                                                                     : "Not on this system");
+                                              : r->os_has_ipv6       ? _("None found")
+                                                                     : _("Not on this system"));
     gtk_label_set_text(GTK_LABEL(page->varies), found_text(r->mapping_varies_by_dest_ip));
     found = g_string_new(NULL);
     if (r->upnp == TS_FOUND_YES)
@@ -879,11 +891,12 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     if (r->pcp == TS_FOUND_YES)
         g_string_append(found, found->len > 0 ? ", PCP" : "PCP");
     gtk_label_set_text(GTK_LABEL(page->port_mapping), found->len > 0                ? found->str
-                                                      : r->upnp == TS_FOUND_UNKNOWN ? "Unknown"
-                                                                                    : "None found");
+                                                      : r->upnp == TS_FOUND_UNKNOWN ? _("Unknown")
+                                                                                    : _("None found"));
     g_string_free(found, TRUE);
     gtk_label_set_text(GTK_LABEL(page->captive),
-                       r->captive_portal == TS_FOUND_YES ? "Found" : "None found");
+                       /* Translators: whether a captive portal was found. */
+                       r->captive_portal == TS_FOUND_YES ? _("Found") : _("None found"));
     for (size_t i = 0; i < r->n_latencies; i++) {
         if (r->latencies[i].region_id == r->preferred_region)
             nearest = &r->latencies[i];
@@ -891,7 +904,8 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     if (nearest != NULL) {
         char *name = region_label(&check->map, nearest->region_id), *latency = latency_text(nearest);
 
-        text = g_strdup_printf("%s, %s", name, latency);
+        /* Translators: a DERP region's name, then its latency, as "Frankfurt, 12.3 ms". */
+        text = g_strdup_printf(_("%s, %s"), name, latency);
         gtk_label_set_text(GTK_LABEL(page->nearest), text);
         g_free(text);
         g_free(latency);
@@ -901,7 +915,7 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
         for (size_t i = 0; i < r->n_latencies; i++)
             any = any || r->latencies[i].latency_us >= 0;
         /* connections' times alone don't tell the nearest */
-        gtk_label_set_text(GTK_LABEL(page->nearest), any ? "Not known" : "None answered");
+        gtk_label_set_text(GTK_LABEL(page->nearest), any ? _("Not known") : _("None answered"));
     }
     show_latencies(page, check);
 }
@@ -967,8 +981,8 @@ static void on_ping_clicked(GtkButton *button, gpointer data)
 
 static void build_ping(TsPeerPage *page, GtkWidget *box)
 {
-    page->ping_group = add_group(box, "Ping");
-    page->ping_button = gtk_button_new_with_mnemonic("_Ping");
+    page->ping_group = add_group(box, _("Ping"));
+    page->ping_button = gtk_button_new_with_mnemonic(_("_Ping"));
     gtk_widget_add_css_class(page->ping_button, "flat");
     g_signal_connect(page->ping_button, "clicked", G_CALLBACK(on_ping_clicked), page);
     adw_preferences_group_set_header_suffix(page->ping_group, page->ping_button);
@@ -991,12 +1005,13 @@ static char *derp_region(const TsPinged *p)
     const char *code = p->result.derp_code;
 
     if (p->region_name != NULL && code[0] != '\0')
-        return g_strdup_printf("%s (%s)", p->region_name, code);
+        /* Translators: a DERP region's name, then its code, as "Frankfurt (fra)". */
+        return g_strdup_printf(_("%s (%s)"), p->region_name, code);
     if (p->region_name != NULL)
         return g_strdup(p->region_name);
     if (code[0] != '\0')
         return g_strdup(code);
-    return g_strdup_printf("Region %" G_GINT64_FORMAT, p->result.derp_region);
+    return g_strdup_printf(_("Region %lld"), (long long)p->result.derp_region);
 }
 
 /* Which way a reply came, for its row's title, and from where, for its subtitle, or NULL. */
@@ -1006,16 +1021,18 @@ static const char *reply_way(const TsPinged *p, char **where)
     switch (p->result.via) {
     case TS_PING_VIA_DIRECT:
         *where = g_strdup(p->result.endpoint);
-        return "Direct";
+        /* Translators: a ping's reply, which came straight from the device. */
+        return _("Direct");
     case TS_PING_VIA_PEER_RELAY:
         *where = g_strdup(p->result.endpoint);
-        return "Through a peer relay";
+        return _("Through a peer relay");
     case TS_PING_VIA_DERP:
         *where = derp_region(p);
-        return "Relayed through DERP";
+        return _("Relayed through DERP");
     case TS_PING_VIA_UNKNOWN:
     default:
-        return "Reply";
+        /* Translators: a ping's reply, which came in a way Tailscale doesn't say. */
+        return _("Reply");
     }
 }
 
@@ -1028,10 +1045,12 @@ static GtkWidget *ping_row(const TsPinged *p)
 
     adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(row), FALSE);
     if (p->timed_out) {
-        title = "No reply";
-        where = g_strdup_printf("Timed out after %d seconds", TS_PING_TIMEOUT_MS / 1000);
+        title = _("No reply");
+        where = g_strdup_printf(ngettext("Timed out after %d second", "Timed out after %d seconds",
+                                         TS_PING_TIMEOUT_MS / 1000),
+                                TS_PING_TIMEOUT_MS / 1000);
     } else {
-        char *latency = g_strdup_printf("%.1f ms", (double)p->result.latency_us / 1000.0);
+        char *latency = g_strdup_printf(_("%.1f ms"), (double)p->result.latency_us / 1000.0);
         GtkWidget *label = gtk_label_new(latency);
 
         title = reply_way(p, &where);
@@ -1055,15 +1074,15 @@ static char *ping_summary(TsPeerPage *page, const TsPingRun *run)
     if (run == NULL && page->no_ping != NULL)
         return g_strdup(page->no_ping);
     if (run == NULL && !page->peer_online)
-        return g_strdup("The device is offline, so it may not answer.");
+        return g_strdup(_("The device is offline, so it may not answer."));
     if (run == NULL)
-        return g_strdup("How fast the device answers through Tailscale, and whether its answers "
-                        "come directly or through a relay.");
+        return g_strdup(_("How fast the device answers through Tailscale, and whether its answers "
+                          "come directly or through a relay."));
     switch (ts_ping_run_get_state(run)) {
     case TS_PING_RUNNING:
-        return g_strdup_printf("Pinging %s…", ts_ping_run_get_ip(run));
+        return g_strdup_printf(_("Pinging %s…"), ts_ping_run_get_ip(run));
     case TS_PING_STOPPED:
-        return g_strdup("Stopped.");
+        return g_strdup(_("Stopped."));
     case TS_PING_FAILED:
         return g_strdup(ts_ping_run_get_error(run));
     case TS_PING_DONE:
@@ -1074,11 +1093,13 @@ static char *ping_summary(TsPeerPage *page, const TsPingRun *run)
     for (guint i = 0; i < pings->len; i++)
         answered += !((const TsPinged *)pings->pdata[i])->timed_out;
     if (answered == 0)
-        return g_strdup(page->peer_online ? "The device didn't answer."
-                                          : "The device didn't answer. It's offline.");
+        return g_strdup(page->peer_online ? _("The device didn't answer.")
+                                          : _("The device didn't answer. It's offline."));
     if (answered == pings->len)
-        return g_strdup("The device answered every ping.");
-    return g_strdup_printf("The device answered %u of %u pings.", answered, pings->len);
+        return g_strdup(_("The device answered every ping."));
+    return g_strdup_printf(ngettext("The device answered %u of %u ping.",
+                                    "The device answered %u of %u pings.", pings->len),
+                           answered, pings->len);
 }
 
 void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run)
@@ -1089,7 +1110,7 @@ void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run)
     char *markup = g_markup_escape_text(summary, -1);
 
     page->pinging = run != NULL && ts_ping_run_get_state(run) == TS_PING_RUNNING;
-    gtk_button_set_label(GTK_BUTTON(page->ping_button), page->pinging ? "_Stop" : "_Ping");
+    gtk_button_set_label(GTK_BUTTON(page->ping_button), page->pinging ? _("_Stop") : _("_Ping"));
     gtk_widget_set_sensitive(page->ping_button, page->pinging || page->ping_ip != NULL);
     adw_preferences_group_set_description(page->ping_group, markup);
     /* Rows are added as pings end; a new run, with fewer, starts the list again. */
@@ -1128,7 +1149,7 @@ static void on_check_connection_clicked(GtkButton *button, gpointer data)
 
 static void build_connection(TsPeerPage *page, GtkWidget *box)
 {
-    page->connection_group = add_group(box, "Connection");
+    page->connection_group = add_group(box, _("Connection"));
     /* No mnemonic, as Check's (see CHECK_LABEL), nor for Stop, which Ping's has. */
     page->check_connection = gtk_button_new_with_label(CHECK_LABEL);
     gtk_widget_add_css_class(page->check_connection, "flat");
@@ -1145,23 +1166,24 @@ static void build_connection(TsPeerPage *page, GtkWidget *box)
 }
 
 #define CONNECTION_ABOUT \
-    "Whether the connection to the device is direct or relayed, and if relayed, the likely reason."
+    _("Whether the connection to the device is direct or relayed, and if relayed, the likely " \
+      "reason.")
 
 /* What the check came to, or will, beside what its rows show: the group's description. */
 static char *connection_summary(TsPeerPage *page, const TsConnectionCheck *check)
 {
     if (check == NULL && !page->peer_online)
-        return g_strdup("The device is offline, so it may not answer.");
+        return g_strdup(_("The device is offline, so it may not answer."));
     if (check == NULL)
         return g_strdup(CONNECTION_ABOUT);
     switch (ts_connection_check_get_state(check)) {
     case TS_CONNECTION_PINGING:
-        return g_strdup_printf("Pinging %s until a reply comes directly…",
+        return g_strdup_printf(_("Pinging %s until a reply comes directly…"),
                                ts_connection_check_get_ip(check));
     case TS_CONNECTION_CHECKING_NETWORK:
-        return g_strdup("No reply came directly: checking this device's network…");
+        return g_strdup(_("No reply came directly: checking this device's network…"));
     case TS_CONNECTION_STOPPED:
-        return g_strdup("Stopped.");
+        return g_strdup(_("Stopped."));
     case TS_CONNECTION_FAILED:
         return g_strdup(ts_connection_check_get_error(check));
     case TS_CONNECTION_DONE:
@@ -1169,15 +1191,15 @@ static char *connection_summary(TsPeerPage *page, const TsConnectionCheck *check
         break;
     }
     if (ts_connection_check_get_reply(check) == NULL)
-        return g_strdup(page->peer_online ? "The device didn't answer."
-                                          : "The device didn't answer. It's offline.");
+        return g_strdup(page->peer_online ? _("The device didn't answer.")
+                                          : _("The device didn't answer. It's offline."));
     return g_strdup(CONNECTION_ABOUT); /* the rows tell what it found */
 }
 
 /* The row of the way the reply came, as a ping's row tells it. */
 static void show_path(TsPeerPage *page, const TsPinged *reply)
 {
-    char *where, *latency = g_strdup_printf("%.1f ms", (double)reply->result.latency_us / 1000.0);
+    char *where, *latency = g_strdup_printf(_("%.1f ms"), (double)reply->result.latency_us / 1000.0);
 
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->path_row), reply_way(reply, &where));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->path_row), where != NULL ? where : "");
@@ -1193,9 +1215,10 @@ static void show_reason(TsPeerPage *page, const TsConnectionCheck *check)
     const ts_relay_text *text = ts_relay_describe(ts_connection_check_get_cause(check));
     char *detail = network != NULL && network->error != NULL
                        ? g_strdup(network->error)
-                       : g_strdup_printf("%s %s", text->explanation, text->suggestion);
+                       /* Translators: a relayed connection's likely cause, then what to try. */
+                       : g_strdup_printf(_("%s %s"), _(text->explanation), _(text->suggestion));
 
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->reason_row), text->title);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->reason_row), _(text->title));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->reason_row), detail);
     g_free(detail);
 }
@@ -1209,7 +1232,7 @@ void ts_peer_page_update_connection(TsPeerPage *page, const TsConnectionCheck *c
     char *markup = g_markup_escape_text(summary, -1);
 
     page->checking = check != NULL && ts_connection_check_running(check);
-    gtk_button_set_label(GTK_BUTTON(page->check_connection), page->checking ? "Stop" : CHECK_LABEL);
+    gtk_button_set_label(GTK_BUTTON(page->check_connection), page->checking ? _("Stop") : CHECK_LABEL);
     gtk_widget_set_sensitive(page->check_connection, page->checking || page->ping_ip != NULL);
     adw_preferences_group_set_description(page->connection_group, markup);
     /* The way, once the pings ended by themselves, kept if the check stops after; why, once this
@@ -1236,7 +1259,7 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     GtkWidget *clamp = adw_clamp_new();
-    GtkWidget *copy_dns_name = copy_button("Copy DNS name");
+    GtkWidget *copy_dns_name = copy_button(_("Copy DNS name"));
 
     page->window = window;
     gtk_widget_set_margin_top(box, 24);
@@ -1265,21 +1288,21 @@ TsPeerPage *ts_peer_page_new(TsWindow *window)
     gtk_box_append(GTK_BOX(header), page->dns_box);
     gtk_box_append(GTK_BOX(box), header);
 
-    row_list_init(&page->addresses, add_group(box, "Tailscale Addresses"));
+    row_list_init(&page->addresses, add_group(box, _("Tailscale Addresses")));
     build_settings(page, box);
     build_details(page, box);
     build_network(page, box);
     build_connection(page, box);
     build_ping(page, box);
     build_files(page, box);
-    row_list_init(&page->routes, add_group(box, "Subnet Routes"));
+    row_list_init(&page->routes, add_group(box, _("Subnet Routes")));
     /* No mnemonic, as its dialog's Offer takes Alt+O over it (see Check's). */
-    page->offer_route = gtk_button_new_with_label("Offer…");
+    page->offer_route = gtk_button_new_with_label(_("Offer…"));
     gtk_widget_add_css_class(page->offer_route, "flat");
     gtk_actionable_set_action_name(GTK_ACTIONABLE(page->offer_route), "win.offer-route");
     adw_preferences_group_set_header_suffix(page->routes.group, page->offer_route);
     page->route_stops = g_ptr_array_new();
-    row_list_init(&page->health, add_group(box, "Warnings"));
+    row_list_init(&page->health, add_group(box, _("Warnings")));
 
     adw_clamp_set_child(ADW_CLAMP(clamp), box);
     page->scroller = g_object_ref_sink(gtk_scrolled_window_new());
@@ -1331,7 +1354,7 @@ static void update_addresses(TsPeerPage *page, const ts_peer *peer)
     for (size_t i = 0; i < peer->n_ips; i++)
         row_list_add(&page->addresses, address_row(page, peer->ips[i]));
     adw_preferences_group_set_description(page->addresses.group,
-                                          peer->n_ips == 0 ? "No addresses yet." : NULL);
+                                          peer->n_ips == 0 ? _("No addresses yet.") : NULL);
 }
 
 static void on_stop_offering_clicked(GtkButton *button, gpointer data)
@@ -1368,19 +1391,19 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
     }
     if (row_list_needs_rebuild(&page->routes, (char *const *)key->pdata, key->len)) {
         adw_preferences_group_set_title(page->routes.group,
-                                        is_self ? "Offered Subnet Routes" : "Subnet Routes");
+                                        is_self ? _("Offered Subnet Routes") : _("Subnet Routes"));
         g_ptr_array_set_size(page->route_stops, 0); /* gone with their rows */
         for (guint i = 0; i < shown->len; i++) {
             const char *route = g_ptr_array_index(shown, i);
             GtkWidget *row = text_row(route, TRUE);
             if (is_self) {
-                char *label = g_strdup_printf("Stop offering %s", route);
-                GtkWidget *stop = icon_button("list-remove-symbolic", "Stop Offering", label);
+                char *label = g_strdup_printf(_("Stop offering %s"), route);
+                GtkWidget *stop = icon_button("list-remove-symbolic", _("Stop Offering"), label);
 
                 adw_action_row_set_subtitle(ADW_ACTION_ROW(row),
                                             ts_peer_route_approved(peer, route)
-                                                ? "Approved"
-                                                : "Waiting for approval");
+                                                ? _("Approved")
+                                                : _("Waiting for approval"));
                 g_object_set_data_full(G_OBJECT(stop), "route", g_strdup(route), g_free);
                 g_signal_connect(stop, "clicked", G_CALLBACK(on_stop_offering_clicked), page);
                 adw_action_row_add_suffix(ADW_ACTION_ROW(row), stop);
@@ -1401,8 +1424,8 @@ static void update_routes(TsPeerPage *page, const ts_peer *peer, char *const *ro
     adw_preferences_group_set_description(page->routes.group,
                                           locked != NULL ? locked
                                           : shown->len > 0 ? NULL
-                                          : is_self        ? "This device offers no subnet routes."
-                                                           : "No subnet routes.");
+                                          : is_self        ? _("This device offers no subnet routes.")
+                                                           : _("No subnet routes."));
     g_ptr_array_unref(key);
     g_ptr_array_unref(shown);
 }
@@ -1456,7 +1479,7 @@ static void set_date(GtkWidget *label, ts_time t)
     GDateTime *date = t != TS_TIME_NONE ? g_date_time_new_from_unix_local(t) : NULL;
     char *text = date != NULL ? g_date_time_format(date, "%x") : NULL;
 
-    gtk_label_set_text(GTK_LABEL(label), text != NULL ? text : "Unknown");
+    gtk_label_set_text(GTK_LABEL(label), text != NULL ? text : _("Unknown"));
     g_free(text);
     if (date != NULL)
         g_date_time_unref(date);
@@ -1464,7 +1487,7 @@ static void set_date(GtkWidget *label, ts_time t)
 
 static void set_ago(GtkWidget *label, ts_time t, gint64 now)
 {
-    char text[64];
+    char text[TS_FORMAT_SIZE];
 
     ts_format_ago(t, now, text, sizeof text);
     gtk_label_set_text(GTK_LABEL(label), text);
@@ -1472,7 +1495,7 @@ static void set_ago(GtkWidget *label, ts_time t, gint64 now)
 
 static void set_bytes(GtkWidget *label, int64_t bytes)
 {
-    char text[32];
+    char text[TS_FORMAT_SIZE];
 
     ts_format_bytes(bytes, text, sizeof text);
     gtk_label_set_text(GTK_LABEL(label), text);
@@ -1480,11 +1503,11 @@ static void set_bytes(GtkWidget *label, int64_t bytes)
 
 static void update_details(TsPeerPage *page, const ts_peer *peer, gint64 now)
 {
-    char connection[160];
+    char connection[256];
 
     ts_peer_describe_connection(peer, connection, sizeof connection);
-    gtk_label_set_text(GTK_LABEL(page->online), peer->online ? "Online" : "Offline");
-    gtk_label_set_text(GTK_LABEL(page->os), peer->os[0] != '\0' ? peer->os : "Unknown");
+    gtk_label_set_text(GTK_LABEL(page->online), peer->online ? _("Online") : _("Offline"));
+    gtk_label_set_text(GTK_LABEL(page->os), peer->os[0] != '\0' ? peer->os : _("Unknown"));
     gtk_label_set_text(GTK_LABEL(page->owner), peer->owner);
     gtk_widget_set_visible(page->owner_row, peer->owner[0] != '\0');
     gtk_label_set_text(GTK_LABEL(page->connection), connection);
@@ -1531,8 +1554,8 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
     g_free(page->ping_ip);
     /* Mullvad's servers have no disco key, so tailscaled sends them no ping, and waits forever. */
     page->ping_ip = is_self || ts_peer_is_mullvad(peer) ? NULL : ping_address(peer);
-    page->no_ping = ts_peer_is_mullvad(peer)  ? "Mullvad's exit nodes don't answer Tailscale's pings."
-                    : page->ping_ip == NULL ? "The device has no Tailscale address to ping."
+    page->no_ping = ts_peer_is_mullvad(peer)  ? _("Mullvad's exit nodes don't answer Tailscale's pings.")
+                    : page->ping_ip == NULL ? _("The device has no Tailscale address to ping.")
                                             : NULL;
     /* Checked with pings: not this device's, nor one that can't be pinged, whose Ping says why. */
     gtk_widget_set_visible(GTK_WIDGET(page->connection_group), page->ping_ip != NULL);
@@ -1551,26 +1574,28 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
         adw_action_row_set_subtitle(ADW_ACTION_ROW(page->watch),
                                     ts_window_tells_of_watched(page->window)
                                         ? WATCH_SUBTITLE
-                                        : "Show Notifications is off, in Preferences");
+                                        : _("Show Notifications is off, in Preferences"));
         update_routes(page, peer, peer->routes, peer->n_routes, FALSE);
     }
 }
 
 static char *progress_text(const TsFileTransfer *t)
 {
-    char done[32], total[32];
+    char done[TS_FORMAT_SIZE], total[TS_FORMAT_SIZE];
 
     if (!t->started)
-        return g_strdup("Waiting its turn");
+        return g_strdup(_("Waiting its turn"));
     if (t->peer_id != NULL && t->reported && t->done >= t->total)
-        return g_strdup("Sent, waiting for the device to take it");
+        return g_strdup(_("Sent, waiting for the device to take it"));
     if (t->total == 0)
-        return g_strdup("Starting");
+        /* Translators: a file's transfer, about to begin. */
+        return g_strdup(C_("file transfer", "Starting"));
     if (t->done >= t->total)
-        return g_strdup("Received, writing it to the disk");
+        return g_strdup(_("Received, writing it to the disk"));
     ts_format_bytes((int64_t)MIN(t->done, (guint64)G_MAXINT64), done, sizeof done);
     ts_format_bytes((int64_t)MIN(t->total, (guint64)G_MAXINT64), total, sizeof total);
-    return g_strdup_printf("%s of %s", done, total);
+    /* Translators: a transfer's progress, two sizes, as "1.5 MB of 12.3 MB". */
+    return g_strdup_printf(_("%s of %s"), done, total);
 }
 
 static void set_progress(GtkWidget *bar, const TsFileTransfer *t)
@@ -1597,8 +1622,8 @@ static void update_sends(TsPeerPage *page, TsFiles *files)
         g_hash_table_add(seen, GUINT_TO_POINTER(t->id));
         r = g_hash_table_lookup(page->send_rows, GUINT_TO_POINTER(t->id));
         if (r == NULL) {
-            char *label = g_strdup_printf("Cancel sending %s", t->name);
-            GtkWidget *cancel = icon_button("process-stop-symbolic", "Cancel", label);
+            char *label = g_strdup_printf(_("Cancel sending %s"), t->name);
+            GtkWidget *cancel = icon_button("process-stop-symbolic", _("Cancel"), label);
 
             r = g_new0(FileRow, 1);
             r->row = text_row(t->name, FALSE);
@@ -1618,8 +1643,8 @@ static void update_sends(TsPeerPage *page, TsFiles *files)
         g_free(text);
         if (t->started && t->reported && t->done >= t->total && !r->waiting) {
             /* All of it went: the button stops the wait, as the device may still take it. */
-            char *label = g_strdup_printf("Stop waiting for the device to take %s", t->name);
-            gtk_widget_set_tooltip_text(r->cancel, "Stop Waiting");
+            char *label = g_strdup_printf(_("Stop waiting for the device to take %s"), t->name);
+            gtk_widget_set_tooltip_text(r->cancel, _("Stop Waiting"));
             gtk_accessible_update_property(GTK_ACCESSIBLE(r->cancel), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                            label, -1);
             r->waiting = TRUE;
@@ -1639,15 +1664,15 @@ static void update_sends(TsPeerPage *page, TsFiles *files)
 static FileRow *file_row(TsPeerPage *page, const char *name)
 {
     FileRow *r = g_new0(FileRow, 1);
-    char *save_label = g_strdup_printf("Save %s", name);
-    char *delete_label = g_strdup_printf("Delete %s", name);
-    char *cancel_label = g_strdup_printf("Cancel saving %s", name);
+    char *save_label = g_strdup_printf(_("Save %s"), name);
+    char *delete_label = g_strdup_printf(_("Delete %s"), name);
+    char *cancel_label = g_strdup_printf(_("Cancel saving %s"), name);
 
     r->row = text_row(name, FALSE);
     r->progress = progress_bar();
-    r->save = icon_button("document-save-symbolic", "Save…", save_label);
-    r->remove = icon_button("user-trash-symbolic", "Delete…", delete_label);
-    r->cancel = icon_button("process-stop-symbolic", "Cancel", cancel_label);
+    r->save = icon_button("document-save-symbolic", _("Save…"), save_label);
+    r->remove = icon_button("user-trash-symbolic", _("Delete…"), delete_label);
+    r->cancel = icon_button("process-stop-symbolic", _("Cancel"), cancel_label);
     g_object_set_data_full(G_OBJECT(r->save), "name", g_strdup(name), g_free);
     g_object_set_data_full(G_OBJECT(r->remove), "name", g_strdup(name), g_free);
     g_object_set_data_full(G_OBJECT(r->cancel), "name", g_strdup(name), g_free);
@@ -1683,7 +1708,7 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_sensitive(page->save_all, usable);
     gtk_widget_set_sensitive(page->auto_save, usable);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), ts_files_get_auto_save(files));
-    where = folder != NULL ? g_filename_display_name(folder) : g_strdup("Into a folder you choose");
+    where = folder != NULL ? g_filename_display_name(folder) : g_strdup(_("Into a folder you choose"));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
     g_free(where);
     for (size_t i = 0; snapshot->have_files && i < snapshot->n_files; i++) {
@@ -1703,10 +1728,11 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
             /* Why it wasn't saved as it came stays here, as a toast may have come
              * while the window was hidden. */
             const char *failure = ts_files_get_save_failure(files, w->name);
-            char size[32];
+            char size[TS_FORMAT_SIZE];
 
             ts_format_bytes(w->size, size, sizeof size);
-            text = failure != NULL ? g_strdup_printf("%s — %s", size, failure) : g_strdup(size);
+            /* Translators: a file's size, then why it wasn't saved as it came. */
+            text = failure != NULL ? g_strdup_printf(_("%s — %s"), size, failure) : g_strdup(size);
         }
         adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
         g_free(text);
@@ -1751,8 +1777,8 @@ void ts_peer_page_update_files(TsPeerPage *page, TsFiles *files, const TsSnapsho
     if (peer != NULL) {
         adw_preferences_group_set_description(
             page->send_group, locked != NULL          ? locked
-                              : page->can_send          ? "Or drop them on this page."
-                              : snapshot->files_refused ? "Only root and Tailscale's operator can send files."
+                              : page->can_send          ? _("Or drop them on this page.")
+                              : snapshot->files_refused ? _("Only root and Tailscale's operator can send files.")
                                                         : ts_taildrop_target_reason(peer->taildrop_target));
         gtk_widget_set_sensitive(page->send_files, page->can_send);
         gtk_widget_set_sensitive(page->send_folders, page->can_send);

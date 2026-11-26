@@ -1,9 +1,11 @@
 #include "ssh.h"
 
 #include <arpa/inet.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "i18n.h"
 #include "strbuf.h"
 
 /* The longest DNS name, without the dot at its end. */
@@ -73,20 +75,21 @@ const char *ts_ssh_user_problem(const char *user)
     size_t n = strlen(user);
 
     if (n == 0)
-        return "Type the user name to log in as.";
+        return _("Type the user name to log in as.");
     if (n > TS_SSH_USER_MAX)
-        return "That user name is too long.";
+        return _("That user name is too long.");
     if (user[0] == '-')
-        return "A user name can't start with a hyphen.";
+        return _("A user name can't start with a hyphen.");
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)user[i];
 
         if (c < 0x20 || c == 0x7f)
-            return "A user name can't hold control characters.";
+            return _("A user name can't hold control characters.");
         if (strchr("'\"`$\\;&|<>(){}", c) != NULL)
-            return "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.";
+            /* Translators: keep the characters as they are, each between spaces. */
+            return _("A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }.");
         if (c == ' ' && user[i + 1] == '-')
-            return "A user name can't have a hyphen after a space.";
+            return _("A user name can't have a hyphen after a space.");
     }
     return NULL;
 }
@@ -103,18 +106,30 @@ const ts_terminal *ts_terminal_find(ts_find_program find, void *data, char **pat
 
 char *ts_terminals_missing(void)
 {
+    /* Translators: a terminal's command, then a list of terminals' names, then the last one. */
+    const char *format = _("No terminal found: install %s, or one of %s or %s.");
+    const char *first = ts_terminals[0].name, *last = ts_terminals[ts_n_terminals - 1].name;
     ts_strbuf b;
+    char *others, *text;
+    int n;
 
+    /* The names between the first and the last, of which the table has more than one. */
     ts_strbuf_init(&b);
-    ts_strbuf_append_str(&b, "No terminal found: install ");
-    ts_strbuf_append_str(&b, ts_terminals[0].name);
-    ts_strbuf_append_str(&b, ", or one of ");
-    for (size_t i = 1; i < ts_n_terminals; i++) {
-        ts_strbuf_append_str(&b, i == 1 ? "" : i + 1 < ts_n_terminals ? ", " : " or ");
+    for (size_t i = 1; i + 1 < ts_n_terminals; i++) {
+        if (i > 1)
+            /* Translators: between two terminals' names in a list, as "GNOME Console, Ptyxis". */
+            ts_strbuf_append_str(&b, _(", "));
         ts_strbuf_append_str(&b, ts_terminals[i].name);
     }
-    ts_strbuf_append_str(&b, ".");
-    return ts_strbuf_finish(&b, NULL);
+    others = ts_strbuf_finish(&b, NULL);
+    if (others == NULL)
+        return NULL;
+    n = snprintf(NULL, 0, format, first, others, last);
+    text = n >= 0 ? malloc((size_t)n + 1) : NULL;
+    if (text != NULL)
+        snprintf(text, (size_t)n + 1, format, first, others, last);
+    free(others);
+    return text;
 }
 
 char **ts_ssh_command(const ts_terminal *terminal, const char *terminal_path, const char *ssh_path,

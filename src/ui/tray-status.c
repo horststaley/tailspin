@@ -1,5 +1,6 @@
 #include "ui/tray-status.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/prefs.h"
@@ -32,36 +33,42 @@ static char *connected_text(const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
     const char *exit_node = exit_node_name(status);
-    GString *text = g_string_new("Connected");
+    /* Translators: what "Connected through %s" says while the exit node isn't known. */
+    const char *through = exit_node != NULL ? exit_node : _("an exit node");
+    gboolean to = status->tailnet[0] != '\0', via = ts_prefs_uses_exit_node(&snapshot->prefs);
 
-    if (status->tailnet[0] != '\0')
-        g_string_append_printf(text, " to %s", status->tailnet);
-    if (ts_prefs_uses_exit_node(&snapshot->prefs))
-        g_string_append_printf(text, " through %s", exit_node != NULL ? exit_node : "an exit node");
-    return g_string_free(text, FALSE);
+    if (to && via)
+        /* Translators: the tailnet's name, then the exit node's. */
+        return g_strdup_printf(_("Connected to %s through %s"), status->tailnet, through);
+    if (to)
+        return g_strdup_printf(_("Connected to %s"), status->tailnet);
+    if (via)
+        return g_strdup_printf(_("Connected through %s"), through);
+    return g_strdup(_("Connected"));
 }
 
 const char *ts_tray_state_text(const TsSnapshot *snapshot)
 {
     if (snapshot == NULL)
-        return "Starting";
+        /* Translators: Tailscale's state, while it starts. */
+        return _("Starting");
     if (!snapshot->ok)
-        return "Can't reach Tailscale";
+        return _("Can't reach Tailscale");
     switch (snapshot->status.backend_state) {
     case TS_BACKEND_RUNNING:
-        return snapshot->status.have_self ? "Connected" : "Connecting";
+        return snapshot->status.have_self ? _("Connected") : _("Connecting");
     case TS_BACKEND_STARTING:
-        return "Connecting";
+        return _("Connecting");
     case TS_BACKEND_STOPPED:
-        return "Disconnected";
+        return _("Disconnected");
     case TS_BACKEND_NEEDS_LOGIN:
-        return "Not logged in";
+        return _("Not logged in");
     case TS_BACKEND_NEEDS_MACHINE_AUTH:
-        return "Waiting for approval";
+        return _("Waiting for approval");
     case TS_BACKEND_NO_STATE:
     case TS_BACKEND_UNKNOWN:
     default:
-        return "Starting";
+        return _("Starting");
     }
 }
 
@@ -92,11 +99,13 @@ char *ts_tray_device_label(const TsSnapshot *snapshot)
     char *text, *label;
 
     if (address == NULL)
-        return g_strdup("This _Device");
-    text = g_strdup_printf("%s (%s)", snapshot->status.self.name, address);
+        return g_strdup(_("This _Device"));
+    /* Translators: this device's name, then its address. */
+    text = g_strdup_printf(_("%s (%s)"), snapshot->status.self.name, address);
     label = ts_menu_escape(text);
     g_free(text);
-    text = g_strconcat("This _Device: ", label, NULL);
+    /* Translators: a menu item; %s is this device's name and address, as "laptop (100.64.0.1)". */
+    text = g_strdup_printf(_("This _Device: %s"), label);
     g_free(label);
     return text;
 }

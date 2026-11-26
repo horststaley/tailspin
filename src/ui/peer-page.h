@@ -2,6 +2,7 @@
 #ifndef TAILSPIN_PEER_PAGE_H
 #define TAILSPIN_PEER_PAGE_H
 
+#include <glib/gi18n.h>
 #include <gtk/gtk.h>
 
 #include "core/prefs.h"
@@ -14,8 +15,8 @@ typedef struct _TsPeerPage TsPeerPage;
 
 /* Another device's SSH group: the button that opens the terminal, and the title of the row that
  * gives the user ssh logs in as. */
-#define TS_OPEN_TERMINAL_LABEL "Open Terminal"
-#define TS_SSH_USER_TITLE "User Name"
+#define TS_OPEN_TERMINAL_LABEL _("Open Terminal")
+#define TS_SSH_USER_TITLE _("User Name")
 
 TsPeerPage *ts_peer_page_new(TsWindow *window);
 void ts_peer_page_free(TsPeerPage *page);

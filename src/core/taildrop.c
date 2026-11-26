@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "fields.h"
+#include "i18n.h"
 #include "json.h"
 #include "strbuf.h"
 
@@ -27,21 +28,21 @@ const char *ts_taildrop_target_reason(ts_taildrop_target target)
 {
     switch (target) {
     case TS_TAILDROP_NO_NETMAP:
-        return "Tailscale hasn't loaded the tailnet yet.";
+        return _("Tailscale hasn't loaded the tailnet yet.");
     case TS_TAILDROP_NOT_RUNNING:
-        return "Tailscale isn't connected.";
+        return _("Tailscale isn't connected.");
     case TS_TAILDROP_MISSING_CAP:
-        return "Sharing files isn't turned on for this tailnet.";
+        return _("Sharing files isn't turned on for this tailnet.");
     case TS_TAILDROP_OFFLINE:
-        return "The device is offline.";
+        return _("The device is offline.");
     case TS_TAILDROP_NO_PEER_INFO:
-        return "Tailscale doesn't know enough about the device yet.";
+        return _("Tailscale doesn't know enough about the device yet.");
     case TS_TAILDROP_UNSUPPORTED_OS:
-        return "The device can't receive files.";
+        return _("The device can't receive files.");
     case TS_TAILDROP_NO_PEER_API:
-        return "The device doesn't take files now.";
+        return _("The device doesn't take files now.");
     case TS_TAILDROP_OTHER_USER:
-        return "It's someone else's device, and the tailnet doesn't let you send it files.";
+        return _("It's someone else's device, and the tailnet doesn't let you send it files.");
     case TS_TAILDROP_UNKNOWN:
     case TS_TAILDROP_AVAILABLE:
     default:

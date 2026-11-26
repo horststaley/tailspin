@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "i18n.h"
+
 ts_section ts_sidebar_section(const ts_peer *peer)
 {
     if (peer->exit_node || peer->exit_node_option)
@@ -180,17 +182,17 @@ const char *ts_section_title(ts_section section)
 {
     switch (section) {
     case TS_SECTION_PINNED:
-        return "Pinned";
+        return _("Pinned");
     case TS_SECTION_SELF:
-        return "This Device";
+        return _("This Device");
     case TS_SECTION_EXIT_NODES:
-        return "Exit Nodes";
+        return _("Exit Nodes");
     case TS_SECTION_SERVICES:
-        return "Services";
+        return _("Services");
     case TS_SECTION_ONLINE:
-        return "Online Devices";
+        return _("Online Devices");
     case TS_SECTION_OFFLINE:
     default:
-        return "Offline Devices";
+        return _("Offline Devices");
     }
 }

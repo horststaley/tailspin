@@ -1,5 +1,6 @@
 #include "ui/offer-route.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/prefs.h"
@@ -41,10 +42,10 @@ static char *problem_with(const TsSnapshot *snapshot, const TsPolicy *policy, co
     *ok = FALSE;
     /* Without what the window read, the routes offered aren't known. */
     if (snapshot == NULL)
-        return g_strdup("Tailscale can't be reached now.");
+        return g_strdup(_("Tailscale can't be reached now."));
     /* Offered on another account, it would be offered where the user didn't mean it. */
     if (!ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL))
-        return g_strdup("Tailscale has switched to another account since this opened.");
+        return g_strdup(_("Tailscale has switched to another account since this opened."));
     verdict = ts_prefs_check_route(&snapshot->prefs, text, exit_node_locked, route);
     *ok = verdict == TS_ROUTE_OK;
     switch (verdict) {
@@ -55,27 +56,29 @@ static char *problem_with(const TsSnapshot *snapshot, const TsPolicy *policy, co
         blank = trimmed[0] == '\0';
         g_free(trimmed);
         return blank ? NULL
-                     : g_strdup("Give the network as an address and a prefix length, such as "
-                                "192.168.1.0/24.");
+                     : g_strdup(_("Give the network as an address and a prefix length, such as "
+                                  "192.168.1.0/24."));
     case TS_ROUTE_HOST_BITS:
-        return g_strdup_printf("The address has bits set past the prefix length: the network is "
-                               "%s.",
+        return g_strdup_printf(_("The address has bits set past the prefix length: the network is "
+                                 "%s."),
                                route);
     case TS_ROUTE_DEFAULT:
         if (exit_node_locked)
-            return g_strdup_printf("%s: a default route makes this device an exit node.",
+            /* Translators: why it's locked, as "Locked by this computer's administrator". */
+            return g_strdup_printf(_("%s: a default route makes this device an exit node."),
                                    ts_policy_lock_reason(policy));
-        return g_strdup("That's a default route, which makes this device an exit node, as Run as "
-                        "Exit Node does.");
+        return g_strdup(_("That's a default route, which makes this device an exit node, as Run as "
+                          "Exit Node does."));
     case TS_ROUTE_BAD_VIA:
-        return g_strdup("A 4via6 route needs a prefix length of 96 or more, and a site ID of "
-                        "0xffff or less.");
+        return g_strdup(_("A 4via6 route needs a prefix length of 96 or more, and a site ID of "
+                          "0xffff or less."));
     case TS_ROUTE_OFFERED:
-        return g_strdup_printf("This device offers %s already.", route);
+        return g_strdup_printf(_("This device offers %s already."), route);
     case TS_ROUTE_EXIT_LOCKED:
         /* As tailscaled writes routes, an IPv6 one has colons, and an IPv4 one none. */
-        return g_strdup_printf("%s: with the routes this device offers, that covers every %s "
-                               "address, which makes this device an exit node.",
+        /* Translators: a lock's reason, then IPv4 or IPv6. */
+        return g_strdup_printf(_("%s: with the routes this device offers, that covers every %s "
+                                 "address, which makes this device an exit node."),
                                ts_policy_lock_reason(policy),
                                strchr(route, ':') != NULL ? "IPv6" : "IPv4");
     }
@@ -122,8 +125,8 @@ static void on_offer(AdwAlertDialog *dialog, const char *response, gpointer data
 AdwDialog *ts_offer_route_dialog_new(TsWindow *window)
 {
     AdwDialog *dialog = adw_alert_dialog_new(
-        TS_OFFER_ROUTE_HEADING, "Devices on the tailnet that use subnet routes reach the network "
-                                "through this device, once the route is approved.");
+        TS_OFFER_ROUTE_HEADING, _("Devices on the tailnet that use subnet routes reach the network "
+                                  "through this device, once the route is approved."));
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     OfferRoute *o = g_new0(OfferRoute, 1);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -134,7 +137,7 @@ AdwDialog *ts_offer_route_dialog_new(TsWindow *window)
         o->account = g_strdup(snapshot->profile.id);
     g_object_set_data_full(G_OBJECT(dialog), "offer-route", o, offer_route_free);
     o->entry = adw_entry_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(o->entry), "Network, such as 192.168.1.0/24");
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(o->entry), _("Network, such as 192.168.1.0/24"));
     adw_entry_row_set_activates_default(ADW_ENTRY_ROW(o->entry), TRUE);
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
     gtk_widget_add_css_class(list, "boxed-list");
@@ -148,7 +151,7 @@ AdwDialog *ts_offer_route_dialog_new(TsWindow *window)
     gtk_box_append(GTK_BOX(box), list);
     gtk_box_append(GTK_BOX(box), o->problem);
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), box);
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "offer", "_Offer",
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "offer", _("_Offer"),
                                    NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "offer",
                                              ADW_RESPONSE_SUGGESTED);

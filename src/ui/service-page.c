@@ -1,6 +1,7 @@
 #include "ui/service-page.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -85,7 +86,7 @@ static GtkWidget *text_row(const char *text, gboolean selectable)
 
 static void copy_text(TsServicePage *page, GtkWidget *widget, const char *text)
 {
-    char *message = g_strdup_printf("Copied %s", text);
+    char *message = g_strdup_printf(_("Copied %s"), text);
 
     gdk_clipboard_set_text(gtk_widget_get_clipboard(widget), text);
     ts_window_toast(page->window, message);
@@ -111,7 +112,7 @@ static GtkWidget *copy_button(const char *label)
 
     gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(button, "flat");
-    gtk_widget_set_tooltip_text(button, "Copy");
+    gtk_widget_set_tooltip_text(button, _("Copy"));
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
     return button;
 }
@@ -119,7 +120,7 @@ static GtkWidget *copy_button(const char *label)
 static GtkWidget *address_row(TsServicePage *page, const char *address)
 {
     GtkWidget *row = text_row(address, TRUE);
-    char *label = g_strdup_printf("Copy %s", address);
+    char *label = g_strdup_printf(_("Copy %s"), address);
     GtkWidget *copy = copy_button(label);
 
     g_object_set_data_full(G_OBJECT(copy), "text", g_strdup(address), g_free);
@@ -144,9 +145,9 @@ static GtkWidget *host_row(TsServicePage *page, const ts_peer *peer, const char 
 {
     GtkWidget *row = text_row(peer->name, FALSE);
 
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(row), id[0] == '\0'   ? "This device"
-                                                     : peer->online ? "Online"
-                                                                    : "Offline");
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(row), id[0] == '\0'   ? _("This device")
+                                                     : peer->online ? _("Online")
+                                                                    : _("Offline"));
     adw_action_row_add_suffix(ADW_ACTION_ROW(row), gtk_image_new_from_icon_name("go-next-symbolic"));
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
     g_object_set_data_full(G_OBJECT(row), "id", g_strdup(id), g_free);
@@ -179,7 +180,7 @@ TsServicePage *ts_service_page_new(TsWindow *window)
     /* One line where there's room, as on a device's page. */
     gtk_label_set_natural_wrap_mode(GTK_LABEL(page->dns_name), GTK_NATURAL_WRAP_NONE);
     gtk_widget_add_css_class(page->dns_name, "dim-label");
-    page->copy_name = copy_button("Copy DNS name");
+    page->copy_name = copy_button(_("Copy DNS name"));
     g_signal_connect(page->copy_name, "clicked", G_CALLBACK(on_copy_name_clicked), page);
     gtk_widget_set_halign(dns_box, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(dns_box), page->dns_name);
@@ -188,9 +189,9 @@ TsServicePage *ts_service_page_new(TsWindow *window)
     gtk_box_append(GTK_BOX(header), dns_box);
     gtk_box_append(GTK_BOX(box), header);
 
-    row_list_init(&page->addresses, box, "Addresses");
-    row_list_init(&page->ports, box, "Ports");
-    row_list_init(&page->hosts, box, "Hosted by");
+    row_list_init(&page->addresses, box, _("Addresses"));
+    row_list_init(&page->ports, box, _("Ports"));
+    row_list_init(&page->hosts, box, _("Hosted by"));
 
     adw_clamp_set_child(ADW_CLAMP(clamp), box);
     page->scroller = g_object_ref_sink(gtk_scrolled_window_new());
@@ -222,7 +223,7 @@ static void update_addresses(TsServicePage *page, const ts_service *service)
     for (size_t i = 0; i < service->n_addrs; i++)
         row_list_add(&page->addresses, address_row(page, service->addrs[i]));
     adw_preferences_group_set_description(page->addresses.group,
-                                          service->n_addrs == 0 ? "No addresses." : NULL);
+                                          service->n_addrs == 0 ? _("No addresses.") : NULL);
 }
 
 static void update_ports(TsServicePage *page, const ts_service *service)
@@ -232,7 +233,7 @@ static void update_ports(TsServicePage *page, const ts_service *service)
     for (size_t i = 0; i < service->n_ports; i++)
         row_list_add(&page->ports, text_row(service->ports[i], TRUE));
     adw_preferences_group_set_description(page->ports.group,
-                                          service->n_ports == 0 ? "No ports." : NULL);
+                                          service->n_ports == 0 ? _("No ports.") : NULL);
 }
 
 /* A host's node, and its stable ID, "" for this device. */
@@ -265,7 +266,7 @@ static void update_hosts(TsServicePage *page, const ts_status *status, const ts_
             row_list_add(&page->hosts, host_row(page, peer, id));
         }
         adw_preferences_group_set_description(
-            page->hosts.group, n == 0 ? "No device hosts it for this device right now." : NULL);
+            page->hosts.group, n == 0 ? _("No device hosts it for this device right now.") : NULL);
     }
     g_free(hosts);
 }
@@ -284,7 +285,7 @@ void ts_service_page_update(TsServicePage *page, const ts_status *status,
     gtk_label_set_text(GTK_LABEL(page->title), service->label);
     gtk_label_set_text(GTK_LABEL(page->dns_name), dns_name != NULL ? dns_name : service->name);
     gtk_accessible_update_property(GTK_ACCESSIBLE(page->copy_name), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   dns_name != NULL ? "Copy DNS name" : "Copy name", -1);
+                                   dns_name != NULL ? _("Copy DNS name") : _("Copy name"), -1);
     update_addresses(page, service);
     update_ports(page, service);
     update_hosts(page, status, service);

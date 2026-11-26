@@ -1,5 +1,6 @@
 #include "ui/mini-window.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/status.h"
@@ -26,8 +27,8 @@ struct _TsMiniWindow {
 G_DEFINE_FINAL_TYPE(TsMiniWindow, ts_mini_window, ADW_TYPE_WINDOW)
 
 /* What the menu buttons say they do, while they open their menus. */
-#define EXIT_NODE_TOOLTIP "Choose an Exit Node"
-#define ACCOUNT_TOOLTIP "Switch Accounts"
+#define EXIT_NODE_TOOLTIP _("Choose an Exit Node")
+#define ACCOUNT_TOOLTIP _("Switch Accounts")
 
 static void update_menus(TsMiniWindow *self);
 
@@ -42,7 +43,8 @@ static void update_menus(TsMiniWindow *self);
 static void set_row(GtkWidget *row, const char *name_format, const char *title, const char *subtitle,
                     const char *why)
 {
-    char *description = why != NULL ? g_strdup_printf("%s. %s", subtitle, why) : g_strdup(subtitle);
+    /* Translators: a row's subtitle, then why it's locked, two sentences for screen readers. */
+    char *description = why != NULL ? g_strdup_printf(_("%s. %s"), subtitle, why) : g_strdup(subtitle);
     char *name;
 
     if (g_strcmp0(adw_preferences_row_get_title(ADW_PREFERENCES_ROW(row)), title) == 0 &&
@@ -141,7 +143,7 @@ static const char *state_detail(const TsSnapshot *snapshot)
     if (!snapshot->ok)
         return snapshot->error;
     if (snapshot->status.backend_state == TS_BACKEND_NEEDS_LOGIN)
-        return "Log in from the full window.";
+        return _("Log in from the full window.");
     return snapshot->status.tailnet;
 }
 
@@ -239,8 +241,10 @@ static void update_account(TsMiniWindow *self, const TsSnapshot *snapshot)
     if (gtk_menu_button_get_menu_model(GTK_MENU_BUTTON(self->account_button)) != accounts)
         set_menu_model(self->account_button, accounts);
     /* A new profile, before its login finishes, is no account yet. */
-    title = snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile) : g_strdup("None");
-    set_row(self->account_row, NULL, "Account", title,
+    title = snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile)
+                                            /* Translators: no account is in use. */
+                                            : g_strdup(C_("account", "None"));
+    set_row(self->account_row, NULL, _("Account"), title,
             ts_window_get_item_reason(self->window, TS_POLICY_ACCOUNTS));
     g_free(title);
 }
@@ -253,13 +257,14 @@ void ts_mini_window_update(TsMiniWindow *self, const TsSnapshot *snapshot)
     set_row(self->state_row, NULL, ts_tray_state_text(snapshot), state_detail(snapshot), NULL);
     show_row(self, self->device_row, address != NULL);
     if (address != NULL)
-        set_row(self->device_row, "This device, %s", snapshot->status.self.name, address, NULL);
+        /* Translators: what screen readers call the row; %s is this device's name. */
+        set_row(self->device_row, _("This device, %s"), snapshot->status.self.name, address, NULL);
     /* Shown while the policies hide the picker too, as this device's page names the exit node. */
     show_row(self, self->exit_node_row, pick);
     if (pick) {
         char *label = ts_exit_node_label(&snapshot->status, &snapshot->prefs);
 
-        set_row(self->exit_node_row, NULL, "Exit Node", label,
+        set_row(self->exit_node_row, NULL, _("Exit Node"), label,
                 ts_window_get_item_reason(self->window, TS_POLICY_EXIT_NODES));
         g_free(label);
     }
@@ -421,9 +426,9 @@ static void build(TsMiniWindow *self)
                                    GTK_ACCESSIBLE_ROLE_PRESENTATION, NULL);
 
     gtk_actionable_set_action_name(GTK_ACTIONABLE(full), "win.present");
-    gtk_widget_set_tooltip_text(full, "Open the Full Window");
+    gtk_widget_set_tooltip_text(full, _("Open the Full Window"));
     gtk_accessible_update_property(GTK_ACCESSIBLE(full), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Open the full window", -1);
+                                   _("Open the full window"), -1);
     adw_header_bar_pack_end(ADW_HEADER_BAR(header), full);
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), header);
 
@@ -431,7 +436,7 @@ static void build(TsMiniWindow *self)
      * names it after the state, as the row's title says it. */
     self->state_row = row_new(ADW_PREFERENCES_GROUP(group));
     gtk_widget_set_valign(sw, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(sw, "Connect to the tailnet");
+    gtk_widget_set_tooltip_text(sw, _("Connect to the tailnet"));
     gtk_actionable_set_action_name(GTK_ACTIONABLE(sw), "win.connected");
     adw_action_row_add_suffix(ADW_ACTION_ROW(self->state_row), sw);
     adw_action_row_set_activatable_widget(ADW_ACTION_ROW(self->state_row), sw);
@@ -442,7 +447,7 @@ static void build(TsMiniWindow *self)
     adw_action_row_add_prefix(ADW_ACTION_ROW(self->device_row), icon);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(copy), "win.copy-address");
     adw_action_row_add_suffix(ADW_ACTION_ROW(self->device_row),
-                              row_button(copy, "Copy", "Copy this device's address"));
+                              row_button(copy, _("Copy"), _("Copy this device's address")));
 
     self->exit_node_row = row_new(ADW_PREFERENCES_GROUP(group));
     self->exit_node_button = menu_row_button(self->exit_node_row, EXIT_NODE_TOOLTIP);

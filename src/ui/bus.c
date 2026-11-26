@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glib-unix.h>
+#include <glib/gi18n.h>
 #include <limits.h>
 #include <poll.h>
 #include <unistd.h>
@@ -92,11 +93,11 @@ static char *describe_down(const Event *e)
     char detail[512];
 
     if (e->too_old)
-        return g_strdup("tailscaled is older than 1.34, which can't send changes as they happen.");
+        return g_strdup(_("tailscaled is older than 1.34, which can't send changes as they happen."));
     if (e->failure.error == TS_LOCALAPI_OK && e->failure.status == 200) {
         if (e->error != NULL && e->error[0] != '\0')
-            return g_strdup_printf("tailscaled stopped sending changes: %s", e->error);
-        return g_strdup("tailscaled stopped sending changes.");
+            return g_strdup_printf(_("tailscaled stopped sending changes: %s"), e->error);
+        return g_strdup(_("tailscaled stopped sending changes."));
     }
     /* Not thread-safe, as it uses strerror: here, on the main loop. */
     ts_localapi_describe_failure(&e->shared->addr, &e->failure, detail, sizeof detail);

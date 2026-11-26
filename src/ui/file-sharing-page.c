@@ -1,6 +1,7 @@
 #include "ui/file-sharing-page.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,8 +20,17 @@ struct _TsFileSharingPage {
 };
 
 #define INTRO                                                                                      \
-    "Share folders on this device with your tailnet: devices the tailnet's policy lets in open "   \
-    "them in their file managers, through Taildrive."
+    _("Share folders on this device with your tailnet: devices the tailnet's policy lets in open " \
+      "them in their file managers, through Taildrive.")
+
+/* text, which it frees, as a string that lasts, as a translation does. */
+static const char *lasting(char *text)
+{
+    const char *interned = g_intern_string(text);
+
+    g_free(text);
+    return interned;
+}
 
 ts_file_sharing_problem ts_file_sharing_refusal(const TsSnapshot *snapshot)
 {
@@ -46,16 +56,19 @@ const char *ts_file_sharing_problem_text(ts_file_sharing_problem problem)
 {
     switch (problem) {
     case TS_FILE_SHARING_UNSUPPORTED:
-        return "This tailscaled can't share folders: it's older than 1.64, or was built without "
-               "Taildrive.";
+        return _("This tailscaled can't share folders: it's older than 1.64, or was built without "
+                 "Taildrive.");
     case TS_FILE_SHARING_DISCONNECTED:
-        return "Connect to see the folders this device shares, and to share more.";
+        return _("Connect to see the folders this device shares, and to share more.");
     case TS_FILE_SHARING_NOT_ALLOWED:
-        return "The tailnet's policy doesn't let this device share folders: an admin of the "
-               "tailnet gives it the " TS_DRIVE_SHARE_ATTR " attribute in the policy's nodeAttrs, "
-               "and grants the devices that may open them " TS_DRIVE_GRANT ".";
+        /* Translators: an attribute's name, then a grant's, both as they are in the policy. */
+        return lasting(g_strdup_printf(_("The tailnet's policy doesn't let this device share "
+                                         "folders: an admin of the tailnet gives it the %s "
+                                         "attribute in the policy's nodeAttrs, and grants the "
+                                         "devices that may open them %s."),
+                                       TS_DRIVE_SHARE_ATTR, TS_DRIVE_GRANT));
     case TS_FILE_SHARING_UNREAD:
-        return "The folders this device shares couldn't be read from tailscaled.";
+        return _("The folders this device shares couldn't be read from tailscaled.");
     case TS_FILE_SHARING_AVAILABLE:
     default:
         return NULL;
@@ -65,14 +78,17 @@ const char *ts_file_sharing_problem_text(ts_file_sharing_problem problem)
 const char *ts_drive_access_problem(const TsSnapshot *snapshot)
 {
     if (snapshot->drive_missing)
-        return "This tailscaled has no Taildrive: it's older than 1.64, or was built without it.";
+        return _("This tailscaled has no Taildrive: it's older than 1.64, or was built "
+                 "without it.");
     /* Before the attribute, as the status lists none without a network map. */
     if (snapshot->status.backend_state != TS_BACKEND_RUNNING)
-        return "Connect to open other devices' folders.";
+        return _("Connect to open other devices' folders.");
     if (!ts_status_self_has_cap(&snapshot->status, TS_DRIVE_ACCESS_ATTR))
-        return "The tailnet's policy doesn't let this device open other devices' folders: an "
-               "admin of the tailnet gives it the " TS_DRIVE_ACCESS_ATTR " attribute in the "
-               "policy's nodeAttrs.";
+        /* Translators: %s is an attribute's name, as it is in the policy. */
+        return lasting(g_strdup_printf(_("The tailnet's policy doesn't let this device open other "
+                                         "devices' folders: an admin of the tailnet gives it the "
+                                         "%s attribute in the policy's nodeAttrs."),
+                                       TS_DRIVE_ACCESS_ATTR));
     return NULL;
 }
 
@@ -127,18 +143,19 @@ static GtkWidget *text_row(const char *title, const char *subtitle)
 static GtkWidget *share_row(TsFileSharingPage *page, const ts_drive_share *share)
 {
     gboolean other = share->as[0] != '\0' && strcmp(share->as, g_get_user_name()) != 0;
-    char *about = other ? g_strdup_printf("%s, read and written as %s", share->path, share->as)
+    /* Translators: a shared folder's path, then the user whose rights tailscaled uses for it. */
+    char *about = other ? g_strdup_printf(_("%s, read and written as %s"), share->path, share->as)
                         : g_strdup(share->path);
-    char *rename = g_strdup_printf("Rename %s", share->name);
-    char *stop = g_strdup_printf("Stop sharing %s", share->name);
+    char *rename = g_strdup_printf(_("Rename %s"), share->name);
+    char *stop = g_strdup_printf(_("Stop sharing %s"), share->name);
     GtkWidget *row = text_row(share->name, about);
 
     adw_preferences_row_set_title_selectable(ADW_PREFERENCES_ROW(row), TRUE);
     adw_action_row_add_suffix(ADW_ACTION_ROW(row),
-                              share_button(page, "document-edit-symbolic", "Rename", rename,
+                              share_button(page, "document-edit-symbolic", _("Rename"), rename,
                                            share->name, G_CALLBACK(on_rename_clicked)));
     adw_action_row_add_suffix(ADW_ACTION_ROW(row),
-                              share_button(page, "list-remove-symbolic", "Stop Sharing", stop,
+                              share_button(page, "list-remove-symbolic", _("Stop Sharing"), stop,
                                            share->name, G_CALLBACK(on_stop_clicked)));
     g_free(stop);
     g_free(rename);
@@ -188,7 +205,7 @@ static void rebuild(TsFileSharingPage *page, const TsSnapshot *snapshot,
     for (size_t i = 0; snapshot->have_drive && i < snapshot->drive.n_shares; i++)
         g_ptr_array_add(page->rows, share_row(page, &snapshot->drive.shares[i]));
     if (snapshot->have_drive && snapshot->drive.n_shares == 0) {
-        GtkWidget *none = text_row("This device shares no folders", NULL);
+        GtkWidget *none = text_row(_("This device shares no folders"), NULL);
 
         gtk_widget_add_css_class(none, "dim-label");
         g_ptr_array_add(page->rows, none);
@@ -244,7 +261,7 @@ TsFileSharingPage *ts_file_sharing_page_new(TsWindow *window)
     g_object_ref_sink(page->widget);
     page->group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
     adw_preferences_group_set_description(page->group, INTRO);
-    page->add = gtk_button_new_with_label("Add Folder…");
+    page->add = gtk_button_new_with_label(_("Add Folder…"));
     gtk_widget_add_css_class(page->add, "flat");
     gtk_widget_set_valign(page->add, GTK_ALIGN_END);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(page->add), "win.share-folder");
@@ -254,14 +271,14 @@ TsFileSharingPage *ts_file_sharing_page_new(TsWindow *window)
     adw_preferences_page_add(ADW_PREFERENCES_PAGE(page->widget), page->group);
 
     others = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
-    adw_preferences_group_set_title(others, "Other Devices");
-    page->others_row = text_row("Folders shared with this device", NULL);
+    adw_preferences_group_set_title(others, _("Other Devices"));
+    page->others_row = text_row(_("Folders shared with this device"), NULL);
     adw_action_row_set_subtitle_selectable(ADW_ACTION_ROW(page->others_row), TRUE);
-    page->open = gtk_button_new_with_label("Open in Files");
+    page->open = gtk_button_new_with_label(_("Open in Files"));
     gtk_widget_set_valign(page->open, GTK_ALIGN_CENTER);
     gtk_accessible_update_property(GTK_ACCESSIBLE(page->open), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   "Open the folders other devices share with this one in the "
-                                   "file manager",
+                                   _("Open the folders other devices share with this one in the "
+                                     "file manager"),
                                    -1);
     gtk_actionable_set_action_name(GTK_ACTIONABLE(page->open), "win.open-shared-folders");
     adw_action_row_add_suffix(ADW_ACTION_ROW(page->others_row), page->open);

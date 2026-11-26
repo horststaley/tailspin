@@ -1,7 +1,7 @@
 #include "ui/command-line.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "ui/accounts.h"
 #include "ui/client.h"
@@ -41,20 +41,20 @@ static const struct {
     const char *arg_description; /* the target's, NULL for an action without one */
     const char *needs;           /* what an empty target lacks */
 } options[] = {
-    {TS_ACTION_CONNECT, "Connect to the tailnet", NULL, NULL},
-    {TS_ACTION_DISCONNECT, "Disconnect from the tailnet", NULL, NULL},
+    {TS_ACTION_CONNECT, N_("Connect to the tailnet"), NULL, NULL},
+    {TS_ACTION_DISCONNECT, N_("Disconnect from the tailnet"), NULL, NULL},
     {TS_ACTION_USE_EXIT_NODE,
-     "Turn the exit node back on, or else the one tailscaled recommends, as Use Exit Node does",
+     N_("Turn the exit node back on, or else the one tailscaled recommends, as Use Exit Node does"),
      NULL, NULL},
     {TS_ACTION_EXIT_NODE,
-     "Use DEVICE as exit node: its name, MagicDNS name, host name or Tailscale address; or "
-     "auto:any, the one tailscaled recommends, which it changes as conditions change",
-     "DEVICE", "a device's name or address"},
+     N_("Use DEVICE as exit node: its name, MagicDNS name, host name or Tailscale address; or "
+        "auto:any, the one tailscaled recommends, which it changes as conditions change"),
+     N_("DEVICE"), N_("a device's name or address")},
     {TS_ACTION_STOP_USING_EXIT_NODE,
-     "Stop using the exit node, which tailscaled remembers for --use-exit-node", NULL, NULL},
+     N_("Stop using the exit node, which tailscaled remembers for --use-exit-node"), NULL, NULL},
     {TS_ACTION_SWITCH_ACCOUNT,
-     "Switch to ACCOUNT: its name, its name and tailnet as the menu lists them, or its ID",
-     "ACCOUNT", "an account's name"},
+     N_("Switch to ACCOUNT: its name, its name and tailnet as the menu lists them, or its ID"),
+     N_("ACCOUNT"), N_("an account's name")},
 };
 
 void ts_command_line_add_options(GApplication *app)
@@ -68,13 +68,13 @@ void ts_command_line_add_options(GApplication *app)
             options[i].description, options[i].arg_description);
     }
     g_application_add_main_option(app, "notify", 0, G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
-                                  "With an action, also say why it failed in a desktop "
-                                  "notification, as the desktop file's actions do",
+                                  N_("With an action, also say why it failed in a desktop "
+                                     "notification, as the desktop file's actions do"),
                                   NULL);
     g_application_set_option_context_description(
-        app, "--connect and the other actions go to the Tailspin running for the same tailscaled, "
-             "which does them, or are done here, without a window, if none is running. If one "
-             "can't be done, Tailspin says why and exits with status 1.");
+        app, _("--connect and the other actions go to the Tailspin running for the same "
+               "tailscaled, which does them, or are done here, without a window, if none is "
+               "running. If one can't be done, Tailspin says why and exits with status 1."));
 }
 
 gboolean ts_command_line_get_action(GVariantDict *dict, gboolean *found, ts_action *action,
@@ -98,10 +98,11 @@ gboolean ts_command_line_get_action(GVariantDict *dict, gboolean *found, ts_acti
             continue;
         if (first != NULL) {
             g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_FAILED,
-                        "--%s and --%s can't go together", first, name);
+                        _("--%s and --%s can't go together"), first, name);
         } else if (value != NULL && value[0] == '\0') {
-            g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE, "--%s needs %s", name,
-                        options[i].needs);
+            /* Translators: an option, then what it lacks: "--exit-node needs a device's name". */
+            g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE, _("--%s needs %s"), name,
+                        _(options[i].needs));
         } else {
             first = name;
             *found = TRUE;
@@ -116,7 +117,7 @@ gboolean ts_command_line_get_action(GVariantDict *dict, gboolean *found, ts_acti
     }
     if (*notify && !*found) {
         g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_FAILED,
-                    "--notify goes with an action, such as --connect");
+                    _("--notify goes with an action, such as --connect"));
         return FALSE;
     }
     return TRUE;
@@ -192,11 +193,11 @@ static char *hint(const GError *error)
     char *command, *text;
 
     if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_LOGGED_IN))
-        return g_strdup("Log in from Tailspin's window.");
+        return g_strdup(_("Log in from Tailspin's window."));
     if (!g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR))
         return NULL;
     command = ts_operator_command(g_get_user_name());
-    text = g_strdup_printf("To make your user the operator of the account in use, run: %s",
+    text = g_strdup_printf(_("To make your user the operator of the account in use, run: %s"),
                            command);
     g_free(command);
     return text;
@@ -208,9 +209,9 @@ static char *hint(const GError *error)
 static const char *failure_text(const GError *error)
 {
     if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT))
-        return "The Tailspin running for this tailscaled didn't answer in time.";
+        return _("The Tailspin running for this tailscaled didn't answer in time.");
     if (g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY))
-        return "The Tailspin running for this tailscaled quit before saying how the action went.";
+        return _("The Tailspin running for this tailscaled quit before saying how the action went.");
     return error->message;
 }
 
@@ -222,7 +223,7 @@ static int report(GError *error)
     if (error == NULL)
         return EXIT_SUCCESS;
     advice = hint(error);
-    g_printerr("tailspin: %s\n", failure_text(error));
+    g_printerr(_("tailspin: %s\n"), failure_text(error));
     if (advice != NULL)
         g_printerr("%s\n", advice);
     g_free(advice);
@@ -253,24 +254,35 @@ static gboolean shows_notifications(GDBusConnection *bus, gboolean *markup)
     return TRUE;
 }
 
+/* Gives text, if it's UTF-8, a capital for its first letter, as it starts a sentence. */
+static void capitalize(GString *text)
+{
+    char first[6];
+    int n;
+
+    if (text->len == 0 || !g_utf8_validate(text->str, (gssize)text->len, NULL))
+        return;
+    n = g_unichar_to_utf8(g_unichar_totitle(g_utf8_get_char(text->str)), first);
+    g_string_erase(text, 0, g_utf8_next_char(text->str) - text->str);
+    g_string_prepend_len(text, first, n);
+}
+
 /* Tells the desktop why the action failed, in a notification, through its server on bus, which
  * reads markup in the body or not. Best effort: what fails here was said on stderr all the same. */
 static void notify_failure(GDBusConnection *bus, ts_action action, const GError *error,
                            gboolean markup)
 {
     const char *title = ts_action_get_failure(action);
-    const char *reason = failure_text(error);
+    /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
+    const char *reason = ts_action_failure_reason(action, failure_text(error));
     char *advice = hint(error), *text;
     GVariantBuilder hints;
     GVariant *reply;
     GString *body;
 
-    /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
-    if (g_str_has_prefix(reason, title) && g_str_has_prefix(reason + strlen(title), ": "))
-        reason += strlen(title) + 2;
     body = g_string_new(reason);
-    if (body->len > 0 && !g_str_has_prefix(body->str, "tailscaled")) /* a sentence, but a name */
-        body->str[0] = g_ascii_toupper(body->str[0]);
+    if (!g_str_has_prefix(body->str, "tailscaled")) /* a sentence, but a name */
+        capitalize(body);
     if (advice != NULL)
         g_string_append_printf(body, "\n%s", advice);
     g_free(advice);
@@ -401,13 +413,15 @@ static void on_method_call(GDBusConnection *connection, const char *sender, cons
         g_variant_get_child(args, 0, "v", &target);
     if (!ts_action_from_name(name, &action)) {
         g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_NOT_SUPPORTED,
-                                              "Tailspin has no action called \"%s\"", name);
+                                              _("Tailspin has no action called \"%s\""), name);
     } else if (ts_action_takes_target(action)
                    ? n != 1 || !g_variant_is_of_type(target, G_VARIANT_TYPE_STRING)
                    : n != 0) {
         g_dbus_method_invocation_return_error(
-            invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS, "The action \"%s\" takes %s",
-            name, ts_action_takes_target(action) ? "a string" : "no parameter");
+            invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+            ts_action_takes_target(action) ? _("The action \"%s\" takes a string")
+                                           : _("The action \"%s\" takes no parameter"),
+            name);
     } else {
         Request *request = g_new(Request, 1);
 

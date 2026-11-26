@@ -5,10 +5,11 @@
 #define TAILSPIN_SHARE_PORT_H
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 
 #include "ui/window.h"
 
-#define TS_SHARE_PORT_HEADING "Share a Port"
+#define TS_SHARE_PORT_HEADING _("Share a Port")
 
 /*
  * A dialog for window to present: it takes the local port, whom to share it with, the tailnet or

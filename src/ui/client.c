@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <glib/gi18n.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -408,7 +409,7 @@ TsSnapshot *ts_client_fetch_finish(GAsyncResult *result)
     if (!snapshot->ok) {
         char message[512];
         if (fetched->malformed)
-            g_strlcpy(message, "tailscaled's answer couldn't be read.", sizeof message);
+            g_strlcpy(message, _("tailscaled's answer couldn't be read."), sizeof message);
         else
             ts_localapi_describe_failure(&fetched->addr, &fetched->failure, message, sizeof message);
         snapshot->error = g_strdup(message);
@@ -817,13 +818,13 @@ static char *account_error(const ts_localapi_addr *addr, const char *profile_id)
 {
     ts_localapi_response resp;
     ts_profile current = {0};
-    const char *error = "Tailscale's account couldn't be read.";
+    const char *error = _("Tailscale's account couldn't be read.");
 
     if (profile_id == NULL)
         return NULL;
     if (get(addr, "/localapi/v0/profiles/current", &resp) &&
         ts_profile_parse(resp.body, resp.body_len, &current)) {
-        error = strcmp(current.id, profile_id) == 0 ? NULL : "Tailscale is on another account now.";
+        error = strcmp(current.id, profile_id) == 0 ? NULL : _("Tailscale is on another account now.");
         ts_profile_clear(&current);
     }
     ts_localapi_response_free(&resp);
@@ -929,9 +930,9 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
          * to it: only a file or a folder is sent. */
         fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0 && errno == ENXIO) { /* a socket */
-            result->local_error = g_strdup("Only files and folders can be sent.");
+            result->local_error = g_strdup(_("Only files and folders can be sent."));
         } else if (fd < 0 || fstat(fd, &st) != 0) {
-            result->local_error = g_strdup_printf("The file couldn't be read: %s.", g_strerror(errno));
+            result->local_error = g_strdup_printf(_("The file couldn't be read: %s."), g_strerror(errno));
         } else if (S_ISDIR(st.st_mode)) {
             char *where = NULL;
             int err = 0;
@@ -940,8 +941,8 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
             if ((tar = ts_tar_open(path, base, cancel_fd, &err, &where)) == NULL) {
                 char *shown = where != NULL ? g_filename_display_name(where) : NULL;
                 result->local_error =
-                    shown != NULL ? g_strdup_printf("%s couldn't be read: %s.", shown, g_strerror(err))
-                                  : g_strdup_printf("The folder couldn't be read: %s.", g_strerror(err));
+                    shown != NULL ? g_strdup_printf(_("%s couldn't be read: %s."), shown, g_strerror(err))
+                                  : g_strdup_printf(_("The folder couldn't be read: %s."), g_strerror(err));
                 g_free(shown);
                 free(where);
             } else {
@@ -950,7 +951,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
                 s.body_len = ts_tar_size(tar);
             }
         } else if (!S_ISREG(st.st_mode)) {
-            result->local_error = g_strdup("Only files and folders can be sent.");
+            result->local_error = g_strdup(_("Only files and folders can be sent."));
         } else {
             (void)fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
             s.read = ts_localapi_read_fd;
@@ -973,11 +974,11 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
             s.read_data = &reader;
             s.body_len = (uint64_t)g_file_info_get_size(info);
         } else if (error != NULL) {
-            result->local_error = g_strdup_printf("The file couldn't be read: %s.", error->message);
+            result->local_error = g_strdup_printf(_("The file couldn't be read: %s."), error->message);
         } else if (g_file_info_get_file_type(info) == G_FILE_TYPE_DIRECTORY) {
-            result->local_error = g_strdup("Only a folder on this computer's disks can be sent.");
+            result->local_error = g_strdup(_("Only a folder on this computer's disks can be sent."));
         } else {
-            result->local_error = g_strdup("Only files of a known size, and folders, can be sent.");
+            result->local_error = g_strdup(_("Only files of a known size, and folders, can be sent."));
         }
         g_clear_error(&error);
         g_clear_object(&info);
@@ -1004,10 +1005,10 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
         char *shown = g_filename_display_name(ts_tar_failed(tar));
 
         if (result->response.sys_errno != 0)
-            result->local_error = g_strdup_printf("%s couldn't be read: %s.", shown,
+            result->local_error = g_strdup_printf(_("%s couldn't be read: %s."), shown,
                                                   g_strerror(result->response.sys_errno));
         else
-            result->local_error = g_strdup_printf("%s changed while it was being sent.", shown);
+            result->local_error = g_strdup_printf(_("%s changed while it was being sent."), shown);
         g_free(shown);
     }
     free(sent_name);
@@ -1220,13 +1221,13 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
 
     (void)source;
     if (dir == NULL) {
-        result->local_error = g_strdup("Files can be saved only to this computer's disks.");
+        result->local_error = g_strdup(_("Files can be saved only to this computer's disks."));
         goto done;
     }
     /* tailscaled keeps names to one path segment; this one gets no chance to leave dir. */
     if (job->name[0] == '\0' || strchr(job->name, '/') != NULL || strcmp(job->name, ".") == 0 ||
         strcmp(job->name, "..") == 0) {
-        result->local_error = g_strdup_printf("tailscaled named a file \"%s\".", job->name);
+        result->local_error = g_strdup_printf(_("tailscaled named a file \"%s\"."), job->name);
         goto done;
     }
     /* Fetched only from, and deleted only on, the account it was listed on. */
@@ -1238,7 +1239,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     fd = open_temp(dir, &tmp);
     if (fd < 0 || path == NULL) {
         result->local_error =
-            g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
+            g_strdup_printf(_("The file couldn't be written in %s: %s."), shown, g_strerror(errno));
         if (fd >= 0) {
             close(fd);
             if (tmp != NULL)
@@ -1255,20 +1256,20 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     if (ts_localapi_succeeded(&result->response) && !g_cancellable_is_cancelled(cancellable) &&
         fsync(fd) != 0)
         result->local_error =
-            g_strdup_printf("The file couldn't be written in %s: %s.", shown, g_strerror(errno));
+            g_strdup_printf(_("The file couldn't be written in %s: %s."), shown, g_strerror(errno));
     if (result->local_error == NULL && ts_localapi_succeeded(&result->response) &&
         !g_cancellable_is_cancelled(cancellable)) {
         result->path = place(fd, tmp, dir, job->name, cancellable);
         if (result->path == NULL)
             result->local_error =
-                g_strdup_printf("The file couldn't be saved in %s: %s.", shown, g_strerror(errno));
+                g_strdup_printf(_("The file couldn't be saved in %s: %s."), shown, g_strerror(errno));
     }
     close(fd); /* what it wrote is synced, or not wanted */
     if (tmp != NULL)
         g_unlink(tmp);
     if (result->path != NULL && !sync_folder(dir))
         result->local_error =
-            g_strdup_printf("The folder %s couldn't be written: %s.", shown, g_strerror(errno));
+            g_strdup_printf(_("The folder %s couldn't be written: %s."), shown, g_strerror(errno));
     if (result->path != NULL && result->local_error == NULL)
         result->local_error = account_error(&job->addr, job->profile_id); /* its copy is kept */
     if (result->path != NULL && result->local_error == NULL) {
@@ -1480,7 +1481,7 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
         done->failure = resp;
         memset(&resp, 0, sizeof resp);
     } else if (!ts_derp_map_parse(resp.body, resp.body_len, &check->map)) {
-        check->error = g_strdup("Tailscale's list of DERP servers couldn't be read.");
+        check->error = g_strdup(_("Tailscale's list of DERP servers couldn't be read."));
     } else {
         look_up_servers(&check->map, cancellable);
         switch (ts_netcheck_run(&check->map, &job->options, cancel_fd, &check->report)) {
@@ -1488,11 +1489,11 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
         case TS_NETCHECK_CANCELLED: /* the task's own check tells it */
             break;
         case TS_NETCHECK_NO_REGIONS:
-            check->error = g_strdup("Tailscale has no DERP servers to check yet.");
+            check->error = g_strdup(_("Tailscale has no DERP servers to check yet."));
             break;
         case TS_NETCHECK_NOMEM:
         default:
-            check->error = g_strdup("The network couldn't be checked: out of memory.");
+            check->error = g_strdup(_("The network couldn't be checked: out of memory."));
             break;
         }
     }
@@ -1529,7 +1530,7 @@ TsNetcheck *ts_client_netcheck_finish(GAsyncResult *result)
     if (done->failed) {
         char reason[512];
         ts_localapi_describe_failure(&done->addr, &done->failure, reason, sizeof reason);
-        check->error = g_strdup_printf("Tailscale's DERP servers couldn't be read: %s", reason);
+        check->error = g_strdup_printf(_("Tailscale's DERP servers couldn't be read: %s"), reason);
     }
     netchecked_free(done);
     return check;
@@ -1642,7 +1643,7 @@ static void ping_thread(GTask *task, gpointer source, gpointer task_data, GCance
         done->failure = resp;
         memset(&resp, 0, sizeof resp);
     } else if (!ts_ping_parse(resp.body, resp.body_len, &pinged->result)) {
-        pinged->error = g_strdup("tailscaled's answer couldn't be read.");
+        pinged->error = g_strdup(_("tailscaled's answer couldn't be read."));
     } else if (pinged->result.via == TS_PING_VIA_DERP) {
         pinged->region_name =
             region_name(&job->addr, pinged->result.derp_region, cancel_fd, job->timeout_ms);

@@ -1,6 +1,7 @@
 #include "ui/files.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,7 +226,7 @@ static gboolean allowed(TsFiles *files, const char *what)
         return TRUE;
     if (what != NULL) {
         why = ts_policy_refusal(policy);
-        toastf(files->window, "%s: %s", what, why);
+        toastf(files->window, _("%s: %s"), what, why);
         g_free(why);
     }
     return FALSE;
@@ -274,17 +275,18 @@ static void tell_done(TsFiles *files, const char *peer_id, const char *peer_name
     if (d == NULL)
         return;
     if (peer_id != NULL && d->count == 1 && d->as != NULL)
-        text = g_strdup_printf("Sent “%s” to %s as “%s”.", d->name, peer_name, d->as);
+        text = g_strdup_printf(_("Sent “%s” to %s as “%s”."), d->name, peer_name, d->as);
     else if (peer_id != NULL && d->count == 1)
-        text = g_strdup_printf("Sent “%s” to %s.", d->name, peer_name);
+        text = g_strdup_printf(_("Sent “%s” to %s."), d->name, peer_name);
     else if (peer_id != NULL)
-        text = g_strdup_printf("Sent %u files to %s.", d->count, peer_name);
+        text = g_strdup_printf(ngettext("Sent %u file to %s.", "Sent %u files to %s.", d->count),
+                               d->count, peer_name);
     else if (d->count == 1 && d->as != NULL)
-        text = g_strdup_printf("Saved “%s” as “%s”.", d->name, d->as);
+        text = g_strdup_printf(_("Saved “%s” as “%s”."), d->name, d->as);
     else if (d->count == 1)
-        text = g_strdup_printf("Saved “%s”.", d->name);
+        text = g_strdup_printf(_("Saved “%s”."), d->name);
     else
-        text = g_strdup_printf("Saved %u files.", d->count);
+        text = g_strdup_printf(ngettext("Saved %u file.", "Saved %u files.", d->count), d->count);
     ts_window_toast(files->window, text);
     g_free(text);
     g_hash_table_remove(files->done, key);
@@ -298,16 +300,16 @@ static void on_sent(GObject *source, GAsyncResult *result, gpointer data)
 
     (void)source;
     if (files != NULL) {
-        char *what = g_strdup_printf("Couldn't send “%s” to %s", t->info.name, t->peer_name);
+        char *what = g_strdup_printf(_("Couldn't send “%s” to %s"), t->info.name, t->peer_name);
 
         g_ptr_array_remove(files->transfers, t);
         if (done == NULL) {
             /* cancelled */
         } else if (done->unanswered) {
-            toastf(files->window, "Stopped waiting for %s, which may still keep “%s”.", t->peer_name,
+            toastf(files->window, _("Stopped waiting for %s, which may still keep “%s”."), t->peer_name,
                    t->info.name);
         } else if (done->local_error != NULL) {
-            toastf(files->window, "%s: %s", what, done->local_error);
+            toastf(files->window, _("%s: %s"), what, done->local_error);
         } else if (!ts_localapi_succeeded(&done->response)) {
             ts_window_report_failure(files->window, &done->response, what);
         } else {
@@ -330,7 +332,7 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
 
     (void)source;
     if (files != NULL) {
-        char *what = g_strdup_printf("Couldn't save “%s”", t->info.name);
+        char *what = g_strdup_printf(_("Couldn't save “%s”"), t->info.name);
         /* Not saved again as it came: failed, cancelled, or saved but kept by
          * tailscaled, which saving it again would save twice, and on. What
          * happened stays on its row, as a toast may come while the window is
@@ -354,26 +356,26 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             else
                 ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             if (strcmp(saved, t->info.name) != 0)
-                toastf(files->window, "Saved “%s” as “%s”, but Tailscale kept its copy: %s",
+                toastf(files->window, _("Saved “%s” as “%s”, but Tailscale kept its copy: %s"),
                        t->info.name, saved, reason);
             else
-                toastf(files->window, "Saved “%s”, but Tailscale kept its copy: %s", t->info.name,
+                toastf(files->window, _("Saved “%s”, but Tailscale kept its copy: %s"), t->info.name,
                        reason);
-            row = g_strdup_printf("Saved as “%s”, but Tailscale kept its copy: %s", saved, reason);
+            row = g_strdup_printf(_("Saved as “%s”, but Tailscale kept its copy: %s"), saved, reason);
             g_free(saved);
         } else if (done->local_error != NULL) {
             retry = TRUE;
-            row = g_strdup_printf("Not saved: %s", done->local_error);
-            toastf(files->window, "%s: %s", what, done->local_error);
+            row = g_strdup_printf(_("Not saved: %s"), done->local_error);
+            toastf(files->window, _("%s: %s"), what, done->local_error);
         } else if (done->path == NULL) {
             char reason[512];
             ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             retry = TRUE;
-            row = g_strdup_printf("Not saved: %s", reason);
+            row = g_strdup_printf(_("Not saved: %s"), reason);
             if (t->automatic && !ts_taildrop_access_denied(done->response.status, done->response.body,
                                                            done->response.body_len)) {
                 /* As it came, while the window may be hidden: told without bringing it up. */
-                toastf(files->window, "%s: %s", what, reason);
+                toastf(files->window, _("%s: %s"), what, reason);
             } else {
                 ts_window_report_failure(files->window, &done->response, what);
             }
@@ -456,7 +458,7 @@ static void drop_waiting(TsFiles *files)
     g_ptr_array_set_size(files->opened, 0);
     if (peers->len > 0 || saves || opened) {
         why = ts_policy_refusal(ts_window_get_policy(files->window));
-        toastf(files->window, "Didn't send or save the files still waiting: %s", why);
+        toastf(files->window, _("Didn't send or save the files still waiting: %s"), why);
         g_free(why);
         /* Of those that ended before. */
         for (guint i = 0; i < peers->len; i += 2)
@@ -540,7 +542,7 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
 
 void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n)
 {
-    if (!allowed(files, "Couldn't send the files"))
+    if (!allowed(files, _("Couldn't send the files")))
         return;
     for (guint i = 0; i < n; i++)
         add(files, peer_id, display_name(list[i]), list[i]);
@@ -681,14 +683,14 @@ void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders)
     GtkFileDialog *dialog;
     char *title;
 
-    if (!allowed(files, "Couldn't send files"))
+    if (!allowed(files, _("Couldn't send files")))
         return;
     dialog = gtk_file_dialog_new();
-    title = g_strdup_printf(folders ? "Send Folders to %s" : "Send Files to %s",
+    title = g_strdup_printf(folders ? _("Send Folders to %s") : _("Send Files to %s"),
                             peer_name(files, peer_id));
 
     gtk_file_dialog_set_title(dialog, title);
-    gtk_file_dialog_set_accept_label(dialog, "_Send");
+    gtk_file_dialog_set_accept_label(dialog, _("_Send"));
     gtk_file_dialog_set_modal(dialog, TRUE);
     if (folders) {
         g_object_set_data(G_OBJECT(dialog), "folders", GINT_TO_POINTER(1));
@@ -714,9 +716,9 @@ static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *fold
         if (name[0] == '.') {
             /* Hidden, as a home folder's settings files are, which a sender
              * shouldn't put there unasked: saved with Save… alone. */
-            hold(files, name, profile_id, g_strdup("Not saved as it came, as its name starts with a dot"),
+            hold(files, name, profile_id, g_strdup(_("Not saved as it came, as its name starts with a dot")),
                  FALSE);
-            toastf(files->window, "Didn't save “%s” as it came, as its name starts with a dot.", name);
+            toastf(files->window, _("Didn't save “%s” as it came, as its name starts with a dot."), name);
             continue;
         }
         save_into(files, name, folder, TRUE, profile_id);
@@ -728,7 +730,7 @@ static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *fold
 void ts_files_save_into(TsFiles *files, const char *const *names, GFile *folder,
                         const char *profile_id)
 {
-    if (!allowed(files, "Couldn't save the files"))
+    if (!allowed(files, _("Couldn't save the files")))
         return;
     for (size_t i = 0; names != NULL && names[i] != NULL; i++)
         save_into(files, names[i], folder, FALSE, profile_id);
@@ -755,14 +757,14 @@ void ts_files_save(TsFiles *files, const char *name)
     GFile *folder;
     char *title;
 
-    if (!allowed(files, name != NULL ? "Couldn't save the file" : "Couldn't save the files"))
+    if (!allowed(files, name != NULL ? _("Couldn't save the file") : _("Couldn't save the files")))
         return;
     dialog = gtk_file_dialog_new();
     folder = start_folder(files);
-    title = name != NULL ? g_strdup_printf("Save “%s” To", name) : g_strdup("Save Files To");
+    title = name != NULL ? g_strdup_printf(_("Save “%s” To"), name) : g_strdup(_("Save Files To"));
 
     gtk_file_dialog_set_title(dialog, title);
-    gtk_file_dialog_set_accept_label(dialog, "_Save");
+    gtk_file_dialog_set_accept_label(dialog, _("_Save"));
     gtk_file_dialog_set_modal(dialog, TRUE);
     gtk_file_dialog_set_initial_folder(dialog, folder);
     /* The files, and the account, it was asked for, as the account may switch meanwhile. */
@@ -792,9 +794,9 @@ static void on_deleted(GObject *source, GAsyncResult *result, gpointer data)
     TsWindow *window = TS_WINDOW(source);
 
     if (done != NULL) { /* else cancelled: the window is closing */
-        char *what = g_strdup_printf("Couldn't delete “%s”", name);
+        char *what = g_strdup_printf(_("Couldn't delete “%s”"), name);
         if (done->local_error != NULL)
-            toastf(window, "%s: %s", what, done->local_error);
+            toastf(window, _("%s: %s"), what, done->local_error);
         else if (!ts_localapi_succeeded(&done->response))
             ts_window_report_failure(window, &done->response, what);
         g_free(what);
@@ -811,7 +813,7 @@ static void on_delete_response(AdwAlertDialog *dialog, const char *response, gpo
 
     (void)dialog;
     /* Locked meanwhile, it isn't deleted. */
-    if (files != NULL && strcmp(response, "delete") == 0 && allowed(files, "Didn't delete the file"))
+    if (files != NULL && strcmp(response, "delete") == 0 && allowed(files, _("Didn't delete the file")))
         ts_client_delete_file_async(&files->addr, ask->name, ask->profile_id, files->window,
                                     files->cancellable, on_deleted, g_strdup(ask->name));
 }
@@ -822,13 +824,13 @@ void ts_files_delete(TsFiles *files, const char *name)
     AdwDialog *dialog;
     Ask *ask;
 
-    if (!allowed(files, "Couldn't delete the file"))
+    if (!allowed(files, _("Couldn't delete the file")))
         return;
-    heading = g_strdup_printf("Delete “%s”?", name);
-    dialog = adw_alert_dialog_new(heading, "It's deleted without being saved.");
+    heading = g_strdup_printf(_("Delete “%s”?"), name);
+    dialog = adw_alert_dialog_new(heading, _("It's deleted without being saved."));
 
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "delete",
-                                   "_Delete", NULL);
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "delete",
+                                   _("_Delete"), NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "delete",
                                              ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
@@ -851,7 +853,7 @@ static void on_chosen_receive_folder(GObject *source, GAsyncResult *result, gpoi
     if (files != NULL) {
         files->choosing = FALSE;
         if (folder != NULL && path == NULL)
-            ts_window_toast(files->window, "Received files can be saved only on this computer's disks.");
+            ts_window_toast(files->window, _("Received files can be saved only on this computer's disks."));
         else if (path != NULL)
             ts_files_set_receive_folder(files, path);
         ts_window_files_changed(files->window); /* the switch, back off if no folder came */
@@ -868,7 +870,7 @@ static gboolean keep_receive_folder(TsFiles *files, const char *path)
 
     if (ts_settings_set_receive_folder(files->settings, path, &error))
         return TRUE;
-    toastf(files->window, "Couldn't keep the setting: %s", error->message);
+    toastf(files->window, _("Couldn't keep the setting: %s"), error->message);
     g_error_free(error);
     return FALSE;
 }
@@ -879,7 +881,7 @@ gboolean ts_files_set_receive_folder(TsFiles *files, const char *path)
     gpointer value;
     GFile *folder;
 
-    if (!allowed(files, "Couldn't keep the setting") || !keep_receive_folder(files, path))
+    if (!allowed(files, _("Couldn't keep the setting")) || !keep_receive_folder(files, path))
         return FALSE;
     drop_automatic(files, NULL);
     g_hash_table_iter_init(&iter, files->auto_failed);
@@ -902,7 +904,7 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
      * couldn't be kept: a folder kept isn't asked for again. */
     if (!on == !ts_files_get_auto_save(files))
         return;
-    if (!allowed(files, "Couldn't change the setting")) {
+    if (!allowed(files, _("Couldn't change the setting"))) {
         ts_window_files_changed(files->window); /* the switches, back as they were */
         return;
     }
@@ -915,8 +917,8 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on)
     dialog = gtk_file_dialog_new();
     folder = start_folder(files);
     files->choosing = TRUE;
-    gtk_file_dialog_set_title(dialog, "Save Received Files To");
-    gtk_file_dialog_set_accept_label(dialog, "_Select");
+    gtk_file_dialog_set_title(dialog, _("Save Received Files To"));
+    gtk_file_dialog_set_accept_label(dialog, _("_Select"));
     gtk_file_dialog_set_modal(dialog, TRUE);
     gtk_file_dialog_set_initial_folder(dialog, folder);
     gtk_file_dialog_select_folder(dialog, GTK_WINDOW(files->window), NULL, on_chosen_receive_folder,
@@ -1024,11 +1026,11 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     }
     if (targets->len == 0) {
         dialog = adw_alert_dialog_new(
-            "No Device Can Take Files",
-            !snapshot->ok                                ? "Tailspin can't reach Tailscale."
-            : status->backend_state != TS_BACKEND_RUNNING ? "Tailscale isn't connected."
-                                                          : "None of the devices in your tailnet can be sent files now.");
-        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", "_Close");
+            _("No Device Can Take Files"),
+            !snapshot->ok                                ? _("Tailspin can't reach Tailscale.")
+            : status->backend_state != TS_BACKEND_RUNNING ? _("Tailscale isn't connected.")
+                                                          : _("None of the devices in your tailnet can be sent files now."));
+        adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", _("_Close"));
         ts_window_present_dialog(files->window, dialog);
         g_ptr_array_set_size(files->opened, 0);
         g_ptr_array_unref(targets);
@@ -1037,12 +1039,13 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     qsort(targets->pdata, targets->len, sizeof(gpointer), compare_names);
     if (files->opened->len == 1) {
         char *name = display_name(files->opened->pdata[0]);
-        heading = g_strdup_printf("Send “%s”", name);
+        heading = g_strdup_printf(_("Send “%s”"), name);
         g_free(name);
     } else {
-        heading = g_strdup_printf("Send %u Files", files->opened->len);
+        heading = g_strdup_printf(ngettext("Send %u File", "Send %u Files", files->opened->len),
+                                  files->opened->len);
     }
-    dialog = adw_alert_dialog_new(heading, "Choose the device to send to.");
+    dialog = adw_alert_dialog_new(heading, _("Choose the device to send to."));
     /* The dialog keeps the files it asks about; ones opened meanwhile wait. */
     asked = g_ptr_array_new_with_free_func(g_object_unref);
     for (guint i = 0; i < files->opened->len; i++)
@@ -1069,7 +1072,7 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
         gtk_list_box_append(GTK_LIST_BOX(box), row);
     }
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), box);
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "send", "_Send",
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "send", _("_Send"),
                                    NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "send",
                                              ADW_RESPONSE_SUGGESTED);
@@ -1087,7 +1090,7 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
 
 void ts_files_send_opened(TsFiles *files, GFile *const *list, guint n)
 {
-    if (!allowed(files, "Couldn't send the files"))
+    if (!allowed(files, _("Couldn't send the files")))
         return;
     for (guint i = 0; i < n; i++)
         g_ptr_array_add(files->opened, g_object_ref(list[i]));

@@ -1,5 +1,6 @@
 #include "ui/search-provider.h"
 
+#include <glib/gi18n.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -128,7 +129,8 @@ static void add_result(GPtrArray *results, GHashTable *ids, char *id, const char
         return;
     result = g_new0(Result, 1);
     result->id = g_strconcat(COPY, id, NULL);
-    result->name = g_strdup("Copy Address");
+    /* Translators: a result of GNOME's search, under a device's, which copies its address. */
+    result->name = g_strdup(_("Copy Address"));
     result->description = g_strdup(copy);
     result->icon = "edit-copy-symbolic";
     result->copy = g_strdup(copy);

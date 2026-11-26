@@ -1,0 +1,18 @@
+# The translations test's translation of one of Tailspin's strings, into xx, a language that's
+# none, for its fake locale, xx_XX.UTF-8.
+msgid ""
+msgstr ""
+"Project-Id-Version: Tailspin\n"
+"Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
+"PO-Revision-Date: 2026-11-25 00:00+0000\n"
+"Last-Translator: Tailspin's tests\n"
+"Language-Team: none\n"
+"Language: xx\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "tailspin: can't use \"%s\" as tailscaled's address\n"
+msgstr "tailspin: XX «%s» isn't an address of tailscaled's XX\n"

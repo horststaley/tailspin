@@ -2,7 +2,10 @@
 
 ## Requirements
 
-- A C compiler, `make` and `pkg-config`.
+- A C compiler, `make`, `pkg-config`, gettext's tools, and AppStream's rules for reading the
+  metainfo, with which `make` and `make pot` find its strings to translate; without them, gettext's
+  own leave its release notes untranslated. On Debian and Ubuntu:
+  `sudo apt install gettext appstream`.
 - GTK 4.14 or newer and libadwaita 1.5 or newer, with their development files. On Debian
   and Ubuntu: `sudo apt install libgtk-4-dev libadwaita-1-dev`.
 - Python 3, `dbus-daemon` and `tar`, for the tests only, and `desktop-file-validate`, if it's
@@ -19,22 +22,26 @@ make
 This builds `./tailspin`. Its version is the Makefile's `VERSION`, which `tailspin --version`
 prints and the About window shows; given another, as in `make VERSION=0.1.0-dev`, `make` builds
 Tailspin again with it. Give the same to `make install`, or it builds Tailspin again as the
-Makefile's version before it installs it.
+Makefile's version before it installs it. It also builds the translations in `po/LINGUAS`, and the
+desktop file and the metainfo with theirs, in `build`, with `msgfmt`. Tailspin reads its
+translations from `PREFIX/share/locale`, where `make install` puts them: given another `PREFIX`,
+`make` builds Tailspin again with it, so give `make install` the same.
 
 ```sh
 make install
 make uninstall
 ```
 
-`make install` installs `tailspin` in `PREFIX/bin`, the desktop file in
-`PREFIX/share/applications`, the AppStream metainfo in `PREFIX/share/metainfo`, the search
-provider's file, for GNOME's search, in `PREFIX/share/gnome-shell/search-providers`, the D-Bus
-service file that starts Tailspin for that search in `PREFIX/share/dbus-1/services`, made from
+`make install` installs `tailspin` in `PREFIX/bin`, the translations in `PREFIX/share/locale`, the
+desktop file in `PREFIX/share/applications`, the AppStream metainfo in `PREFIX/share/metainfo`, the
+search provider's file, for GNOME's search, in `PREFIX/share/gnome-shell/search-providers`, the
+D-Bus service file that starts Tailspin for that search in `PREFIX/share/dbus-1/services`, made from
 `data/io.github.horststaley.Tailspin.service.in` with the installed `tailspin`'s path, and the icons
-in `PREFIX/share/icons/hicolor`, all named by the app's ID, `io.github.horststaley.Tailspin`, below
-`DESTDIR`, which a package's build sets to a folder of its own. `PREFIX` is `/usr/local` unless
-set. `make uninstall` removes them, given the same `PREFIX` and `DESTDIR`. Without `DESTDIR`, both
-update the icon theme's cache, where it has one, as GTK reads the cache in place of its folders.
+in `PREFIX/share/icons/hicolor`, all but the translations named by the app's ID,
+`io.github.horststaley.Tailspin`, below `DESTDIR`, which a package's build sets to a folder of its
+own. `PREFIX` is `/usr/local` unless set. `make uninstall` removes them, given the same `PREFIX`
+and `DESTDIR`. Without `DESTDIR`, both update the icon theme's cache, where it has one, as GTK
+reads the cache in place of its folders.
 
 ## Test
 
@@ -148,8 +155,13 @@ waits answers it with an error; and that choosing a result shows its page, Copy 
 the provider's own icon searches in Tailspin. It skips without `dbus-daemon` too.
 `build/test/tailspin` is Tailspin built to read the administrator's policy
 from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
-missing, unreadable and malformed policies among valid ones in a folder of its own. The core's test
-makes a folder's archive, as Taildrop sends one, and unpacks it with `tar`.
+missing, unreadable and malformed policies among valid ones in a folder of its own. It reads its
+translations from `build/test/locale`, not where `make install` puts them, and there the
+translations' test puts its own, from `tests/xx.po`, of a language that's none: it checks that
+Tailspin's text domain is set, then, in a fake locale, `xx_XX.UTF-8`, a link to glibc's C.UTF-8 in
+a folder of its own for `LOCPATH`, that a string comes out translated, from gettext and from
+`build/test/tailspin`, and in C that it doesn't. The core's test makes a folder's archive, as
+Taildrop sends one, and unpacks it with `tar`.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -218,7 +230,8 @@ showed; that the keyboard reaches each of its controls; that they have names for
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
 the switch to another account is under way. It needs an X display, but no tray. It runs
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
-show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
+show in `FOLDER`, then quits; it shows them in English, whatever the locale, as it finds and checks
+them by their English text; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
 in memory, where it pins the exit node and the device online listed last, with their pages' pin
 buttons, and watches the device online listed first, with its page's Watch switch. It opens no
 terminal: Open Terminal, which it presses on the page of the first device online that runs
@@ -363,9 +376,20 @@ file names the desktop file, that the D-Bus service file names Tailspin's ID and
 installed, that the metainfo's newest release is `VERSION`, and that the installed
 `tailspin --version` prints it; then it runs `make uninstall`, which must remove all of it.
 
-GitHub Actions runs all six on pull requests and pushes to `main`, with a throwaway
-`tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`
-artifacts.
+```sh
+make pot
+make check-po
+```
+
+`make pot` makes `po/tailspin.pot`, the translations' template, again from the files
+`po/POTFILES` lists, with `xgettext`, and replaces it only if more than its creation date changed.
+`make check-po` checks that it's up to date, that `po/POTFILES` lists each source that marks a
+string for translation, and no other, that `po/LINGUAS` names each `po/LANGUAGE.po`, and that each
+compiles with `msgfmt --check`. [Translating Tailspin](TRANSLATING.md) has the rest.
+
+GitHub Actions runs all of these but `make pot` on pull requests and pushes to `main`, with a
+throwaway `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and
+`readme-images` artifacts.
 Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
 mirror has taken 13 minutes to send them. Each job caches the packages it downloads, so that a
 later run downloads only those that Ubuntu has updated since; it gives up on restoring or saving

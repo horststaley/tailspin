@@ -5,6 +5,7 @@
   desktop file.
 - [An administrator's policy](admin-policy.md): what it locks or hides, and how.
 - [Building and testing](testing.md): the build, its install, the tests, the screenshots, and CI.
+- [Translating Tailspin](TRANSLATING.md): its translations, and how to make one.
 - [Verification](verification.md): what Aristotle, a formal verification agent, is asked to prove
   about Tailspin's code, and the results.
 - [Changelog](../CHANGELOG.md): what each release brings, and its known limits.

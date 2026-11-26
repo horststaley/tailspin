@@ -19,6 +19,17 @@ typedef int64_t ts_time;
  */
 bool ts_time_parse_rfc3339(const char *s, ts_time *out);
 
+/* Room for what ts_format_bytes, ts_format_rate and ts_format_ago write, as a translation longer
+ * than English has it too. */
+#define TS_FORMAT_SIZE 128
+
+/*
+ * Ends the text that snprintf wrote in buf[0, size) before the last character, if the text was
+ * cut short in the middle of it, so that UTF-8 stays UTF-8; as these functions do. Nothing for a
+ * size of 0, as snprintf wrote nothing.
+ */
+void ts_format_trim(char *buf, size_t size);
+
 /* "512 B", "1.5 kB", "12.3 MB", ...: SI units with one decimal. Negative counts give "0 B". */
 void ts_format_bytes(int64_t bytes, char *buf, size_t size);
 

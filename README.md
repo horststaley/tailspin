@@ -195,20 +195,22 @@ interface do, as of November 2026:
 ## Install
 
 Packages are coming: a Flatpak on Flathub, and a package in the AUR. Until then, build Tailspin
-from source. It needs a C compiler, `make`, `pkg-config`, and GTK 4.14 or newer and libadwaita 1.5
-or newer, with their development files. On Debian and Ubuntu:
+from source. It needs a C compiler, `make`, `pkg-config`, gettext and AppStream, whose rules
+translate the metainfo, and GTK 4.14 or newer and libadwaita 1.5 or newer, with their development
+files. On Debian and Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev
+sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
 make
 sudo make install
 ```
 
 `make` builds `./tailspin`, and `make check` runs the tests. `make install` installs the `tailspin`
-command under `/usr/local`, with the desktop file that puts Tailspin among your apps, its icons, its
-AppStream metainfo, for software centres, and the two files [GNOME's search](#gnomes-search)
-needs; `sudo make uninstall` removes them. To install it for your user alone, without `sudo`, give
-another `PREFIX`, whose `bin` folder is on your `PATH`, and the same one to `make uninstall`:
+command under `/usr/local`, with its translations, the desktop file that puts Tailspin among your
+apps, its icons, its AppStream metainfo, for software centres, and the two files
+[GNOME's search](#gnomes-search) needs; `sudo make uninstall` removes them. To install it for your
+user alone, without `sudo`, give another `PREFIX`, whose `bin` folder is on your `PATH`, and the
+same one to `make uninstall`:
 
 ```sh
 make install PREFIX="$HOME/.local"
@@ -251,6 +253,7 @@ turn it off, under Search.
 - [An administrator's policy](docs/admin-policy.md): what it locks or hides, and how.
 - [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, and
   CI.
+- [Translating Tailspin](docs/TRANSLATING.md): its translations, and how to make one.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
 - [Changelog](CHANGELOG.md): what each release brings, and its known limits.

@@ -5,10 +5,11 @@
 #define TAILSPIN_OFFER_ROUTE_H
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 
 #include "ui/window.h"
 
-#define TS_OFFER_ROUTE_HEADING "Offer a Subnet Route"
+#define TS_OFFER_ROUTE_HEADING _("Offer a Subnet Route")
 
 /* A dialog for window to present: it checks the network again each time the window reads
  * tailscaled's state, and Offer has the window offer it, on the account the dialog opened on. */
