@@ -8687,6 +8687,15 @@ static bool read_waiting(const char *json, size_t len)
     return ok;
 }
 
+static bool read_drive(const char *json, size_t len)
+{
+    ts_drive_shares shares;
+    bool ok = ts_drive_shares_parse(json, len, &shares);
+
+    ts_drive_shares_clear(&shares);
+    return ok;
+}
+
 /* Reads json once whole, which must succeed, then with each allocation of that read failing in
  * turn, alone, the later ones succeeding: the reads that succeeded all the same. */
 static size_t reads_despite_failure(read_answer *read, const char *json, size_t *made)
@@ -8749,6 +8758,9 @@ static void test_reads_out_of_memory(void)
          "\"Nodes\":[{\"HostName\":\"derp2.example\"}]}}}"},
         {"files waiting", read_waiting,
          "[{\"Name\":\"a.txt\",\"Size\":12},{\"Name\":\"b c.pdf\",\"Size\":3}]"},
+        {"Taildrive's shares", read_drive,
+         "[{\"name\":\"docs\",\"path\":\"/srv/docs\",\"who\":\"root\"},"
+         "{\"name\":\"photos\",\"path\":\"/home/a/Pictures\"}]"},
     };
 
     for (size_t i = 0; i < sizeof reads / sizeof reads[0]; i++) {
@@ -8763,6 +8775,38 @@ static void test_reads_out_of_memory(void)
     free(prefs);
     free(profiles);
     free(services);
+}
+
+/* What makes a share's name, a request's body or Taildrive's address, built whole, or NULL as an
+ * allocation fails: none is cut short. */
+static void test_drive_out_of_memory(void)
+{
+    ts_drive_shares taken;
+    enum { NAME, SHARE, RENAME, URI, N_BUILDS };
+
+    CHECK(parse_drive("[{\"name\":\"docs\"}]", &taken));
+    for (int b = 0; b < N_BUILDS; b++) {
+        char *built = NULL;
+        size_t made = 0;
+
+        for (size_t n = 0; n == 0 || n <= made; n++) {
+            alloc_calls = 0;
+            alloc_fail_at = n == 0 ? SIZE_MAX : n;
+            built = b == NAME     ? ts_drive_name_for_folder("Docs", &taken)
+                    : b == SHARE  ? ts_drive_share_body("docs (2)", "/home/a/Docs")
+                    : b == RENAME ? ts_drive_rename_body("docs", "my docs")
+                                  : ts_drive_folder_uri("example-tailnet.ts.net");
+            alloc_fail_at = 0;
+            if (n == 0) {
+                made = alloc_calls;
+                CHECK(built != NULL && made > 0);
+            } else {
+                CHECK(built == NULL);
+            }
+            free(built);
+        }
+    }
+    ts_drive_shares_clear(&taken);
 }
 
 int main(int argc, char **argv)
@@ -8880,6 +8924,7 @@ int main(int argc, char **argv)
     test_drive_folder_names();
     test_drive_bodies();
     test_drive_uri();
+    test_drive_out_of_memory();
     test_ipnbus_reader();
     test_notify_parse();
     test_notify_reads();
