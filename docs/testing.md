@@ -139,13 +139,13 @@ narrows the last finds again in the state as it is, which a read that failed, or
 in; that without a window, as when the search started Tailspin, the provider reads the fake itself
 for each new search, which those that narrow it search too, and for one that narrows a search before
 it has read anything, as the first call to a Tailspin started for it may, or after a read that
-failed, once for the searches that come as it reads, narrowing or not, which wait for it, never
-asking which exit node it recommends, which `tailscaled` logs each time it's asked, finding the
-devices pinned, and offline, as Tailspin's settings say, and nothing in a read that failed or of a
-device that isn't connected; that each call holds the application till it's answered, and that a
-provider freed while a search waits answers it with an error; and that choosing a result shows its
-page, Copy Address none, and the provider's own icon searches in Tailspin. It skips without
-`dbus-daemon` too.
+failed or found tailscaled not connected, once for the searches that come as it reads, narrowing
+or not, which wait for it, never asking which exit node it recommends, which `tailscaled` logs each
+time it's asked, finding the devices pinned, and offline, as Tailspin's settings say, and nothing in
+a read that failed or of a device that isn't connected; that each call holds the application till
+it's answered, and that a provider freed while a search waits answers it with an error; and that
+choosing a result shows its page, Copy Address none, and the provider's own icon searches in
+Tailspin. It skips without `dbus-daemon` too.
 `build/test/tailspin` is Tailspin built to read the administrator's policy
 from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
 missing, unreadable and malformed policies among valid ones in a folder of its own. The core's test

@@ -149,6 +149,14 @@ static gboolean long_enough(const char *text)
     return n >= FEWEST_CHARACTERS;
 }
 
+/* Whether a read of tailscaled's state lists devices to find: one that worked, while connected, with
+ * this device's details, as the window lists them only then. */
+static gboolean lists_devices(const TsSnapshot *snapshot)
+{
+    return snapshot != NULL && snapshot->ok &&
+           snapshot->status.backend_state == TS_BACKEND_RUNNING && snapshot->status.have_self;
+}
+
 /*
  * The devices and services a folded query finds in state, as the sidebar's search finds them and
  * lists them, the pinned first, each followed by the result that copies its address: Result
@@ -166,12 +174,9 @@ static GPtrArray *find(const TsSearchState *state, const char *query)
     size_t cap, n, *places, *order;
     GHashTable *ids;
 
-    if (snapshot == NULL || !snapshot->ok)
+    if (!lists_devices(snapshot))
         return results;
     status = &snapshot->status;
-    /* The window lists them, and searches them, only while connected, with this device's details. */
-    if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
-        return results;
     services = &snapshot->services;
     recommended = ts_suggestion_find(&snapshot->suggestion, status);
     cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS;
@@ -301,9 +306,9 @@ static void on_read(GObject *source, GAsyncResult *result, gpointer data)
 /*
  * A search for terms, which it takes: a new search's, first, or one that narrows the last, whose
  * results are found again, as tailscaled's state may have changed since. Without a window, a new
- * search reads tailscaled's state, for the searches that narrow it too, which read it again if
- * that read failed, as tailscaled may be back since; and those that come while it reads wait for
- * it.
+ * search reads tailscaled's state, for the searches that narrow it too, unless that read lists no
+ * devices, as when it failed or tailscaled wasn't connected yet: they read it again, as tailscaled
+ * may be by then. Those that come while it reads wait for it.
  */
 static void search(TsSearchProvider *provider, GDBusMethodInvocation *invocation, char **terms,
                    gboolean first)
@@ -319,8 +324,7 @@ static void search(TsSearchProvider *provider, GDBusMethodInvocation *invocation
     /* What it read is no longer what Tailspin shows, once a window shows it. */
     if (window && !provider->reading)
         g_clear_pointer(&provider->snapshot, ts_snapshot_free);
-    if (window ||
-        (!first && !provider->reading && provider->snapshot != NULL && provider->snapshot->ok)) {
+    if (window || (!first && !provider->reading && lists_devices(provider->snapshot))) {
         if (!window)
             own_state(provider, &state);
         answer(provider, invocation, &state, terms);

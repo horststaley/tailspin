@@ -774,9 +774,15 @@ static void test_windowless(const Shell *shell, Window *w, const fake_daemon *fa
     g_clear_pointer(&b.reply, g_variant_unref);
 
     /* A read that fails, or of a device that isn't connected, whose window lists no devices, finds
-     * nothing; a search that narrows one whose read failed reads again, as tailscaled may be back. */
+     * nothing; a search that narrows one whose read found no devices so reads again, as tailscaled
+     * may be back, or connected, since. */
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"broken_status\": true}") == 200);
     CHECK_FOUND(shell, "laptop", "");
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    CHECK_NARROWED(shell, NULL, "laptop", " device:nLaptop2CNTRL");
+    CHECK(status_reads(fake) == 1);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"state\": \"starting\"}") == 200);
+    CHECK_FOUND(shell, "la", "");
     CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
     CHECK_NARROWED(shell, NULL, "laptop", " device:nLaptop2CNTRL");
     CHECK(status_reads(fake) == 1);

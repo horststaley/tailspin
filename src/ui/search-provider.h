@@ -45,9 +45,10 @@ typedef struct {
 /*
  * Puts the provider on connection at path, which searches what callbacks say, and shows what's
  * chosen through them, with data. Without a window, it reads tailscaled's state at addr itself
- * for each new search, which a search that narrows it searches too, unless that read failed,
- * finding the devices pinned on its account, and those offline, as settings say, all if settings
- * is NULL. NULL, with error set, if it can't go there.
+ * for each new search, which a search that narrows it searches too, unless that read lists no
+ * devices, as when it failed or tailscaled wasn't connected; it finds the devices pinned on its
+ * account, and those offline, as settings say, all if settings is NULL. NULL, with error set, if it
+ * can't go there.
  */
 TsSearchProvider *ts_search_provider_new(GDBusConnection *connection, const char *path,
                                          const ts_localapi_addr *addr, TsSettings *settings,
