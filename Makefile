@@ -1,9 +1,10 @@
 # Tailspin: an unofficial graphical interface for the Tailscale daemon.
 #
 #   make              builds ./tailspin
-#   make install      installs it, with its desktop file, its icons and its AppStream metainfo,
-#                     under PREFIX, /usr/local unless set, and below DESTDIR, if set, as a
-#                     package's build does
+#   make install      installs it, with its desktop file, its icons, its AppStream metainfo, its
+#                     search provider for GNOME Shell's search and the D-Bus service file that
+#                     starts it for that search, under PREFIX, /usr/local unless set, and below
+#                     DESTDIR, if set, as a package's build does
 #   make uninstall    removes what make install installed, given the same PREFIX and DESTDIR
 #   make check-install
 #                     installs into build/install-test, as a package's build does, lists what
@@ -102,6 +103,13 @@ $(APP_OBJ): $(VERSION_STAMP)
 # uninstall bring one that's there up to date, as packages do, but leave it alone below DESTDIR,
 # whose package does that as it installs.
 ICON_THEME = $(DATADIR)/icons/hicolor
+# GNOME Shell reads its search providers from the system's data folders alone, not the user's.
+SEARCH_PROVIDER = $(DATADIR)/gnome-shell/search-providers/$(APP_ID).search-provider.ini
+# D-Bus starts Tailspin with this for that search while it isn't running; it runs the program as
+# installed, whose path install writes in, quoted as D-Bus reads it, for a PREFIX with a space, and
+# straight into place, as a file left in the build folder would be root's after sudo make install.
+DBUS_SERVICES = $(DATADIR)/dbus-1/services
+DBUS_SERVICE = $(DBUS_SERVICES)/$(APP_ID).service
 UPDATE_ICON_CACHE = if [ -z "$(DESTDIR)" ] && [ -f "$(ICON_THEME)/icon-theme.cache" ]; then \
 		for tool in gtk4-update-icon-cache gtk-update-icon-cache; do \
 			if command -v $$tool >/dev/null; then exec $$tool -q -t -f "$(ICON_THEME)"; fi; \
@@ -115,6 +123,11 @@ install: tailspin
 	install -D -m 644 data/$(APP_ID).desktop "$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop"
 	install -D -m 644 data/$(APP_ID).metainfo.xml \
 		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
+	install -D -m 644 data/$(APP_ID).search-provider.ini "$(DESTDIR)$(SEARCH_PROVIDER)"
+	install -d "$(DESTDIR)$(DBUS_SERVICES)"
+	sed "s|@PROGRAM@|'$$(printf '%s' "$(BINDIR)/tailspin" | sed 's/[\\&|]/\\&/g')'|" \
+		data/$(APP_ID).service.in >"$(DESTDIR)$(DBUS_SERVICE)"
+	chmod 644 "$(DESTDIR)$(DBUS_SERVICE)"
 	install -D -m 644 data/icons/hicolor/scalable/apps/$(APP_ID).svg \
 		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg"
 	install -D -m 644 data/icons/hicolor/symbolic/apps/$(APP_ID)-symbolic.svg \
@@ -123,14 +136,16 @@ install: tailspin
 
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/tailspin" "$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop" \
-		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" \
+		"$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" "$(DESTDIR)$(SEARCH_PROVIDER)" \
+		"$(DESTDIR)$(DBUS_SERVICE)" \
 		"$(DESTDIR)$(ICON_THEME)/scalable/apps/$(APP_ID).svg" \
 		"$(DESTDIR)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
 	@$(UPDATE_ICON_CACHE)
 
 # desktop-file-validate must say nothing, as it passes a file it warns of. The desktop file must
-# name the program and the icon as installed, and the metainfo's newest release must be this
-# version, which software centres show.
+# name the program and the icon as installed, the search provider's file the desktop file, the
+# D-Bus service file Tailspin's ID and the program as installed, and the metainfo's newest release
+# must be this version, which software centres show.
 INSTALL_TEST := $(abspath $(BUILD))/install-test
 check-install: tailspin
 	rm -rf "$(INSTALL_TEST)"
@@ -144,6 +159,9 @@ check-install: tailspin
 	grep -qx 'Icon=$(APP_ID)' "$(INSTALL_TEST)$(DATADIR)/applications/$(APP_ID).desktop"
 	test -f "$(INSTALL_TEST)$(ICON_THEME)/scalable/apps/$(APP_ID).svg"
 	test -f "$(INSTALL_TEST)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
+	grep -qx 'DesktopId=$(APP_ID).desktop' "$(INSTALL_TEST)$(SEARCH_PROVIDER)"
+	grep -Fqx 'Name=$(APP_ID)' "$(INSTALL_TEST)$(DBUS_SERVICE)"
+	grep -Fqx "Exec='$(BINDIR)/tailspin' --gapplication-service" "$(INSTALL_TEST)$(DBUS_SERVICE)"
 	test "$$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' \
 		"$(INSTALL_TEST)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" | head -n 1)" = "$(VERSION)"
 	test "$$("$(INSTALL_TEST)$(BINDIR)/tailspin" --version)" = "Tailspin $(VERSION)"
@@ -183,9 +201,9 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
-# The client, the pings, the search, the accounts' labels and commands, the tray icon, the actions,
-# the mini window's exit node picker and the devices watched are tested with GLib alone, and cairo
-# for the icon.
+# The client, the pings, the search, the desktop's search provider, the accounts' labels and
+# commands, the tray icon, the actions, the mini window's exit node picker and the devices watched
+# are tested with GLib alone, and cairo for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -196,7 +214,8 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
 	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o \
-	$(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/networkmanager.o
+	$(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/networkmanager.o \
+	$(BUILD)/test/tests/search_provider_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -277,6 +296,14 @@ $(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+# The desktop's search provider, on a bus of the test's own, where the test stands in for GNOME
+# Shell, searching what it reads from the fake.
+$(BUILD)/test/search-provider: $(BUILD)/test/tests/search_provider_test.o \
+		$(BUILD)/test/tests/fake.o $(BUILD)/test/tests/bus.o $(BUILD)/test/ui/search-provider.o \
+		$(BUILD)/test/ui/search.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o \
+		$(TEST_CORE_OBJ)
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/accounts: $(BUILD)/test/tests/accounts_test.o $(BUILD)/test/ui/accounts.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
@@ -346,7 +373,8 @@ declarations:
 
 check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/test/integration \
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
-		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/accounts $(BUILD)/test/tray \
+		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/search-provider \
+		$(BUILD)/test/accounts $(BUILD)/test/tray \
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
 		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher \
 		$(BUILD)/test/networks $(BUILD)/test/networkmanager
@@ -358,6 +386,8 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/files $(PYTHON) $(FAKE)
 	$(BUILD)/test/ping $(PYTHON) $(FAKE)
 	$(BUILD)/test/search
+	$(BUILD)/test/search-provider $(PYTHON) $(FAKE) tests/dbus.conf \
+		data/$(APP_ID).search-provider.ini
 	$(BUILD)/test/accounts
 	$(BUILD)/test/tray tests/dbus.conf
 	$(BUILD)/test/notifier tests/dbus.conf

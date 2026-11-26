@@ -169,6 +169,9 @@ GMenuModel *ts_window_get_accounts_menu(TsWindow *self);
  * ts_pins_account). */
 ts_pins ts_window_get_pins(TsWindow *self);
 
+/* Whether the sidebar lists the devices offline, as the main menu's Show Offline Devices says. */
+gboolean ts_window_shows_offline(TsWindow *self);
+
 /* Closes the window for good, the mini window with it, as quitting does, tray
  * or not; a logout under way still keeps it until its answer. A dialog open in
  * the window in use only closes. */
@@ -394,7 +397,9 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);
 gboolean ts_window_is_live(TsWindow *self, const char **why);
 
 /* Shows a peer's page, and selects its row unless the search or the hidden
- * offline devices leave it out of the sidebar. */
+ * offline devices leave it out of the sidebar; while the window has no read of
+ * tailscaled's state, as before its first, the next read that works shows it,
+ * if it lists the device. */
 void ts_window_show_peer(TsWindow *self, const char *id);
 
 /* Shows the page of Mullvad's exit nodes, while the status lists any, and
@@ -415,7 +420,8 @@ void ts_window_show_file_sharing(TsWindow *self);
 
 /* Shows the page of the service with this name, and selects its row unless
  * the search leaves it out of the sidebar; FALSE if the window doesn't list
- * the service. */
+ * the service, as while it has no read of tailscaled's state, when the next
+ * read that works shows it, if it lists the service. */
 gboolean ts_window_show_service(TsWindow *self, const char *name);
 
 /* Opens the search and searches for text at once, as if it was typed. */

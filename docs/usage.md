@@ -125,6 +125,9 @@ Tailspin is not made by or affiliated with Tailscale.
   NAT-PMP. When the check can't tell, it says so.
 - Lets scripts and the desktop's launcher connect, disconnect, use an exit node or stop using
   one, and switch accounts: through D-Bus, its command line and its desktop file.
+- Lets GNOME's Activities search find the tailnet's devices and services, with their addresses,
+  open their pages and copy their addresses, starting Tailspin in the background while it isn't
+  running.
 - Follows a policy the computer's administrator sets, which locks or hides choosing exit nodes,
   switching accounts, logging out, the admin console, Taildrop and this device's settings, and
   shows what `tailscaled`'s own system policy sets of these.
@@ -305,6 +308,31 @@ written; one of Mullvad's exit nodes, which the list shows only while it's in us
 keeps its pin while the tailnet has it. While a search has a word in it, the pinned devices and
 services it finds come first, under Pinned, above the sections, in the order they were pinned,
 and the others it finds follow in their sections.
+
+GNOME's Activities search finds the devices and services the list shows as the list's search finds
+them, by name, host name, DNS name or Tailscale address, and a service by its port too, each word
+anywhere, case aside and however its characters are composed, an é as one character or as an e and
+its accent, from the second character typed, as one would find nearly every device, their addresses
+starting alike, with `fd7a:115c:a1e0` and `100`. Without its accent, a letter matches only as the
+last one of a word typed: `cafe` finds Café, but `resume` doesn't find Résumé. It lists the pinned
+first, then the others in the list's order, the devices offline only while the Offline Devices
+section shows, and nothing while the list doesn't show the devices, as while disconnected; nor
+Automatic, Mullvad's page, Web Sharing or File Sharing, which lead to no device or service. Each
+comes with its Tailscale addresses, and a Copy Address under it, which copies its first IPv4
+address, or else its first: GNOME Shell copies it itself, without opening Tailspin. Choosing a
+device or a service opens the full window at its page, and Tailspin's icon beside them opens it
+searching for the same words. GNOME Shell shows five of an app's results at most, two or three
+devices with their Copy Address: type more to narrow them. While Tailspin runs, its window hidden in
+the tray or not, the search finds what the window shows, which follows `tailscaled` as it changes,
+asking `tailscaled` nothing more; while Tailspin doesn't run, the search starts it, through D-Bus,
+in the background, with no window, reading `tailscaled`'s state for each new search, and it quits 10
+seconds after the search's last question, unless the search opened its window. Started so, it
+doesn't ask which exit node `tailscaled` recommends, which `tailscaled` logs a line for each time
+it's asked, so the search doesn't list that one first among the exit nodes then, nor one of
+Mullvad's that the list shows only while it's recommended. The search asks the Tailspin of the
+default socket, `io.github.horststaley.Tailspin`, not one started with another `--socket` or
+`TAILSPIN_SOCKET`, and the one it starts talks to the default socket too, whatever `TAILSPIN_SOCKET`
+says. [The README](../README.md#gnomes-search) says where `make install` puts the files it needs.
 
 Watch This Device, on another device's page, watches it, but for Mullvad's exit nodes, which the
 list shows only while one is in use or recommended: a notification tells when it comes online or
@@ -592,4 +620,6 @@ with a numeric IP (`[::1]` for IPv6). A `tcp:` address reaches a local API over 
 use that to reach the fake. Tailspin runs once for each address: started
 again with the same address, it shows the window of the Tailspin already running, hidden in
 the tray or not, and with another address, it runs on its own, so it never hands over to a
-Tailspin that talks to another daemon. With `--screenshot`, it always runs on its own.
+Tailspin that talks to another daemon. A Tailspin the desktop's search started, which has no
+window yet, makes it, hidden as `--hidden` would have it, and is then as if started so, ending
+with its last window. With `--screenshot`, it always runs on its own.

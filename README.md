@@ -205,10 +205,10 @@ sudo make install
 ```
 
 `make` builds `./tailspin`, and `make check` runs the tests. `make install` installs the `tailspin`
-command under `/usr/local`, with the desktop file that puts Tailspin among your apps, its icons, and
-its AppStream metainfo, for software centres; `sudo make uninstall` removes them. To install it for
-your user alone, without `sudo`, give another `PREFIX`, whose `bin` folder is on your `PATH`, and
-the same one to `make uninstall`:
+command under `/usr/local`, with the desktop file that puts Tailspin among your apps, its icons, its
+AppStream metainfo, for software centres, and the two files [GNOME's search](#gnomes-search)
+needs; `sudo make uninstall` removes them. To install it for your user alone, without `sudo`, give
+another `PREFIX`, whose `bin` folder is on your `PATH`, and the same one to `make uninstall`:
 
 ```sh
 make install PREFIX="$HOME/.local"
@@ -222,6 +222,26 @@ To connect, disconnect and change settings without root, make your user Tailscal
 ```sh
 sudo tailscale set --operator=$USER
 ```
+
+## GNOME's search
+
+GNOME's Activities search finds your tailnet's devices and services as Tailspin's own search does,
+by name, host name, DNS name or address, from the second character you type, and lists each with
+its addresses. Choosing one opens its page in Tailspin; the Copy Address under it copies its address,
+the IPv4 one, without opening Tailspin. While Tailspin runs, the search finds what it shows, which
+follows `tailscaled` as it changes; while it doesn't, the search starts it in the background, with
+no window, and it quits 10 seconds after the search's last question, unless you open its window
+from the search, choosing a device, a service or Tailspin's own icon beside them.
+
+`make install` puts the two files it needs beside the desktop file, which is in
+`PREFIX/share/applications`: the search provider's file, in
+`PREFIX/share/gnome-shell/search-providers/io.github.horststaley.Tailspin.search-provider.ini`, which
+tells GNOME Shell to ask Tailspin, and the D-Bus service file, in
+`PREFIX/share/dbus-1/services/io.github.horststaley.Tailspin.service`, which starts Tailspin for it.
+GNOME Shell reads search providers from the system's data folders alone, such as `/usr/local/share`
+and `/usr/share`, not from `~/.local/share`, so the search doesn't find your devices with a `PREFIX`
+under your home folder. If it doesn't right after an install, log out and in again. GNOME's Settings
+turn it off, under Search.
 
 ## Documentation
 
