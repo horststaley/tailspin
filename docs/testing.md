@@ -230,7 +230,8 @@ showed; that the keyboard reaches each of its controls; that they have names for
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
 the switch to another account is under way. It needs an X display, but no tray. It runs
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
-show in `FOLDER`, then quits; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
+show in `FOLDER`, then quits; it shows them in English, whatever the locale, as it finds and checks
+them by their English text; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
 in memory, where it pins the exit node and the device online listed last, with their pages' pin
 buttons, and watches the device online listed first, with its page's Watch switch. It opens no
 terminal: Open Terminal, which it presses on the page of the first device online that runs

@@ -125,18 +125,22 @@ static char *describe(const ts_share *share)
 
     switch (share->kind) {
     case TS_SHARE_FILES:
-        /* Translators: whom, as "With the tailnet", what, then a terminal's note or nothing. */
+        /* Translators: whom, as "With the tailnet", a folder, then a terminal's note or nothing. */
         return g_strdup_printf(_("%s: the files at %s%s"), whom, share->target, held);
     case TS_SHARE_TEXT:
+        /* Translators: whom, as "With the tailnet", then a terminal's note or nothing. */
         return g_strdup_printf(_("%s: text%s"), whom, held);
     case TS_SHARE_REDIRECT:
+        /* Translators: whom, as "With the tailnet", an address, then a note or nothing. */
         return g_strdup_printf(_("%s: a redirect to %s%s"), whom, share->target, held);
     case TS_SHARE_TCP:
+        /* Translators: whom, "TCP" or "TLS, decrypted, then TCP", where, and a note or nothing. */
         return g_strdup_printf(_("%s: %s to %s%s"), whom,
                                share->https ? _("TLS, decrypted, then TCP") : "TCP", share->target,
                                held);
     case TS_SHARE_PROXY:
     default:
+        /* Translators: whom, as "With the tailnet", an address, then a note or nothing. */
         return g_strdup_printf(_("%s: %s%s"), whom, share->target, held);
     }
 }

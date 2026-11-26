@@ -857,10 +857,9 @@ void ts_window_stop_share(TsWindow *self, const ts_share *share)
         return;
     }
     link = ts_share_link(share, self->snapshot->status.self.dns_name);
-    /* Translators: %s is the share's link, or "it", below. */
-    what = g_strdup_printf(_("Couldn't stop sharing %s"),
-                           /* Translators: the share, which "Couldn't stop sharing %s" names. */
-                           link != NULL ? link : _("it"));
+    /* Translators: %s is the share's link, as https://laptop.example.ts.net. */
+    what = link != NULL ? g_strdup_printf(_("Couldn't stop sharing %s"), link)
+                        : g_strdup(_("Couldn't stop sharing it"));
     free(link);
     if (allowed(self, TS_POLICY_SERVE, what) &&
         (!share->funnel || allowed(self, TS_POLICY_FUNNEL, what))) {

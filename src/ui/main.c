@@ -2,6 +2,7 @@
 #include <adwaita.h>
 #include <errno.h>
 #include <glib/gi18n.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -285,6 +286,10 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     if (screenshot_folder != NULL) {
         /* Not handed over to a Tailspin already running, which wouldn't save the pictures. */
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
+        /* In English, whatever the locale, as it finds and checks the pages by their English text;
+         * GTK, as it starts, would set the locale's messages again. */
+        gtk_disable_setlocale();
+        setlocale(LC_MESSAGES, "C");
     } else {
         /* One Tailspin for each tailscaled: started again with the same address, it shows the
          * window of the one running, hidden in the tray or not; with another, it runs apart,
@@ -623,8 +628,9 @@ int main(int argc, char **argv)
                                   G_OPTION_ARG_STRING, socket_help, N_("ADDRESS"));
     g_application_add_main_option(G_APPLICATION(app), "screenshot", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_FILENAME,
-                                  N_("With --socket, save the pages the window shows as PNG files "
-                                     "in FOLDER, then quit; it only reads tailscaled's state"),
+                                  N_("With --socket, save the pages the window shows, in English, "
+                                     "as PNG files in FOLDER, then quit; it only reads "
+                                     "tailscaled's state"),
                                   N_("FOLDER"));
     g_application_add_main_option(G_APPLICATION(app), "screenshot-switch", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,

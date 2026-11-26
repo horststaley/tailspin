@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-25 20:00-0800\n"
+"POT-Creation-Date: 2026-11-25 20:27-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1352,8 +1352,8 @@ msgstr ""
 
 #: src/ui/main.c
 msgid ""
-"With --socket, save the pages the window shows as PNG files in FOLDER, then "
-"quit; it only reads tailscaled's state"
+"With --socket, save the pages the window shows, in English, as PNG files in "
+"FOLDER, then quit; it only reads tailscaled's state"
 msgstr ""
 
 #: src/ui/main.c
@@ -2641,22 +2641,25 @@ msgstr ""
 msgid ", while a tailscale command runs in a terminal"
 msgstr ""
 
-#. Translators: whom, as "With the tailnet", what, then a terminal's note or nothing.
+#. Translators: whom, as "With the tailnet", a folder, then a terminal's note or nothing.
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: the files at %s%s"
 msgstr ""
 
+#. Translators: whom, as "With the tailnet", then a terminal's note or nothing.
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: text%s"
 msgstr ""
 
+#. Translators: whom, as "With the tailnet", an address, then a note or nothing.
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: a redirect to %s%s"
 msgstr ""
 
+#. Translators: whom, "TCP" or "TLS, decrypted, then TCP", where, and a note or nothing.
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: %s to %s%s"
@@ -2666,6 +2669,7 @@ msgstr ""
 msgid "TLS, decrypted, then TCP"
 msgstr ""
 
+#. Translators: whom, as "With the tailnet", an address, then a note or nothing.
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: %s%s"
@@ -2768,19 +2772,49 @@ msgstr ""
 msgid "This _Device: %s"
 msgstr ""
 
-#. Translators: how traffic goes, as "Traffic to it %s." says it.
-#: src/ui/watcher.c
-msgid "goes straight to it"
-msgstr ""
-
-#: src/ui/watcher.c
-msgid "goes through a peer relay"
-msgstr ""
-
-#. Translators: %s is a DERP region's code, as "fra".
 #: src/ui/watcher.c
 #, c-format
-msgid "is relayed through DERP %s"
+msgid "%s, a device you watch, came online. Traffic to it goes straight to it."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid ""
+"%s, a device you watch, came online. Traffic to it goes through a peer relay."
+msgstr ""
+
+#. Translators: a device's name, then a DERP region's code, as "fra".
+#: src/ui/watcher.c
+#, c-format
+msgid ""
+"%s, a device you watch, came online. Traffic to it is relayed through DERP "
+"%s."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "%s, a device you watch, came online."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "Traffic to %s, a device you watch, goes straight to it now."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "Traffic to %s, a device you watch, goes through a peer relay now."
+msgstr ""
+
+#. Translators: a device's name, then a DERP region's code, as "fra".
+#: src/ui/watcher.c
+#, c-format
+msgid "Traffic to %s, a device you watch, is relayed through DERP %s now."
+msgstr ""
+
+#: src/ui/watcher.c
+#, c-format
+msgid "Traffic to %s, a device you watch, goes another way now."
 msgstr ""
 
 #: src/ui/watcher.c
@@ -2798,17 +2832,6 @@ msgstr ""
 msgid "%s Is Online"
 msgstr ""
 
-#. Translators: a name, then how traffic goes, as "goes straight to it".
-#: src/ui/watcher.c
-#, c-format
-msgid "%s, a device you watch, came online. Traffic to it %s."
-msgstr ""
-
-#: src/ui/watcher.c
-#, c-format
-msgid "%s, a device you watch, came online."
-msgstr ""
-
 #: src/ui/watcher.c
 #, c-format
 msgid "Direct Connection to %s"
@@ -2817,16 +2840,6 @@ msgstr ""
 #: src/ui/watcher.c
 #, c-format
 msgid "Relayed Connection to %s"
-msgstr ""
-
-#. Translators: a device's name, then how traffic goes, as "goes straight to it".
-#: src/ui/watcher.c
-#, c-format
-msgid "Traffic to %s, a device you watch, %s now."
-msgstr ""
-
-#: src/ui/watcher.c
-msgid "goes another way"
 msgstr ""
 
 #: src/ui/window.c
@@ -2978,15 +2991,14 @@ msgstr ""
 msgid "Didn't stop sharing: Tailscale's state changed meanwhile."
 msgstr ""
 
-#. Translators: %s is the share's link, or "it", below.
+#. Translators: %s is the share's link, as https://laptop.example.ts.net.
 #: src/ui/window.c
 #, c-format
 msgid "Couldn't stop sharing %s"
 msgstr ""
 
-#. Translators: the share, which "Couldn't stop sharing %s" names.
 #: src/ui/window.c
-msgid "it"
+msgid "Couldn't stop sharing it"
 msgstr ""
 
 #: src/ui/window.c

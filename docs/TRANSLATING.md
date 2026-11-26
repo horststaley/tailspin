@@ -11,8 +11,10 @@ its AppStream metainfo are translated with gettext, from the files in `po`:
 No language comes with Tailspin yet: it has the framework and the English template alone, and
 `po/LINGUAS` is empty. Translations are welcome; [Sending it](#sending-it) says how.
 
-What isn't translated: this documentation, the troubleshooting text in the About window, and what
-scripts and the system read, as Tailspin's D-Bus names, its settings and its policy's keys.
+What isn't translated: this documentation; the troubleshooting text in the About window, but for
+why `tailscaled` couldn't be read, which it quotes as the window says it; the pages `--screenshot`
+saves, for tests, which it checks by their English text; and what scripts and the system read, as
+Tailspin's D-Bus names, its settings and its policy's keys.
 
 The tools come with gettext; `make` and `make pot` read the metainfo with AppStream's rules,
 without which its release notes go untranslated. On Debian and Ubuntu:
