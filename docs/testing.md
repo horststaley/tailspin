@@ -66,15 +66,15 @@ and one that serves a file or folder, or a Unix socket, unless the client is roo
 folders this device shares through Taildrive as `tailscaled` 1.64 and newer keep them, in each
 account's prefs: it lists them to any user, shares a folder as the client's user, renames and stops
 a share, and refuses what `tailscaled` refuses, a path that isn't a folder, a name it doesn't take,
-and all of it while this device hasn't the `drive:share` attribute; no test opens Taildrive's
-address, so nothing is mounted. The fake streams its event bus to each watch as its state changes,
-as the
+and all of it while this device hasn't the `drive:share` attribute, or a network map, as one
+disconnected may not; no test opens Taildrive's address, so nothing is mounted. The fake streams its
+event bus to each watch as its state changes, as the
 `tailscaled` of its version does: none before 1.34, which answers 404, nor to a client that isn't
 root or the operator before 1.44, nor from 1.54 to 1.90 to one whose watch doesn't ask for no
 private keys; whole network maps before 1.98; in 1.98, to a watch that asks for devices' changes,
 each device's changes as its `PeerChanges`, and whole network maps for the rest; from 1.100 on, each
 device that changed, as a patch where it fits, to a watch that asks for them; Taildrive's shares as
-they change, from 1.64 on; its policy, from 1.102
+they change, from 1.64 on, and after each network map too, from 1.64 to 1.72; its policy, from 1.102
 on; refusing the rate limit beside devices' changes from 1.102 on, and the bits 1.104 no longer
 takes; and files that come, but not a file deleted, nor which way traffic goes, as `tailscaled`
 doesn't say. The core's tests watch it as another app connects and disconnects, the stream quiet
@@ -152,7 +152,8 @@ Account dialog, the preferences window, the About window, the dialog that offers
 from this device, the Sharing page, listing what this device shares, a share a `tailscale serve`
 that runs in a terminal holds among it, and Share a Port's dialog, sharing port 3000 with the
 tailnet, the File Sharing page, listing the folders this device shares through Taildrive, one
-shared as root among them, the question of which device to send a file named on the command line to, the
+shared as root among them, and its first share's Rename dialog, which must refuse a name
+`tailscaled` refuses, and another share's, typed in capitals, and take a new one, the question of which device to send a file named on the command line to, the
 tray icon's menu as GTK draws it, the notifications Tailspin sends as a login is needed, files come
 and the device watched comes online, as GTK draws them too, the mini window, with its exit node
 menu and its
@@ -167,7 +168,9 @@ isn't Tailscale's operator, with the command that makes them it, and from a `tai
 1.34; and where the tailnet's policy doesn't let it use Funnel, with Share a Port's dialog saying so
 as the internet is chosen; the File Sharing page alone where the tailnet's policy lets this device
 neither share folders nor open other devices', from a `tailscaled` before 1.64, and where the policy
-lets it share but not open other devices' folders; then, with an administrator's
+lets it share but not open other devices' folders; a share's Rename dialog, then the File Sharing
+page once the window renamed that share with it, shared a folder and stopped another share, which
+the test checks are the changes it sent, and that the fake shows; then, with an administrator's
 policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
 which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
 hides, the login page, the Sharing page and the File Sharing page among them; and with one that locks Run as Exit Node
@@ -219,6 +222,11 @@ the dialog refuses what isn't a port, and enables Share as the tailnet lets this
 the internet. With `--screenshot-file-sharing=NAME`, connected, it saves instead the File Sharing
 page, named `NAME`, checking it shows the folders `tailscaled` shares, or why it can't share them,
 and why other devices' folders can't be opened, if they can't. With
+`--screenshot-file-sharing-change` too, while this device can share folders and shares two, it
+saves instead the first share's Rename dialog, named `NAME`, then renames that share with it to
+"old backups", shares the root folder and stops the second share, through the window, and saves the
+page once it shows them, named `NAME-changed`: that changes `tailscaled`'s shares, so don't use it
+on your own. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies lock or hide,
 named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or hides, and a
 connect or disconnect as one of this device's settings. With `--screenshot-height=PIXELS`, the

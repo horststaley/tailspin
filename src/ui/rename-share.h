@@ -10,9 +10,10 @@
 #define TS_RENAME_SHARE_HEADING "Rename Share"
 
 /*
- * A dialog for window to present, for the share named name: it takes the new name, shows it in
- * lower case, as tailscaled keeps it, checks it again each time the window reads tailscaled's
- * state, and Rename has the window rename the share, on the account the dialog opened on.
+ * A dialog for window to present, for the share named name: it takes the new name, checks it, as
+ * tailscaled would keep it, in lower case, against tailscaled's rules and the other shares, again
+ * each time the window reads tailscaled's state, and Rename has the window rename the share to
+ * it, on the account the dialog opened on.
  */
 AdwDialog *ts_rename_share_dialog_new(TsWindow *window, const char *name);
 

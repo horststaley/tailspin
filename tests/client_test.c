@@ -2440,6 +2440,10 @@ static void test_fetch_drive(const fake_daemon *fake)
         {"{\"drive_share\":false,\"drive\":[{\"name\":\"docs\",\"path\":\"/srv/docs\"}]}", FALSE,
          FALSE, TRUE, 0},
         {"{\"state\":\"needs-login\"}", FALSE, FALSE, TRUE, 0},
+        /* Disconnected, after a restart, without a network map: refused as by the policy. */
+        {"{\"state\":\"stopped\",\"no_netmap\":true,\"drive\":[{\"name\":\"docs\","
+         "\"path\":\"/srv/docs\"}]}",
+         FALSE, FALSE, TRUE, 0},
         {"{\"version\":\"1.64.0\"}", TRUE, FALSE, FALSE, 0},
         {"{\"version\":\"1.62.1\"}", FALSE, TRUE, FALSE, 0},
         {"{\"broken_drive\":true}", FALSE, FALSE, FALSE, 0},
@@ -3010,6 +3014,19 @@ static void test_bus(const fake_daemon *fake)
     CHECK(bus_wait(&log, n + 2, 5000));
     CHECK_EVENTS(&log, n, "up | 0x103 6");
     CHECK(watches_asked(fake) == 2 && watching_with(fake, TS_IPNBUS_MASK));
+    ts_bus_free(bus);
+
+    /* tailscaled 1.70 sends this device's shares after each network map, changed or not: a device
+     * that changes tells of both. */
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{\"version\":\"1.70.0\"}") == 200);
+    n = log.events->len;
+    bus = ts_bus_new(&fake->addr, on_bus_changed, on_bus_notified, &log);
+    CHECK(bus_wait(&log, n + 2, 5000));
+    CHECK_EVENTS(&log, n, "up | 0x3 6");
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\":\"nLaptop2CNTRL\",\"online\":false}") ==
+          200);
+    CHECK(bus_wait(&log, n + 4, 5000));
+    CHECK_EVENTS(&log, n + 2, "0x10 0 | 0x2000 0");
     ts_bus_free(bus);
 
     /* Too old: down, saying why, and not tried again for a minute, a tenth of that here, unless

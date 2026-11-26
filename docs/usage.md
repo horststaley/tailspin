@@ -580,7 +580,9 @@ share folders, as themself, and rename or stop any share. Other devices reach a 
 Taildrive's address, `100.100.100.100:8080`, as `/TAILNET/DEVICE/NAME`, while the tailnet's policy
 gives this device the `drive:share` attribute and grants them `tailscale.com/cap/drive`, which can
 name the shares and say whether they may write to them; the page says what's missing, as the
-tailnet's policy is the admin console's to change. Open in Files mounts Taildrive's address through
+tailnet's policy is the admin console's to change. Disconnected, `tailscaled` may not know the
+policy, as after a restart, and refuses as if it didn't allow sharing: the page then asks to
+connect. Open in Files mounts Taildrive's address through
 GVfs, at the tailnet's folder, and opens it in the file manager, which shows a folder for each
 device that shares with this one; that needs the `drive:access` attribute, GVfs's WebDAV backend,
 and Tailscale connected. An [administrator's policy](admin-policy.md) can lock or hide it.

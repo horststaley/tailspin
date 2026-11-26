@@ -91,6 +91,9 @@ struct _TsWindow {
     gint64 soon_when;
     gboolean soon_devices; /* messages of devices alone called for some of soon_reads */
     gint64 devices_read_at; /* when the last read messages of devices alone called for began */
+    /* This device's drive:share attribute, as the status had it at the last read of Taildrive's
+     * shares. */
+    gboolean drive_shareable;
     unsigned stale_reads; /* what messages said changed since the read under way began */
     gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
     gint64 full_at;       /* when the last read of everything began */
@@ -909,8 +912,9 @@ static void open_login_page(TsWindow *self, const char *url)
 /* ---- The folders this device shares through Taildrive ---- */
 
 /* Says why a change to the folders this device shares didn't happen, what being what didn't, as
- * tailscaled says: refused while the tailnet's policy doesn't let this device share, which any
- * user may, operator or not. Nothing for a share stopped already, as by another app. */
+ * tailscaled says: refused while it isn't connected, or the tailnet's policy doesn't let this
+ * device share, which any user may, operator or not. Nothing for a share stopped already, as by
+ * another app. */
 static void report_drive_change(TsWindow *self, const ts_localapi_response *resp, const char *what,
                                 gboolean stopping)
 {
@@ -925,7 +929,7 @@ static void report_drive_change(TsWindow *self, const ts_localapi_response *resp
     }
     reveal(self);
     text = g_strdup_printf("%s: %s", what,
-                           ts_file_sharing_problem_text(TS_FILE_SHARING_NOT_ALLOWED));
+                           ts_file_sharing_problem_text(ts_file_sharing_refusal(self->snapshot)));
     ts_window_toast(self, text);
     g_free(text);
 }
@@ -954,11 +958,7 @@ static void on_folder_shared(GObject *source, GAsyncResult *result, gpointer dat
     g_free(what);
 }
 
-/* Shares folder through Taildrive, as Add Folder…'s dialog chose it on account, the profile ID
- * tailscaled showed as it opened (any, if NULL): unless Tailscale has switched accounts, is logging
- * out or switching, or can't be reached, as a toast says, or the administrator's policy, read
- * again, locks Taildrive, or the folder isn't one tailscaled can find, as one GVfs mounted. */
-static void share_folder(TsWindow *self, GFile *folder, const char *account)
+void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account)
 {
     const TsSnapshot *snapshot = self->snapshot;
     char *name, *shown, *path, *what;
@@ -1009,7 +1009,7 @@ static void on_folder_chosen(GObject *source, GAsyncResult *result, gpointer dat
 
     /* Not once the window has left the application, which cancels its requests. */
     if (folder != NULL && !g_cancellable_is_cancelled(ask->window->cancellable))
-        share_folder(ask->window, folder, ask->account);
+        ts_window_share_folder(ask->window, folder, ask->account);
     g_clear_object(&folder);
     g_object_unref(ask->window);
     g_free(ask->account);
@@ -3123,6 +3123,13 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
         return;
     }
     self->snapshot = snapshot;
+    /* tailscaled 1.74 and newer say nothing on their event stream as the tailnet's policy comes to
+     * let this device share folders, or stops, while it shares none: the shares are read again as
+     * the drive:share attribute in the status changes. */
+    if ((snapshot->reads & TS_READ_DRIVE) != 0)
+        self->drive_shareable = ts_status_self_has_cap(&snapshot->status, TS_DRIVE_SHARE_ATTR);
+    else if (ts_status_self_has_cap(&snapshot->status, TS_DRIVE_SHARE_ATTR) != self->drive_shareable)
+        read_soon(self, TS_READ_DRIVE, FALSE);
     if (snapshot->asked_suggestion)
         ts_suggestion_asked_set(&self->suggestion_asked, &snapshot->status, &snapshot->suggestion,
                                 g_get_monotonic_time());

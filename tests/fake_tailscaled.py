@@ -242,6 +242,16 @@ DRIVE_NOT_ENABLED = ('taildrive sharing not enabled, please add the attribute "d
 INVALID_SHARE_NAME = "Share names may only contain the letters a-z, underscore _, parentheses (), or spaces"
 
 
+def client_user():
+    """The client's user name, as tailscaled shares a folder as the user who asks: this process's
+    user's, as the tests run as it; GLib's "somebody", which Tailspin then compares it with, for a
+    user the system's database doesn't list, as in a container run as an arbitrary user."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return "somebody"
+
+
 def drive_share_name(name):
     """A share's name as tailscaled's NormalizeShareName makes it: in lower case, without the spaces
     around it; None for one it refuses."""
@@ -1040,13 +1050,16 @@ class Daemon:
         # whether the tailnet's policy lets this device share folders, or open other devices'
         # shares, as the fixture's does unless a scenario says false. tailscaled before 1.64 has
         # no Taildrive.
-        self.drive_user = options.get("drive_user") or pwd.getpwuid(os.getuid()).pw_name
+        self.drive_user = options.get("drive_user") or client_user()
         drive = [{"name": share["name"], "path": share["path"], "who": share.get("who") or self.drive_user}
                  for share in options.get("drive") or []]
         self.prefs["DriveShares"] = sorted(drive, key=lambda share: share["name"]) or None
         self.pre_drive = release < (1, 64)
         # The list's answer is cut short, as one that can't be read.
         self.broken_drive = bool(options.get("broken_drive", False))
+        # tailscaled holds no network map, as one disconnected may after a restart: it can't tell
+        # whether the tailnet's policy lets this device share folders.
+        self.no_netmap = bool(options.get("no_netmap", False))
         # tailscaled before 1.34 has no serve configuration; before 1.36, it shows it to root and
         # its operator alone; before 1.50, it sends no ETag, and doesn't check If-Match.
         self.pre_serve = release < (1, 34)
@@ -1132,7 +1145,7 @@ class Daemon:
     def drive_sharing(self):
         """Whether tailscaled lets this device share folders through Taildrive: while its network
         map gives it the drive:share attribute."""
-        has_map = self.state in ("running", "stopped", "starting")
+        has_map = self.state in ("running", "stopped", "starting") and not self.no_netmap
         return has_map and DRIVE_SHARE_ATTR in ((self.status.get("Self") or {}).get("CapMap") or {})
 
     def drive_shares(self):
@@ -1790,6 +1803,13 @@ class Daemon:
                 mine["FilesWaiting"] = {}
             if mine:
                 w.push(notify(version, **mine))
+            # 1.64 to 1.72 send the shares after each network map, changed or not, as they never
+            # keep which they sent last.
+            if "NetMap" in mine and "DriveShares" not in mine and (1, 64) <= release < (1, 74):
+                extra = {"DriveShares": json.loads(seen["drive"])}
+                if seen["files"]:
+                    extra["FilesWaiting"] = {}
+                w.push(notify(version, **extra))
 
     def watch(self, query):
         """Answers a watch of the IPN bus as tailscaled's serveWatchIPNBus does: (status, text) for

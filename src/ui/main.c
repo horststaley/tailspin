@@ -24,6 +24,7 @@ static char *screenshot_policy;    /* --screenshot-policy, or NULL */
 static char *screenshot_control_server; /* --screenshot-control-server, or NULL */
 static char *screenshot_sharing;   /* --screenshot-sharing, or NULL */
 static char *screenshot_file_sharing; /* --screenshot-file-sharing, or NULL */
+static gboolean screenshot_file_sharing_change; /* --screenshot-file-sharing-change */
 static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
@@ -42,7 +43,8 @@ static int run_action(GVariantDict *options)
                                         "screenshot-ping", "screenshot-netcheck",
                                         "screenshot-connection", "screenshot-policy",
                                         "screenshot-control-server", "screenshot-sharing",
-                                        "screenshot-file-sharing", "screenshot-height"};
+                                        "screenshot-file-sharing", "screenshot-file-sharing-change",
+                                        "screenshot-height"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -210,6 +212,12 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
                    "--screenshot-sharing, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
+    g_variant_dict_lookup(options, "screenshot-file-sharing-change", "b",
+                          &screenshot_file_sharing_change);
+    if (screenshot_file_sharing_change && screenshot_file_sharing == NULL) {
+        g_printerr("tailspin: --screenshot-file-sharing-change goes with --screenshot-file-sharing\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_height <= 0)) {
         g_printerr("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
@@ -309,8 +317,8 @@ static TsWindow *show_window(GApplication *app, Show how)
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
                             screenshot_connection, screenshot_policy, screenshot_control_server,
-                            screenshot_sharing, screenshot_file_sharing, screenshot_height,
-                            &screenshot_status);
+                            screenshot_sharing, screenshot_file_sharing,
+                            screenshot_file_sharing_change, screenshot_height, &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -506,6 +514,13 @@ int main(int argc, char **argv)
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
                                   "With --screenshot, save instead the File Sharing page, as NAME",
                                   "NAME");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing-change", 0,
+                                  G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+                                  "With --screenshot-file-sharing, save instead its first share's "
+                                  "Rename dialog, as NAME, then rename that share, share the root "
+                                  "folder and stop the second share, and save the page, as "
+                                  "NAME-changed. For tests against a fake tailscaled",
+                                  NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,
                                   "With --screenshot, make the window this many pixels high, rather "

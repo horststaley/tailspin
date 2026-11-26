@@ -72,6 +72,12 @@ typedef struct {
     gboolean automatic;         /* shows the Automatic choice */
     gboolean sharing;           /* shows the Sharing page: sharing_matches */
     gboolean file_sharing;      /* shows the File Sharing page: file_sharing_matches */
+    char *rename;               /* opens this share's Rename dialog over it, typing names into it,
+                                 * rename_to last: rename_follows */
+    const char *rename_to;
+    gboolean change_shares;     /* through the window: presses the open Rename dialog's Rename,
+                                 * shares the root folder, and stops the second share, then waits
+                                 * for the page to show them: on_shares_changed */
     const char *share_with;     /* types 3000 into Share a Port's dialog, sharing it with "tailnet"
                                  * or "internet": share_port_follows; NULL types nothing */
     gboolean use_recommended;   /* the sidebar offers the exit node recommended, with its Use button */
@@ -101,6 +107,7 @@ typedef struct {
     char *connection;        /* the one page, after checking a connection: see ts_screenshot_start */
     char *sharing;           /* the Sharing pages alone, named after this: see ts_screenshot_start */
     char *file_sharing;      /* the File Sharing page alone, so named: see ts_screenshot_start */
+    gboolean file_sharing_change; /* changes its shares then: see ts_screenshot_start */
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
@@ -193,6 +200,7 @@ static void finish(Screenshots *s, gboolean saved_all)
         g_free(s->pages[i].search);
         g_free(s->pages[i].switch_to);
         g_free(s->pages[i].service);
+        g_free(s->pages[i].rename);
         for (size_t j = 0; j < G_N_ELEMENTS(s->pages[i].pin); j++) {
             g_free(s->pages[i].pin[j]);
             g_free(s->pages[i].pinned_group[j]);
@@ -1702,6 +1710,105 @@ static gboolean file_sharing_matches(TsWindow *window)
     return ok;
 }
 
+/* The Rename dialog, on top: its name's row, and the label that says why it can't rename, after the
+ * note under the list; FALSE if it isn't so. */
+static gboolean rename_rows(TsWindow *window, AdwDialog **dialog, GtkWidget **entry,
+                            GtkWidget **problem)
+{
+    GtkWidget *box, *list, *note;
+
+    *dialog = adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(window));
+    box = ADW_IS_ALERT_DIALOG(*dialog) ? adw_alert_dialog_get_extra_child(ADW_ALERT_DIALOG(*dialog))
+                                       : NULL;
+    list = box != NULL ? gtk_widget_get_first_child(box) : NULL;
+    if (!GTK_IS_LIST_BOX(list))
+        return FALSE;
+    *entry = GTK_WIDGET(gtk_list_box_get_row_at_index(GTK_LIST_BOX(list), 0));
+    note = gtk_widget_get_next_sibling(list);
+    *problem = note != NULL ? gtk_widget_get_next_sibling(note) : NULL;
+    return ADW_IS_ENTRY_ROW(*entry) && GTK_IS_LABEL(*problem);
+}
+
+/* Whether the Rename dialog takes text: Rename can be pressed, and says no problem; or, if not,
+ * whether it says why, as shown. */
+static gboolean rename_takes(AdwDialog *dialog, GtkWidget *entry, GtkWidget *problem,
+                             const char *text, gboolean takes, gboolean shown)
+{
+    gtk_editable_set_text(GTK_EDITABLE(entry), text);
+    return adw_alert_dialog_get_response_enabled(ADW_ALERT_DIALOG(dialog), "rename") == takes &&
+           gtk_widget_get_visible(problem) == shown;
+}
+
+/*
+ * Whether the Rename dialog, on top, for the share named name, takes the names tailscaled takes,
+ * and the others don't have: it opens with the name as it is, which it can't rename to; it refuses
+ * a name with a character tailscaled refuses, and another share's, typed in capitals, which
+ * tailscaled keeps in lower case, saying why; it says nothing of a blank name, which it can't
+ * rename to either; and it takes to, typed last, a name none has.
+ */
+static gboolean rename_follows(TsWindow *window, const char *name, const char *to)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    AdwDialog *dialog;
+    GtkWidget *entry, *problem;
+    char *other = NULL;
+    gboolean ok;
+
+    if (!rename_rows(window, &dialog, &entry, &problem) ||
+        strcmp(gtk_editable_get_text(GTK_EDITABLE(entry)), name) != 0 ||
+        adw_alert_dialog_get_response_enabled(ADW_ALERT_DIALOG(dialog), "rename") ||
+        gtk_widget_get_visible(problem))
+        return FALSE;
+    for (size_t i = 0; snapshot->have_drive && i < snapshot->drive.n_shares && other == NULL; i++) {
+        if (strcmp(snapshot->drive.shares[i].name, name) != 0)
+            other = g_ascii_strup(snapshot->drive.shares[i].name, -1);
+    }
+    ok = rename_takes(dialog, entry, problem, "my-docs", FALSE, TRUE) &&
+         (other == NULL || rename_takes(dialog, entry, problem, other, FALSE, TRUE)) &&
+         rename_takes(dialog, entry, problem, "  ", FALSE, FALSE) &&
+         rename_takes(dialog, entry, problem, to, TRUE, FALSE);
+    g_free(other);
+    return ok;
+}
+
+/* The name a share's Rename dialog takes in the full run, and in the run that changes the shares,
+ * which gives the first share it; and the folder that run shares, the root, which every computer
+ * has, and which tailscaled names "folder". */
+#define RENAME_TO "My Docs (2)"
+#define CHANGE_RENAME_TO "Old Backups"
+#define CHANGE_SHARED "/"
+
+/* Changes the shares through the window, as the user would: presses the Rename dialog's Rename,
+ * open with CHANGE_RENAME_TO typed, shares CHANGE_SHARED as Add Folder… would, on the account
+ * shown, and stops the second share as its Stop Sharing would. Returns what went wrong, or NULL. */
+static const char *change_shares(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    const char *account = snapshot->have_profiles ? snapshot->profile.id : NULL;
+    AdwDialog *dialog;
+    GtkWidget *entry, *problem, *rename;
+    GFile *folder;
+    char *second;
+
+    if (!snapshot->have_drive || snapshot->drive.n_shares < 2 ||
+        !rename_rows(window, &dialog, &entry, &problem) ||
+        strcmp(gtk_editable_get_text(GTK_EDITABLE(entry)), CHANGE_RENAME_TO) != 0)
+        return "the Rename dialog wasn't open, with the new name typed, over two shares";
+    rename = find_button(GTK_WIDGET(dialog), "_Rename");
+    if (rename == NULL || !gtk_widget_is_sensitive(rename))
+        return "the Rename dialog's Rename can't be pressed";
+    /* Copied, as the changes may have the window show what it reads in place of what it shows. */
+    second = g_strdup(snapshot->drive.shares[1].name);
+    /* As a click does, at once: the dialog closes, and answers "rename". */
+    g_signal_emit_by_name(rename, "clicked");
+    folder = g_file_new_for_path(CHANGE_SHARED);
+    ts_window_share_folder(window, folder, account);
+    g_object_unref(folder);
+    ts_window_stop_sharing_folder(window, second);
+    g_free(second);
+    return NULL;
+}
+
 /* The dialog that shares a port, on top: its rows, through its extra child, a box of a list of
  * the local port, whom to share with and the HTTPS port, then the link's label, then the
  * problem's; FALSE if it isn't so. */
@@ -1991,11 +2098,17 @@ static const char *refusals_fail(TsWindow *window)
     if (!ts_policy_allows(policy, TS_POLICY_TAILDRIVE)) {
         const char *account = snapshot->have_profiles ? snapshot->profile.id : NULL;
         guint windows = g_list_model_get_n_items(gtk_window_get_toplevels());
+        GFile *folder = g_file_new_for_path(g_get_home_dir());
 
         /* Add Folder…'s dialog would be a window of its own. */
         g_action_group_activate_action(win, "share-folder", NULL);
-        if (g_list_model_get_n_items(gtk_window_get_toplevels()) != windows)
+        if (g_list_model_get_n_items(gtk_window_get_toplevels()) != windows) {
+            g_object_unref(folder);
             return "the window asked for a folder to share, which the policy locks";
+        }
+        /* As the dialog would share the folder chosen, on the account it showed. */
+        ts_window_share_folder(window, folder, account);
+        g_object_unref(folder);
         /* As each share's Rename would, and its dialog's Rename, and its Stop Sharing. */
         for (size_t i = 0; snapshot->have_drive && i < snapshot->drive.n_shares; i++) {
             const char *name = snapshot->drive.shares[i].name;
@@ -2443,6 +2556,42 @@ static void on_switched(TsWindow *window, gpointer data)
 /* After changing the control server, the first fetch the window shows, which comes after the
  * login started again or the server put back: the server stays changed only while no login came
  * meanwhile, which kept its own. */
+/* Whether the shares are as change_shares makes them of the run's: the first renamed, the root
+ * shared as "folder", and the second stopped, the third kept. */
+static gboolean shares_changed(const TsSnapshot *snapshot)
+{
+    static const char *const names[] = {"folder", "old backups", "photos"};
+    static const char *const paths[] = {CHANGE_SHARED, "/srv/backups", "/home/alex/Pictures"};
+
+    if (!snapshot->have_drive || snapshot->drive.n_shares != G_N_ELEMENTS(names))
+        return FALSE;
+    for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
+        if (strcmp(snapshot->drive.shares[i].name, names[i]) != 0 ||
+            strcmp(snapshot->drive.shares[i].path, paths[i]) != 0)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* The window shows what it read: once that's after every change change_shares sent was answered,
+ * it must show the shares as they made them, and the page is drawn. */
+static void on_shares_changed(TsWindow *window, gpointer data)
+{
+    Screenshots *s = data;
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+
+    if (snapshot == NULL || !ts_window_shows_last_change(window))
+        return;
+    g_clear_signal_handler(&s->updated_handler, window);
+    if (!shares_changed(snapshot)) {
+        fail(s, "the window didn't rename the share, share the folder, or stop the other share, as "
+                "it was asked to");
+        return;
+    }
+    ts_window_show_file_sharing(window);
+    draw_page(s);
+}
+
 static void on_control_server_changed(TsWindow *window, gpointer data)
 {
     Screenshots *s = data;
@@ -3113,7 +3262,8 @@ static void show_next(Screenshots *s)
         fail(s, "the search doesn't list the pinned devices it found first, as Pinned");
         return;
     }
-    if (page->switch_to != NULL || page->dialog_action != NULL || page->send_opened) {
+    if (page->switch_to != NULL || page->dialog_action != NULL || page->send_opened ||
+        page->rename != NULL) {
         /* The dialog the page before opened goes, as the user would close it. */
         AdwDialog *open =
             adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(s->window));
@@ -3158,6 +3308,28 @@ static void show_next(Screenshots *s)
                     "an exit node, though the policy locks Run as Exit Node, or refuses another");
             return;
         }
+    }
+    if (page->rename != NULL) {
+        ts_window_ask_rename_share(s->window, page->rename);
+        if (!dialog_shown(s->window, TS_RENAME_SHARE_HEADING)) {
+            fail(s, "the window didn't show a share's Rename dialog");
+            return;
+        }
+        if (!rename_follows(s->window, page->rename, page->rename_to)) {
+            fail(s, "the Rename dialog doesn't refuse a name tailscaled refuses, or another "
+                    "share's, or doesn't take a new one");
+            return;
+        }
+    }
+    if (page->change_shares) {
+        const char *problem = change_shares(s->window);
+
+        if (problem != NULL) {
+            fail(s, problem);
+            return;
+        }
+        s->updated_handler = g_signal_connect(s->window, "updated", G_CALLBACK(on_shares_changed), s);
+        return;
     }
     if (page->change_control_server) {
         /* The dialog opens a frame or two after it's presented, and only then can be used. */
@@ -3244,6 +3416,15 @@ static const ts_peer *first_with_ssh(const TsSnapshot *snapshot, const ts_sideba
 static const char *policy_page(Screenshots *s, const char *suffix)
 {
     char *name = g_strconcat(s->policy, suffix, NULL);
+
+    g_ptr_array_add(s->names, name);
+    return name;
+}
+
+/* A page's name made from the File Sharing run's, as policy_page. */
+static const char *file_sharing_page(Screenshots *s, const char *suffix)
+{
+    char *name = g_strconcat(s->file_sharing, suffix, NULL);
 
     g_ptr_array_add(s->names, name);
     return name;
@@ -3406,9 +3587,22 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
         return;
-    /* The File Sharing page alone. */
+    /* The File Sharing page alone; or, to change its shares, while this device can share folders
+     * and shares two, the first's Rename dialog over it, then the page once the window has renamed
+     * that share, shared the root and stopped the second. */
     if (s->file_sharing != NULL) {
-        add_page(s, (Page){.name = s->file_sharing, .file_sharing = TRUE});
+        if (!s->file_sharing_change) {
+            add_page(s, (Page){.name = s->file_sharing, .file_sharing = TRUE});
+        } else if (snapshot->have_drive && snapshot->drive.n_shares >= 2 &&
+                   g_action_group_get_action_enabled(G_ACTION_GROUP(s->window), "share-folder")) {
+            add_page(s, (Page){.name = s->file_sharing,
+                               .file_sharing = TRUE,
+                               .rename = g_strdup(snapshot->drive.shares[0].name),
+                               .rename_to = CHANGE_RENAME_TO});
+            add_page(s, (Page){.name = file_sharing_page(s, "-changed"),
+                               .file_sharing = TRUE,
+                               .change_shares = TRUE});
+        }
         return;
     }
     /* The Sharing page alone, with Share a Port's dialog while it can share, sharing with the
@@ -3521,6 +3715,13 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
                            .dialog_action = "share-port",
                            .dialog_heading = TS_SHARE_PORT_HEADING,
                            .share_with = "tailnet"});
+    /* The first folder shared's Rename dialog, while this device can share folders. */
+    if (snapshot->have_drive && snapshot->drive.n_shares > 0 &&
+        g_action_group_get_action_enabled(G_ACTION_GROUP(s->window), "share-folder"))
+        add_page(s, (Page){.name = "rename-share",
+                           .file_sharing = TRUE,
+                           .rename = g_strdup(snapshot->drive.shares[0].name),
+                           .rename_to = RENAME_TO});
     add_page(s, (Page){.name = "offer-route",
                        .peer_id = g_strdup(""),
                        .dialog_action = "offer-route",
@@ -3614,7 +3815,8 @@ static void on_updated(TsWindow *window, gpointer data)
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
                          const char *policy, const char *control_server, const char *sharing,
-                         const char *file_sharing, int height, int *status)
+                         const char *file_sharing, gboolean file_sharing_change, int height,
+                         int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -3632,6 +3834,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->control_server = g_strdup(control_server);
     s->sharing = g_strdup(sharing);
     s->file_sharing = g_strdup(file_sharing);
+    s->file_sharing_change = file_sharing_change;
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     ts_window_set_traffic_clock(window, made_up_time, s);

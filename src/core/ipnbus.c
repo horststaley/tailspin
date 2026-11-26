@@ -614,10 +614,10 @@ bool ts_notify_reads(unsigned tells, unsigned *reads)
 
 bool ts_notify_spaced(unsigned tells)
 {
-    unsigned others = tells & ~(unsigned)(TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD | TS_NOTIFY_ENGINE |
-                                          TS_NOTIFY_FILES_WAITING);
+    unsigned frequent = TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD | TS_NOTIFY_DRIVE;
+    unsigned others = tells & ~(frequent | TS_NOTIFY_ENGINE | TS_NOTIFY_FILES_WAITING);
 
-    return others == 0 && (tells & (TS_NOTIFY_DEVICES | TS_NOTIFY_UNREAD)) != 0;
+    return others == 0 && (tells & frequent) != 0;
 }
 
 unsigned ts_ipnbus_unstreamed_reads(bool policy_streamed)

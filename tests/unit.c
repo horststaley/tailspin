@@ -7289,6 +7289,21 @@ static void test_status_caps(void)
                             &s));
     CHECK(s.n_self_caps == 1 && strcmp(s.self_caps[0], "\\u0000") == 0);
     ts_status_clear(&s);
+    /* Whether this device has a capability: one of its CapMap's names, or Capabilities' strings. */
+    {
+        const char *json = "{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"n1\","
+                           "\"CapMap\":{\"drive:share\":null,\"https\":null},"
+                           "\"Capabilities\":[\"funnel\"]}}";
+        ts_status st;
+
+        CHECK(ts_status_parse(json, strlen(json), &st));
+        CHECK(ts_status_self_has_cap(&st, "drive:share") && ts_status_self_has_cap(&st, "https") &&
+              ts_status_self_has_cap(&st, "funnel"));
+        CHECK(!ts_status_self_has_cap(&st, "drive:access") && !ts_status_self_has_cap(&st, "drive") &&
+              !ts_status_self_has_cap(&st, ""));
+        ts_status_clear(&st);
+        CHECK(!ts_status_self_has_cap(&st, "drive:share"));
+    }
 }
 
 /* Which devices run Tailscale SSH, as the status lists their host keys: the fixture's Linux
@@ -8422,7 +8437,11 @@ static void test_notify_reads(void)
     CHECK(!ts_notify_spaced(TS_NOTIFY_FILES_WAITING));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_STATE));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_FILES));
-    CHECK(!ts_notify_spaced(TS_NOTIFY_DRIVE) && !ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_DRIVE));
+    /* Taildrive's shares too, which tailscaled 1.64 to 1.72 send with each network map. */
+    CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE) && ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_DRIVE));
+    CHECK(ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_FILES_WAITING | TS_NOTIFY_ENGINE));
+    CHECK(!ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_STATE) &&
+          !ts_notify_spaced(TS_NOTIFY_DRIVE | TS_NOTIFY_FILES));
     CHECK(!ts_notify_spaced(TS_NOTIFY_DEVICES | TS_NOTIFY_PREFS | TS_NOTIFY_POLICY));
     CHECK(!ts_notify_spaced(TS_NOTIFY_LOGIN_URL) && !ts_notify_spaced(TS_NOTIFY_HEALTH));
     CHECK(!ts_notify_spaced(TS_NOTIFY_ENGINE) && !ts_notify_spaced(0));

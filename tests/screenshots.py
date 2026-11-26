@@ -21,7 +21,7 @@ Tailspin the command line it would run, a device and an exit node pinned, a
 search that finds them, listed
 as Pinned, a search, the main menu, the Add an Account dialog, the preferences
 window, the About window, the dialog that offers a subnet route, Share a Port's
-dialog, the tray icon's menu, the notifications Tailspin sends as a login is
+dialog, the first folder shared's Rename dialog, the tray icon's menu, the notifications Tailspin sends as a login is
 needed, files come and the device watched comes online, as GTK draws them, and
 the mini window, with its exit node picker and its account switcher open;
 connected again with --screenshot-switch, which also switches to another
@@ -33,7 +33,10 @@ doesn't let it use Funnel, with Share a Port's dialog saying so; with
 --screenshot-file-sharing, the File Sharing page alone where the tailnet's
 policy lets this device neither share folders nor open other devices', where
 tailscaled is too old for Taildrive, and where the policy lets it share but not
-open other devices' folders; logged out,
+open other devices' folders; with --screenshot-file-sharing-change too, a
+share's Rename dialog, then the page once the window renamed that share with
+it, shared the root folder and stopped another share, which it checks the fake
+shows; logged out,
 and the dialog that changes the control server; holding a login whose key
 expired; needs login. Then, with --screenshot-policy, the pages that show what
 the administrator's policy locks, hides, or locks all of as it's malformed, and
@@ -50,9 +53,10 @@ while this device offers 0.0.0.0/1, the dialog that offers a route refuses
 the window.
 It fails if Tailspin fails, logs a GLib warning or critical, leaves out a page,
 or asks tailscaled for anything but reads, the pings --screenshot-ping and
---screenshot-connection send, the switch --screenshot-switch makes, and the
+--screenshot-connection send, the switch --screenshot-switch makes, the
 changes --screenshot-control-server makes, which it checks are those Use This
-Server makes.
+Server makes, and those --screenshot-file-sharing-change makes, which it checks
+are the rename, the share and the stop, and leave the shares so.
 """
 
 import hashlib
@@ -258,6 +262,14 @@ NO_FUNNEL = [("POST", "/fake/scenario", '{"funnel": false}')]
 DRIVE_NOT_ALLOWED = [("POST", "/fake/scenario", '{"drive_share": false, "drive_access": false}')]
 PRE_DRIVE = [("POST", "/fake/scenario", '{"version": "1.62.1"}')]
 NO_DRIVE_ACCESS = [("POST", "/fake/scenario", json.dumps({"drive_access": False, "drive": DRIVE}))]
+# Connected, sharing DRIVE, which --screenshot-file-sharing-change changes through the window: the
+# first share renamed "old backups", as "Old Backups" typed in its Rename dialog, the root folder
+# shared, as "folder", and the second share stopped.
+DRIVE_CHANGE = [("POST", "/fake/scenario", json.dumps({"drive": DRIVE}))]
+DRIVE_PATH = "/localapi/v0/drive/shares"
+RENAME_SHARE = ("POST", DRIVE_PATH, '["backups","old backups"]')
+SHARE_ROOT = ("PUT", DRIVE_PATH, '{"name":"folder","path":"/"}')
+STOP_SHARE = ("DELETE", DRIVE_PATH, "documents")
 
 # What --screenshot-control-server asks tailscaled for, besides reads: the edit to its server, then
 # the login started again, or, with a login come meanwhile, the server put back, Tailscale's, as the
@@ -270,6 +282,18 @@ PUT_BACK = ("PATCH", "/localapi/v0/prefs", '{"ControlURL":"https://controlplane.
 def changes(made):
     """The requests made that aren't reads, as (method, path, body)."""
     return [(m["method"], m["path"], m["body"]) for m in made if m["method"] != "GET"]
+
+
+def shares_changed(address, made):
+    """The share renamed, the root shared and the other share stopped, each once, and the fake's
+    shares left so."""
+    problems = []
+    if sorted(changes(made)) != sorted([RENAME_SHARE, SHARE_ROOT, STOP_SHARE]):
+        problems.append("changing the shares asked %r, not the rename, the share and the stop" % changes(made))
+    names = [share["name"] for share in fake_json(address, DRIVE_PATH) or []]
+    if names != ["folder", "old backups", "photos"]:
+        problems.append("the fake shares %r, not the shares as the window changed them" % names)
+    return problems
 
 
 def server_changed(address, made):
@@ -341,6 +365,7 @@ STATES = [
             "add-account",
             "preferences",
             "share-port",
+            "rename-share",
             "offer-route",
             "about",
             "send-to",
@@ -389,6 +414,11 @@ STATES = [
      set()),
     (NO_DRIVE_ACCESS, ["--screenshot-file-sharing=file-sharing-no-access"],
      ["file-sharing-no-access"], set()),
+    # Through the window, a share renamed with its Rename dialog, a folder shared and another share
+    # stopped.
+    (DRIVE_CHANGE, ["--screenshot-file-sharing=file-sharing-change", "--screenshot-file-sharing-change"],
+     ["file-sharing-change", "file-sharing-change-changed"],
+     {RENAME_SHARE[:2], SHARE_ROOT[:2], STOP_SHARE[:2]}, None, shares_changed),
     (LOGGED_OUT, [], ["logged-out", "control-server"], set()),
     (KEY_EXPIRED, [], ["login-expired"], set()),
     # Changing the control server through Change…'s dialog, typing the address and pressing Use

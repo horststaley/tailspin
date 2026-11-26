@@ -161,8 +161,8 @@ enum {
                                          * says with every message while they do, so that it's a
                                          * change only to a reader that knows of none */
     TS_NOTIFY_DRIVE = 1u << 13, /* DriveShares: the folders this device shares through Taildrive,
-                                 * which tailscaled sends as they change, or as the tailnet's
-                                 * policy comes to let it share or no longer */
+                                 * which tailscaled sends as they change, and 1.64 to 1.72 with
+                                 * each network map too */
 };
 
 typedef struct {
@@ -212,8 +212,9 @@ bool ts_notify_reads(unsigned tells, unsigned *reads);
 /* Whether the read a message that tells this calls for may wait, spaced from the read before it,
  * as a large tailnet's tailscaled sends such messages many times a second, as its own rate limit
  * for watches spaced them only from 1.80 to 1.100 (TS_IPNBUS_RATE_LIMIT): one that tells of devices
- * alone, or is unread, as an old tailscaled's network map too long to keep is. Engine updates
- * aside, as they call for none, and files said to wait, as every message says so while they do. */
+ * alone, or of Taildrive's shares, which 1.64 to 1.72 send with each network map, or is unread, as
+ * an old tailscaled's network map too long to keep is. Engine updates aside, as they call for none,
+ * and files said to wait, as every message says so while they do. */
 bool ts_notify_spaced(unsigned tells);
 
 /*

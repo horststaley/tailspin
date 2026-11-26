@@ -256,6 +256,15 @@ void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboo
  * internet, for one it shares with: as ts_window_share_port. */
 void ts_window_stop_share(TsWindow *self, const ts_share *share);
 
+/*
+ * Shares folder through Taildrive, as the File Sharing page's Add Folder… chose it on account, the
+ * profile ID tailscaled showed as its dialog opened (any, if NULL): unless Tailscale has switched
+ * accounts, is logging out or switching, or can't be reached, or the administrator's policy, read
+ * again, locks Taildrive, or the folder isn't one tailscaled can find, as one GVfs mounted, or its
+ * path isn't UTF-8, as a toast says; as one says why it didn't happen, if it didn't.
+ */
+void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account);
+
 /* Opens the dialog that renames the folder this device shares through Taildrive as name, unless
  * the administrator's policy, read again, locks Taildrive, as a toast says. */
 void ts_window_ask_rename_share(TsWindow *self, const char *name);

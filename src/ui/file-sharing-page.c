@@ -23,14 +23,13 @@ struct _TsFileSharingPage {
     "Share folders on this device with your tailnet: devices the tailnet's policy lets in open "   \
     "them in their file managers, through Taildrive."
 
-/* Whether the status gives this device the capability, such as a node attribute. */
-static gboolean has_cap(const ts_status *status, const char *cap)
+ts_file_sharing_problem ts_file_sharing_refusal(const TsSnapshot *snapshot)
 {
-    for (size_t i = 0; i < status->n_self_caps; i++) {
-        if (strcmp(status->self_caps[i], cap) == 0)
-            return TRUE;
-    }
-    return FALSE;
+    /* Without a network map, as after a restart while disconnected, tailscaled refuses as if the
+     * tailnet's policy didn't let this device share: it knows only once connected. */
+    return snapshot != NULL && snapshot->status.backend_state == TS_BACKEND_RUNNING
+               ? TS_FILE_SHARING_NOT_ALLOWED
+               : TS_FILE_SHARING_DISCONNECTED;
 }
 
 ts_file_sharing_problem ts_file_sharing_unavailable(const TsSnapshot *snapshot)
@@ -38,7 +37,7 @@ ts_file_sharing_problem ts_file_sharing_unavailable(const TsSnapshot *snapshot)
     if (snapshot->drive_missing)
         return TS_FILE_SHARING_UNSUPPORTED;
     if (snapshot->drive_refused)
-        return TS_FILE_SHARING_NOT_ALLOWED;
+        return ts_file_sharing_refusal(snapshot);
     if (!snapshot->have_drive)
         return TS_FILE_SHARING_UNREAD;
     return TS_FILE_SHARING_AVAILABLE;
@@ -50,6 +49,8 @@ const char *ts_file_sharing_problem_text(ts_file_sharing_problem problem)
     case TS_FILE_SHARING_UNSUPPORTED:
         return "This tailscaled can't share folders: it's older than 1.64, or was built without "
                "Taildrive.";
+    case TS_FILE_SHARING_DISCONNECTED:
+        return "Connect to see the folders this device shares, and to share more.";
     case TS_FILE_SHARING_NOT_ALLOWED:
         return "The tailnet's policy doesn't let this device share folders: an admin of the "
                "tailnet gives it the " TS_DRIVE_SHARE_ATTR " attribute in the policy's nodeAttrs, "
@@ -66,7 +67,7 @@ const char *ts_drive_access_problem(const TsSnapshot *snapshot)
 {
     if (snapshot->drive_missing)
         return "This tailscaled has no Taildrive: it's older than 1.64, or was built without it.";
-    if (!has_cap(&snapshot->status, TS_DRIVE_ACCESS_ATTR))
+    if (!ts_status_self_has_cap(&snapshot->status, TS_DRIVE_ACCESS_ATTR))
         return "The tailnet's policy doesn't let this device open other devices' folders: an "
                "admin of the tailnet gives it the " TS_DRIVE_ACCESS_ATTR " attribute in the "
                "policy's nodeAttrs.";
