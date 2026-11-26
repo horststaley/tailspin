@@ -328,9 +328,11 @@ static void search(TsSearchProvider *provider, GDBusMethodInvocation *invocation
     g_queue_push_tail(&provider->waiting, waiting);
     if (!provider->reading) {
         provider->reading = TRUE;
-        /* The prefs name the account its pins are kept for. */
-        ts_client_fetch_some_async(&provider->addr,
-                                   TS_READ_PREFS | TS_READ_SERVICES | TS_READ_SUGGESTION, NULL,
+        /* The prefs name the account its pins are kept for. Not the exit node tailscaled
+         * recommends, which it logs a line for each time it's asked (see ts_suggestion_due), and a
+         * search may come at each key: the one the window lists first among the exit nodes isn't
+         * then, nor one of Mullvad's it lists only while it's recommended. */
+        ts_client_fetch_some_async(&provider->addr, TS_READ_PREFS | TS_READ_SERVICES, NULL,
                                    provider->cancellable, on_read, provider);
     }
 }

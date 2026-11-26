@@ -109,10 +109,11 @@ administrator's policy, it checks each action it locks or hides is refused, aski
 nothing, each way. On that bus, it also checks that an application runs on till the fake has
 answered the actions it was asked for, though its last window closes meanwhile; and that
 `build/test/tailspin`, started as D-Bus starts it for the desktop's search, takes the default
-socket's name, which D-Bus started it for, though `TAILSPIN_SOCKET` names the fake's, ending without
-a display as it starts GTK, before it could read any `tailscaled`. It too skips the bus without
-`dbus-daemon`. The notifier's test, on a bus of its own too, stands in for the
-desktop's notification server: it checks what each notification is sent as, each of a kind in place
+socket's name, which D-Bus started it for, though `TAILSPIN_SOCKET` names the fake's, ending as it
+starts GTK, which is given X11 alone and no X display, so that a Wayland desktop's isn't found
+either, before it could read any `tailscaled`. It too skips the bus without `dbus-daemon`. The
+notifier's test, on a bus of its own too, stands in for the desktop's notification server: it
+checks what each notification is sent as, each of a kind in place
 of the one before, its body as markup only for a server that reads it, and that a click on one
 hands its kind back. The networks' test, on a bus of its own too, stands in for NetworkManager
 there, with `tests/networkmanager.c`: it checks the networks Preferences lists, from the stand-in's
@@ -137,7 +138,8 @@ character; what each result shows, and the address its Copy Address copies; that
 narrows the last finds again in the state as it is, which a read that failed, or none, finds nothing
 in; that without a window, as when the search started Tailspin, the provider reads the fake itself
 for each new search, which those that narrow it search too, once for the searches that come as it
-reads, which wait for it, finding the devices pinned, and offline, as Tailspin's settings say, and
+reads, which wait for it, never asking which exit node it recommends, which `tailscaled` logs each
+time it's asked, finding the devices pinned, and offline, as Tailspin's settings say, and
 nothing in a read that failed or of a device that isn't connected; that each call holds the
 application till it's answered, and that a provider freed while a search waits answers it with an
 error; and that choosing a result shows its page, Copy Address none, and the provider's own icon
@@ -335,9 +337,10 @@ search, as GNOME Shell asks it on the bus, must find the laptop, then nothing as
 then the laptop again; choosing home-router in it must show the window, at home-router's page,
 which the window's pin button, pressed over D-Bus, then pins; and, the window closed into the tray
 again, the search's own icon for Tailspin must show it again; and then, on a bus of its own, whose
-D-Bus service file starts `build/test/tailspin` as the installed one starts `tailspin`, the search
-must start Tailspin and find the laptop, with no window open, and Tailspin must quit 10 seconds
-after the search's last call; started again, choosing home-router must open the window at
+D-Bus service file starts `build/test/tailspin` with `--gapplication-service`, as the installed one
+starts `tailspin`, and with `--socket` for the fake, under the ID Tailspin takes for its address,
+the search must start Tailspin and find the laptop, with no window open, and Tailspin must quit 10
+seconds after the search's last call; started again, choosing home-router must open the window at
 home-router's page once it has read `tailscaled`'s state, which the pin button then pins, and
 Tailspin must run on past those 10 seconds with its window open. It needs an X display that no
 window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.

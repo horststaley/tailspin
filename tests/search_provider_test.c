@@ -634,18 +634,25 @@ static void test_calls(const Shell *shell, Window *w)
     CHECK(w->shown == 5);
 }
 
-/* The status reads the fake has had since its scenario was last set. */
-static int status_reads(const fake_daemon *fake)
+/* The requests for path the fake has had since its scenario was last set. */
+static int requests_to(const fake_daemon *fake, const char *path)
 {
-    char *body = NULL;
+    char *quoted = g_strdup_printf("\"%s\"", path), *body = NULL;
     int n = 0;
 
     if (fake_control_body(fake, "GET", "/fake/requests", NULL, &body) == 200) {
-        for (const char *p = body; (p = strstr(p, "\"/localapi/v0/status\"")) != NULL; p++)
+        for (const char *p = body; (p = strstr(p, quoted)) != NULL; p++)
             n++;
     }
     free(body);
+    g_free(quoted);
     return n;
+}
+
+/* The status reads the fake has had since its scenario was last set. */
+static int status_reads(const fake_daemon *fake)
+{
+    return requests_to(fake, "/localapi/v0/status");
 }
 
 /* Starts a new search for words, as call does, without waiting for its answer, which r gets. */
@@ -718,6 +725,10 @@ static void test_windowless(const Shell *shell, Window *w, const fake_daemon *fa
                                                    "100.100.2.2|edit-copy-symbolic|100.100.2.2");
     CHECK(status_reads(fake) == 1);
     CHECK(w->holds == w->releases);
+    /* It doesn't ask which exit node tailscaled recommends, which tailscaled logs each time it's
+     * asked, so it doesn't find the one of Mullvad's the window lists while it's recommended. */
+    CHECK(requests_to(fake, "/localapi/v0/suggest-exit-node") == 0);
+    CHECK_NARROWED(shell, laptop, "de-fra", "");
 
     CHECK(ts_settings_set_pinned(settings, account, "nRouter5CNTRL", TRUE, &error));
     CHECK(ts_settings_set_show_offline(settings, FALSE, &error));

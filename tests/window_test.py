@@ -97,7 +97,9 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   button, pressed over D-Bus, then pins; and, the window closed into the tray again, the search's
   own icon for Tailspin shows it again.
 - start it a twentieth time by D-Bus, for the desktop's search, on a bus of its own whose service
-  file starts it as the installed one does: the search finds the laptop, with no window open, and
+  file starts it with --gapplication-service, as the installed one starts tailspin, and with
+  --socket for the fake, under the ID it takes for that address: the search finds the laptop, with
+  no window open, and
   Tailspin quits 10 seconds after the search's last call; started again, choosing home-router
   opens the window, at home-router's page once it has read tailscaled's state, which the pin
   button then pins; and, with the window open, Tailspin runs on past those 10 seconds.
@@ -1267,8 +1269,9 @@ def check_search(bus, address, tailspin, settings):
 def check_started(command, config, env, address, app_id, folder, settings):
     """The test, Tailspin started a twentieth time, by D-Bus, for the desktop's search: on a bus of
     its own, started with config and a folder of D-Bus service files in folder, whose service file
-    for app_id, Tailspin's ID for the fake's address, starts COMMAND as the installed one does,
-    with env, the search finds the laptop, with no window; Tailspin quits 10 seconds after the
+    for app_id, Tailspin's ID for the fake's address, starts COMMAND with --gapplication-service,
+    as the installed one starts tailspin, and with --socket for the fake, with env, the search
+    finds the laptop, with no window; Tailspin quits 10 seconds after the
     search's last call; started again, choosing home-router opens the window at its page, once it
     has read tailscaled's state, which its pin button then pins, settings says; and Tailspin runs
     on with the window till it quits."""

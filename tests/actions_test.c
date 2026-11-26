@@ -2166,6 +2166,9 @@ static void test_service_name(const fake_daemon *fake, const char *address, cons
     g_subprocess_launcher_setenv(launcher, "GIO_USE_VFS", "local", TRUE);
     g_subprocess_launcher_setenv(launcher, "XDG_CONFIG_HOME", dir, TRUE);
     g_subprocess_launcher_setenv(launcher, "TAILSPIN_SOCKET", socket, TRUE);
+    /* X11's alone, and none: a Wayland compositor's socket in XDG_RUNTIME_DIR would let GTK start,
+     * WAYLAND_DISPLAY or not. */
+    g_subprocess_launcher_setenv(launcher, "GDK_BACKEND", "x11", TRUE);
     g_subprocess_launcher_unsetenv(launcher, "DISPLAY");
     g_subprocess_launcher_unsetenv(launcher, "WAYLAND_DISPLAY");
     process = g_subprocess_launcher_spawn(launcher, &error, tailspin, "--gapplication-service",
