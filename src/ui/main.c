@@ -233,16 +233,16 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
          screenshot_control_server != NULL || screenshot_connection != NULL ||
          screenshot_sharing != NULL || screenshot_file_sharing[0] == '\0' ||
          strchr(screenshot_file_sharing, '/') != NULL)) {
-        g_printerr("tailspin: --screenshot-file-sharing goes with --screenshot, not with "
-                   "--screenshot-policy, --screenshot-control-server, --screenshot-connection or "
-                   "--screenshot-sharing, and takes a name for its page\n");
+        g_printerr(_("tailspin: --screenshot-file-sharing goes with --screenshot, not with "
+                     "--screenshot-policy, --screenshot-control-server, --screenshot-connection "
+                     "or --screenshot-sharing, and takes a name for its page\n"));
         return EXIT_FAILURE;
     }
     g_variant_dict_lookup(options, "screenshot-file-sharing-change", "b",
                           &screenshot_file_sharing_change);
     if (screenshot_file_sharing_change && screenshot_file_sharing == NULL) {
-        g_printerr("tailspin: --screenshot-file-sharing-change goes with "
-                   "--screenshot-file-sharing\n");
+        g_printerr(_("tailspin: --screenshot-file-sharing-change goes with "
+                     "--screenshot-file-sharing\n"));
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
@@ -681,14 +681,16 @@ int main(int argc, char **argv)
                                   N_("NAME"));
     g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing", 0,
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
-                                  "With --screenshot, save instead the File Sharing page, as NAME",
-                                  "NAME");
+                                  N_("With --screenshot, save instead the File Sharing page, as "
+                                     "NAME"),
+                                  N_("NAME"));
     g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing-change", 0,
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
-                                  "With --screenshot-file-sharing, save instead its first share's "
-                                  "Rename dialog, as NAME, then rename that share, share the root "
-                                  "folder and stop the second share, and save the page, as "
-                                  "NAME-changed. For tests against a fake tailscaled",
+                                  N_("With --screenshot-file-sharing, save instead its first "
+                                     "share's Rename dialog, as NAME, then rename that share, "
+                                     "share the root folder and stop the second share, and save "
+                                     "the page, as NAME-changed. For tests against a fake "
+                                     "tailscaled"),
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,

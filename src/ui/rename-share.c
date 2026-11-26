@@ -1,5 +1,6 @@
 #include "ui/rename-share.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 #include "core/drive.h"
@@ -45,23 +46,25 @@ static char *problem_with(RenameShare *r, const char *text, char *name, gboolean
     *ok = FALSE;
     name[0] = '\0';
     if (snapshot == NULL)
-        return g_strdup("Tailscale can't be reached now.");
+        return g_strdup(_("Tailscale can't be reached now."));
     /* Renamed on another account, another share of the same name would be. */
     if (!ts_account_is_current(r->account, snapshot->have_profiles ? &snapshot->profile : NULL))
-        return g_strdup("Tailscale has switched to another account since this opened.");
+        return g_strdup(_("Tailscale has switched to another account since this opened."));
     if (!ts_policy_allows(&policy->policy, TS_POLICY_TAILDRIVE))
-        return g_strdup_printf("%s.", ts_policy_lock_reason(policy));
+        /* Translators: a reason, as "Locked by this computer's administrator", as a sentence. */
+        return g_strdup_printf(_("%s."), ts_policy_lock_reason(policy));
     unavailable = ts_file_sharing_unavailable(snapshot);
     if (unavailable != TS_FILE_SHARING_AVAILABLE)
         return g_strdup(ts_file_sharing_problem_text(unavailable));
     if (ts_drive_shares_find(&snapshot->drive, r->name) == NULL)
-        return g_strdup_printf("This device no longer shares %s.", r->name);
+        /* Translators: %s is a shared folder's name. */
+        return g_strdup_printf(_("This device no longer shares %s."), r->name);
     switch (ts_drive_name_normalize(text, name)) {
     case TS_DRIVE_NAME_EMPTY:
         return NULL;
     case TS_DRIVE_NAME_INVALID:
-        return g_strdup("A share's name holds only the letters a to z, digits, spaces, "
-                        "underscores and parentheses.");
+        return g_strdup(_("A share's name holds only the letters a to z, digits, spaces, "
+                          "underscores and parentheses."));
     case TS_DRIVE_NAME_OK:
     default:
         break;
@@ -69,7 +72,7 @@ static char *problem_with(RenameShare *r, const char *text, char *name, gboolean
     if (strcmp(name, r->name) == 0)
         return NULL;
     if (ts_drive_shares_find(&snapshot->drive, name) != NULL)
-        return g_strdup_printf("Another folder is shared as %s.", name);
+        return g_strdup_printf(_("Another folder is shared as %s."), name);
     *ok = TRUE;
     return NULL;
 }
@@ -131,7 +134,9 @@ static GtkWidget *note_label(const char *text, const char *css_class)
 
 AdwDialog *ts_rename_share_dialog_new(TsWindow *window, const char *name)
 {
-    char *body = g_strdup_printf("Other devices open the folder shared as %s by this name.", name);
+    /* Translators: %s is a shared folder's name, which the dialog's Name changes. */
+    char *body = g_strdup_printf(_("Other devices open the folder shared as %s by this name."),
+                                 name);
     AdwDialog *dialog = adw_alert_dialog_new(TS_RENAME_SHARE_HEADING, body);
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     RenameShare *r = g_new0(RenameShare, 1);
@@ -144,7 +149,8 @@ AdwDialog *ts_rename_share_dialog_new(TsWindow *window, const char *name)
         r->account = g_strdup(snapshot->profile.id);
     g_object_set_data_full(G_OBJECT(dialog), "rename-share", r, rename_share_free);
     r->entry = adw_entry_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(r->entry), "Name");
+    /* Translators: a shared folder's name, as other devices see it. */
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(r->entry), _("Name"));
     adw_entry_row_set_activates_default(ADW_ENTRY_ROW(r->entry), TRUE);
     gtk_editable_set_text(GTK_EDITABLE(r->entry), name);
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(list), GTK_SELECTION_NONE);
@@ -153,13 +159,13 @@ AdwDialog *ts_rename_share_dialog_new(TsWindow *window, const char *name)
     r->problem = note_label(NULL, "error");
     gtk_box_append(GTK_BOX(box), list);
     gtk_box_append(GTK_BOX(box),
-                   note_label("The letters a to z, digits, spaces, underscores and parentheses, "
-                              "in lower case.",
+                   note_label(_("The letters a to z, digits, spaces, underscores and parentheses, "
+                                "in lower case."),
                               "dim-label"));
     gtk_box_append(GTK_BOX(box), r->problem);
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), box);
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", "_Cancel", "rename",
-                                   "_Rename", NULL);
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "rename",
+                                   _("_Rename"), NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "rename",
                                              ADW_RESPONSE_SUGGESTED);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "rename");

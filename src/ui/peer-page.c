@@ -403,11 +403,15 @@ static void show_ssh(TsPeerPage *page)
         text = g_strdup(locked);
     else if (page->ssh_problem != NULL)
         text = g_strdup(page->ssh_problem);
+    else if (page->ssh_online)
+        /* Translators: %s is the device's MagicDNS name, or its address. */
+        text = g_strdup_printf(_("Log in to %s in a terminal, through Tailscale SSH."),
+                               page->ssh_host);
     else
-        text = g_strdup_printf("Log in to %s in a terminal, through Tailscale SSH.%s",
-                               page->ssh_host,
-                               page->ssh_online ? ""
-                                                : " The device is offline, so it may not answer.");
+        /* Translators: %s is the device's MagicDNS name, or its address; the device is offline. */
+        text = g_strdup_printf(_("Log in to %s in a terminal, through Tailscale SSH. The device is "
+                                 "offline, so it may not answer."),
+                               page->ssh_host);
     markup = g_markup_escape_text(text, -1);
     adw_preferences_group_set_description(page->ssh_group, markup);
     g_free(markup);
@@ -490,7 +494,7 @@ static void on_open_terminal_clicked(GtkButton *button, gpointer data)
 
 static void build_ssh(TsPeerPage *page, GtkWidget *box)
 {
-    page->ssh_group = add_group(box, "SSH");
+    page->ssh_group = add_group(box, _("SSH"));
     /* No mnemonic, as Check's has none (see CHECK_LABEL). */
     page->open_terminal = gtk_button_new_with_label(TS_OPEN_TERMINAL_LABEL);
     gtk_widget_add_css_class(page->open_terminal, "flat");

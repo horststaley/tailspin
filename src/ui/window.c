@@ -942,7 +942,7 @@ static void report_drive_change(TsWindow *self, const ts_localapi_response *resp
         return;
     }
     reveal(self);
-    text = g_strdup_printf("%s: %s", what,
+    text = g_strdup_printf(_("%s: %s"), what,
                            ts_file_sharing_problem_text(ts_file_sharing_refusal(self->snapshot)));
     ts_window_toast(self, text);
     g_free(text);
@@ -956,9 +956,10 @@ static void on_folder_shared(GObject *source, GAsyncResult *result, gpointer dat
 
     if (shared != NULL) { /* NULL: cancelled, as the window is closing */
         if (shared->malformed || shared->nomem) {
-            char *text = g_strdup_printf("%s: %s", what,
-                                         shared->malformed ? "tailscaled's answer couldn't be read."
-                                                           : "out of memory.");
+            char *text = g_strdup_printf(_("%s: %s"), what,
+                                         shared->malformed
+                                             ? _("tailscaled's answer couldn't be read.")
+                                             : _("out of memory."));
 
             reveal(self);
             ts_window_toast(self, text);
@@ -979,23 +980,26 @@ void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account)
 
     if (snapshot == NULL || self->logout_pending || self->switch_pending ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
-        ts_window_toast(self, "Didn't share the folder: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't share the folder: Tailscale's state changed meanwhile."));
         return;
     }
     name = g_file_get_basename(folder);
     path = g_file_get_path(folder);
     shown = path != NULL ? g_filename_display_basename(path) : g_file_get_parse_name(folder);
-    what = g_strdup_printf("Couldn't share %s", shown);
+    /* Translators: %s is a folder's name. */
+    what = g_strdup_printf(_("Couldn't share %s"), shown);
     if (!allowed(self, TS_POLICY_TAILDRIVE, what)) {
         g_free(what);
     } else if (path == NULL || name == NULL) {
-        char *text = g_strdup_printf("%s: it isn't a folder on this computer.", what);
+        /* Translators: what failed, as "Couldn't share Documents", then why. */
+        char *text = g_strdup_printf(_("%s: it isn't a folder on this computer."), what);
 
         ts_window_toast(self, text);
         g_free(text);
         g_free(what);
     } else if (!g_utf8_validate(path, -1, NULL)) {
-        char *text = g_strdup_printf("%s: its path isn't UTF-8, which tailscaled needs.", what);
+        /* Translators: what failed, as "Couldn't share Documents", then why. */
+        char *text = g_strdup_printf(_("%s: its path isn't UTF-8, which tailscaled needs."), what);
 
         ts_window_toast(self, text);
         g_free(text);
@@ -1040,11 +1044,11 @@ static void on_share_folder_action(GSimpleAction *action, GVariant *parameter, g
     (void)action;
     (void)parameter;
     /* The policy may lock it since the action was last enabled: see allowed. */
-    if (snapshot == NULL || !allowed(self, TS_POLICY_TAILDRIVE, "Couldn't share a folder"))
+    if (snapshot == NULL || !allowed(self, TS_POLICY_TAILDRIVE, _("Couldn't share a folder")))
         return;
     dialog = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(dialog, "Share a Folder");
-    gtk_file_dialog_set_accept_label(dialog, "_Share");
+    gtk_file_dialog_set_title(dialog, _("Share a Folder"));
+    gtk_file_dialog_set_accept_label(dialog, _("_Share"));
     gtk_file_dialog_set_modal(dialog, TRUE);
     /* The account it's asked for, as the account may switch meanwhile. */
     ask = g_new0(FolderAsk, 1);
@@ -1079,7 +1083,7 @@ static void on_folder_unshared(GObject *source, GAsyncResult *result, gpointer d
 
 void ts_window_ask_rename_share(TsWindow *self, const char *name)
 {
-    if (!allowed(self, TS_POLICY_TAILDRIVE, "Couldn't rename the share"))
+    if (!allowed(self, TS_POLICY_TAILDRIVE, _("Couldn't rename the share")))
         return;
     ts_window_present_dialog(self, ts_rename_share_dialog_new(self, name));
 }
@@ -1093,17 +1097,18 @@ void ts_window_rename_share(TsWindow *self, const char *from, const char *to,
     /* Renamed on another account, another share of that name would be. */
     if (snapshot == NULL || self->logout_pending || self->switch_pending ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
-        ts_window_toast(self, "Didn't rename the share: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't rename the share: Tailscale's state changed meanwhile."));
         return;
     }
-    what = g_strdup_printf("Couldn't rename %s", from);
+    /* Translators: %s is a shared folder's name. */
+    what = g_strdup_printf(_("Couldn't rename %s"), from);
     if (!allowed(self, TS_POLICY_TAILDRIVE, what)) {
         g_free(what);
         return;
     }
     body = ts_drive_rename_body(from, to);
     if (body == NULL) {
-        ts_window_toast(self, "Out of memory.");
+        ts_window_toast(self, _("Out of memory."));
         g_free(what);
         return;
     }
@@ -1119,10 +1124,11 @@ void ts_window_stop_sharing_folder(TsWindow *self, const char *name)
     /* The page listed the share as the account it read had it, which a logout or a switch under
      * way, or done but not yet shown, changes: another account's share of that name would go. */
     if (self->snapshot == NULL || self->logout_pending || self->switch_pending) {
-        ts_window_toast(self, "Didn't stop sharing: Tailscale's state changed meanwhile.");
+        ts_window_toast(self, _("Didn't stop sharing: Tailscale's state changed meanwhile."));
         return;
     }
-    what = g_strdup_printf("Couldn't stop sharing %s", name);
+    /* Translators: %s is a shared folder's name. */
+    what = g_strdup_printf(_("Couldn't stop sharing %s"), name);
     if (!allowed(self, TS_POLICY_TAILDRIVE, what)) {
         g_free(what);
         return;
@@ -1132,7 +1138,7 @@ void ts_window_stop_sharing_folder(TsWindow *self, const char *name)
                 on_folder_unshared, what);
 }
 
-#define OPEN_FOLDERS_FAILED "Couldn't open other devices' folders"
+#define OPEN_FOLDERS_FAILED _("Couldn't open other devices' folders")
 
 static void on_shared_folders_launched(GObject *source, GAsyncResult *result, gpointer data)
 {
@@ -1142,7 +1148,7 @@ static void on_shared_folders_launched(GObject *source, GAsyncResult *result, gp
     (void)source;
     if (!g_app_info_launch_default_for_uri_finish(result, &error)) {
         if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
-            char *text = g_strdup_printf(OPEN_FOLDERS_FAILED ": %s", error->message);
+            char *text = g_strdup_printf(_("%s: %s"), OPEN_FOLDERS_FAILED, error->message);
 
             reveal(self);
             ts_window_toast(self, text);
@@ -1177,9 +1183,11 @@ static void on_shared_folders_mounted(GObject *source, GAsyncResult *result, gpo
                !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_FAILED_HANDLED)) {
         /* Without GVfs's WebDAV backend, GIO can't mount the address at all. */
         char *text = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED)
-                         ? g_strdup_printf(OPEN_FOLDERS_FAILED ", which needs GVfs's WebDAV "
-                                           "support: %s", error->message)
-                         : g_strdup_printf(OPEN_FOLDERS_FAILED ": %s", error->message);
+                         /* Translators: %s is why GIO couldn't open them. */
+                         ? g_strdup_printf(_("Couldn't open other devices' folders, which needs "
+                                             "GVfs's WebDAV support: %s"),
+                                           error->message)
+                         : g_strdup_printf(_("%s: %s"), OPEN_FOLDERS_FAILED, error->message);
 
         reveal(self);
         ts_window_toast(self, text);
@@ -1206,14 +1214,14 @@ static void on_open_shared_folders_action(GSimpleAction *action, GVariant *param
         return;
     problem = ts_drive_access_problem(self->snapshot);
     if (problem != NULL) {
-        text = g_strdup_printf(OPEN_FOLDERS_FAILED ": %s", problem);
+        text = g_strdup_printf(_("%s: %s"), OPEN_FOLDERS_FAILED, problem);
         ts_window_toast(self, text);
         g_free(text);
         return;
     }
     uri = ts_drive_folder_uri(self->snapshot->status.tailnet);
     if (uri == NULL) {
-        ts_window_toast(self, "Out of memory.");
+        ts_window_toast(self, _("Out of memory."));
         return;
     }
     folder = g_file_new_for_uri(uri);
@@ -1700,12 +1708,12 @@ static GtkListBoxRow *file_sharing_row_new(void)
     SidebarRow *data = sidebar_row_data(row);
 
     gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "folder-remote-symbolic");
-    gtk_label_set_text(GTK_LABEL(data->label), "File Sharing");
+    gtk_label_set_text(GTK_LABEL(data->label), _("File Sharing"));
     gtk_widget_set_visible(data->check, FALSE);
     gtk_widget_set_tooltip_text(GTK_WIDGET(row),
-                                "The folders this device shares with the tailnet, and other "
-                                "devices' folders");
-    data->search_text = ts_search_fold("File Sharing");
+                                _("The folders this device shares with the tailnet, and other "
+                                  "devices' folders"));
+    data->search_text = ts_search_fold(_("File Sharing"));
     return row;
 }
 
@@ -1955,7 +1963,7 @@ static void update_content(TsWindow *self)
         return;
     }
     if (self->file_sharing_shown) {
-        adw_navigation_page_set_title(self->content, "File Sharing");
+        adw_navigation_page_set_title(self->content, _("File Sharing"));
         self->updating = TRUE;
         ts_file_sharing_page_update(self->file_sharing_page, self->snapshot);
         self->updating = FALSE;
@@ -4383,10 +4391,10 @@ gboolean ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user
     GError *error = NULL;
     gboolean kept = FALSE;
 
-    if (account != NULL && allowed(self, TS_POLICY_SSH, "Didn't keep the user name")) {
+    if (account != NULL && allowed(self, TS_POLICY_SSH, _("Didn't keep the user name"))) {
         kept = ts_settings_set_ssh_user(self->settings, account, id, user, &error);
         if (!kept)
-            toast_error(self, "Couldn't keep the user name", error);
+            toast_error(self, _("Couldn't keep the user name"), error);
     }
     free(account);
     return kept;
@@ -4459,12 +4467,12 @@ gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, ch
     gboolean ok = FALSE;
 
     *why = NULL;
-    if (!allowed(self, TS_POLICY_SSH, "Didn't open a terminal"))
+    if (!allowed(self, TS_POLICY_SSH, _("Didn't open a terminal")))
         return FALSE;
     peer = self->snapshot != NULL ? ts_status_find_peer(&self->snapshot->status, id) : NULL;
     host = peer != NULL ? ts_ssh_host(&self->snapshot->status, &self->snapshot->prefs, peer) : NULL;
     if (host == NULL) {
-        *why = g_strdup("The device doesn't run Tailscale SSH now.");
+        *why = g_strdup(_("The device doesn't run Tailscale SSH now."));
         return FALSE;
     }
     if (ts_ssh_user_problem(user) != NULL) {
@@ -4477,17 +4485,19 @@ gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, ch
     if (terminal == NULL) {
         char *missing = ts_terminals_missing();
 
-        *why = g_strdup(missing != NULL ? missing : "Out of memory.");
+        *why = g_strdup(missing != NULL ? missing : _("Out of memory."));
         free(missing);
     } else if (ssh_path == NULL) {
-        *why = g_strdup("ssh isn't installed: install OpenSSH's client.");
+        /* Translators: ssh is the command, which stays as it is. */
+        *why = g_strdup(_("ssh isn't installed: install OpenSSH's client."));
     } else if ((argv = ts_ssh_command(terminal, terminal_path, ssh_path, user, host)) == NULL) {
-        *why = g_strdup("Out of memory.");
+        *why = g_strdup(_("Out of memory."));
     } else if (self->terminal_launch != NULL) {
         self->terminal_launch(argv, self->terminal_launch_data);
         ok = TRUE;
     } else if (!(ok = start_terminal(self, terminal, argv, &error))) {
-        *why = g_strdup_printf("Couldn't open %s: %s", terminal->name, error->message);
+        /* Translators: a terminal's name, as "GNOME Console", then why it didn't open. */
+        *why = g_strdup_printf(_("Couldn't open %s: %s"), terminal->name, error->message);
         g_error_free(error);
     }
     ts_ssh_command_free(argv);

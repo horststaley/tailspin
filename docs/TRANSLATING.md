@@ -1,7 +1,7 @@
 # Translating Tailspin
 
-Tailspin's window, mini window, tray menu, notifications and command line, its desktop file and
-its AppStream metainfo are translated with gettext, from the files in `po`:
+Tailspin's window, mini window, tray menu, notifications, command line and GNOME's search results,
+its desktop file and its AppStream metainfo are translated with gettext, from the files in `po`:
 
 - `po/tailspin.pot`, the template: every string to translate, with notes for translators.
   `make pot` makes it again from the files `po/POTFILES` lists.
@@ -47,10 +47,11 @@ msgmerge --update po/de.po po/tailspin.pot
   label, before a letter of your translation.
 - Most labels, as rows' and groups' titles and descriptions, are read as Pango markup: write
   `&amp;` for `&`, `&lt;` for `<` and `&gt;` for `>`, or GTK can't show the label.
-- Leave the names of Tailscale's parts as they are: Tailscale, tailscaled, Taildrop, MagicDNS,
-  DERP, Serve, Funnel, Mullvad, Headscale, NetworkManager; commands, options and paths, as
-  `sudo tailscale set --operator=$USER`; and what an administrator writes in Tailspin's policy
-  file: its group, `Policy`, and its values, `show`, `lock` and `hide`.
+- Leave the names of Tailscale's parts as they are: Tailscale, tailscaled, Taildrop, Taildrive,
+  MagicDNS, DERP, Serve, Funnel, Tailscale SSH, Mullvad, Headscale, NetworkManager, GVfs, OpenSSH;
+  commands, options and paths, as `sudo tailscale set --operator=$USER`, and the tailnet policy's
+  keys, as `nodeAttrs`; and what an administrator writes in Tailspin's policy file: its group,
+  `Policy`, and its values, `show`, `lock` and `hide`.
 - `translator-credits` takes your names, one a line, for the About window's credits.
 
 ## Trying a translation

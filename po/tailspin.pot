@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-25 20:44-0800\n"
+"POT-Creation-Date: 2026-11-26 00:27-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -389,6 +389,42 @@ msgstr ""
 
 #: src/core/sidebar.c
 msgid "Offline Devices"
+msgstr ""
+
+#: src/core/ssh.c
+msgid "Type the user name to log in as."
+msgstr ""
+
+#: src/core/ssh.c
+msgid "That user name is too long."
+msgstr ""
+
+#: src/core/ssh.c
+msgid "A user name can't start with a hyphen."
+msgstr ""
+
+#: src/core/ssh.c
+msgid "A user name can't hold control characters."
+msgstr ""
+
+#. Translators: keep the characters as they are, each between spaces.
+#: src/core/ssh.c
+msgid "A user name can't hold any of ' \" ` $ \\ ; & | < > ( ) { }."
+msgstr ""
+
+#: src/core/ssh.c
+msgid "A user name can't have a hyphen after a space."
+msgstr ""
+
+#. Translators: a terminal's command, then a list of terminals' names, then the last one.
+#: src/core/ssh.c
+#, c-format
+msgid "No terminal found: install %s, or one of %s or %s."
+msgstr ""
+
+#. Translators: between two terminals' names in a list, as "GNOME Console, Ptyxis".
+#: src/core/ssh.c
+msgid ", "
 msgstr ""
 
 #: src/core/status.c
@@ -925,7 +961,8 @@ msgstr ""
 msgid "The action \"%s\" takes no parameter"
 msgstr ""
 
-#: src/ui/control-server.c src/ui/offer-route.c src/ui/share-port.c
+#: src/ui/control-server.c src/ui/offer-route.c src/ui/rename-share.c
+#: src/ui/share-port.c
 msgid "Tailscale can't be reached now."
 msgstr ""
 
@@ -958,7 +995,7 @@ msgid "Server address, such as https://headscale.example.com"
 msgstr ""
 
 #: src/ui/control-server.c src/ui/files.c src/ui/offer-route.c
-#: src/ui/share-port.c src/ui/window.c
+#: src/ui/rename-share.c src/ui/share-port.c src/ui/window.c
 msgid "_Cancel"
 msgstr ""
 
@@ -1024,6 +1061,101 @@ msgstr ""
 
 #: src/ui/exit-node-menu.c
 msgid "_Mullvad"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid ""
+"Share folders on this device with your tailnet: devices the tailnet's policy "
+"lets in open them in their file managers, through Taildrive."
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid ""
+"This tailscaled can't share folders: it's older than 1.64, or was built "
+"without Taildrive."
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Connect to see the folders this device shares, and to share more."
+msgstr ""
+
+#. Translators: an attribute's name, then a grant's, both as they are in the policy.
+#: src/ui/file-sharing-page.c
+#, c-format
+msgid ""
+"The tailnet's policy doesn't let this device share folders: an admin of the "
+"tailnet gives it the %s attribute in the policy's nodeAttrs, and grants the "
+"devices that may open them %s."
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "The folders this device shares couldn't be read from tailscaled."
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid ""
+"This tailscaled has no Taildrive: it's older than 1.64, or was built without "
+"it."
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Connect to open other devices' folders."
+msgstr ""
+
+#. Translators: %s is an attribute's name, as it is in the policy.
+#: src/ui/file-sharing-page.c
+#, c-format
+msgid ""
+"The tailnet's policy doesn't let this device open other devices' folders: an "
+"admin of the tailnet gives it the %s attribute in the policy's nodeAttrs."
+msgstr ""
+
+#. Translators: a shared folder's path, then the user whose rights tailscaled uses for it.
+#: src/ui/file-sharing-page.c
+#, c-format
+msgid "%s, read and written as %s"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+#, c-format
+msgid "Rename %s"
+msgstr ""
+
+#: src/ui/file-sharing-page.c src/ui/sharing-page.c
+#, c-format
+msgid "Stop sharing %s"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Rename"
+msgstr ""
+
+#: src/ui/file-sharing-page.c src/ui/sharing-page.c
+msgid "Stop Sharing"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "This device shares no folders"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Add Folder…"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Other Devices"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Folders shared with this device"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Open in Files"
+msgstr ""
+
+#: src/ui/file-sharing-page.c
+msgid "Open the folders other devices share with this one in the file manager"
 msgstr ""
 
 #: src/ui/files.c
@@ -1308,6 +1440,21 @@ msgstr ""
 #: src/ui/main.c
 #, c-format
 msgid ""
+"tailspin: --screenshot-file-sharing goes with --screenshot, not with --"
+"screenshot-policy, --screenshot-control-server, --screenshot-connection or --"
+"screenshot-sharing, and takes a name for its page\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
+"tailspin: --screenshot-file-sharing-change goes with --screenshot-file-"
+"sharing\n"
+msgstr ""
+
+#: src/ui/main.c
+#, c-format
+msgid ""
 "tailspin: --screenshot-height goes with --screenshot, and takes the window's "
 "height in pixels\n"
 msgstr ""
@@ -1413,9 +1560,21 @@ msgstr ""
 
 #: src/ui/main.c
 msgid ""
-"With --screenshot, save instead the Sharing page, as NAME, and while it can "
-"share, its Share a Port dialog sharing port 3000 with the internet, as NAME-"
-"share-port"
+"With --screenshot, save instead the Web Sharing page, as NAME, and while it "
+"can share, its Share a Port dialog sharing port 3000 with the internet, as "
+"NAME-share-port"
+msgstr ""
+
+#: src/ui/main.c
+msgid "With --screenshot, save instead the File Sharing page, as NAME"
+msgstr ""
+
+#: src/ui/main.c
+msgid ""
+"With --screenshot-file-sharing, save instead its first share's Rename "
+"dialog, as NAME, then rename that share, share the root folder and stop the "
+"second share, and save the page, as NAME-changed. For tests against a fake "
+"tailscaled"
 msgstr ""
 
 #: src/ui/main.c
@@ -1581,7 +1740,7 @@ msgstr ""
 msgid "Open Tailspin"
 msgstr ""
 
-#: src/ui/offer-route.c src/ui/share-port.c
+#: src/ui/offer-route.c src/ui/rename-share.c src/ui/share-port.c
 msgid "Tailscale has switched to another account since this opened."
 msgstr ""
 
@@ -1696,6 +1855,24 @@ msgstr ""
 
 #: src/ui/peer-page.c
 msgid "Use your tailnet's DNS settings"
+msgstr ""
+
+#. Translators: %s is the device's MagicDNS name, or its address.
+#: src/ui/peer-page.c
+#, c-format
+msgid "Log in to %s in a terminal, through Tailscale SSH."
+msgstr ""
+
+#. Translators: %s is the device's MagicDNS name, or its address; the device is offline.
+#: src/ui/peer-page.c
+#, c-format
+msgid ""
+"Log in to %s in a terminal, through Tailscale SSH. The device is offline, so "
+"it may not answer."
+msgstr ""
+
+#: src/ui/peer-page.c
+msgid "SSH"
 msgstr ""
 
 #: src/ui/peer-page.c
@@ -2185,6 +2362,14 @@ msgstr ""
 msgid "Only root and Tailscale's operator can send files."
 msgstr ""
 
+#: src/ui/peer-page.h
+msgid "Open Terminal"
+msgstr ""
+
+#: src/ui/peer-page.h
+msgid "User Name"
+msgstr ""
+
 #: src/ui/ping-run.c
 #, c-format
 msgid "tailscaled couldn't ping the device: %s"
@@ -2466,6 +2651,59 @@ msgstr ""
 msgid "Untrusted"
 msgstr ""
 
+#. Translators: a reason, as "Locked by this computer's administrator", as a sentence.
+#: src/ui/rename-share.c src/ui/share-port.c
+#, c-format
+msgid "%s."
+msgstr ""
+
+#. Translators: %s is a shared folder's name.
+#: src/ui/rename-share.c
+#, c-format
+msgid "This device no longer shares %s."
+msgstr ""
+
+#: src/ui/rename-share.c
+msgid ""
+"A share's name holds only the letters a to z, digits, spaces, underscores "
+"and parentheses."
+msgstr ""
+
+#: src/ui/rename-share.c
+#, c-format
+msgid "Another folder is shared as %s."
+msgstr ""
+
+#. Translators: %s is a shared folder's name, which the dialog's Name changes.
+#: src/ui/rename-share.c
+#, c-format
+msgid "Other devices open the folder shared as %s by this name."
+msgstr ""
+
+#. Translators: a shared folder's name, as other devices see it.
+#: src/ui/rename-share.c
+msgid "Name"
+msgstr ""
+
+#: src/ui/rename-share.c
+msgid ""
+"The letters a to z, digits, spaces, underscores and parentheses, in lower "
+"case."
+msgstr ""
+
+#: src/ui/rename-share.c
+msgid "_Rename"
+msgstr ""
+
+#: src/ui/rename-share.h
+msgid "Rename Share"
+msgstr ""
+
+#. Translators: a result of GNOME's search, under a device's, which copies its address.
+#: src/ui/search-provider.c
+msgid "Copy Address"
+msgstr ""
+
 #: src/ui/service-page.c src/ui/window.c
 msgid "This device"
 msgstr ""
@@ -2531,12 +2769,6 @@ msgstr ""
 msgid "The tailnet lets this device share with the internet at no port."
 msgstr ""
 
-#. Translators: a reason, as "Locked by this computer's administrator", as a sentence.
-#: src/ui/share-port.c
-#, c-format
-msgid "%s."
-msgstr ""
-
 #. Translators: why it's locked, as "Locked by this computer's administrator".
 #: src/ui/share-port.c
 #, c-format
@@ -2588,7 +2820,7 @@ msgstr ""
 msgid "HTTPS Port"
 msgstr ""
 
-#: src/ui/share-port.c
+#: src/ui/share-port.c src/ui/window.c
 msgid "_Share"
 msgstr ""
 
@@ -2674,15 +2906,6 @@ msgstr ""
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: %s%s"
-msgstr ""
-
-#: src/ui/sharing-page.c
-#, c-format
-msgid "Stop sharing %s"
-msgstr ""
-
-#: src/ui/sharing-page.c
-msgid "Stop Sharing"
 msgstr ""
 
 #: src/ui/sharing-page.c
@@ -2993,6 +3216,7 @@ msgid "Didn't stop sharing: Tailscale's state changed meanwhile."
 msgstr ""
 
 #. Translators: %s is the share's link, as https://laptop.example.ts.net.
+#. Translators: %s is a shared folder's name.
 #: src/ui/window.c
 #, c-format
 msgid "Couldn't stop sharing %s"
@@ -3012,6 +3236,61 @@ msgstr ""
 
 #: src/ui/window.c
 msgid "Couldn't open the login page"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't share the folder: Tailscale's state changed meanwhile."
+msgstr ""
+
+#. Translators: %s is a folder's name.
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't share %s"
+msgstr ""
+
+#. Translators: what failed, as "Couldn't share Documents", then why.
+#: src/ui/window.c
+#, c-format
+msgid "%s: it isn't a folder on this computer."
+msgstr ""
+
+#. Translators: what failed, as "Couldn't share Documents", then why.
+#: src/ui/window.c
+#, c-format
+msgid "%s: its path isn't UTF-8, which tailscaled needs."
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't share a folder"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Share a Folder"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't rename the share"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't rename the share: Tailscale's state changed meanwhile."
+msgstr ""
+
+#. Translators: %s is a shared folder's name.
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't rename %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't open other devices' folders"
+msgstr ""
+
+#. Translators: %s is why GIO couldn't open them.
+#: src/ui/window.c
+#, c-format
+msgid ""
+"Couldn't open other devices' folders, which needs GVfs's WebDAV support: %s"
 msgstr ""
 
 #: src/ui/window.c
@@ -3113,11 +3392,20 @@ msgid "Mullvad's exit nodes, by country and city"
 msgstr ""
 
 #: src/ui/window.c
-msgid "Sharing"
+msgid "Web Sharing"
 msgstr ""
 
 #: src/ui/window.c
-msgid "What this device shares with the tailnet or the internet"
+msgid "The web servers this device shares with the tailnet or the internet"
+msgstr ""
+
+#: src/ui/window.c
+msgid "File Sharing"
+msgstr ""
+
+#: src/ui/window.c
+msgid ""
+"The folders this device shares with the tailnet, and other devices' folders"
 msgstr ""
 
 #. Translators: a row's tooltip, as "Online, pinned".
@@ -3384,6 +3672,33 @@ msgstr ""
 
 #: src/ui/window.c
 msgid "Couldn't stop watching it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't keep the user name"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't keep the user name"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't open a terminal"
+msgstr ""
+
+#: src/ui/window.c
+msgid "The device doesn't run Tailscale SSH now."
+msgstr ""
+
+#. Translators: ssh is the command, which stays as it is.
+#: src/ui/window.c
+msgid "ssh isn't installed: install OpenSSH's client."
+msgstr ""
+
+#. Translators: a terminal's name, as "GNOME Console", then why it didn't open.
+#: src/ui/window.c
+#, c-format
+msgid "Couldn't open %s: %s"
 msgstr ""
 
 #: src/ui/window.c

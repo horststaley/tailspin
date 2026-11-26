@@ -4,10 +4,11 @@
 #define TAILSPIN_RENAME_SHARE_H
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 
 #include "ui/window.h"
 
-#define TS_RENAME_SHARE_HEADING "Rename Share"
+#define TS_RENAME_SHARE_HEADING _("Rename Share")
 
 /*
  * A dialog for window to present, for the share named name: it takes the new name, checks it, as
