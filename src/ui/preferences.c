@@ -428,6 +428,19 @@ static void update_network_rows(AdwDialog *dialog, Preferences *p, TsNetworks *n
     gtk_widget_set_visible(p->wired, wired);
 }
 
+/* why, a reason that starts as a sentence does, as it goes in the middle of one: its first letter
+ * in lower case, if it's UTF-8. g_free'd. */
+static char *mid_sentence(const char *why)
+{
+    char first[6];
+    int n;
+
+    if (why[0] == '\0' || !g_utf8_validate(why, -1, NULL))
+        return g_strdup(why);
+    n = g_unichar_to_utf8(g_unichar_tolower(g_utf8_get_char(why)), first);
+    return g_strdup_printf("%.*s%s", n, first, g_utf8_next_char(why));
+}
+
 /* What the marks do, or why they don't: NetworkManager isn't there, or a policy keeps them from
  * changing the exit node, or locks them. */
 static char *rules_description(Preferences *p, TsNetworks *networks)
@@ -435,6 +448,7 @@ static char *rules_description(Preferences *p, TsNetworks *networks)
     ts_item_state exit_nodes = ts_window_get_item_state(p->window, TS_POLICY_EXIT_NODES);
     const char *why = ts_window_get_item_reason(p->window, TS_POLICY_EXIT_NODES);
     const char *locked = ts_window_get_item_reason(p->window, TS_POLICY_TRUSTED_NETWORKS);
+    char *reason = why != NULL ? mid_sentence(why) : NULL;
     GString *text = g_string_new(_("As this computer joins a network you don't trust, Tailspin "
                                    "turns on the exit node below; as it joins one you trust, it "
                                    "turns the exit node off. An exit node you choose meanwhile "
@@ -445,22 +459,23 @@ static char *rules_description(Preferences *p, TsNetworks *networks)
                                 "it can't tell which network this computer is on."));
     /* Why is "Chosen by tailscaled's system policy (KEY)" or "Locked by this computer's
      * administrator", or another lock's reason, as ts_policy_lock_reason gives it. */
-    if (exit_nodes == TS_ITEM_ENFORCED && why != NULL)
-        /* Translators: %c%s is why, its first letter made lower case, as "chosen by tailscaled's
+    if (exit_nodes == TS_ITEM_ENFORCED && reason != NULL)
+        /* Translators: %s is why, its first letter made lower case, as "chosen by tailscaled's
          * system policy (ExitNodeID)". */
-        g_string_append_printf(text, _("\n\nThe exit node is %c%s, so no mark changes it."),
-                               g_ascii_tolower(why[0]), why + 1);
-    else if (exit_nodes == TS_ITEM_LOCKED && why != NULL)
-        /* Translators: %c%s is why, its first letter made lower case, as "locked by this
-         * computer's administrator". */
-        g_string_append_printf(text, _("\n\nChoosing exit nodes is %c%s, so no mark changes the "
-                                 "exit node."),
-                               g_ascii_tolower(why[0]), why + 1);
+        g_string_append_printf(text, _("\n\nThe exit node is %s, so no mark changes it."), reason);
+    else if (exit_nodes == TS_ITEM_LOCKED && reason != NULL)
+        /* Translators: %s is why, its first letter made lower case, as "locked by this computer's
+         * administrator". */
+        g_string_append_printf(text, _("\n\nChoosing exit nodes is %s, so no mark changes the "
+                                       "exit node."),
+                               reason);
     else if (exit_nodes != TS_ITEM_SHOWN)
         g_string_append(text, _("\n\nChoosing exit nodes is hidden by this computer's "
                                 "administrator, so no mark changes the exit node."));
     if (locked != NULL)
-        g_string_append_printf(text, "\n\n%s.", locked);
+        /* Translators: a lock's reason, as a sentence after the others. */
+        g_string_append_printf(text, _("\n\n%s."), locked);
+    g_free(reason);
     return g_string_free(text, FALSE);
 }
 

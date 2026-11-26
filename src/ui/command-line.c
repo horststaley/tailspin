@@ -66,12 +66,11 @@ void ts_command_line_add_options(GApplication *app)
         g_application_add_main_option(
             app, ts_action_get_name(action), 0, G_OPTION_FLAG_NONE,
             ts_action_takes_target(action) ? G_OPTION_ARG_STRING : G_OPTION_ARG_NONE,
-            _(options[i].description),
-            options[i].arg_description != NULL ? _(options[i].arg_description) : NULL);
+            options[i].description, options[i].arg_description);
     }
     g_application_add_main_option(app, "notify", 0, G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
-                                  _("With an action, also say why it failed in a desktop "
-                                    "notification, as the desktop file's actions do"),
+                                  N_("With an action, also say why it failed in a desktop "
+                                     "notification, as the desktop file's actions do"),
                                   NULL);
     g_application_set_option_context_description(
         app, _("--connect and the other actions go to the Tailspin running for the same "
@@ -257,27 +256,35 @@ static gboolean shows_notifications(GDBusConnection *bus, gboolean *markup)
     return TRUE;
 }
 
+/* Gives text, if it's UTF-8, a capital for its first letter, as it starts a sentence. */
+static void capitalize(GString *text)
+{
+    char first[6];
+    int n;
+
+    if (text->len == 0 || !g_utf8_validate(text->str, (gssize)text->len, NULL))
+        return;
+    n = g_unichar_to_utf8(g_unichar_totitle(g_utf8_get_char(text->str)), first);
+    g_string_erase(text, 0, g_utf8_next_char(text->str) - text->str);
+    g_string_prepend_len(text, first, n);
+}
+
 /* Tells the desktop why the action failed, in a notification, through its server on bus, which
  * reads markup in the body or not. Best effort: what fails here was said on stderr all the same. */
 static void notify_failure(GDBusConnection *bus, ts_action action, const GError *error,
                            gboolean markup)
 {
     const char *title = ts_action_get_failure(action);
-    const char *reason = failure_text(error);
+    /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
+    const char *reason = ts_action_failure_reason(action, failure_text(error));
     char *advice = hint(error), *text;
-    /* "TITLE: ", as the actions put it before why, in "%s: %s" as translated */
-    char *prefix = g_strdup_printf(_("%s: %s"), title, "");
     GVariantBuilder hints;
     GVariant *reply;
     GString *body;
 
-    /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
-    if (g_str_has_prefix(reason, prefix))
-        reason += strlen(prefix);
-    g_free(prefix);
     body = g_string_new(reason);
-    if (body->len > 0 && !g_str_has_prefix(body->str, "tailscaled")) /* a sentence, but a name */
-        body->str[0] = g_ascii_toupper(body->str[0]);
+    if (!g_str_has_prefix(body->str, "tailscaled")) /* a sentence, but a name */
+        capitalize(body);
     if (advice != NULL)
         g_string_append_printf(body, "\n%s", advice);
     g_free(advice);

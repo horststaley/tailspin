@@ -50,6 +50,7 @@ char *ts_exit_node_label(const ts_status *status, const ts_prefs *prefs)
         return g_strdup(_("Automatic")); /* tailscaled picks the node, and hasn't found one yet */
     if (prefs->exit_node_id[0] != '\0')
         return g_strdup(_("Not in your tailnet"));
+    /* Translators: the exit node in use: none. */
     return g_strdup(_("Off"));
 }
 
@@ -104,8 +105,10 @@ static void exit_node_menus(const TsSnapshot *snapshot, const ts_pins *pins, con
         if (node == NULL)
             continue;
         if (rows[i].recommended)
+            /* Translators: what "%s (%s)" says of the exit node Tailscale recommends. */
             append_choice(recommended, node->name, _("recommended"), action, node->id);
         else if (!ts_peer_is_mullvad(node))
+            /* Translators: what "%s (%s)" says of an exit node that's offline. */
             append_choice(tailnet, node->name, node->online ? NULL : _("offline"), action, node->id);
     }
     g_free(rows);

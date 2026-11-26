@@ -64,6 +64,10 @@ gboolean ts_action_takes_target(ts_action action);
 /* What failed, as the action's errors begin, before ": " and why: "Couldn't connect". */
 const char *ts_action_get_failure(ts_action action);
 
+/* Why the action failed, as message, one of its errors' messages, says it after what failed:
+ * past "Couldn't connect: ", as translated, else all of message. */
+const char *ts_action_failure_reason(ts_action action, const char *message);
+
 #define TS_TYPE_ACTIONS (ts_actions_get_type())
 G_DECLARE_FINAL_TYPE(TsActions, ts_actions, TS, ACTIONS, GObject)
 

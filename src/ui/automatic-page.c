@@ -126,7 +126,8 @@ void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, co
     gtk_widget_set_sensitive(page->use, usable && (on || (recommended != NULL && !offered)));
 
     gtk_label_set_text(GTK_LABEL(page->recommended_value),
-                       recommended != NULL ? recommended->name : _("None"));
+                       /* Translators: no exit node is recommended. */
+                       recommended != NULL ? recommended->name : C_("exit node", "None"));
     gtk_widget_set_visible(page->recommended_arrow, recommended != NULL);
     gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(page->recommended), recommended != NULL);
     g_free(page->recommended_id);

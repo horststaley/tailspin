@@ -50,6 +50,7 @@ static char *connected_text(const TsSnapshot *snapshot)
 const char *ts_tray_state_text(const TsSnapshot *snapshot)
 {
     if (snapshot == NULL)
+        /* Translators: Tailscale's state, while it starts. */
         return _("Starting");
     if (!snapshot->ok)
         return _("Can't reach Tailscale");

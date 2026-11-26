@@ -83,7 +83,7 @@ static gboolean nothing_there(TsPolicy *p, const char *path, int err)
     }
     shown = g_filename_display_name(at);
     if (strcmp(at, path) == 0 && S_ISLNK(st.st_mode))
-        fail(p, path, TRUE, _("it's a link to a file that isn't there"));
+        fail(p, path, TRUE, "%s", _("it's a link to a file that isn't there"));
     else if (strcmp(at, path) == 0) /* there now: it came after the open */
         fail(p, path, TRUE, "%s", g_strerror(err));
     else if (S_ISDIR(st.st_mode) ||
@@ -117,7 +117,7 @@ static char *read_contents(TsPolicy *p, const char *path, gsize *len)
     if (fstat(fd, &st) != 0)
         fail(p, path, TRUE, "%s", g_strerror(errno));
     else if (!S_ISREG(st.st_mode))
-        fail(p, path, TRUE, _("it isn't a regular file"));
+        fail(p, path, TRUE, "%s", _("it isn't a regular file"));
     else if (st.st_size > MAX_BYTES)
         fail(p, path, TRUE, _("it's larger than %d KiB"), MAX_BYTES / 1024);
     if (p->error != NULL) {
@@ -253,7 +253,7 @@ TsPolicy *ts_policy_read(const char *path)
         return p;
     /* GLib would read a line only up to a NUL, as if the rest weren't there. */
     if (memchr(data, '\0', len) != NULL) {
-        fail(p, path, FALSE, _("it holds a NUL byte"));
+        fail(p, path, FALSE, "%s", _("it holds a NUL byte"));
         g_free(data);
         return p;
     }

@@ -99,15 +99,17 @@ static char *problem_with(SharePort *p, const char *text, gboolean funnel, guint
     if (!ts_account_is_current(p->account, snapshot->have_profiles ? &snapshot->profile : NULL))
         return g_strdup(_("Tailscale has switched to another account since this opened."));
     if (!ts_policy_allows(&policy->policy, TS_POLICY_SERVE))
-        return g_strdup_printf("%s.", ts_policy_lock_reason(policy));
+        /* Translators: a reason, as "Locked by this computer's administrator", as a sentence. */
+        return g_strdup_printf(_("%s."), ts_policy_lock_reason(policy));
     if (funnel && !ts_policy_allows(&policy->policy, TS_POLICY_FUNNEL))
         /* Translators: why it's locked, as "Locked by this computer's administrator". */
         return g_strdup_printf(_("%s: sharing with the internet."), ts_policy_lock_reason(policy));
     unavailable = ts_sharing_unavailable(snapshot);
     /* The page's line for the operator is a heading; here it ends a sentence. */
     if (unavailable != TS_SHARING_AVAILABLE)
-        return g_strconcat(ts_sharing_problem_text(unavailable),
-                           unavailable == TS_SHARING_NOT_OPERATOR ? "." : "", NULL);
+        return unavailable == TS_SHARING_NOT_OPERATOR
+                   ? g_strdup_printf(_("%s."), ts_sharing_problem_text(unavailable))
+                   : g_strdup(ts_sharing_problem_text(unavailable));
     if (funnel && (problem = funnel_problem(&snapshot->status, port)) != NULL)
         return problem;
     if (ts_shares_port_taken(&snapshot->shares, port))

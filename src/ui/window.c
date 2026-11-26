@@ -852,8 +852,10 @@ void ts_window_stop_share(TsWindow *self, const ts_share *share)
         return;
     }
     link = ts_share_link(share, self->snapshot->status.self.dns_name);
-    /* Translators: %s is the share's link, or "it". */
-    what = g_strdup_printf(_("Couldn't stop sharing %s"), link != NULL ? link : _("it"));
+    /* Translators: %s is the share's link, or "it", below. */
+    what = g_strdup_printf(_("Couldn't stop sharing %s"),
+                           /* Translators: the share, which "Couldn't stop sharing %s" names. */
+                           link != NULL ? link : _("it"));
     free(link);
     if (allowed(self, TS_POLICY_SERVE, what) &&
         (!share->funnel || allowed(self, TS_POLICY_FUNNEL, what))) {
@@ -1631,6 +1633,7 @@ static void show_recommended(GtkListBoxRow *row, const ts_peer *peer, gboolean r
         gtk_widget_add_css_class(data->note, "caption");
         gtk_widget_add_css_class(data->note, "dim-label");
         gtk_box_append(GTK_BOX(data->names), data->note);
+        /* Translators: a button that uses this exit node. */
         data->use = gtk_button_new_with_label(_("Use"));
         gtk_widget_set_valign(data->use, GTK_ALIGN_CENTER);
         g_signal_connect(data->use, "clicked", G_CALLBACK(on_use_clicked), row);
@@ -2987,7 +2990,7 @@ gboolean ts_window_connection_notice(const ts_notices *notices, const char **sum
 void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body)
 {
     if (n == 1) {
-        char size[32];
+        char size[TS_FORMAT_SIZE];
 
         ts_format_bytes(first->size, size, sizeof size); /* as this device's page has it */
         *summary = g_strdup(_("File Received"));

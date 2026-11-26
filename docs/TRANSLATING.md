@@ -8,6 +8,9 @@ its AppStream metainfo are translated with gettext, from the files in `po`:
 - `po/LANGUAGE.po`, one for each language, as `po/de.po` for German.
 - `po/LINGUAS`, the languages `make` builds and `make install` installs, by their codes.
 
+No language comes with Tailspin yet: it has the framework and the English template alone, and
+`po/LINGUAS` is empty. Translations are welcome; [Sending it](#sending-it) says how.
+
 What isn't translated: this documentation, the troubleshooting text in the About window, and what
 scripts and the system read, as Tailspin's D-Bus names, its settings and its policy's keys.
 
@@ -61,7 +64,9 @@ LANGUAGE=de "$HOME/.local/bin/tailspin"
 ## Sending it
 
 Send a translation as a pull request that adds or changes `po/LANGUAGE.po`, and `po/LINGUAS` for a
-new language. CI checks that each translation compiles.
+new language. CI checks that each translation compiles. Once Tailspin's repository is public, you
+can translate it on Weblate too, which hosts libre projects' translations for free and sends them
+as pull requests here. Each is reviewed like any other pull request.
 
 ## For developers
 

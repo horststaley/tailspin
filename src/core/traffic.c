@@ -400,6 +400,7 @@ void ts_traffic_format_scale(double scale, char *buf, size_t size)
     }
     /* Translators: the traffic graph's scale, a whole number and its unit a second, as "5 kB/s". */
     snprintf(buf, size, _("%.0f %s/s"), whole, _(units[u]));
+    ts_format_trim(buf, size);
 }
 
 /* A count of bytes, rounded, for ts_format_bytes. */
@@ -421,6 +422,7 @@ static void span_text(const ts_traffic_hour *hour, char *buf, size_t size)
         /* Translators: a span, which "Nothing received or sent over %s." and "Over %s, received
          * %s, ..." take. */
         snprintf(buf, size, _("the last hour"));
+        ts_format_trim(buf, size);
         return;
     }
     span = hour->end - hour->since;
@@ -440,12 +442,14 @@ static void span_text(const ts_traffic_hour *hour, char *buf, size_t size)
                  (int)seconds);
     else
         snprintf(buf, size, _("the last second"));
+    ts_format_trim(buf, size);
 }
 
 char *ts_traffic_describe(const ts_traffic_hour *hour)
 {
     /* Room for a translation's longer sentences, in more bytes a letter than English's. */
-    char span[128], rx[32], tx[32], rx_peak[32], tx_peak[32], text[1024];
+    char span[128], rx[TS_FORMAT_SIZE], tx[TS_FORMAT_SIZE], rx_peak[TS_FORMAT_SIZE],
+        tx_peak[TS_FORMAT_SIZE], text[1024];
     ts_strbuf b;
 
     ts_strbuf_init(&b);
@@ -467,12 +471,14 @@ char *ts_traffic_describe(const ts_traffic_hour *hour)
         snprintf(text, sizeof text, _("Over %s, received %s, at most %s, and sent %s, at most %s."),
                  span, rx, rx_peak, tx, tx_peak);
     }
+    ts_format_trim(text, sizeof text);
     ts_strbuf_append_str(&b, text);
     if (hour->have_now) {
         ts_format_rate(hour->rx_now, rx, sizeof rx);
         ts_format_rate(hour->tx_now, tx, sizeof tx);
         /* Translators: a sentence after the one before, with its space; two rates, as "12 kB/s". */
         snprintf(text, sizeof text, _(" Now receiving %s and sending %s."), rx, tx);
+        ts_format_trim(text, sizeof text);
         ts_strbuf_append_str(&b, text);
     }
     return ts_strbuf_finish(&b, NULL);

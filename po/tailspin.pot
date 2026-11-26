@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-25 18:33-0800\n"
+"POT-Creation-Date: 2026-11-25 19:07-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -562,21 +562,19 @@ msgstr ""
 msgid "Couldn't switch accounts"
 msgstr ""
 
-#. Translators: what failed, then why, as in "Couldn't connect: Cancelled.".
-#: src/ui/actions.c src/ui/command-line.c src/ui/files.c src/ui/settings.c
-#: src/ui/window.c
+#. Translators: what failed, then why, as in "Couldn't connect: Cancelled.", which each of
+#. * the actions' errors says, and a notification takes apart again.
+#: src/ui/actions.c src/ui/files.c src/ui/settings.c src/ui/window.c
 #, c-format
 msgid "%s: %s"
 msgstr ""
 
 #: src/ui/actions.c
-#, c-format
-msgid "%s: only root and Tailscale's operator can switch accounts."
+msgid "only root and Tailscale's operator can switch accounts."
 msgstr ""
 
 #: src/ui/actions.c
-#, c-format
-msgid "%s: only root and Tailscale's operator can change its settings."
+msgid "only root and Tailscale's operator can change its settings."
 msgstr ""
 
 #: src/ui/actions.c
@@ -650,16 +648,6 @@ msgid ""
 "tailscaled recommends no exit node now, so it can't choose one automatically."
 msgstr ""
 
-#. Translators: what failed, before why.
-#: src/ui/actions.c
-#, c-format
-msgid "%s: "
-msgstr ""
-
-#: src/ui/actions.c
-msgid "only root and Tailscale's operator can switch accounts."
-msgstr ""
-
 #: src/ui/actions.c
 msgid "tailscaled's accounts couldn't be read."
 msgstr ""
@@ -725,7 +713,9 @@ msgstr ""
 msgid "Use the exit node Tailscale recommends, whichever it is"
 msgstr ""
 
-#: src/ui/automatic-page.c src/ui/mini-window.c
+#. Translators: no exit node is recommended.
+#: src/ui/automatic-page.c
+msgctxt "exit node"
 msgid "None"
 msgstr ""
 
@@ -1009,6 +999,7 @@ msgstr ""
 msgid "Not in your tailnet"
 msgstr ""
 
+#. Translators: the exit node in use: none.
 #: src/ui/exit-node-menu.c
 msgid "Off"
 msgstr ""
@@ -1021,10 +1012,12 @@ msgstr ""
 msgid "%s (%s)"
 msgstr ""
 
+#. Translators: what "%s (%s)" says of the exit node Tailscale recommends.
 #: src/ui/exit-node-menu.c
 msgid "recommended"
 msgstr ""
 
+#. Translators: what "%s (%s)" says of an exit node that's offline.
 #: src/ui/exit-node-menu.c
 msgid "offline"
 msgstr ""
@@ -1345,6 +1338,10 @@ msgstr ""
 msgid "tailspin: can't make the folder \"%s\": %s\n"
 msgstr ""
 
+#: src/ui/main.c
+msgid "[FILE…]"
+msgstr ""
+
 #. Translators: unix:PATH, tcp:IP:PORT and $TAILSPIN_SOCKET are written as they are; %s is
 #. * tailscaled's own socket, as /var/run/tailscale/tailscaled.sock.
 #: src/ui/main.c
@@ -1454,10 +1451,6 @@ msgid "Print Tailspin's version, then quit"
 msgstr ""
 
 #: src/ui/main.c
-msgid "[FILE…]"
-msgstr ""
-
-#: src/ui/main.c
 msgid "An unofficial graphical interface for the Tailscale daemon."
 msgstr ""
 
@@ -1477,6 +1470,12 @@ msgstr ""
 
 #: src/ui/mini-window.c
 msgid "Log in from the full window."
+msgstr ""
+
+#. Translators: no account is in use.
+#: src/ui/mini-window.c
+msgctxt "account"
+msgid "None"
 msgstr ""
 
 #: src/ui/mini-window.c
@@ -1740,6 +1739,7 @@ msgstr ""
 msgid "Connection"
 msgstr ""
 
+#. Translators: when the device was added to the tailnet.
 #: src/ui/peer-page.c
 msgid "Added"
 msgstr ""
@@ -1752,6 +1752,7 @@ msgstr ""
 msgid "Last Handshake"
 msgstr ""
 
+#. Translators: how much traffic came from the device, and below, went to it.
 #: src/ui/peer-page.c
 msgid "Received"
 msgstr ""
@@ -1893,6 +1894,7 @@ msgstr ""
 msgid "Checked at %s."
 msgstr ""
 
+#. Translators: whether UDP works, on this device's network.
 #: src/ui/peer-page.c
 msgid "Works"
 msgstr ""
@@ -1909,8 +1911,15 @@ msgstr ""
 msgid "Not on this system"
 msgstr ""
 
+#. Translators: whether a captive portal was found.
 #: src/ui/peer-page.c
 msgid "Found"
+msgstr ""
+
+#. Translators: a DERP region's name, then its latency, as "Frankfurt, 12.3 ms".
+#: src/ui/peer-page.c
+#, c-format
+msgid "%s, %s"
 msgstr ""
 
 #: src/ui/peer-page.c
@@ -1929,6 +1938,7 @@ msgstr ""
 msgid "_Ping"
 msgstr ""
 
+#. Translators: a ping's reply, which came straight from the device.
 #: src/ui/peer-page.c
 msgid "Direct"
 msgstr ""
@@ -1941,6 +1951,7 @@ msgstr ""
 msgid "Relayed through DERP"
 msgstr ""
 
+#. Translators: a ping's reply, which came in a way Tailscale doesn't say.
 #: src/ui/peer-page.c
 msgid "Reply"
 msgstr ""
@@ -2103,7 +2114,9 @@ msgstr ""
 msgid "Sent, waiting for the device to take it"
 msgstr ""
 
-#: src/ui/peer-page.c src/ui/tray-status.c src/ui/window.c
+#. Translators: a file's transfer, about to begin.
+#: src/ui/peer-page.c
+msgctxt "file transfer"
 msgid "Starting"
 msgstr ""
 
@@ -2160,6 +2173,12 @@ msgstr ""
 
 #: src/ui/peer-page.c src/ui/preferences.c
 msgid "Into a folder you choose"
+msgstr ""
+
+#. Translators: a file's size, then why it wasn't saved as it came.
+#: src/ui/peer-page.c
+#, c-format
+msgid "%s — %s"
 msgstr ""
 
 #: src/ui/peer-page.c
@@ -2383,24 +2402,24 @@ msgid ""
 "which network this computer is on."
 msgstr ""
 
-#. Translators: %c%s is why, its first letter made lower case, as "chosen by tailscaled's
+#. Translators: %s is why, its first letter made lower case, as "chosen by tailscaled's
 #. * system policy (ExitNodeID)".
 #: src/ui/preferences.c
 #, c-format
 msgid ""
 "\n"
 "\n"
-"The exit node is %c%s, so no mark changes it."
+"The exit node is %s, so no mark changes it."
 msgstr ""
 
-#. Translators: %c%s is why, its first letter made lower case, as "locked by this
-#. * computer's administrator".
+#. Translators: %s is why, its first letter made lower case, as "locked by this computer's
+#. * administrator".
 #: src/ui/preferences.c
 #, c-format
 msgid ""
 "\n"
 "\n"
-"Choosing exit nodes is %c%s, so no mark changes the exit node."
+"Choosing exit nodes is %s, so no mark changes the exit node."
 msgstr ""
 
 #: src/ui/preferences.c
@@ -2409,6 +2428,15 @@ msgid ""
 "\n"
 "Choosing exit nodes is hidden by this computer's administrator, so no mark "
 "changes the exit node."
+msgstr ""
+
+#. Translators: a lock's reason, as a sentence after the others.
+#: src/ui/preferences.c
+#, c-format
+msgid ""
+"\n"
+"\n"
+"%s."
 msgstr ""
 
 #: src/ui/preferences.c
@@ -2510,6 +2538,12 @@ msgstr ""
 
 #: src/ui/share-port.c
 msgid "The tailnet lets this device share with the internet at no port."
+msgstr ""
+
+#. Translators: a reason, as "Locked by this computer's administrator", as a sentence.
+#: src/ui/share-port.c
+#, c-format
+msgid "%s."
 msgstr ""
 
 #. Translators: why it's locked, as "Locked by this computer's administrator".
@@ -2708,6 +2742,11 @@ msgstr ""
 
 #: src/ui/tray-status.c src/ui/window.c
 msgid "Connected"
+msgstr ""
+
+#. Translators: Tailscale's state, while it starts.
+#: src/ui/tray-status.c src/ui/window.c
+msgid "Starting"
 msgstr ""
 
 #: src/ui/tray-status.c
@@ -2941,12 +2980,13 @@ msgstr ""
 msgid "Didn't stop sharing: Tailscale's state changed meanwhile."
 msgstr ""
 
-#. Translators: %s is the share's link, or "it".
+#. Translators: %s is the share's link, or "it", below.
 #: src/ui/window.c
 #, c-format
 msgid "Couldn't stop sharing %s"
 msgstr ""
 
+#. Translators: the share, which "Couldn't stop sharing %s" names.
 #: src/ui/window.c
 msgid "it"
 msgstr ""
@@ -3044,6 +3084,7 @@ msgstr ""
 msgid "Use this exit node"
 msgstr ""
 
+#. Translators: a button that uses this exit node.
 #: src/ui/window.c
 msgid "Use"
 msgstr ""

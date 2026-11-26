@@ -385,9 +385,9 @@ make check-po
 string for translation, and no other, that `po/LINGUAS` names each `po/LANGUAGE.po`, and that each
 compiles with `msgfmt --check`. [Translating Tailspin](TRANSLATING.md) has the rest.
 
-GitHub Actions runs all seven on pull requests and pushes to `main`, with a throwaway
-`tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`
-artifacts.
+GitHub Actions runs all of these but `make pot` on pull requests and pushes to `main`, with a
+throwaway `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and
+`readme-images` artifacts.
 Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
 mirror has taken 13 minutes to send them. Each job caches the packages it downloads, so that a
 later run downloads only those that Ubuntu has updated since; it gives up on restoring or saving

@@ -243,7 +243,9 @@ static void update_account(TsMiniWindow *self, const TsSnapshot *snapshot)
     if (gtk_menu_button_get_menu_model(GTK_MENU_BUTTON(self->account_button)) != accounts)
         set_menu_model(self->account_button, accounts);
     /* A new profile, before its login finishes, is no account yet. */
-    title = snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile) : g_strdup(_("None"));
+    title = snapshot->profile.id[0] != '\0' ? ts_account_title(&snapshot->profile)
+                                            /* Translators: no account is in use. */
+                                            : g_strdup(C_("account", "None"));
     set_row(self->account_row, NULL, _("Account"), title,
             ts_window_get_item_reason(self->window, TS_POLICY_ACCOUNTS));
     g_free(title);

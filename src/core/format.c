@@ -92,6 +92,24 @@ bool ts_time_parse_rfc3339(const char *s, ts_time *out)
     return true;
 }
 
+void ts_format_trim(char *buf, size_t size)
+{
+    size_t n, start;
+    unsigned char lead;
+
+    if (size == 0)
+        return;
+    n = strlen(buf);
+    /* The last character's first byte: past its continuation bytes, three at most. */
+    for (start = n; start > 0 && n - start < 3 && ((unsigned char)buf[start - 1] & 0xC0) == 0x80;)
+        start--;
+    if (start == 0)
+        return;
+    lead = (unsigned char)buf[--start];
+    if (start + (lead >= 0xF0 ? 4u : lead >= 0xE0 ? 3u : lead >= 0xC0 ? 2u : 1u) > n)
+        buf[start] = '\0';
+}
+
 void ts_format_bytes(int64_t bytes, char *buf, size_t size)
 {
     /* Translators: kilobytes, megabytes and so on, a thousand times more each, as in "1.5 kB". */
@@ -103,6 +121,7 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
     if (n < 1000) {
         /* Translators: a count of bytes, as "512 B". */
         snprintf(buf, size, _("%" PRIu64 " B"), n);
+        ts_format_trim(buf, size);
         return;
     }
     for (;;) {
@@ -114,11 +133,12 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
     }
     /* Translators: a size, its whole number, its tenths, then its unit, as "1.5 kB". */
     snprintf(buf, size, _("%" PRIu64 ".%" PRIu64 " %s"), tenths / 10, tenths % 10, _(units[u]));
+    ts_format_trim(buf, size);
 }
 
 void ts_format_rate(double bytes_per_second, char *buf, size_t size)
 {
-    char bytes[32];
+    char bytes[TS_FORMAT_SIZE];
     int64_t n = 0;
 
     if (bytes_per_second >= 9.2e18)
@@ -128,6 +148,7 @@ void ts_format_rate(double bytes_per_second, char *buf, size_t size)
     ts_format_bytes(n, bytes, sizeof bytes);
     /* Translators: a rate, a size a second, as "1.5 kB/s". */
     snprintf(buf, size, _("%s/s"), bytes);
+    ts_format_trim(buf, size);
 }
 
 /* A count as ngettext takes it, to choose a plural form: one of a million or more keeps its last
@@ -143,6 +164,7 @@ void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
 
     if (then == TS_TIME_NONE) {
         snprintf(buf, size, _("Never"));
+        ts_format_trim(buf, size);
         return;
     }
     if (then >= now)
@@ -165,4 +187,5 @@ void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
         snprintf(buf, size, ngettext("%" PRId64 " day ago", "%" PRId64 " days ago",
                                      plural_count(elapsed / 86400)),
                  elapsed / 86400);
+    ts_format_trim(buf, size);
 }

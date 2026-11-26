@@ -83,6 +83,20 @@ const char *ts_action_get_failure(ts_action action)
     return _(action_info[action].what);
 }
 
+const char *ts_action_failure_reason(ts_action action, const char *message)
+{
+    char *prefix;
+    const char *why = message;
+
+    g_return_val_if_fail(action < TS_N_ACTIONS, message);
+    /* What failed, as each of the actions' errors puts it before why: with "%s: %s" alone. */
+    prefix = g_strdup_printf(_("%s: %s"), ts_action_get_failure(action), "");
+    if (g_str_has_prefix(message, prefix))
+        why += strlen(prefix);
+    g_free(prefix);
+    return why;
+}
+
 struct _TsActions {
     GObject parent_instance;
 
@@ -147,8 +161,18 @@ static void fail(TsActions *self, GTask *task, TsActionsError code, const char *
 {
     Run *run = g_task_get_task_data(task);
 
-    /* Translators: what failed, then why, as in "Couldn't connect: Cancelled.". */
+    /* Translators: what failed, then why, as in "Couldn't connect: Cancelled.", which each of
+     * the actions' errors says, and a notification takes apart again. */
     finish(self, task, g_error_new(TS_ACTIONS_ERROR, code, _("%s: %s"), what(run), reason));
+}
+
+/* error, which it takes, with what failed before why, as fail puts them. */
+static GError *what_and_why(const Run *run, GError *error)
+{
+    GError *both = g_error_new(error->domain, error->code, _("%s: %s"), what(run), error->message);
+
+    g_error_free(error);
+    return both;
 }
 
 /* Why tailscaled's answer, which wasn't 2xx, or its absence means the action wasn't done. */
@@ -157,12 +181,10 @@ static GError *response_error(TsActions *self, const Run *run, const ts_localapi
     char reason[512];
 
     if (resp->error == TS_LOCALAPI_OK && resp->status == 403)
-        return g_error_new(TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR,
+        return g_error_new(TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NOT_OPERATOR, _("%s: %s"), what(run),
                            run->action == TS_ACTION_SWITCH_ACCOUNT
-                               ? _("%s: only root and Tailscale's operator can switch accounts.")
-                               : _("%s: only root and Tailscale's operator can change its "
-                                   "settings."),
-                           what(run));
+                               ? _("only root and Tailscale's operator can switch accounts.")
+                               : _("only root and Tailscale's operator can change its settings."));
     ts_localapi_describe_failure(&self->addr, resp, reason, sizeof reason);
     return g_error_new(TS_ACTIONS_ERROR,
                        resp->error == TS_LOCALAPI_OK ? TS_ACTIONS_ERROR_REFUSED
@@ -505,9 +527,7 @@ static void use_named_exit_node(TsActions *self, GTask *task, const TsSnapshot *
     }
     node = find_exit_node(&snapshot->status, run->target, &error);
     if (node == NULL) {
-        /* Translators: what failed, before why. */
-        g_prefix_error(&error, _("%s: "), what(run));
-        finish(self, task, error);
+        finish(self, task, what_and_why(run, error));
         return;
     }
     send_edit(self, task, ts_prefs_edit_exit_node(node->id));
@@ -531,9 +551,7 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
     }
     profile = find_account(snapshot, run->target, &error);
     if (profile == NULL) {
-        /* Translators: what failed, before why. */
-        g_prefix_error(&error, _("%s: "), what(run));
-        finish(self, task, error);
+        finish(self, task, what_and_why(run, error));
         return;
     }
     if (strcmp(profile->id, snapshot->profile.id) == 0) {

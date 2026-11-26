@@ -556,9 +556,11 @@ static void build_details(TsPeerPage *page, GtkWidget *box)
     value_row(page->details, _("Operating System"), &page->os);
     page->owner_row = value_row(page->details, _("Owner"), &page->owner);
     value_row(page->details, _("Connection"), &page->connection);
+    /* Translators: when the device was added to the tailnet. */
     value_row(page->details, _("Added"), &page->created);
     page->last_seen_row = value_row(page->details, _("Last Seen"), &page->last_seen);
     value_row(page->details, _("Last Handshake"), &page->handshake);
+    /* Translators: how much traffic came from the device, and below, went to it. */
     value_row(page->details, _("Received"), &page->received);
     value_row(page->details, _("Sent"), &page->sent);
 
@@ -872,6 +874,7 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
         return;
     page->network_shown = check->when;
     r = &check->report;
+    /* Translators: whether UDP works, on this device's network. */
     gtk_label_set_text(GTK_LABEL(page->udp), r->udp ? _("Works") : _("Blocked"));
     gtk_label_set_text(GTK_LABEL(page->ipv4), r->global_v4[0] != '\0' ? r->global_v4 : _("None found"));
     gtk_label_set_text(GTK_LABEL(page->ipv6), r->global_v6[0] != '\0' ? r->global_v6
@@ -890,6 +893,7 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
                                                                                     : _("None found"));
     g_string_free(found, TRUE);
     gtk_label_set_text(GTK_LABEL(page->captive),
+                       /* Translators: whether a captive portal was found. */
                        r->captive_portal == TS_FOUND_YES ? _("Found") : _("None found"));
     for (size_t i = 0; i < r->n_latencies; i++) {
         if (r->latencies[i].region_id == r->preferred_region)
@@ -898,7 +902,8 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     if (nearest != NULL) {
         char *name = region_label(&check->map, nearest->region_id), *latency = latency_text(nearest);
 
-        text = g_strdup_printf("%s, %s", name, latency);
+        /* Translators: a DERP region's name, then its latency, as "Frankfurt, 12.3 ms". */
+        text = g_strdup_printf(_("%s, %s"), name, latency);
         gtk_label_set_text(GTK_LABEL(page->nearest), text);
         g_free(text);
         g_free(latency);
@@ -1014,6 +1019,7 @@ static const char *reply_way(const TsPinged *p, char **where)
     switch (p->result.via) {
     case TS_PING_VIA_DIRECT:
         *where = g_strdup(p->result.endpoint);
+        /* Translators: a ping's reply, which came straight from the device. */
         return _("Direct");
     case TS_PING_VIA_PEER_RELAY:
         *where = g_strdup(p->result.endpoint);
@@ -1023,6 +1029,7 @@ static const char *reply_way(const TsPinged *p, char **where)
         return _("Relayed through DERP");
     case TS_PING_VIA_UNKNOWN:
     default:
+        /* Translators: a ping's reply, which came in a way Tailscale doesn't say. */
         return _("Reply");
     }
 }
@@ -1478,7 +1485,7 @@ static void set_date(GtkWidget *label, ts_time t)
 
 static void set_ago(GtkWidget *label, ts_time t, gint64 now)
 {
-    char text[64];
+    char text[TS_FORMAT_SIZE];
 
     ts_format_ago(t, now, text, sizeof text);
     gtk_label_set_text(GTK_LABEL(label), text);
@@ -1486,7 +1493,7 @@ static void set_ago(GtkWidget *label, ts_time t, gint64 now)
 
 static void set_bytes(GtkWidget *label, int64_t bytes)
 {
-    char text[32];
+    char text[TS_FORMAT_SIZE];
 
     ts_format_bytes(bytes, text, sizeof text);
     gtk_label_set_text(GTK_LABEL(label), text);
@@ -1494,7 +1501,7 @@ static void set_bytes(GtkWidget *label, int64_t bytes)
 
 static void update_details(TsPeerPage *page, const ts_peer *peer, gint64 now)
 {
-    char connection[160];
+    char connection[256];
 
     ts_peer_describe_connection(peer, connection, sizeof connection);
     gtk_label_set_text(GTK_LABEL(page->online), peer->online ? _("Online") : _("Offline"));
@@ -1572,14 +1579,15 @@ void ts_peer_page_update(TsPeerPage *page, const ts_status *status, const ts_pre
 
 static char *progress_text(const TsFileTransfer *t)
 {
-    char done[32], total[32];
+    char done[TS_FORMAT_SIZE], total[TS_FORMAT_SIZE];
 
     if (!t->started)
         return g_strdup(_("Waiting its turn"));
     if (t->peer_id != NULL && t->reported && t->done >= t->total)
         return g_strdup(_("Sent, waiting for the device to take it"));
     if (t->total == 0)
-        return g_strdup(_("Starting"));
+        /* Translators: a file's transfer, about to begin. */
+        return g_strdup(C_("file transfer", "Starting"));
     if (t->done >= t->total)
         return g_strdup(_("Received, writing it to the disk"));
     ts_format_bytes((int64_t)MIN(t->done, (guint64)G_MAXINT64), done, sizeof done);
@@ -1718,10 +1726,11 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
             /* Why it wasn't saved as it came stays here, as a toast may have come
              * while the window was hidden. */
             const char *failure = ts_files_get_save_failure(files, w->name);
-            char size[32];
+            char size[TS_FORMAT_SIZE];
 
             ts_format_bytes(w->size, size, sizeof size);
-            text = failure != NULL ? g_strdup_printf("%s — %s", size, failure) : g_strdup(size);
+            /* Translators: a file's size, then why it wasn't saved as it came. */
+            text = failure != NULL ? g_strdup_printf(_("%s — %s"), size, failure) : g_strdup(size);
         }
         adw_action_row_set_subtitle(ADW_ACTION_ROW(r->row), text);
         g_free(text);

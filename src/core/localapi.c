@@ -14,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "format.h"
 #include "http.h"
 #include "i18n.h"
 #include "ipnbus.h"
@@ -855,4 +856,5 @@ void ts_localapi_describe_failure(const ts_localapi_addr *addr, const ts_localap
         snprintf(buf, size, _("Out of memory."));
         break;
     }
+    ts_format_trim(buf, size);
 }

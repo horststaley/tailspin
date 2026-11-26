@@ -381,6 +381,7 @@ void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)
         snprintf(buf, size, _("Relayed through DERP %s"), peer->relay);
     else
         snprintf(buf, size, _("Active"));
+    ts_format_trim(buf, size);
 }
 
 bool ts_status_self_has_cap(const ts_status *status, const char *cap)

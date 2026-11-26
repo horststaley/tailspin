@@ -167,6 +167,7 @@ typedef struct {
     ts_trust trust;
     char *chosen;     /* the exit node for untrusted networks, as the rule began */
     char *label;      /* the exit node it turns on, for people */
+    ts_action action; /* the one it ran last */
     guint attempt;    /* 0 for the first try */
     gboolean again;   /* it failed as tailscaled wasn't ready: it's tried again */
     gboolean waited;  /* it only waited for an exit node being chosen by hand: tried again as the
@@ -296,13 +297,12 @@ static void on_rule_done(GObject *source, GAsyncResult *result, gpointer data)
         tell(rule, NULL);
     } else {
         /* Without what failed, "Couldn't change the exit node", which the message says itself. */
-        const char *message = error->message;
-        const char *after = strstr(message, ": ");
+        const char *why = ts_action_failure_reason(rule->action, error->message);
 
         /* tailscaled couldn't be reached or read, or had no exit node to choose yet. */
         rule->again = g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_FAILED) ||
                       g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE);
-        tell(rule, after != NULL ? after + 2 : message);
+        tell(rule, why);
         g_error_free(error);
     }
     rule_done(rule);
@@ -327,6 +327,7 @@ static void run_action(Rule *rule, ts_action action, const char *target)
 
     g_variant_dict_init(&data, NULL);
     g_variant_dict_insert(&data, "network-rule", "b", TRUE);
+    rule->action = action;
     ts_actions_run_for(rule->self->actions, action, target, g_variant_dict_end(&data),
                        on_rule_done, rule);
 }

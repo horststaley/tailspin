@@ -132,7 +132,7 @@ static void draw_plot(GtkDrawingArea *area, cairo_t *cr, int width, int height, 
     const ts_traffic_hour *hour = &graph->hour;
     gboolean measured = hour->since < hour->end;
     double scale = ts_traffic_scale(MAX(hour->rx_peak, hour->tx_peak));
-    char text[32] = "";
+    char text[TS_FORMAT_SIZE] = "";
     GdkRGBA fg;
     int band;
     double top, bottom;
@@ -231,7 +231,7 @@ void ts_traffic_graph_free(TsTrafficGraph *graph)
  * or after its counters dropped. */
 static void show_rate(GtkWidget *label, gboolean have, double rate)
 {
-    char text[32];
+    char text[TS_FORMAT_SIZE];
 
     if (have)
         ts_format_rate(rate, text, sizeof text);

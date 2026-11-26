@@ -749,8 +749,38 @@ static void check_rate(double rate, const char *want)
     CHECK_STR(text, want);
 }
 
+/* What ts_format_trim leaves of cut, a text as snprintf may have cut it short, in a buffer it fills. */
+static void check_trim(const char *cut, const char *want)
+{
+    char buf[16];
+    size_t size = strlen(cut) + 1;
+
+    memcpy(buf, cut, size);
+    ts_format_trim(buf, size);
+    CHECK_STR(buf, want);
+}
+
 static void test_format(void)
 {
+    char untouched[] = "\xc3";
+
+    /* A character the cut split goes; one whole stays, of one byte to four. */
+    check_trim("", "");
+    check_trim("abc", "abc");
+    check_trim("a\xc3\xa9", "a\xc3\xa9");
+    check_trim("a\xc3", "a");
+    check_trim("\xe2\x82\xac", "\xe2\x82\xac");
+    check_trim("x\xe2\x82", "x");
+    check_trim("x\xe2", "x");
+    check_trim("\xf0\x9f\x98\x80", "\xf0\x9f\x98\x80");
+    check_trim("\xf0\x9f\x98", "");
+    check_trim("\xe2\x82\xac\xf0\x9f", "\xe2\x82\xac");
+    /* Other bytes that aren't UTF-8 stay as they are. */
+    check_trim("a\x80\x80\x80\x80", "a\x80\x80\x80\x80");
+    /* Nothing written, nothing read. */
+    ts_format_trim(untouched, 0);
+    CHECK_STR(untouched, "\xc3");
+
     check_bytes(-5, "0 B");
     check_bytes(0, "0 B");
     check_bytes(18, "18 B"); /* a received file's, in its notification as on this device's page */

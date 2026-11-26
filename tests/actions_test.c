@@ -388,6 +388,16 @@ static void test_names(void)
               (i != TS_ACTION_EXIT_NODE && i != TS_ACTION_SWITCH_ACCOUNT));
     }
     CHECK(!ts_action_from_name("quit", &action) && !ts_action_from_name("", &action));
+    /* Why an action failed, after what failed, as its errors put them. */
+    CHECK_STR(ts_action_failure_reason(TS_ACTION_EXIT_NODE,
+                                       "Couldn't change the exit node: no device was named."),
+              "no device was named.");
+    CHECK_STR(ts_action_failure_reason(TS_ACTION_CONNECT, "Couldn't connect: "), "");
+    /* Another action's, or none, stays whole. */
+    CHECK_STR(ts_action_failure_reason(TS_ACTION_CONNECT, "Couldn't disconnect: Cancelled."),
+              "Couldn't disconnect: Cancelled.");
+    CHECK_STR(ts_action_failure_reason(TS_ACTION_CONNECT, "Couldn't connect"), "Couldn't connect");
+    CHECK_STR(ts_action_failure_reason(TS_ACTION_CONNECT, "Cancelled: a: b"), "Cancelled: a: b");
 }
 
 static void test_connect(const fake_daemon *fake, TsActions *actions, Watch *w)
