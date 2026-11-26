@@ -23,6 +23,7 @@ static char *screenshot_connection; /* --screenshot-connection, or NULL */
 static char *screenshot_policy;    /* --screenshot-policy, or NULL */
 static char *screenshot_control_server; /* --screenshot-control-server, or NULL */
 static char *screenshot_sharing;   /* --screenshot-sharing, or NULL */
+static char *screenshot_file_sharing; /* --screenshot-file-sharing, or NULL */
 static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
@@ -41,7 +42,7 @@ static int run_action(GVariantDict *options)
                                         "screenshot-ping", "screenshot-netcheck",
                                         "screenshot-connection", "screenshot-policy",
                                         "screenshot-control-server", "screenshot-sharing",
-                                        "screenshot-height"};
+                                        "screenshot-file-sharing", "screenshot-height"};
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -199,6 +200,16 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
                    "and takes a name for its pages\n");
         return EXIT_FAILURE;
     }
+    if (g_variant_dict_lookup(options, "screenshot-file-sharing", "s", &screenshot_file_sharing) &&
+        (!g_variant_dict_contains(options, "screenshot") || screenshot_policy != NULL ||
+         screenshot_control_server != NULL || screenshot_connection != NULL ||
+         screenshot_sharing != NULL || screenshot_file_sharing[0] == '\0' ||
+         strchr(screenshot_file_sharing, '/') != NULL)) {
+        g_printerr("tailspin: --screenshot-file-sharing goes with --screenshot, not with "
+                   "--screenshot-policy, --screenshot-control-server, --screenshot-connection or "
+                   "--screenshot-sharing, and takes a name for its page\n");
+        return EXIT_FAILURE;
+    }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_height <= 0)) {
         g_printerr("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
@@ -298,7 +309,8 @@ static TsWindow *show_window(GApplication *app, Show how)
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
                             screenshot_netcheck != NULL ? &netcheck_options : NULL, screenshot_ping,
                             screenshot_connection, screenshot_policy, screenshot_control_server,
-                            screenshot_sharing, screenshot_height, &screenshot_status);
+                            screenshot_sharing, screenshot_file_sharing, screenshot_height,
+                            &screenshot_status);
         ts_window_present(created);
         return created;
     }
@@ -490,6 +502,10 @@ int main(int argc, char **argv)
                                   "while it can share, its Share a Port dialog sharing port 3000 "
                                   "with the internet, as NAME-share-port",
                                   "NAME");
+    g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing", 0,
+                                  G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
+                                  "With --screenshot, save instead the File Sharing page, as NAME",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,
                                   "With --screenshot, make the window this many pixels high, rather "
@@ -536,5 +552,6 @@ int main(int argc, char **argv)
     g_free(screenshot_policy);
     g_free(screenshot_control_server);
     g_free(screenshot_sharing);
+    g_free(screenshot_file_sharing);
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }

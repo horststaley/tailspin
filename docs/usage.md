@@ -49,6 +49,11 @@ Tailspin is not made by or affiliated with Tailscale.
   on the internet, through Funnel. It lists what this device shares, what other apps, such as the
   `tailscale` command, shared too, each with its link and a button that copies it, and stops
   sharing each; and says why it can't share, when it can't.
+- Shares folders on this device with the tailnet through Taildrive, from the File Sharing page,
+  under Sharing in the list, with `tailscaled` 1.64 or newer: shares a folder, named after it,
+  renames a share and stops one; and opens the folders other devices share with this one in the
+  desktop's file manager, through GVfs. It says why it can't, when the tailnet's policy doesn't let
+  this device share folders, or open other devices'.
 - Pins devices, exit nodes and services to the top of their sections of the list, in the order
   they were pinned, but for Automatic and the recommended exit node, which stay first among the
   exit nodes, with the pin button at the top of their pages. Each account keeps its own
@@ -559,6 +564,26 @@ serves a file or folder, or a Unix socket, `tailscaled` takes a change from root
 can run `sudo tailscale`, alone, and refuses Tailspin's otherwise, saying so. Sharing files and
 folders is `tailscale serve`'s. An [administrator's policy](admin-policy.md) can lock or hide
 sharing, or sharing with the internet alone.
+
+File Sharing, under Sharing in the list, shows the folders this device shares with the tailnet
+through Taildrive, which `tailscaled` has from 1.64 on: each share's name, which other devices see,
+and its folder, and, for one shared as another user, as `sudo tailscale drive share` shares as
+root, that user, whose rights `tailscaled` reads and writes the folder with. Add Folder… shares a
+folder you choose, named after it as `tailscaled` takes a name, in lower case, with the letters a
+to z, digits, spaces, underscores and parentheses: each run of other characters becomes an
+underscore, a name with neither a letter nor a digit becomes "folder", and one another share has
+gets " (2)", or the first number after that no share has, as `tailscaled` would replace that share.
+Tailspin reads the shares `tailscaled` has as it shares the folder, so as to pass by those another
+app shared since the page showed them. Each share's buttons rename it, and stop sharing it. The
+`tailscale drive` command's shares are listed too, as `tailscaled` lets any user of this device
+share folders, as themself, and rename or stop any share. Other devices reach a share at
+Taildrive's address, `100.100.100.100:8080`, as `/TAILNET/DEVICE/NAME`, while the tailnet's policy
+gives this device the `drive:share` attribute and grants them `tailscale.com/cap/drive`, which can
+name the shares and say whether they may write to them; the page says what's missing, as the
+tailnet's policy is the admin console's to change. Open in Files mounts Taildrive's address through
+GVfs, at the tailnet's folder, and opens it in the file manager, which shows a folder for each
+device that shares with this one; that needs the `drive:access` attribute, GVfs's WebDAV backend,
+and Tailscale connected. An [administrator's policy](admin-policy.md) can lock or hide it.
 
 Tailspin talks to `/var/run/tailscale/tailscaled.sock` unless you pass `--socket` or set
 `TAILSPIN_SOCKET` to another address: an absolute socket path, `unix:PATH`, or `tcp:IP:PORT`

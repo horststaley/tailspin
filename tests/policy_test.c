@@ -146,6 +146,7 @@ static void test_valid(void)
         [TS_POLICY_TAILSCALE_DNS] = TS_POLICY_HIDE, [TS_POLICY_TRUSTED_NETWORKS] = TS_POLICY_LOCK,
         [TS_POLICY_SERVE] = TS_POLICY_LOCK, [TS_POLICY_FUNNEL] = TS_POLICY_HIDE,
         [TS_POLICY_SSH] = TS_POLICY_LOCK,
+        [TS_POLICY_TAILDRIVE] = TS_POLICY_LOCK,
     };
     const ts_policy_value some[TS_POLICY_N_ITEMS] = {[TS_POLICY_TAILDROP] = TS_POLICY_HIDE};
     char *target = path_of("target.ini");
@@ -177,7 +178,8 @@ static void test_valid(void)
                        "TrustedNetworks=lock\n"
                        "Serve=lock\n"
                        "Funnel=hide\n"
-                       "SSH=lock\n",
+                       "SSH=lock\n"
+                       "Taildrive=lock\n",
                        -1);
     check_values(policy, all);
     ts_policy_free(policy);

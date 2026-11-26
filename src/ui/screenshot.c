@@ -12,10 +12,12 @@
 #include "ui/control-server.h"
 #include "ui/dbusmenu.h"
 #include "ui/exit-node-menu.h"
+#include "ui/file-sharing-page.h"
 #include "ui/mini-window.h"
 #include "ui/offer-route.h"
 #include "ui/peer-page.h"
 #include "ui/preferences.h"
+#include "ui/rename-share.h"
 #include "ui/share-port.h"
 #include "ui/sharing-page.h"
 #include "ui/tray-icon.h"
@@ -69,6 +71,7 @@ typedef struct {
     gboolean mullvad;           /* shows Mullvad's exit nodes, every country open */
     gboolean automatic;         /* shows the Automatic choice */
     gboolean sharing;           /* shows the Sharing page: sharing_matches */
+    gboolean file_sharing;      /* shows the File Sharing page: file_sharing_matches */
     const char *share_with;     /* types 3000 into Share a Port's dialog, sharing it with "tailnet"
                                  * or "internet": share_port_follows; NULL types nothing */
     gboolean use_recommended;   /* the sidebar offers the exit node recommended, with its Use button */
@@ -97,6 +100,7 @@ typedef struct {
     char *control_server;    /* the one page, after changing the control server: see ts_screenshot_start */
     char *connection;        /* the one page, after checking a connection: see ts_screenshot_start */
     char *sharing;           /* the Sharing pages alone, named after this: see ts_screenshot_start */
+    char *file_sharing;      /* the File Sharing page alone, so named: see ts_screenshot_start */
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
@@ -201,6 +205,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_free(s->control_server);
     g_free(s->connection);
     g_free(s->sharing);
+    g_free(s->file_sharing);
     g_ptr_array_unref(s->names);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
@@ -1640,6 +1645,63 @@ static gboolean sharing_matches(TsWindow *window)
     return ok;
 }
 
+/* The File Sharing page's Rename and Stop Sharing buttons, as they're drawn, in order. */
+static void collect_share_buttons(GtkWidget *widget, GPtrArray *buttons)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return;
+    if (GTK_IS_BUTTON(widget) && g_object_get_data(G_OBJECT(widget), TS_FILE_SHARING_SHARE) != NULL)
+        g_ptr_array_add(buttons, widget);
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child))
+        collect_share_buttons(child, buttons);
+}
+
+/*
+ * Whether the File Sharing page lists the folders tailscaled shares, a row for each titled with its
+ * name, with its Rename and Stop Sharing, or a row that says none is shared, and says why it can't
+ * share, if it can't; whether Add Folder…, Rename and Stop Sharing can be pressed just while it can,
+ * and the policies let them; and whether Open in Files can be pressed just while other devices'
+ * folders can be opened, the row above it saying why while they can't.
+ */
+static gboolean file_sharing_matches(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    ts_file_sharing_problem problem = ts_file_sharing_unavailable(snapshot);
+    const char *text = ts_file_sharing_problem_text(problem);
+    const char *access = ts_drive_access_problem(snapshot);
+    GtkWidget *add = find_button(GTK_WIDGET(window), "Add Folder…");
+    GtkWidget *open = find_button(GTK_WIDGET(window), "Open in Files");
+    GtkWidget *others = find_row(GTK_WIDGET(window), "Folders shared with this device");
+    GPtrArray *buttons = g_ptr_array_new();
+    gboolean usable = problem == TS_FILE_SHARING_AVAILABLE;
+    size_t shares = snapshot->have_drive ? snapshot->drive.n_shares : 0;
+    gboolean ok = add != NULL && open != NULL && others != NULL &&
+                  sensitive_as_policy(window, add, TS_POLICY_TAILDRIVE, usable) &&
+                  gtk_widget_is_sensitive(open) == (access == NULL) &&
+                  (access == NULL ||
+                   g_strcmp0(adw_action_row_get_subtitle(ADW_ACTION_ROW(others)), access) == 0) &&
+                  (text == NULL || find_row(GTK_WIDGET(window), text) != NULL) &&
+                  (!snapshot->have_drive || shares > 0 ||
+                   find_row(GTK_WIDGET(window), "This device shares no folders") != NULL);
+
+    collect_share_buttons(GTK_WIDGET(window), buttons);
+    ok = ok && buttons->len == 2 * shares;
+    for (size_t i = 0; ok && i < shares; i++) {
+        const char *name = snapshot->drive.shares[i].name;
+
+        ok = find_row(GTK_WIDGET(window), name) != NULL;
+        for (guint j = 2 * (guint)i; ok && j < 2 * (guint)i + 2; j++) {
+            GtkWidget *button = g_ptr_array_index(buttons, j);
+
+            ok = g_strcmp0(g_object_get_data(G_OBJECT(button), TS_FILE_SHARING_SHARE), name) == 0 &&
+                 sensitive_as_policy(window, button, TS_POLICY_TAILDRIVE, usable);
+        }
+    }
+    g_ptr_array_unref(buttons);
+    return ok;
+}
+
 /* The dialog that shares a port, on top: its rows, through its extra child, a box of a list of
  * the local port, whom to share with and the HTTPS port, then the link's label, then the
  * problem's; FALSE if it isn't so. */
@@ -1752,6 +1814,8 @@ static gboolean policy_rows_match(Screenshots *s)
     }
     if (page->sharing)
         return sharing_matches(s->window);
+    if (page->file_sharing)
+        return file_sharing_matches(s->window);
     if (page->automatic) {
         peer = ts_suggestion_find(&snapshot->suggestion, &snapshot->status);
         return row_follows(s->window, "Choose Automatically", TS_POLICY_EXIT_NODES,
@@ -1922,6 +1986,25 @@ static const char *refusals_fail(TsWindow *window)
                 g_strcmp0(ts_window_get_ssh_user(window, peer->id), SSH_USER) == 0)
                 return "the window kept a user for ssh, though the policy locks SSH";
             break;
+        }
+    }
+    if (!ts_policy_allows(policy, TS_POLICY_TAILDRIVE)) {
+        const char *account = snapshot->have_profiles ? snapshot->profile.id : NULL;
+        guint windows = g_list_model_get_n_items(gtk_window_get_toplevels());
+
+        /* Add Folder…'s dialog would be a window of its own. */
+        g_action_group_activate_action(win, "share-folder", NULL);
+        if (g_list_model_get_n_items(gtk_window_get_toplevels()) != windows)
+            return "the window asked for a folder to share, which the policy locks";
+        /* As each share's Rename would, and its dialog's Rename, and its Stop Sharing. */
+        for (size_t i = 0; snapshot->have_drive && i < snapshot->drive.n_shares; i++) {
+            const char *name = snapshot->drive.shares[i].name;
+
+            ts_window_ask_rename_share(window, name);
+            if (dialog_shown(window, TS_RENAME_SHARE_HEADING))
+                return "the window offered to rename a share, which the policy locks";
+            ts_window_rename_share(window, name, "renamed", account);
+            ts_window_stop_sharing_folder(window, name);
         }
     }
     if (!ts_policy_allows(policy, TS_POLICY_TAILDROP)) {
@@ -2663,6 +2746,16 @@ static gboolean is_sharing_row(GtkListBoxRow *row)
            g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "emblem-shared-symbolic") == 0;
 }
 
+/* Whether a sidebar row is the File Sharing page's, by its icon (see the window's
+ * file_sharing_row_new). */
+static gboolean is_file_sharing_row(GtkListBoxRow *row)
+{
+    GtkWidget *icon = gtk_widget_get_first_child(gtk_list_box_row_get_child(row));
+
+    return GTK_IS_IMAGE(icon) &&
+           g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(icon)), "folder-remote-symbolic") == 0;
+}
+
 /* Whether a sidebar row stays above the pinned ones in its section, whatever is pinned: the
  * Automatic choice's, and the recommended exit node's, which shows a note under its name. */
 static gboolean above_pins(GtkListBoxRow *row)
@@ -2695,7 +2788,8 @@ static gboolean lists_automatic(const ts_status *status)
  * the Automatic choice listed, and the exit node recommended offered with its
  * Use button, unless it's the one in use, but neither while they hide it; the
  * button can be pressed just while they let the exit node be changed. The
- * Sharing page's row is listed, second, unless they hide sharing.
+ * Sharing page's row is listed, second, unless they hide sharing, then the File
+ * Sharing page's, unless they hide Taildrive.
  */
 static gboolean sidebar_follows(TsWindow *window)
 {
@@ -2706,17 +2800,22 @@ static gboolean sidebar_follows(TsWindow *window)
     GtkWidget *use = find_button(GTK_WIDGET(window), "Use");
     GtkListBoxRow *row;
     gboolean automatic = FALSE;
-    int sharing = -1;
+    int sharing = -1, file_sharing = -1;
+    int under_self = 1;
 
     for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
          i++) {
         automatic = automatic || is_automatic_row(row);
         if (is_sharing_row(row))
             sharing = i;
+        if (is_file_sharing_row(row))
+            file_sharing = i;
     }
     if (automatic != (state != TS_ITEM_HIDDEN && lists_automatic(&snapshot->status)))
         return FALSE;
-    if (sharing != (ts_window_get_item_state(window, TS_POLICY_SERVE) != TS_ITEM_HIDDEN ? 1 : -1))
+    if (sharing != (shown(window, TS_POLICY_SERVE) ? under_self++ : -1))
+        return FALSE;
+    if (file_sharing != (shown(window, TS_POLICY_TAILDRIVE) ? under_self : -1))
         return FALSE;
     if (state == TS_ITEM_HIDDEN || recommended == NULL || recommended->exit_node)
         return use == NULL;
@@ -2978,6 +3077,14 @@ static void show_next(Screenshots *s)
             return;
         }
     }
+    if (page->file_sharing) {
+        ts_window_show_file_sharing(s->window);
+        if (!page->policy_rows && !file_sharing_matches(s->window)) {
+            fail(s, "the File Sharing page doesn't show the folders tailscaled shares, or why it "
+                    "can't share them");
+            return;
+        }
+    }
     if (page->use_recommended && find_button(GTK_WIDGET(s->window), "Use") == NULL) {
         fail(s, "the sidebar doesn't offer the exit node recommended");
         return;
@@ -2986,10 +3093,11 @@ static void show_next(Screenshots *s)
         fail(s, "the window didn't show the service's page");
         return;
     }
-    /* Another device's page, Mullvad's, the Automatic choice's, a service's or the Sharing page
-     * closes the one pinged, and the ping with it. */
+    /* Another device's page, Mullvad's, the Automatic choice's, a service's, the Sharing page or the
+     * File Sharing page closes the one pinged, and the ping with it. */
     if (s->pinged_peer != NULL &&
-        (page->mullvad || page->automatic || page->sharing || page->service != NULL ||
+        (page->mullvad || page->automatic || page->sharing || page->file_sharing ||
+         page->service != NULL ||
          (page->peer_id != NULL && strcmp(page->peer_id, s->pinged_peer) != 0))) {
         g_clear_pointer(&s->pinged_peer, g_free);
         if (ts_window_get_ping(s->window) != NULL) {
@@ -3156,7 +3264,8 @@ static const char *sharing_page(Screenshots *s, const char *suffix)
  * while they lock or hide choosing it, Taildrop or SSH; while the exit node is
  * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
  * that can choose it; the Sharing page, while they lock sharing, or Funnel,
- * but don't hide sharing; the main menu, while they lock or hide one of its
+ * but don't hide sharing; the File Sharing page, while they lock Taildrive;
+ * the main menu, while they lock or hide one of its
  * items; while Tailspin's policy locks or hides Run as Exit Node, but not
  * Offer…, and this device offers OFFERED_HALF, the dialog that offers a route,
  * refusing SPLIT_EXIT_ROUTE; the preferences, unless Taildrop is shown
@@ -3189,6 +3298,10 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
         (ts_window_get_item_state(s->window, TS_POLICY_SERVE) != TS_ITEM_SHOWN ||
          ts_window_get_item_state(s->window, TS_POLICY_FUNNEL) == TS_ITEM_LOCKED))
         add_page(s, (Page){.name = policy_page(s, "-sharing"), .sharing = TRUE,
+                           .policy_rows = TRUE});
+    /* The File Sharing page, while they lock Taildrive. */
+    if (ts_window_get_item_state(s->window, TS_POLICY_TAILDRIVE) == TS_ITEM_LOCKED)
+        add_page(s, (Page){.name = policy_page(s, "-file-sharing"), .file_sharing = TRUE,
                            .policy_rows = TRUE});
     if (exit_state != TS_ITEM_SHOWN ||
         ts_window_get_item_state(s->window, TS_POLICY_ACCOUNTS) != TS_ITEM_SHOWN ||
@@ -3227,7 +3340,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * (mullvad-in-use while one of them is the exit node in use), the Automatic
  * choice while there are exit nodes (automatic-in-use while tailscaled chooses
  * the exit node itself, automatic-unsupported from a tailscaled that can't),
- * the first service listed, the Sharing page, the first device listed online or else offline,
+ * the first service listed, the Sharing page, the File Sharing page, the first device listed
+ * online or else offline,
  * the first device listed online that runs Tailscale SSH, its terminal opened as SSH_USER,
  * then, with exit nodes and devices online, the last exit node and device
  * online listed pinned with their pages' Pin buttons, the device's page shown,
@@ -3245,7 +3359,7 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * and then, if asked to switch accounts and another is saved, the window
  * switched to it. Asked for the Sharing page alone, connected, it and, while
  * this device can share, Share a Port's dialog, sharing port 3000 with the
- * internet.
+ * internet; asked for the File Sharing page alone, connected, it.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -3292,6 +3406,11 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
     }
     if (status->backend_state != TS_BACKEND_RUNNING || !status->have_self)
         return;
+    /* The File Sharing page alone. */
+    if (s->file_sharing != NULL) {
+        add_page(s, (Page){.name = s->file_sharing, .file_sharing = TRUE});
+        return;
+    }
     /* The Sharing page alone, with Share a Port's dialog while it can share, sharing with the
      * internet. */
     if (s->sharing != NULL) {
@@ -3360,6 +3479,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "services",
                            .service = g_strdup(snapshot->services.services[0].name)});
     add_page(s, (Page){.name = "sharing", .sharing = TRUE});
+    add_page(s, (Page){.name = "file-sharing", .file_sharing = TRUE});
     if (peer != NULL) {
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "watched", .peer_id = g_strdup(peer->id), .watch = TRUE});
@@ -3494,7 +3614,7 @@ static void on_updated(TsWindow *window, gpointer data)
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
                          const char *policy, const char *control_server, const char *sharing,
-                         int height, int *status)
+                         const char *file_sharing, int height, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -3511,6 +3631,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->policy = g_strdup(policy);
     s->control_server = g_strdup(control_server);
     s->sharing = g_strdup(sharing);
+    s->file_sharing = g_strdup(file_sharing);
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     ts_window_set_traffic_clock(window, made_up_time, s);

@@ -148,7 +148,13 @@
       </picture>
       <p><b>SSH.</b> Open a terminal on a device that runs Tailscale SSH, from its page, logged in as the user you choose for it.</p>
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/file-sharing-dark.png">
+        <img src="docs/images/file-sharing-light.png" width="380" alt="The File Sharing page, listing the folders this device shares with the tailnet through Taildrive">
+      </picture>
+      <p><b>File Sharing.</b> Share folders on this device with your tailnet through Taildrive: add one, rename it, or stop sharing it; open the folders other devices share with this one in your file manager.</p>
+    </td>
   </tr>
 </table>
 

@@ -114,6 +114,8 @@ void ts_snapshot_free(TsSnapshot *snapshot)
         ts_shares_clear(&snapshot->shares);
     if ((owned & TS_READ_SUGGESTION) != 0)
         ts_suggestion_clear(&snapshot->suggestion);
+    if ((owned & TS_READ_DRIVE) != 0)
+        ts_drive_shares_clear(&snapshot->drive);
     g_free(snapshot);
 }
 
@@ -161,6 +163,12 @@ void ts_snapshot_keep_unread(TsSnapshot *snapshot, TsSnapshot *before)
         snapshot->daemon_policy = before->daemon_policy;
     if ((unread & TS_READ_SUGGESTION) != 0)
         snapshot->suggestion = before->suggestion;
+    if ((unread & TS_READ_DRIVE) != 0) {
+        snapshot->have_drive = before->have_drive;
+        snapshot->drive_missing = before->drive_missing;
+        snapshot->drive_refused = before->drive_refused;
+        snapshot->drive = before->drive;
+    }
     before->lent |= unread;
 }
 
@@ -241,6 +249,20 @@ static void fetch_shares(const ts_localapi_addr *addr, TsSnapshot *snapshot)
                             ts_shares_parse(resp.body, resp.body_len, &snapshot->shares);
     snapshot->serve_missing = resp.error == TS_LOCALAPI_OK && resp.status == 404;
     snapshot->serve_refused = resp.error == TS_LOCALAPI_OK && resp.status == 403;
+    ts_localapi_response_free(&resp);
+}
+
+/* Reads the folders this device shares through Taildrive; tailscaled before 1.64 answers 404, as
+ * does one built without Taildrive, and 403 while the tailnet's policy doesn't let this device
+ * share, which leave the snapshot without any, as does an answer that can't be read. */
+static void fetch_drive(const ts_localapi_addr *addr, TsSnapshot *snapshot)
+{
+    ts_localapi_response resp;
+
+    snapshot->have_drive = get(addr, TS_DRIVE_SHARES_PATH, &resp) &&
+                           ts_drive_shares_parse(resp.body, resp.body_len, &snapshot->drive);
+    snapshot->drive_missing = resp.error == TS_LOCALAPI_OK && resp.status == 404;
+    snapshot->drive_refused = resp.error == TS_LOCALAPI_OK && resp.status == 403;
     ts_localapi_response_free(&resp);
 }
 
@@ -337,6 +359,8 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
             fetch_daemon_policy(&request->addr, snapshot);
         if ((reads & TS_READ_SUGGESTION) != 0)
             fetch_suggestion(&request->addr, snapshot);
+        if ((reads & TS_READ_DRIVE) != 0)
+            fetch_drive(&request->addr, snapshot);
     }
     g_task_return_pointer(task, fetched, fetched_free);
 }
@@ -446,6 +470,86 @@ void ts_client_stop_exit_node_async(const ts_localapi_addr *addr, int timeout_ms
 }
 
 ts_localapi_response *ts_client_send_finish(GAsyncResult *result)
+{
+    return g_task_propagate_pointer(G_TASK(result), NULL);
+}
+
+/* ---- The folders this device shares through Taildrive ---- */
+
+typedef struct {
+    ts_localapi_addr addr;
+    char *path;
+    char *folder;
+} DriveShareRequest;
+
+static void drive_share_request_free(gpointer data)
+{
+    DriveShareRequest *request = data;
+
+    g_free(request->path);
+    g_free(request->folder);
+    g_free(request);
+}
+
+void ts_drive_shared_free(TsDriveShared *shared)
+{
+    ts_localapi_response_free(&shared->response);
+    free(shared->name);
+    g_free(shared);
+}
+
+static void drive_shared_free(gpointer data)
+{
+    ts_drive_shared_free(data);
+}
+
+static void drive_share_thread(GTask *task, gpointer source, gpointer task_data,
+                               GCancellable *cancellable)
+{
+    DriveShareRequest *request = task_data;
+    TsDriveShared *shared = g_new0(TsDriveShared, 1);
+    ts_drive_shares shares;
+    char *body = NULL;
+
+    (void)source;
+    (void)cancellable;
+    /* The name is chosen against the shares tailscaled has now, not those the window last read,
+     * as another app may have shared a folder since: tailscaled would replace that one. */
+    if (get(&request->addr, TS_DRIVE_SHARES_PATH, &shared->response)) {
+        shared->malformed =
+            !ts_drive_shares_parse(shared->response.body, shared->response.body_len, &shares);
+        if (!shared->malformed) {
+            shared->name = ts_drive_name_for_folder(request->folder, &shares);
+            body = shared->name != NULL ? ts_drive_share_body(shared->name, request->path) : NULL;
+            ts_drive_shares_clear(&shares);
+            shared->nomem = body == NULL;
+        }
+    }
+    if (body != NULL) {
+        ts_localapi_response_free(&shared->response);
+        ts_localapi_request(&request->addr, "PUT", TS_DRIVE_SHARES_PATH, body, strlen(body),
+                            TS_LOCALAPI_TIMEOUT_MS, TS_LOCALAPI_MAX_RESPONSE, &shared->response);
+        free(body);
+    }
+    g_task_return_pointer(task, shared, drive_shared_free);
+}
+
+void ts_client_drive_share_async(const ts_localapi_addr *addr, const char *path,
+                                 const char *folder, gpointer source, GCancellable *cancellable,
+                                 GAsyncReadyCallback callback, gpointer user_data)
+{
+    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    DriveShareRequest *request = g_new0(DriveShareRequest, 1);
+
+    request->addr = *addr;
+    request->path = g_strdup(path);
+    request->folder = g_strdup(folder);
+    g_task_set_task_data(task, request, drive_share_request_free);
+    g_task_run_in_thread(task, drive_share_thread);
+    g_object_unref(task);
+}
+
+TsDriveShared *ts_client_drive_share_finish(GAsyncResult *result)
 {
     return g_task_propagate_pointer(G_TASK(result), NULL);
 }

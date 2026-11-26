@@ -40,17 +40,19 @@ does: a policy only root can read locks all it could for everyone else, as it ca
 | `Serve` | Sharing a port, and stopping a share, on the Sharing page, which still lists what's shared while they're locked; hidden, the page goes from the list too |
 | `Funnel` | Sharing with the internet, through Funnel: Share a Port…'s choice of the internet, and stopping a share the internet reaches |
 | `SSH` | Open Terminal, and the user it logs in as, in the SSH group of a device's page, which opens a terminal with `ssh` to a device that runs Tailscale SSH; hidden, the group goes |
+| `Taildrive` | Add Folder…, Rename and Stop Sharing, on the File Sharing page, which still lists the folders this device shares, and opens other devices', while they're locked; hidden, the page goes from the list too |
 
 `ExitNodesPicker`, `AdminConsole` and `RunExitNode` are the names of Tailscale's own system policies
 for the same parts of its apps, and `show` and `hide` mean what they mean there; `lock` is
 Tailspin's. Tailscale has none for accounts, logging out, Taildrop, offering subnet routes, changing
-the control server, marking networks, sharing or SSH: their keys, `OfferRoutes`, `ControlServer`,
-`TrustedNetworks`, `Serve`, `Funnel` and `SSH` too, are Tailspin's own. A network's mark changes the
-exit node only while `ExitNodesPicker` is shown, and while `tailscaled`'s own policy doesn't set the
-exit node, as below, so locking or hiding it keeps the marks from changing the exit node too. `SSH`
-keeps Tailspin alone from opening a terminal with `ssh`: anyone can still run `ssh` in a terminal,
-and the tailnet's access controls decide whom Tailscale SSH lets in. For local network access,
-subnet routes and DNS, its policies (`ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
+the control server, marking networks, sharing, SSH or Taildrive: their keys, `OfferRoutes`,
+`ControlServer`, `TrustedNetworks`, `Serve`, `Funnel`, `SSH` and `Taildrive` too, are Tailspin's
+own. A network's mark changes the exit node only while `ExitNodesPicker` is shown, and while
+`tailscaled`'s own policy doesn't set the exit node, as below, so locking or hiding it keeps the
+marks from changing the exit node too. `SSH` keeps Tailspin alone from opening a terminal with
+`ssh`: anyone can still run `ssh` in a terminal, and the tailnet's access controls decide whom
+Tailscale SSH lets in. For local network access, subnet routes and DNS, its policies
+(`ExitNodeAllowLANAccess`, `UseTailscaleSubnets` and
 `UseTailscaleDNSSettings`) set the setting itself, which `tailscaled` enforces, as below, rather
 than show or hide a switch; so the keys for those switches are Tailspin's. A locked switch shows its
 setting as it is, and what's locked stays as it was: a locked exit node stays in use, or off.

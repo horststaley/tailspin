@@ -256,6 +256,23 @@ void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboo
  * internet, for one it shares with: as ts_window_share_port. */
 void ts_window_stop_share(TsWindow *self, const ts_share *share);
 
+/* Opens the dialog that renames the folder this device shares through Taildrive as name, unless
+ * the administrator's policy, read again, locks Taildrive, as a toast says. */
+void ts_window_ask_rename_share(TsWindow *self, const char *name);
+
+/*
+ * Renames the share from to to, a name as tailscaled keeps it (ts_drive_name_normalize), as the
+ * dialog from the File Sharing page's Rename asks: unless Tailscale left account, the profile ID
+ * tailscaled showed as the dialog opened (any, if NULL), is logging out or switching accounts, or
+ * can't be reached, or the administrator's policy, read again, locks Taildrive, as a toast says;
+ * as one says why it didn't happen, if it didn't.
+ */
+void ts_window_rename_share(TsWindow *self, const char *from, const char *to, const char *account);
+
+/* Stops sharing the folder the File Sharing page lists as name, as ts_window_rename_share; one
+ * stopped already, as by another app, is taken as stopped. */
+void ts_window_stop_sharing_folder(TsWindow *self, const char *name);
+
 /* Has tailscaled choose the exit node itself, the one it recommends; FALSE stops using an exit
  * node, which tailscaled then remembers for Use Exit Node, Automatic and all. */
 void ts_window_set_auto_exit_node(TsWindow *self, gboolean on);
@@ -380,6 +397,10 @@ void ts_window_show_automatic(TsWindow *self);
 /* Shows the Sharing page, while the sidebar lists it, and selects its row unless the search leaves
  * it out of the sidebar. */
 void ts_window_show_sharing(TsWindow *self);
+
+/* Shows the File Sharing page, while the sidebar lists it, and selects its row unless the search
+ * leaves it out of the sidebar. */
+void ts_window_show_file_sharing(TsWindow *self);
 
 /* Shows the page of the service with this name, and selects its row unless
  * the search leaves it out of the sidebar; FALSE if the window doesn't list

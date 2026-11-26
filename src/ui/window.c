@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/drive.h"
 #include "core/format.h"
 #include "core/notices.h"
 #include "core/pins.h"
@@ -19,6 +20,7 @@
 #include "ui/client.h"
 #include "ui/control-server.h"
 #include "ui/exit-node-menu.h"
+#include "ui/file-sharing-page.h"
 #include "ui/files.h"
 #include "ui/mini-window.h"
 #include "ui/mullvad-page.h"
@@ -27,6 +29,7 @@
 #include "ui/offer-route.h"
 #include "ui/peer-page.h"
 #include "ui/preferences.h"
+#include "ui/rename-share.h"
 #include "ui/search.h"
 #include "ui/service-page.h"
 #include "ui/settings.h"
@@ -199,6 +202,7 @@ struct _TsWindow {
     TsMullvadPage *mullvad_page;
     TsServicePage *service_page;
     TsSharingPage *sharing_page;
+    TsFileSharingPage *file_sharing_page;
     char *selected_id; /* "" for this device */
     GHashTable *rows;  /* stable ID ("" for this device) to sidebar row */
     GtkListBoxRow *automatic_row; /* leads to the Automatic choice, while there are exit nodes */
@@ -207,6 +211,9 @@ struct _TsWindow {
     gboolean mullvad_shown;     /* the content shows Mullvad's exit nodes, not selected_id's page */
     GtkListBoxRow *sharing_row; /* leads to the Sharing page, unless the policies hide sharing */
     gboolean sharing_shown;     /* the content shows the Sharing page, not selected_id's page */
+    /* leads to the File Sharing page, unless the policies hide Taildrive */
+    GtkListBoxRow *file_sharing_row;
+    gboolean file_sharing_shown; /* the content shows the File Sharing page, not selected_id's */
     GHashTable *service_rows;   /* service name to sidebar row */
     char *service_shown; /* the service whose page the content shows, not selected_id's, or NULL */
 };
@@ -879,8 +886,9 @@ static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data
     g_object_unref(self);
 }
 
-/* Opens a web page in the user's browser; what says what failed if it can't. */
-static void open_web_page(TsWindow *self, const char *url, const char *what)
+/* Opens a URI with the app the desktop has for it, as a web page in the user's browser; what says
+ * what failed if it can't. */
+static void open_uri(TsWindow *self, const char *url, const char *what)
 {
     GtkUriLauncher *launcher = gtk_uri_launcher_new(url);
 
@@ -895,7 +903,285 @@ static void open_login_page(TsWindow *self, const char *url)
         ts_window_toast(self, "tailscaled sent a login link that isn't a web address.");
         return;
     }
-    open_web_page(self, url, "Couldn't open the login page");
+    open_uri(self, url, "Couldn't open the login page");
+}
+
+/* ---- The folders this device shares through Taildrive ---- */
+
+/* Says why a change to the folders this device shares didn't happen, what being what didn't, as
+ * tailscaled says: refused while the tailnet's policy doesn't let this device share, which any
+ * user may, operator or not. Nothing for a share stopped already, as by another app. */
+static void report_drive_change(TsWindow *self, const ts_localapi_response *resp, const char *what,
+                                gboolean stopping)
+{
+    char *text;
+
+    if (ts_localapi_succeeded(resp) ||
+        (stopping && resp->error == TS_LOCALAPI_OK && resp->status == 404))
+        return;
+    if (resp->error != TS_LOCALAPI_OK || resp->status != 403) {
+        tell_failure(self, resp, what);
+        return;
+    }
+    reveal(self);
+    text = g_strdup_printf("%s: %s", what,
+                           ts_file_sharing_problem_text(TS_FILE_SHARING_NOT_ALLOWED));
+    ts_window_toast(self, text);
+    g_free(text);
+}
+
+static void on_folder_shared(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TsWindow *self = TS_WINDOW(source);
+    char *what = data;
+    TsDriveShared *shared = ts_client_drive_share_finish(result);
+
+    if (shared != NULL) { /* NULL: cancelled, as the window is closing */
+        if (shared->malformed || shared->nomem) {
+            char *text = g_strdup_printf("%s: %s", what,
+                                         shared->malformed ? "tailscaled's answer couldn't be read."
+                                                           : "out of memory.");
+
+            reveal(self);
+            ts_window_toast(self, text);
+            g_free(text);
+        } else {
+            report_drive_change(self, &shared->response, what, FALSE);
+        }
+        ts_drive_shared_free(shared);
+        change_answered(self);
+    }
+    g_free(what);
+}
+
+/* Shares folder through Taildrive, as Add Folder…'s dialog chose it on account, the profile ID
+ * tailscaled showed as it opened (any, if NULL): unless Tailscale has switched accounts, is logging
+ * out or switching, or can't be reached, as a toast says, or the administrator's policy, read
+ * again, locks Taildrive, or the folder isn't one tailscaled can find, as one GVfs mounted. */
+static void share_folder(TsWindow *self, GFile *folder, const char *account)
+{
+    const TsSnapshot *snapshot = self->snapshot;
+    char *name, *shown, *path, *what;
+
+    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+        !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
+        ts_window_toast(self, "Didn't share the folder: Tailscale's state changed meanwhile.");
+        return;
+    }
+    name = g_file_get_basename(folder);
+    path = g_file_get_path(folder);
+    shown = path != NULL ? g_filename_display_basename(path) : g_file_get_parse_name(folder);
+    what = g_strdup_printf("Couldn't share %s", shown);
+    if (!allowed(self, TS_POLICY_TAILDRIVE, what)) {
+        g_free(what);
+    } else if (path == NULL || name == NULL) {
+        char *text = g_strdup_printf("%s: it isn't a folder on this computer.", what);
+
+        ts_window_toast(self, text);
+        g_free(text);
+        g_free(what);
+    } else if (!g_utf8_validate(path, -1, NULL)) {
+        char *text = g_strdup_printf("%s: its path isn't UTF-8, which tailscaled needs.", what);
+
+        ts_window_toast(self, text);
+        g_free(text);
+        g_free(what);
+    } else {
+        change_sent(self);
+        ts_client_drive_share_async(&self->addr, path, name, self, self->cancellable,
+                                    on_folder_shared, what);
+    }
+    g_free(shown);
+    g_free(path);
+    g_free(name);
+}
+
+/* What Add Folder…'s dialog was opened for: the window, which it keeps, and its account. */
+typedef struct {
+    TsWindow *window;
+    char *account;
+} FolderAsk;
+
+static void on_folder_chosen(GObject *source, GAsyncResult *result, gpointer data)
+{
+    FolderAsk *ask = data;
+    GFile *folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), result, NULL);
+
+    /* Not once the window has left the application, which cancels its requests. */
+    if (folder != NULL && !g_cancellable_is_cancelled(ask->window->cancellable))
+        share_folder(ask->window, folder, ask->account);
+    g_clear_object(&folder);
+    g_object_unref(ask->window);
+    g_free(ask->account);
+    g_free(ask);
+}
+
+static void on_share_folder_action(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    TsWindow *self = data;
+    const TsSnapshot *snapshot = self->snapshot;
+    GtkFileDialog *dialog;
+    FolderAsk *ask;
+
+    (void)action;
+    (void)parameter;
+    /* The policy may lock it since the action was last enabled: see allowed. */
+    if (snapshot == NULL || !allowed(self, TS_POLICY_TAILDRIVE, "Couldn't share a folder"))
+        return;
+    dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, "Share a Folder");
+    gtk_file_dialog_set_accept_label(dialog, "_Share");
+    gtk_file_dialog_set_modal(dialog, TRUE);
+    /* The account it's asked for, as the account may switch meanwhile. */
+    ask = g_new0(FolderAsk, 1);
+    ask->window = g_object_ref(self);
+    if (snapshot->have_profiles)
+        ask->account = g_strdup(snapshot->profile.id);
+    gtk_file_dialog_select_folder(dialog, GTK_WINDOW(self), NULL, on_folder_chosen, ask);
+    g_object_unref(dialog);
+}
+
+static void drive_change_sent(GObject *source, GAsyncResult *result, char *what, gboolean stopping)
+{
+    ts_localapi_response *resp = ts_client_send_finish(result);
+
+    if (resp != NULL) { /* NULL: cancelled, as the window is closing */
+        report_drive_change(TS_WINDOW(source), resp, what, stopping);
+        ts_client_response_free(resp);
+        change_answered(TS_WINDOW(source));
+    }
+    g_free(what);
+}
+
+static void on_share_renamed(GObject *source, GAsyncResult *result, gpointer data)
+{
+    drive_change_sent(source, result, data, FALSE);
+}
+
+static void on_folder_unshared(GObject *source, GAsyncResult *result, gpointer data)
+{
+    drive_change_sent(source, result, data, TRUE);
+}
+
+void ts_window_ask_rename_share(TsWindow *self, const char *name)
+{
+    if (!allowed(self, TS_POLICY_TAILDRIVE, "Couldn't rename the share"))
+        return;
+    ts_window_present_dialog(self, ts_rename_share_dialog_new(self, name));
+}
+
+void ts_window_rename_share(TsWindow *self, const char *from, const char *to,
+                            const char *account)
+{
+    const TsSnapshot *snapshot = self->snapshot;
+    char *what, *body;
+
+    /* Renamed on another account, another share of that name would be. */
+    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+        !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
+        ts_window_toast(self, "Didn't rename the share: Tailscale's state changed meanwhile.");
+        return;
+    }
+    what = g_strdup_printf("Couldn't rename %s", from);
+    if (!allowed(self, TS_POLICY_TAILDRIVE, what)) {
+        g_free(what);
+        return;
+    }
+    body = ts_drive_rename_body(from, to);
+    if (body == NULL) {
+        ts_window_toast(self, "Out of memory.");
+        g_free(what);
+        return;
+    }
+    send_change(self, "POST", TS_DRIVE_SHARES_PATH, body, TS_LOCALAPI_TIMEOUT_MS, on_share_renamed,
+                what);
+    free(body);
+}
+
+void ts_window_stop_sharing_folder(TsWindow *self, const char *name)
+{
+    char *what;
+
+    /* The page listed the share as the account it read had it, which a logout or a switch under
+     * way, or done but not yet shown, changes: another account's share of that name would go. */
+    if (self->snapshot == NULL || self->logout_pending || self->switch_pending) {
+        ts_window_toast(self, "Didn't stop sharing: Tailscale's state changed meanwhile.");
+        return;
+    }
+    what = g_strdup_printf("Couldn't stop sharing %s", name);
+    if (!allowed(self, TS_POLICY_TAILDRIVE, what)) {
+        g_free(what);
+        return;
+    }
+    /* tailscaled takes the whole body as the share's name. */
+    send_change(self, "DELETE", TS_DRIVE_SHARES_PATH, name, TS_LOCALAPI_TIMEOUT_MS,
+                on_folder_unshared, what);
+}
+
+#define OPEN_FOLDERS_FAILED "Couldn't open other devices' folders"
+
+static void on_shared_folders_mounted(GObject *source, GAsyncResult *result, gpointer data)
+{
+    TsWindow *self = data;
+    GFile *folder = G_FILE(source);
+    GError *error = NULL;
+
+    if (g_file_mount_enclosing_volume_finish(folder, result, &error) ||
+        g_error_matches(error, G_IO_ERROR, G_IO_ERROR_ALREADY_MOUNTED)) {
+        char *uri = g_file_get_uri(folder);
+
+        open_uri(self, uri, OPEN_FOLDERS_FAILED);
+        g_free(uri);
+    } else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED) &&
+               !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_FAILED_HANDLED)) {
+        /* Without GVfs's WebDAV backend, GIO can't mount the address at all. */
+        char *text = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED)
+                         ? g_strdup_printf(OPEN_FOLDERS_FAILED ", which needs GVfs's WebDAV "
+                                           "support: %s", error->message)
+                         : g_strdup_printf(OPEN_FOLDERS_FAILED ": %s", error->message);
+
+        reveal(self);
+        ts_window_toast(self, text);
+        g_free(text);
+    }
+    g_clear_error(&error);
+    g_object_unref(self);
+}
+
+/* Mounts Taildrive's address through GVfs, at the tailnet's folder, and opens it in the file
+ * manager, which lists a folder for each device that shares with this one. */
+static void on_open_shared_folders_action(GSimpleAction *action, GVariant *parameter,
+                                          gpointer data)
+{
+    TsWindow *self = data;
+    const char *problem;
+    char *uri, *text;
+    GFile *folder;
+    GMountOperation *operation;
+
+    (void)action;
+    (void)parameter;
+    if (self->snapshot == NULL)
+        return;
+    problem = ts_drive_access_problem(self->snapshot);
+    if (problem != NULL) {
+        text = g_strdup_printf(OPEN_FOLDERS_FAILED ": %s", problem);
+        ts_window_toast(self, text);
+        g_free(text);
+        return;
+    }
+    uri = ts_drive_folder_uri(self->snapshot->status.tailnet);
+    if (uri == NULL) {
+        ts_window_toast(self, "Out of memory.");
+        return;
+    }
+    folder = g_file_new_for_uri(uri);
+    operation = gtk_mount_operation_new(GTK_WINDOW(self));
+    g_file_mount_enclosing_volume(folder, G_MOUNT_MOUNT_NONE, operation, self->cancellable,
+                                  on_shared_folders_mounted, g_object_ref(self));
+    g_object_unref(operation);
+    g_object_unref(folder);
+    free(uri);
 }
 
 static void set_action_enabled(TsWindow *self, const char *name, gboolean enabled)
@@ -1371,6 +1657,22 @@ static GtkListBoxRow *sharing_row_new(void)
     return row;
 }
 
+/* The row that leads to the File Sharing page, under the Sharing page's. */
+static GtkListBoxRow *file_sharing_row_new(void)
+{
+    GtkListBoxRow *row = sidebar_row_new(NULL);
+    SidebarRow *data = sidebar_row_data(row);
+
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "folder-remote-symbolic");
+    gtk_label_set_text(GTK_LABEL(data->label), "File Sharing");
+    gtk_widget_set_visible(data->check, FALSE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row),
+                                "The folders this device shares with the tailnet, and other "
+                                "devices' folders");
+    data->search_text = ts_search_fold("File Sharing");
+    return row;
+}
+
 /* A service's row. */
 static GtkListBoxRow *service_row_new(const char *name)
 {
@@ -1526,7 +1828,8 @@ static void sync_row(GtkListBoxRow *row)
 
 static void sync_rows(TsWindow *self)
 {
-    GtkListBoxRow *row = self->sharing_shown     ? self->sharing_row
+    GtkListBoxRow *row = self->sharing_shown        ? self->sharing_row
+                         : self->file_sharing_shown ? self->file_sharing_row
                          : self->mullvad_shown   ? self->mullvad_row
                          : self->automatic_shown ? self->automatic_row
                          : self->service_shown != NULL
@@ -1554,18 +1857,20 @@ static void sync_rows(TsWindow *self)
         sync_row(self->automatic_row);
     if (self->sharing_row != NULL)
         sync_row(self->sharing_row);
+    if (self->file_sharing_row != NULL)
+        sync_row(self->file_sharing_row);
     if (row != NULL && selected != row)
         gtk_list_box_select_row(self->sidebar, row);
     self->updating = was_updating;
 }
 
 /* The device or service whose page shows, which the Pin button pins: none on this device's page,
- * Mullvad's, the Automatic choice's or the Sharing page, while the window shows a message in the
- * pages' stead, or while the account isn't known. */
+ * Mullvad's, the Automatic choice's, the Sharing page or the File Sharing page, while the window
+ * shows a message in the pages' stead, or while the account isn't known. */
 static gboolean shown_pin(TsWindow *self, const char **id)
 {
     if (self->snapshot == NULL || self->pins_account == NULL || self->mullvad_shown ||
-        self->automatic_shown || self->sharing_shown ||
+        self->automatic_shown || self->sharing_shown || self->file_sharing_shown ||
         g_strcmp0(gtk_stack_get_visible_child_name(self->stack), "peers") != 0)
         return FALSE;
     *id = self->service_shown != NULL ? self->service_shown : self->selected_id;
@@ -1595,9 +1900,9 @@ static void update_content(TsWindow *self)
 
     update_pin(self);
     /* The ping's page closes as another device's, this device's, Mullvad's, the Automatic choice's,
-     * a service's or the Sharing page shows. */
+     * a service's, the Sharing page or the File Sharing page shows. */
     if (service != NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
-        is_self || g_strcmp0(self->ping_peer, self->selected_id) != 0)
+        self->file_sharing_shown || is_self || g_strcmp0(self->ping_peer, self->selected_id) != 0)
         drop_ping(self);
     if (service != NULL) {
         adw_navigation_page_set_title(self->content, service->label);
@@ -1615,6 +1920,15 @@ static void update_content(TsWindow *self)
         self->updating = FALSE;
         gtk_stack_set_visible_child(self->content_stack,
                                     ts_sharing_page_get_widget(self->sharing_page));
+        return;
+    }
+    if (self->file_sharing_shown) {
+        adw_navigation_page_set_title(self->content, "File Sharing");
+        self->updating = TRUE;
+        ts_file_sharing_page_update(self->file_sharing_page, self->snapshot);
+        self->updating = FALSE;
+        gtk_stack_set_visible_child(self->content_stack,
+                                    ts_file_sharing_page_get_widget(self->file_sharing_page));
         return;
     }
     if (self->automatic_shown) {
@@ -1727,7 +2041,7 @@ static void on_ping_changed(TsPingRun *run, gpointer data)
 void ts_window_ping(TsWindow *self, const char *ip)
 {
     if (self->page == NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
-        self->service_shown != NULL ||
+        self->file_sharing_shown || self->service_shown != NULL ||
         self->selected_id[0] == '\0' ||
         (self->ping != NULL && ts_ping_run_get_state(self->ping) == TS_PING_RUNNING))
         return;
@@ -1789,7 +2103,7 @@ static void on_connection_changed(TsConnectionCheck *check, gpointer data)
 void ts_window_check_connection(TsWindow *self, const char *ip)
 {
     if (self->page == NULL || self->mullvad_shown || self->automatic_shown || self->sharing_shown ||
-        self->service_shown != NULL || self->selected_id[0] == '\0' ||
+        self->file_sharing_shown || self->service_shown != NULL || self->selected_id[0] == '\0' ||
         (self->connection != NULL && ts_connection_check_running(self->connection)))
         return;
     g_clear_pointer(&self->connection, ts_connection_check_free); /* the last, ended */
@@ -1865,8 +2179,8 @@ static void update_sidebar(TsWindow *self)
     const ts_peer *recommended = ts_suggestion_find(&self->snapshot->suggestion, status);
     ts_item_state exit_nodes = self->item_states[TS_POLICY_EXIT_NODES];
     const char *exit_why = self->item_reasons[TS_POLICY_EXIT_NODES];
-    /* And the Sharing row. */
-    size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS + 1;
+    /* And the Sharing and File Sharing rows. */
+    size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t *search_places = g_new(size_t, cap);
     ts_pins pins = ts_window_get_pins(self);
@@ -1874,7 +2188,8 @@ static void update_sidebar(TsWindow *self)
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     GHashTable *services_seen = g_hash_table_new(g_str_hash, g_str_equal);
     gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE, automatic_listed = FALSE,
-             sharing_listed = FALSE;
+             sharing_listed = FALSE, file_sharing_listed = FALSE;
+    size_t under_self = 1; /* where the next row under this device's goes */
     GHashTableIter iter;
     gpointer key, value;
     GtkListBoxRow *row;
@@ -1882,13 +2197,21 @@ static void update_sidebar(TsWindow *self)
     /* Hidden, choosing the exit node keeps the list, but not the Automatic choice, whose page only
      * chooses it. */
     n = ts_sidebar_build(status, services, &pins, recommended != NULL ? recommended->id : NULL,
-                         exit_nodes != TS_ITEM_HIDDEN, entries, cap - 1);
-    /* The Sharing row, under this device's, unless the policies hide sharing. */
+                         exit_nodes != TS_ITEM_HIDDEN, entries, cap - 2);
+    /* The Sharing row, under this device's, unless the policies hide sharing, then the File
+     * Sharing row, unless they hide Taildrive. */
     if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
         self->item_states[TS_POLICY_SERVE] != TS_ITEM_HIDDEN) {
-        memmove(&entries[2], &entries[1], (n - 1) * sizeof *entries);
-        entries[1] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SHARING, 0, TS_PINS_NONE, 0,
-                                        false};
+        memmove(&entries[under_self + 1], &entries[under_self], (n - under_self) * sizeof *entries);
+        entries[under_self++] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SHARING, 0,
+                                                   TS_PINS_NONE, 0, false};
+        n++;
+    }
+    if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
+        self->item_states[TS_POLICY_TAILDRIVE] != TS_ITEM_HIDDEN) {
+        memmove(&entries[under_self + 1], &entries[under_self], (n - under_self) * sizeof *entries);
+        entries[under_self++] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_FILE_SHARING, 0,
+                                                   TS_PINS_NONE, 0, false};
         n++;
     }
     ts_sidebar_search_order(entries, n, search_places);
@@ -1910,6 +2233,13 @@ static void update_sidebar(TsWindow *self)
             }
             row = self->sharing_row;
             sharing_listed = TRUE;
+        } else if (entries[i].peer == TS_SIDEBAR_FILE_SHARING) {
+            if (self->file_sharing_row == NULL) {
+                self->file_sharing_row = file_sharing_row_new();
+                added = TRUE;
+            }
+            row = self->file_sharing_row;
+            file_sharing_listed = TRUE;
         } else if (entries[i].peer == TS_SIDEBAR_MULLVAD) {
             if (self->mullvad_row == NULL) {
                 self->mullvad_row = mullvad_row_new();
@@ -2013,6 +2343,17 @@ static void update_sidebar(TsWindow *self)
             self->selected_id = g_strdup("");
         }
     }
+    if (!file_sharing_listed && self->file_sharing_row != NULL) {
+        gtk_list_box_remove(self->sidebar, GTK_WIDGET(self->file_sharing_row));
+        self->file_sharing_row = NULL;
+        reorder = TRUE;
+        /* The policies hide Taildrive now: this device's page shows. */
+        if (self->file_sharing_shown) {
+            self->file_sharing_shown = FALSE;
+            g_free(self->selected_id);
+            self->selected_id = g_strdup("");
+        }
+    }
     g_hash_table_iter_init(&iter, self->service_rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
         if (!g_hash_table_contains(services_seen, key)) {
@@ -2057,10 +2398,12 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
     self->mullvad_shown = row == self->mullvad_row;
     self->automatic_shown = row == self->automatic_row;
     self->sharing_shown = row == self->sharing_row;
+    self->file_sharing_shown = row == self->file_sharing_row;
     g_clear_pointer(&self->service_shown, g_free);
     if (sidebar_row_data(row)->service != NULL) {
         self->service_shown = g_strdup(sidebar_row_data(row)->service);
-    } else if (!self->mullvad_shown && !self->automatic_shown && !self->sharing_shown) {
+    } else if (!self->mullvad_shown && !self->automatic_shown && !self->sharing_shown &&
+               !self->file_sharing_shown) {
         g_free(self->selected_id);
         self->selected_id = g_strdup(sidebar_row_data(row)->id);
     }
@@ -2083,6 +2426,7 @@ void ts_window_show_peer(TsWindow *self, const char *id)
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
     self->sharing_shown = FALSE;
+    self->file_sharing_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
@@ -2098,6 +2442,7 @@ void ts_window_show_mullvad(TsWindow *self)
     self->mullvad_shown = TRUE;
     self->automatic_shown = FALSE;
     self->sharing_shown = FALSE;
+    self->file_sharing_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     update_content(self);
     sync_rows(self);
@@ -2111,6 +2456,7 @@ void ts_window_show_automatic(TsWindow *self)
     self->automatic_shown = TRUE;
     self->mullvad_shown = FALSE;
     self->sharing_shown = FALSE;
+    self->file_sharing_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
     update_content(self);
     sync_rows(self);
@@ -2122,6 +2468,21 @@ void ts_window_show_sharing(TsWindow *self)
     if (self->snapshot == NULL || self->sharing_row == NULL)
         return;
     self->sharing_shown = TRUE;
+    self->file_sharing_shown = FALSE;
+    self->mullvad_shown = FALSE;
+    self->automatic_shown = FALSE;
+    g_clear_pointer(&self->service_shown, g_free);
+    update_content(self);
+    sync_rows(self);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
+}
+
+void ts_window_show_file_sharing(TsWindow *self)
+{
+    if (self->snapshot == NULL || self->file_sharing_row == NULL)
+        return;
+    self->file_sharing_shown = TRUE;
+    self->sharing_shown = FALSE;
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
     g_clear_pointer(&self->service_shown, g_free);
@@ -2137,6 +2498,7 @@ gboolean ts_window_show_service(TsWindow *self, const char *name)
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
     self->sharing_shown = FALSE;
+    self->file_sharing_shown = FALSE;
     g_free(self->service_shown);
     self->service_shown = g_strdup(name);
     update_content(self);
@@ -2230,6 +2592,13 @@ static void update_actions(TsWindow *self)
                                                states[TS_POLICY_SERVE] == TS_ITEM_SHOWN &&
                                                ts_sharing_unavailable(snapshot) ==
                                                    TS_SHARING_AVAILABLE);
+    set_action_enabled(self, "share-folder", snapshot != NULL && !changing &&
+                                                 states[TS_POLICY_TAILDRIVE] == TS_ITEM_SHOWN &&
+                                                 ts_file_sharing_unavailable(snapshot) ==
+                                                     TS_FILE_SHARING_AVAILABLE);
+    set_action_enabled(self, "open-shared-folders",
+                       snapshot != NULL && states[TS_POLICY_TAILDRIVE] != TS_ITEM_HIDDEN &&
+                           ts_drive_access_problem(snapshot) == NULL);
     set_action_enabled(self, "control-server", can_change_control_server(self));
 }
 
@@ -3181,7 +3550,7 @@ static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, 
     (void)action;
     (void)parameter;
     if (url != NULL && allowed(self, TS_POLICY_ADMIN_CONSOLE, "Couldn't open the admin console"))
-        open_web_page(self, url, "Couldn't open the admin console");
+        open_uri(self, url, "Couldn't open the admin console");
 }
 
 static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpointer data)
@@ -4560,12 +4929,15 @@ static GtkWidget *build_peers_view(TsWindow *self)
     self->mullvad_page = ts_mullvad_page_new(self);
     self->service_page = ts_service_page_new(self);
     self->sharing_page = ts_sharing_page_new(self);
+    self->file_sharing_page = ts_file_sharing_page_new(self);
     self->content_stack = GTK_STACK(gtk_stack_new());
     gtk_stack_add_child(self->content_stack, ts_peer_page_get_widget(self->page));
     gtk_stack_add_child(self->content_stack, ts_automatic_page_get_widget(self->automatic_page));
     gtk_stack_add_child(self->content_stack, ts_mullvad_page_get_widget(self->mullvad_page));
     gtk_stack_add_child(self->content_stack, ts_service_page_get_widget(self->service_page));
     gtk_stack_add_child(self->content_stack, ts_sharing_page_get_widget(self->sharing_page));
+    gtk_stack_add_child(self->content_stack,
+                        ts_file_sharing_page_get_widget(self->file_sharing_page));
     adw_header_bar_pack_end(ADW_HEADER_BAR(content_header), pin_button(self));
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(content_view), content_header);
     self->content_banner = policy_banner();
@@ -4587,11 +4959,13 @@ static void ts_window_dispose(GObject *object)
         self->mullvad_row = NULL;
         self->automatic_row = NULL;
         self->sharing_row = NULL;
+        self->file_sharing_row = NULL;
         g_clear_pointer(&self->page, ts_peer_page_free);
         g_clear_pointer(&self->automatic_page, ts_automatic_page_free);
         g_clear_pointer(&self->mullvad_page, ts_mullvad_page_free);
         g_clear_pointer(&self->service_page, ts_service_page_free);
         g_clear_pointer(&self->sharing_page, ts_sharing_page_free);
+        g_clear_pointer(&self->file_sharing_page, ts_file_sharing_page_free);
     }
     G_OBJECT_CLASS(ts_window_parent_class)->dispose(object);
 }
@@ -4675,6 +5049,9 @@ static void ts_window_init(TsWindow *self)
         {"offer-route", on_offer_route_action, NULL, NULL, NULL, {0}},
         /* The Sharing page's Share a Port… */
         {"share-port", on_share_port_action, NULL, NULL, NULL, {0}},
+        /* The File Sharing page's Add Folder… and Open in Files */
+        {"share-folder", on_share_folder_action, NULL, NULL, NULL, {0}},
+        {"open-shared-folders", on_open_shared_folders_action, NULL, NULL, NULL, {0}},
         /* For the tray's menu; Use Exit Node is in the main menu too. */
         {"present", on_present_action, NULL, NULL, NULL, {0}},
         {"connected", NULL, NULL, "false", on_connected_changed, {0}},

@@ -38,7 +38,10 @@
  * can't share, and, while it can, Share a Port's dialog, named sharing and
  * "-share-port", with port 3000 typed and the internet chosen, checking it
  * refuses what isn't a port, and enables Share as the tailnet's policy lets
- * this device share with the internet. With height, the window is that many
+ * this device share with the internet. With file_sharing, while connected, it
+ * saves instead the File Sharing page, so named, checking it shows the folders
+ * tailscaled shares, or why it can't share them, and why other devices'
+ * folders can't be opened, if they can't. With height, the window is that many
  * pixels high; with 0, it's 1100. With connection, which needs netcheck, while
  * connected, it saves instead one page, so named: the last device listed
  * online's, once its Connection's Check has checked the connection, the
@@ -47,6 +50,6 @@
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
                          const char *policy, const char *control_server, const char *sharing,
-                         int height, int *status);
+                         const char *file_sharing, int height, int *status);
 
 #endif

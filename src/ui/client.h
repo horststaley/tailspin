@@ -5,6 +5,7 @@
 #include <gio/gio.h>
 
 #include "core/derpmap.h"
+#include "core/drive.h"
 #include "core/localapi.h"
 #include "core/netcheck.h"
 #include "core/ping.h"
@@ -49,6 +50,14 @@ typedef struct {
     gboolean serve_missing;
     gboolean serve_refused; /* it answered 403, as before 1.36 to all but root and its operator */
     ts_shares shares;
+    /* The folders this device shares through Taildrive, which tailscaled lists to any user from
+     * 1.64 on: have_drive once that's read; drive_missing when it answered 404, as one before 1.64,
+     * or built without Taildrive, does; drive_refused when it answered 403, as it does while the
+     * tailnet's policy doesn't let this device share folders. */
+    gboolean have_drive;
+    gboolean drive_missing;
+    gboolean drive_refused;
+    ts_drive_shares drive;
     /* What tailscaled's own system policy sets of what Tailspin's policy can lock, which
      * tailscaled enforces: nothing when it has no policy, or doesn't say. */
     ts_daemon_policy daemon_policy;
@@ -73,9 +82,9 @@ void ts_snapshot_free(TsSnapshot *snapshot);
 gint64 ts_client_boot_time(void);
 
 /* Reads status and prefs, then the profiles, the files, the services, what
- * this device shares, tailscaled's system policy and the exit node
- * recommended, whose absence isn't a failure. source is the GTask's source
- * object. */
+ * this device shares, tailscaled's system policy, the exit node recommended
+ * and the folders this device shares through Taildrive, whose absence isn't a
+ * failure. source is the GTask's source object. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
 
@@ -151,6 +160,29 @@ void ts_client_stop_share_async(const ts_localapi_addr *addr, const ts_share *sh
 
 /* NULL if the change was cancelled. Free with ts_share_change_free. */
 TsShareChange *ts_client_share_finish(GAsyncResult *result);
+
+/* What sharing a folder through Taildrive came to. */
+typedef struct {
+    ts_localapi_response response; /* tailscaled's last answer: to the read of its shares, or to
+                                    * the share */
+    char *name;          /* the name the folder was shared as, once that was asked; else NULL */
+    gboolean malformed;  /* the shares read couldn't be read, so nothing was asked */
+    gboolean nomem;      /* memory ran out, so nothing was asked */
+} TsDriveShared;
+
+void ts_drive_shared_free(TsDriveShared *shared);
+
+/*
+ * Shares the folder at path, named folder, through Taildrive: reads the shares tailscaled has,
+ * then shares it under a name none of them has (ts_drive_name_for_folder), as tailscaled replaces
+ * a share of the same name. path is UTF-8. Finish with ts_client_drive_share_finish.
+ */
+void ts_client_drive_share_async(const ts_localapi_addr *addr, const char *path,
+                                 const char *folder, gpointer source, GCancellable *cancellable,
+                                 GAsyncReadyCallback callback, gpointer user_data);
+
+/* NULL if it was cancelled. Free with ts_drive_shared_free. */
+TsDriveShared *ts_client_drive_share_finish(GAsyncResult *result);
 
 /* How far a transfer is: done of total bytes, total 0 when unknown. Called on
  * the main loop, a few times a second at most, and never after the transfer's

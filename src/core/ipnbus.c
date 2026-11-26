@@ -504,6 +504,7 @@ static unsigned tells_of(const char *s, size_t key, size_t key_end)
         {"Policy", TS_NOTIFY_POLICY},
         {"Engine", TS_NOTIFY_ENGINE},
         {"ErrMessage", TS_NOTIFY_ERROR},
+        {"DriveShares", TS_NOTIFY_DRIVE},
     };
 
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
@@ -599,6 +600,10 @@ bool ts_notify_reads(unsigned tells, unsigned *reads)
     }
     if ((tells & TS_NOTIFY_SUGGESTION) != 0) {
         r |= TS_READ_SUGGESTION;
+        read = true;
+    }
+    if ((tells & TS_NOTIFY_DRIVE) != 0) {
+        r |= TS_READ_DRIVE;
         read = true;
     }
     if ((tells & (TS_NOTIFY_LOGIN_URL | TS_NOTIFY_HEALTH)) != 0)

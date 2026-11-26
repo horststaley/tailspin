@@ -43,6 +43,7 @@ PICTURES = [
     ("admin-policy", "policy-locked-menu"),
     ("relayed", "connection"),
     ("sharing", "sharing"),
+    ("file-sharing", "file-sharing"),
     ("ssh", "ssh"),
 ]
 
@@ -81,8 +82,8 @@ STATES = [
     (
         tidied(screenshots.CONNECTED),
         ["--screenshot-ping", HEIGHT],
-        ["connected", "mini", "automatic", "services", "sharing", "ssh", "pinned", "ping",
-         "traffic", "send-to", "menu", "tray-menu", "notifications"],
+        ["connected", "mini", "automatic", "services", "sharing", "file-sharing", "ssh", "pinned",
+         "ping", "traffic", "send-to", "menu", "tray-menu", "notifications"],
         {screenshots.PING},
     ),
     (
