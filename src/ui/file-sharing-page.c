@@ -91,13 +91,15 @@ static void on_stop_clicked(GtkButton *button, gpointer data)
                                   g_object_get_data(G_OBJECT(button), TS_FILE_SHARING_SHARE));
 }
 
-/* A flat icon button for the share named name; label says what it does, for screen readers. */
-static GtkWidget *share_button(TsFileSharingPage *page, const char *icon, const char *label,
-                               const char *name, GCallback clicked)
+/* A flat icon button for the share named name, with tooltip, a static string, unless the policy
+ * locks it; label says what it does, for screen readers. */
+static GtkWidget *share_button(TsFileSharingPage *page, const char *icon, const char *tooltip,
+                               const char *label, const char *name, GCallback clicked)
 {
     GtkWidget *button = gtk_button_new_from_icon_name(icon);
 
     gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+    g_object_set_data(G_OBJECT(button), "tooltip", (gpointer)tooltip);
     gtk_widget_add_css_class(button, "flat");
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
     g_object_set_data_full(G_OBJECT(button), TS_FILE_SHARING_SHARE, g_strdup(name), g_free);
@@ -131,18 +133,19 @@ static GtkWidget *share_row(TsFileSharingPage *page, const ts_drive_share *share
 
     adw_preferences_row_set_title_selectable(ADW_PREFERENCES_ROW(row), TRUE);
     adw_action_row_add_suffix(ADW_ACTION_ROW(row),
-                              share_button(page, "document-edit-symbolic", rename, share->name,
-                                           G_CALLBACK(on_rename_clicked)));
+                              share_button(page, "document-edit-symbolic", "Rename", rename,
+                                           share->name, G_CALLBACK(on_rename_clicked)));
     adw_action_row_add_suffix(ADW_ACTION_ROW(row),
-                              share_button(page, "list-remove-symbolic", stop, share->name,
-                                           G_CALLBACK(on_stop_clicked)));
+                              share_button(page, "list-remove-symbolic", "Stop Sharing", stop,
+                                           share->name, G_CALLBACK(on_stop_clicked)));
     g_free(stop);
     g_free(rename);
     g_free(about);
     return row;
 }
 
-/* What the rows show, as a key: the problem, then each share. */
+/* What the rows show, as a key: the problem, then each share, each string after its length, as a
+ * path may hold a line break. */
 static char *rows_key(const TsSnapshot *snapshot, const char *problem)
 {
     GString *key = g_string_new(problem != NULL ? problem : "");
@@ -151,7 +154,8 @@ static char *rows_key(const TsSnapshot *snapshot, const char *problem)
     for (size_t i = 0; snapshot->have_drive && i < snapshot->drive.n_shares; i++) {
         const ts_drive_share *s = &snapshot->drive.shares[i];
 
-        g_string_append_printf(key, "%s\n%s\n%s\n", s->name, s->path, s->as);
+        g_string_append_printf(key, "%zu %s %zu %s %zu %s\n", strlen(s->name), s->name,
+                               strlen(s->path), s->path, strlen(s->as), s->as);
     }
     return g_string_free(key, FALSE);
 }
@@ -219,13 +223,11 @@ void ts_file_sharing_page_update(TsFileSharingPage *page, const TsSnapshot *snap
     /* As the policies have it now, which may change while the shares stay as they were. */
     for (guint i = 0; i < page->buttons->len; i++) {
         GtkWidget *button = g_ptr_array_index(page->buttons, i);
-        gboolean renames = strcmp(gtk_button_get_icon_name(GTK_BUTTON(button)),
-                                  "document-edit-symbolic") == 0;
 
         gtk_widget_set_sensitive(button, can_change);
-        gtk_widget_set_tooltip_text(button, locked != NULL ? locked
-                                            : renames      ? "Rename"
-                                                           : "Stop Sharing");
+        gtk_widget_set_tooltip_text(button, locked != NULL
+                                                ? locked
+                                                : g_object_get_data(G_OBJECT(button), "tooltip"));
     }
     update_others(page, snapshot);
 }
