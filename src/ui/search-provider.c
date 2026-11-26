@@ -161,7 +161,7 @@ static gboolean lists_devices(const TsSnapshot *snapshot)
  * The devices and services a folded query finds in state, as the sidebar's search finds them and
  * lists them, the pinned first, each followed by the result that copies its address: Result
  * pointers, which the array frees. The sidebar's rows for the Automatic choice, Mullvad's exit
- * nodes and Sharing lead to pages that are neither, and aren't found.
+ * nodes, Web Sharing and File Sharing lead to pages that are neither, and aren't found.
  */
 static GPtrArray *find(const TsSearchState *state, const char *query)
 {
@@ -198,7 +198,8 @@ static GPtrArray *find(const TsSearchState *state, const char *query)
         char *text;
 
         if (entry == NULL || entry->peer == TS_SIDEBAR_AUTOMATIC ||
-            entry->peer == TS_SIDEBAR_MULLVAD || entry->peer == TS_SIDEBAR_SHARING)
+            entry->peer == TS_SIDEBAR_MULLVAD || entry->peer == TS_SIDEBAR_SHARING ||
+            entry->peer == TS_SIDEBAR_FILE_SHARING)
             continue;
         if (entry->peer == TS_SIDEBAR_SERVICE) {
             const ts_service *service = &services->services[entry->service];

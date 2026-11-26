@@ -91,12 +91,12 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   that shares no folder, whose event stream says nothing of Taildrive's shares as the tailnet's
   policy takes the drive:share attribute from this device, or gives it back: it reads the shares
   within seconds each time, as the attribute in the status changes, without reading everything.
-- run a nineteenth time hidden in the tray, the devices offline hidden: the desktop's search, as
+- run a twentieth time hidden in the tray, the devices offline hidden: the desktop's search, as
   GNOME Shell asks it, finds the laptop, then nothing as it goes offline, then the laptop again;
   choosing home-router in it shows the window, at home-router's page, which the window's pin
   button, pressed over D-Bus, then pins; and, the window closed into the tray again, the search's
   own icon for Tailspin shows it again.
-- start it a twentieth time by D-Bus, for the desktop's search, on a bus of its own whose service
+- start it a twenty-first time by D-Bus, for the desktop's search, on a bus of its own whose service
   file starts it with --gapplication-service, as the installed one starts tailspin, and with
   --socket for the fake, under the ID it takes for that address: the search finds the laptop, with
   no window open, and Tailspin quits 10 seconds after the search's last call; started again,
@@ -168,7 +168,7 @@ SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
 # core/ipnbus.h).
 SETTINGS_FULL = "[General]\nTrayIcon=true\nRefreshSeconds=40\n"
 FULL_READ_SECONDS = 60
-# For the nineteenth, with the tray icon on, the devices offline hidden; the desktop's search, as
+# For the twentieth, with the tray icon on, the devices offline hidden; the desktop's search, as
 # GNOME Shell asks it, and what it finds of the laptop, online, then offline.
 SETTINGS_SEARCH = "[General]\nTrayIcon=true\nRefreshSeconds=1\nShowOfflineDevices=false\n"
 SEARCH_PROVIDER = "org.gnome.Shell.SearchProvider2"
@@ -1225,7 +1225,7 @@ def searched(bus, app_id, words):
 
 
 def check_search(bus, address, tailspin, settings):
-    """The test, Tailspin run a nineteenth time, hidden in the tray, the devices offline hidden, as
+    """The test, Tailspin run a twentieth time, hidden in the tray, the devices offline hidden, as
     settings, its settings file, says: the desktop's search finds what its window shows, as it
     changes; choosing a device in it shows the window, at the device's page, whose pin button then
     pins that device; and the search's own icon for Tailspin shows the window again, searching."""
@@ -1282,11 +1282,11 @@ def quit_started(bus, app_id):
 
 
 def check_started(command, config, env, address, app_id, folder, settings):
-    """The test, Tailspin started a twentieth time, by D-Bus, for the desktop's search: on a bus of
-    its own, started with config and a folder of D-Bus service files in folder, whose service file
-    for app_id, Tailspin's ID for the fake's address, starts COMMAND with --gapplication-service,
-    as the installed one starts tailspin, and with --socket for the fake, with env, the search
-    finds the laptop, with no window; Tailspin quits 10 seconds after the
+    """The test, Tailspin started a twenty-first time, by D-Bus, for the desktop's search: on a bus
+    of its own, started with config and a folder of D-Bus service files in folder, whose service
+    file for app_id, Tailspin's ID for the fake's address, starts COMMAND with
+    --gapplication-service, as the installed one starts tailspin, and with --socket for the fake,
+    with env, the search finds the laptop, with no window; Tailspin quits 10 seconds after the
     search's last call; started again, choosing home-router opens the window at its page, once it
     has read tailscaled's state, which its pin button then pins, settings says; and Tailspin runs
     on with the window, and ends at once as it quits; started again, choosing the nas service opens
