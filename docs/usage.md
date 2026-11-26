@@ -311,14 +311,15 @@ and the others it finds follow in their sections.
 
 GNOME's Activities search finds the devices and services the list shows as the list's search finds
 them, by name, host name, DNS name or Tailscale address, and a service by its port too, each word
-anywhere, case and accents aside, from the second character typed, as one would find nearly every
-device, their addresses starting alike, with `fd7a:115c:a1e0` and `100`. It lists the pinned first,
-then the others in the list's order, the devices offline only while the Offline Devices section
-shows, and nothing while the list doesn't show the devices, as while disconnected; nor Automatic,
-Mullvad's page or Sharing, which lead to no device or service. Each comes with its Tailscale
-addresses, and a Copy Address under it, which copies its first IPv4 address, or else its first:
-GNOME Shell copies it itself, without opening Tailspin. Choosing a device or a service opens the
-full window at its page, and Tailspin's icon beside them opens it searching for the same words.
+anywhere, case aside and however its characters are composed, an é as one character or as an e and
+its accent, though not without the accent, from the second character typed, as one would find nearly
+every device, their addresses starting alike, with `fd7a:115c:a1e0` and `100`. It lists the pinned
+first, then the others in the list's order, the devices offline only while the Offline Devices
+section shows, and nothing while the list doesn't show the devices, as while disconnected; nor
+Automatic, Mullvad's page or Sharing, which lead to no device or service. Each comes with its
+Tailscale addresses, and a Copy Address under it, which copies its first IPv4 address, or else its
+first: GNOME Shell copies it itself, without opening Tailspin. Choosing a device or a service opens
+the full window at its page, and Tailspin's icon beside them opens it searching for the same words.
 GNOME Shell shows five of an app's results at most, two or three devices with their Copy Address:
 type more to narrow them. While Tailspin runs, its window hidden in the tray or not, the search
 finds what the window shows, which follows `tailscaled` as it changes, asking `tailscaled` nothing
@@ -327,11 +328,10 @@ window, reading `tailscaled`'s state for each new search, and it quits 10 second
 last question, unless a result chosen opened its window. Started so, it doesn't ask which exit node
 `tailscaled` recommends, which `tailscaled` logs a line for each time it's asked, so the search
 doesn't list that one first among the exit nodes then, nor one of Mullvad's that the list shows only
-while it's recommended. The search asks the Tailspin of the default
-socket, `io.github.horststaley.Tailspin`, not one started with another `--socket` or
-`TAILSPIN_SOCKET`, and the one it starts talks to the default socket too, whatever
-`TAILSPIN_SOCKET` says. [The README](../README.md#gnomes-search) says where `make install` puts the
-files it needs.
+while it's recommended. The search asks the Tailspin of the default socket,
+`io.github.horststaley.Tailspin`, not one started with another `--socket` or `TAILSPIN_SOCKET`, and
+the one it starts talks to the default socket too, whatever `TAILSPIN_SOCKET` says. [The
+README](../README.md#gnomes-search) says where `make install` puts the files it needs.
 
 Watch This Device, on another device's page, watches it, but for Mullvad's exit nodes, which the
 list shows only while one is in use or recommended: a notification tells when it comes online or

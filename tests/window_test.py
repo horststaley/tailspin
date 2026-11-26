@@ -102,8 +102,10 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   no window open, and Tailspin quits 10 seconds after the search's last call; started again,
   choosing home-router opens the window, at home-router's page once it has read tailscaled's
   state, which the pin button then pins; with the window open, Tailspin runs on past those 10
-  seconds, and ends at once as it quits; and started a third time, a tailspin --hidden handed to
-  it starts it hidden, its window made but not shown.
+  seconds, and ends at once as it quits; started again, choosing the nas service opens the window
+  at its page, which the pin button pins too; started again, the search's own icon for Tailspin
+  shows the window; and started once more, a tailspin --hidden handed to it starts it hidden, its
+  window made but not shown.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -1287,8 +1289,10 @@ def check_started(command, config, env, address, app_id, folder, settings):
     finds the laptop, with no window; Tailspin quits 10 seconds after the
     search's last call; started again, choosing home-router opens the window at its page, once it
     has read tailscaled's state, which its pin button then pins, settings says; and Tailspin runs
-    on with the window, and ends at once as it quits; started a third time, a tailspin --hidden
-    handed to it starts it hidden, its window made but not shown."""
+    on with the window, and ends at once as it quits; started again, choosing the nas service opens
+    the window at its page, which the pin button pins too; started again, the search's own icon for
+    Tailspin shows the window; and started once more, a tailspin --hidden handed to it starts it
+    hidden, its window made but not shown."""
     services = os.path.join(folder, "services")
     os.makedirs(services)
     with open(os.path.join(services, app_id + ".service"), "w", encoding="utf-8") as f:
@@ -1348,16 +1352,45 @@ def check_started(command, config, env, address, app_id, folder, settings):
                  "{}") is None:
             raise Failed("the window's pin button couldn't be pressed over D-Bus")
 
-        def pinned():
+        def pinned(line):
             with open(settings, encoding="utf-8") as f:
-                return "\nPinned=nRouter5CNTRL;\n" in f.read()
+                return "\n" + line + "\n" in f.read()
 
-        wait_until("the page the window opened at, home-router's, to pin home-router", pinned)
+        wait_until("the page the window opened at, home-router's, to pin home-router",
+                   lambda: pinned("Pinned=nRouter5CNTRL;"))
         time.sleep(SEARCH_SERVICE_SECONDS + 2)
         if not window_open(bus, app_id):
             raise Failed("Tailspin, its window opened from the desktop's search, quit as if it had "
                          "none")
         # With its window, it's the user's Tailspin, which Quit ends at once, not 10 seconds on.
+        quit_started(bus, app_id)
+        # Started again, choosing a service opens the window at its page, once it has read
+        # tailscaled's state, which the pin button then pins after home-router.
+        if searched(bus, app_id, "nas") is None:
+            raise Failed("the desktop's search couldn't start Tailspin to find a service")
+        if search_provider(bus, app_id, "ActivateResult", "'service:svc:nas'", "['nas']",
+                           "0") is None:
+            raise Failed("the desktop's search couldn't choose the nas service")
+        wait_until("the window to open for the service chosen", lambda: window_open(bus, app_id))
+        wait_until("the window's first read to show the service's page, which its pin button pins",
+                   pinnable)
+        if gdbus(bus, app_id, actions_path(app_id), "org.gtk.Actions.SetState", "pin", "<true>",
+                 "{}") is None:
+            raise Failed("the window's pin button couldn't be pressed over D-Bus")
+        wait_until("the page the window opened at, the nas service's, to pin it",
+                   lambda: pinned("Pinned=nRouter5CNTRL;svc:nas;"))
+        quit_started(bus, app_id)
+        # Started again, the search's own icon for Tailspin shows its window, searching.
+        if searched(bus, app_id, "home") is None:
+            raise Failed("the desktop's search couldn't start Tailspin to search in it")
+        if search_provider(bus, app_id, "LaunchSearch", "['home']", "0") is None:
+            raise Failed("the desktop's search couldn't search in Tailspin")
+        x = X11()
+        try:
+            wait_until("the window to show for the search in Tailspin",
+                       lambda: any(x.shown(w) for w in x.windows()))
+        finally:
+            x.close_display()
         quit_started(bus, app_id)
         # Started again by a search, with no window, it starts hidden for a Tailspin started with
         # --hidden, which hands its start over, as that one would have started: the icon on, it
@@ -1660,7 +1693,8 @@ def main():
           "and showed the window, at the page of the device chosen, and to search; and, started "
           "by D-Bus for the search, it found the laptop with no window, quit 10 seconds after, "
           "and, started again, opened its window at the page of the device chosen, ending at once "
-          "as it quit, and started hidden for a tailspin --hidden handed to it")
+          "as it quit, and of the service chosen, and to search, and started hidden for a "
+          "tailspin --hidden handed to it")
     return 0
 
 
