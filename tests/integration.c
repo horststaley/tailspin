@@ -25,6 +25,7 @@
 #include "core/profiles.h"
 #include "core/services.h"
 #include "core/sidebar.h"
+#include "core/ssh.h"
 #include "core/status.h"
 #include "core/suggest.h"
 #include "core/taildrop.h"
@@ -1640,6 +1641,70 @@ static void test_taildrop_targets(const fake_daemon *fake)
     CHECK(target_of(fake, "nLaptop2CNTRL") == TS_TAILDROP_NOT_RUNNING);
 }
 
+/* Where ssh goes for the device id, as the fake's status and prefs have it (ts_ssh_host): malloc'd,
+ * or NULL for nowhere. */
+static char *ssh_host_of(const fake_daemon *fake, const char *id)
+{
+    ts_status s;
+    ts_prefs prefs;
+    char *host = NULL;
+
+    if (!fetch_status(fake, &s))
+        return NULL;
+    if (fetch_prefs(fake, &prefs)) {
+        const ts_peer *p = ts_status_find_peer(&s, id);
+        const char *found = p != NULL ? ts_ssh_host(&s, &prefs, p) : NULL;
+
+        host = found != NULL ? strdup(found) : NULL;
+        ts_prefs_clear(&prefs);
+    }
+    ts_status_clear(&s);
+    return host;
+}
+
+static void check_ssh_host(const fake_daemon *fake, const char *id, const char *want)
+{
+    char *host = ssh_host_of(fake, id);
+
+    if (want == NULL)
+        CHECK(host == NULL);
+    else
+        CHECK_STR(host, want);
+    free(host);
+}
+
+/*
+ * The devices that offer SSH, as the fake's status lists their host keys, as tailscaled's does for
+ * the devices that run Tailscale SSH: the Linux servers, the offline one too, at their MagicDNS
+ * names; at their addresses without Tailscale DNS, or MagicDNS; and a device that starts running
+ * it, or stops, as the fake makes them.
+ */
+static void test_ssh_devices(const fake_daemon *fake)
+{
+    scenario(fake, "{}");
+    check_ssh_host(fake, "nExit3CNTRL", "exit-amsterdam.example-tailnet.ts.net");
+    check_ssh_host(fake, "nBackup4CNTRL", "backup-exit.example-tailnet.ts.net");
+    check_ssh_host(fake, "nRouter5CNTRL", "home-router.example-tailnet.ts.net");
+    check_ssh_host(fake, "nLaptop2CNTRL", NULL);
+    check_ssh_host(fake, "nPhone6CNTRL", NULL);
+    check_ssh_host(fake, "nCafe7CNTRL", NULL);
+    CHECK(edit(fake, ts_prefs_edit_flag(TS_PREF_CORP_DNS, false), NULL));
+    check_ssh_host(fake, "nRouter5CNTRL", "100.100.5.5");
+    check_ssh_host(fake, "nBackup4CNTRL", "100.100.4.4");
+    check_ssh_host(fake, "nLaptop2CNTRL", NULL);
+    scenario(fake, "{\"magic_dns\":false}");
+    check_ssh_host(fake, "nExit3CNTRL", "100.100.3.3");
+    scenario(fake, "{}");
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\":\"nLaptop2CNTRL\",\"ssh\":true}") == 200);
+    CHECK(fake_control(fake, "POST", "/fake/peer", "{\"id\":\"nRouter5CNTRL\",\"ssh\":false}") == 200);
+    check_ssh_host(fake, "nLaptop2CNTRL", "laptop.example-tailnet.ts.net");
+    check_ssh_host(fake, "nRouter5CNTRL", NULL);
+    check_ssh_host(fake, "nExit3CNTRL", "exit-amsterdam.example-tailnet.ts.net");
+    scenario(fake, "{}");
+    check_ssh_host(fake, "nRouter5CNTRL", "home-router.example-tailnet.ts.net");
+    check_ssh_host(fake, "nLaptop2CNTRL", NULL);
+}
+
 /*
  * tailscaled's refusal of a send, as the fake makes it with deny_writes, comes
  * through, though tailscaled, like the fake, then resets the connection for
@@ -2907,6 +2972,28 @@ static void test_bus_devices(const fake_daemon *fake)
     }
 }
 
+/* A device that starts running Tailscale SSH is told of as its devices' change, whole, not as a
+ * patch, so that the window reads the status again, which lists its host keys. */
+static void test_bus_ssh(const fake_daemon *fake)
+{
+    static const watch_step steps[] = {
+        {.tells = INITIAL | TS_NOTIFY_POLICY, .state = TS_BACKEND_RUNNING, .method = "POST",
+         .path = "/fake/peer", .body = "{\"id\":\"nLaptop2CNTRL\",\"ssh\":true}"},
+        {.tells = TS_NOTIFY_DEVICES, .has = "\"PeersChanged\"", .lacks = "\"PeerChangedPatch\""},
+    };
+    watch_script w;
+    ts_localapi_response r;
+    unsigned reads = 0;
+
+    scenario(fake, "{\"version\":\"1.104.7\"}");
+    CHECK(run_watch(fake, steps, N_STEPS(steps), &w, &r) == TS_LOCALAPI_OK &&
+          w.at == N_STEPS(steps));
+    ts_localapi_response_free(&r);
+    free(w.error);
+    CHECK(ts_notify_reads(TS_NOTIFY_DEVICES, &reads));
+    check_ssh_host(fake, "nLaptop2CNTRL", "laptop.example-tailnet.ts.net");
+}
+
 /* A login needed, as the node's key expires; its link, as Log In asks for one; and the login
  * finished. */
 static void test_bus_login(const fake_daemon *fake)
@@ -3234,6 +3321,7 @@ int main(int argc, char **argv)
     test_big_tailnet(&fake);
     test_services(&fake);
     test_taildrop_targets(&fake);
+    test_ssh_devices(&fake);
     test_taildrop_send(&fake);
     test_taildrop_receive(&fake);
     test_netcheck(&fake);
@@ -3242,6 +3330,7 @@ int main(int argc, char **argv)
     watch_setup();
     test_bus_connect(&fake);
     test_bus_devices(&fake);
+    test_bus_ssh(&fake);
     test_bus_login(&fake);
     test_bus_files_and_policy(&fake);
     test_bus_drop_and_resume(&fake);

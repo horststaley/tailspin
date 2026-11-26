@@ -140,6 +140,16 @@
       <p><b>Sharing.</b> Share a web server on this device with your tailnet, over HTTPS at its name, or with the internet through Funnel; copy each link, and stop sharing.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/ssh-dark.png">
+        <img src="docs/images/ssh-light.png" width="380" alt="A device's page, with the user to log in as through Tailscale SSH, and Open Terminal">
+      </picture>
+      <p><b>SSH.</b> Open a terminal on a device that runs Tailscale SSH, from its page, logged in as the user you choose for it.</p>
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
 </table>
 
 ## Why Tailspin

@@ -1824,6 +1824,109 @@ static void test_watched_settings(void)
     g_free(path);
 }
 
+/* The users ssh logs in to devices as, in the settings file: by account, as pins are, a key for
+ * each device, its ID escaped where a key can't hold it; forgotten; kept across restarts, and
+ * beside another Tailspin's; those written by hand, spaces around them left out, and those ssh
+ * wouldn't take as if unset; and none written over a file that isn't a key file. */
+static void test_ssh_settings(void)
+{
+    char *dir = g_dir_make_tmp("tailspin-ssh-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    GError *error = NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+
+    /* None in a missing file; keeping one makes it. */
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nA") == NULL);
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", "alex", NULL) &&
+          ts_settings_set_ssh_user(s, "1 a.example", "nB", "Alex Example", NULL));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "alex");
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nB"), "Alex Example");
+    CHECK(file_has(path, "[SSH 1 a.example]\nnA=alex\nnB=Alex Example\n"));
+    /* Kept again, it's the new one; each account's apart, as pins are, and from the pins. */
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", "root", NULL));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "root");
+    CHECK(ts_settings_get_ssh_user(s, "2 a.example", "nA") == NULL);
+    CHECK(ts_settings_set_ssh_user(s, "2 a.example [x]", "nA", "pi", NULL));
+    CHECK(file_has(path, "[SSH 2 a.example %5Bx%5D]\nnA=pi\n"));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "root");
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nA", TRUE, NULL));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "root");
+    /* A device's ID with what a key can't hold, or couldn't start with, as %XX, % too. */
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "#n [1]=%", "admin", NULL));
+    CHECK(file_has(path, "%23n%20%5B1%5D%3D%25=admin\n"));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "#n [1]=%"), "admin");
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "%23n%20%5B1%5D%3D%25") == NULL);
+    /* Forgotten, its key goes; the group and the others stay. */
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nB", NULL, NULL));
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nB") == NULL && !file_has(path, "nB="));
+    CHECK(file_has(path, "[SSH 1 a.example]\nnA=root\n"));
+    ts_settings_free(s);
+
+    /* Kept across restarts; two Tailspins on one file keep each other's. */
+    s = ts_settings_new(path);
+    other = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "root");
+    CHECK_STR(ts_settings_get_ssh_user(s, "2 a.example [x]", "nA"), "pi");
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "#n [1]=%"), "admin");
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nC", "carol", NULL));
+    CHECK(ts_settings_set_ssh_user(other, "1 a.example", "nD", "dave", NULL));
+    ts_settings_free(other);
+    other = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_ssh_user(other, "1 a.example", "nC"), "carol");
+    CHECK_STR(ts_settings_get_ssh_user(other, "1 a.example", "nD"), "dave");
+    CHECK(file_has(path, "[Pins 1 a.example]\nPinned=nA;\n"));
+    ts_settings_free(other);
+    ts_settings_free(s);
+
+    /* Written by hand: spaces around a user left out; one ssh wouldn't take, or that isn't UTF-8,
+     * as if unset, and keeping one writes over it; other groups left alone. */
+    CHECK(g_file_set_contents(path,
+                              "[SSH 1 a.example]\nnA=  alex  \nnB=-oProxyCommand=reboot\n"
+                              "nC=a;b\nnD=\nnE=\xff\n[SSH]\nnA=x\n[Other 1 a.example]\nnA=y\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "alex");
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nB") == NULL);
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nC") == NULL);
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nD") == NULL);
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nE") == NULL);
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nB", "bob", NULL));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nB"), "bob");
+    CHECK(file_has(path, "nB=bob\n") && file_has(path, "[SSH]\nnA=x\n") &&
+          file_has(path, "[Other 1 a.example]\nnA=y\n"));
+    ts_settings_free(s);
+
+    /* A file that isn't a key file: none, and keeping one, which would write over it, fails, the
+     * file as it is. */
+    CHECK(g_file_set_contents(path, "[SSH 1 a.example]\nnA=alex\nnot a pair\n", -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nA") == NULL);
+    CHECK(!ts_settings_set_ssh_user(s, "1 a.example", "nA", "bob", &error) && error != NULL &&
+          strstr(error->message, "couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nA") == NULL && file_has(path, "not a pair"));
+    ts_settings_free(s);
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", "alex", NULL));
+    CHECK_STR(ts_settings_get_ssh_user(s, "1 a.example", "nA"), "alex");
+    CHECK(ts_settings_set_ssh_user(s, "1 a.example", "nA", NULL, NULL));
+    CHECK(ts_settings_get_ssh_user(s, "1 a.example", "nA") == NULL);
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+}
+
 /*
  * A resolver of the test's own, so that no test asks DNS: here.fake.invalid
  * is loopback, slow.fake.invalid is never answered, until the lookup is
@@ -2771,6 +2874,7 @@ int main(int argc, char **argv)
     test_general_settings();
     test_pins_settings();
     test_watched_settings();
+    test_ssh_settings();
     test_network_settings();
     test_unreadable_status(&fake);
     test_prefs_failure(&fake);

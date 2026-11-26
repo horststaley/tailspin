@@ -77,6 +77,9 @@ Tailspin is not made by or affiliated with Tailscale.
 - Sends files and folders with Taildrop: from a device's page, by dropping them on it, or by
   naming them on Tailspin's command line. Files sent to this device wait on its page to be
   saved or deleted, or are saved as they come into a folder you choose.
+- Opens a terminal on another device that runs Tailscale SSH, from its page, logged in to it with
+  `ssh` as the user you choose, which Tailspin keeps for each device: the terminal the desktop
+  prefers, through `xdg-terminal-exec`, else the first of a few common ones it finds.
 - A preferences window, in the main menu, sets whether the icon goes in the desktop's tray, how many
   seconds apart Tailspin reads what `tailscaled` doesn't tell of as it changes, and devices that
   change all the time, or all of its state while it can't tell, whether changes are told in
@@ -266,18 +269,21 @@ connection's UUID, as NetworkManager has them, with `%` and the bytes outside pr
 written as `%XX`, one in both lists untrusted, and `UntrustedExitNode`, the stable ID of the exit
 node untrusted networks turn on, or `auto:any`, for Automatic, as unless set; in a `Pins ACCOUNT`
 group for each account, `Pinned`, a list of the pinned devices' stable IDs and services' names, in
-the order pinned; and in a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable
-IDs of the devices watched, in the order watched. `ACCOUNT` is the account's user ID and its
-tailnet's name, as `tailscaled`'s status gives them, then, for a control server other than
-Tailscale's, the server's URL without a slash at its end, each after a space, with `[`, `]`, `%`,
-control characters and characters past ASCII written as `%XX`. It reads the file as it starts, and a
-value it can't read is as if unset. Each change reads the file again and writes that setting alone,
-a pin or a device watched, its account's list, or a network's mark, the networks' lists, with that
-one change, so two Tailspins, or your own edits to the file, don't undo each other's; a file that's
-a symbolic link, as dotfiles kept elsewhere are, stays one, and its target is written, keeping its
-mode. A change that can't be written, as to a file Tailspin can't read, which it leaves as it is,
-doesn't happen, and a message says why; Show Offline Devices still shows or hides them, and Mini
-Window still shows the mini window, till Tailspin ends.
+the order pinned; in a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable IDs
+of the devices watched, in the order watched; and in an `SSH ACCOUNT` group for each account, a
+key for each device given a user name, its stable ID, with `[`, `]`, `=`, `#`, `%`, spaces, control
+characters and characters past ASCII written as `%XX`, set to the user `ssh` logs in to it as.
+`ACCOUNT` is the account's user ID and its tailnet's name, as `tailscaled`'s status gives them,
+then, for a control server other than Tailscale's, the server's URL without a slash at its end,
+each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
+`%XX`. It reads the file as it starts, and a value it can't read, as a user name `ssh` wouldn't
+take, is as if unset. Each change reads the file again and writes that setting alone, a pin or a
+device watched, its account's list, a device's SSH user, its key, or a network's mark, the
+networks' lists, with that one change, so two Tailspins, or your own edits to the file, don't undo
+each other's; a file that's a symbolic link, as dotfiles kept elsewhere are, stays one, and its
+target is written, keeping its mode. A change that can't be written, as to a file Tailspin can't
+read, which it leaves as it is, doesn't happen, and a message says why; Show Offline Devices still
+shows or hides them, and Mini Window still shows the mini window, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
 section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
@@ -403,6 +409,27 @@ through a peer relay, which it reaches over UDP, or when no STUN request went ou
 the DERP servers had an address. The cause may then be on the other device's network, which only a
 check there shows. Stop stops the check, as does leaving the page, as for Ping. Mullvad's exit
 nodes, which don't answer pings, and devices without a Tailscale address have no Connection group.
+
+SSH, on the page of another device that runs Tailscale SSH, opens a terminal logged in to it with
+`ssh`. `tailscaled` lists a device's SSH host keys, which the device gives only while it runs
+Tailscale SSH, as `tailscale set --ssh` there has it, and Tailspin offers SSH on those devices'
+pages alone, an offline one's too, which says it may not answer. `ssh` goes to the device's
+MagicDNS name while this device can look it up, as it can while it uses Tailscale DNS and the
+tailnet has MagicDNS on, else to its first Tailscale IPv4 address, or else its IPv6 one, as
+`tailscale ssh` does; the group says where. User Name is the user `ssh` logs in as: this computer's
+user name, unless you give another, which Tailspin keeps for the device as you apply it or open
+the terminal; emptied, it's this computer's again. Tailspin refuses a user name `ssh` wouldn't take
+from its command line, saying why: one that starts with a hyphen, or holds a control character, a
+hyphen after a space, or any of ``' " ` $ \ ; & | < > ( ) { }``. Open Terminal runs
+`xdg-terminal-exec`, which opens the terminal the desktop prefers, where it's installed, and else
+the first it finds of GNOME Console, Ptyxis, GNOME Terminal, MATE Terminal, Xfce Terminal, Konsole
+and xterm, with `ssh -l USER -- HOST` as the command it runs, each argument passed as it is, never
+through a shell, so that neither the user nor the device's name can be taken for an option; it says
+so when it finds no terminal, or no `ssh`. It runs nothing else, the `tailscale` command neither.
+The tailnet's access controls decide whom Tailscale SSH lets in, and as whom, and may have you log
+in in your browser first, as the terminal then says; `ssh` asks you to trust the device's host key
+the first time, as for any host. Most terminals close as `ssh` ends, so one whose `ssh` couldn't
+connect may close at once. An [administrator's policy](admin-policy.md) can lock or hide it.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one

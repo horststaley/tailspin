@@ -7,6 +7,7 @@
 #include "core/notices.h"
 #include "core/pins.h"
 #include "core/sidebar.h"
+#include "core/ssh.h"
 #include "core/status.h"
 #include "core/taildrop.h"
 #include "core/watch.h"
@@ -155,6 +156,8 @@ struct _TsWindow {
     ts_traffic *traffic;  /* each device's traffic, as each read samples it, or NULL */
     TsTrafficClock traffic_clock; /* for --screenshot, the samples' clock, or NULL */
     gpointer traffic_clock_data;
+    TsTerminalLaunch terminal_launch; /* for --screenshot, in place of a terminal, or NULL */
+    gpointer terminal_launch_data;
     char *traffic_account; /* whose devices traffic has, as ts_pins_account names it, or NULL */
     TsMiniWindow *mini;   /* the mini window, once made, till this one goes */
     gboolean mini_in_use; /* the mini window is the one Tailspin shows, in this one's place */
@@ -3927,6 +3930,123 @@ void ts_window_set_watched(TsWindow *self, const char *id, gboolean watched)
         toast_error(self, watched ? "Couldn't watch it" : "Couldn't stop watching it", error);
         update_watch(self); /* the switch as the setting is */
     }
+}
+
+const char *ts_window_get_ssh_user(TsWindow *self, const char *id)
+{
+    return self->pins_account != NULL && id[0] != '\0'
+               ? ts_settings_get_ssh_user(self->settings, self->pins_account, id)
+               : NULL;
+}
+
+void ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user)
+{
+    GError *error = NULL;
+
+    if (self->pins_account == NULL || id[0] == '\0')
+        return;
+    if (!ts_settings_set_ssh_user(self->settings, self->pins_account, id, user, &error))
+        toast_error(self, "Couldn't keep the user name", error);
+}
+
+void ts_window_set_terminal_launch(TsWindow *self, TsTerminalLaunch launch, gpointer data)
+{
+    self->terminal_launch = launch;
+    self->terminal_launch_data = data;
+}
+
+/* Finds a program in PATH, for ts_terminal_find, as an absolute path, malloc'd; or, for
+ * --screenshot, takes it to be in /usr/bin, looking for nothing. */
+static char *find_program(const char *program, void *data)
+{
+    TsWindow *self = data;
+    char *found = self->terminal_launch != NULL ? g_build_filename("/usr/bin", program, NULL)
+                                                : g_find_program_in_path(program);
+    char *absolute = found != NULL ? g_canonicalize_filename(found, NULL) : NULL;
+    char *path = absolute != NULL ? strdup(absolute) : NULL;
+
+    g_free(absolute);
+    g_free(found);
+    return path;
+}
+
+/* Starts the terminal's command line, argv, as the desktop starts an app: with an activation token
+ * from the window's display, which brings the terminal's window to the front, and a startup
+ * notification on X11. */
+static gboolean start_terminal(TsWindow *self, const ts_terminal *terminal, char **argv,
+                               GError **error)
+{
+    GdkAppLaunchContext *context =
+        gdk_display_get_app_launch_context(gtk_widget_get_display(GTK_WIDGET(self)));
+    GAppInfo *info = g_app_info_create_from_commandline(
+        terminal->program, terminal->name, G_APP_INFO_CREATE_SUPPORTS_STARTUP_NOTIFICATION, NULL);
+    char *token = info != NULL ? g_app_launch_context_get_startup_notify_id(
+                                     G_APP_LAUNCH_CONTEXT(context), info, NULL)
+                               : NULL;
+    char **envp = g_app_launch_context_get_environment(G_APP_LAUNCH_CONTEXT(context));
+    gboolean ok;
+
+    if (token != NULL) {
+        envp = g_environ_setenv(envp, "XDG_ACTIVATION_TOKEN", token, TRUE);
+        envp = g_environ_setenv(envp, "DESKTOP_STARTUP_ID", token, TRUE);
+    }
+    /* No shell, nor a search of PATH: argv[0] is the terminal's absolute path. GLib starts it
+     * through a child that ends at once, so that the terminal is no child of Tailspin's. */
+    ok = g_spawn_async(NULL, argv, envp, G_SPAWN_DEFAULT, NULL, NULL, NULL, error);
+    if (!ok && token != NULL)
+        g_app_launch_context_launch_failed(G_APP_LAUNCH_CONTEXT(context), token);
+    g_strfreev(envp);
+    g_free(token);
+    g_clear_object(&info);
+    g_object_unref(context);
+    return ok;
+}
+
+gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, char **why)
+{
+    const ts_peer *peer;
+    const char *host;
+    const ts_terminal *terminal;
+    char *terminal_path = NULL, *ssh_path = NULL, **argv = NULL;
+    GError *error = NULL;
+    gboolean ok = FALSE;
+
+    *why = NULL;
+    if (!allowed(self, TS_POLICY_SSH, "Didn't open a terminal"))
+        return FALSE;
+    peer = self->snapshot != NULL ? ts_status_find_peer(&self->snapshot->status, id) : NULL;
+    host = peer != NULL ? ts_ssh_host(&self->snapshot->status, &self->snapshot->prefs, peer) : NULL;
+    if (host == NULL) {
+        *why = g_strdup("The device doesn't run Tailscale SSH now.");
+        return FALSE;
+    }
+    if (ts_ssh_user_problem(user) != NULL) {
+        *why = g_strdup(ts_ssh_user_problem(user));
+        return FALSE;
+    }
+    terminal = ts_terminal_find(find_program, self, &terminal_path);
+    if (terminal != NULL)
+        ssh_path = find_program("ssh", self);
+    if (terminal == NULL) {
+        char *missing = ts_terminals_missing();
+
+        *why = g_strdup(missing != NULL ? missing : "Out of memory.");
+        free(missing);
+    } else if (ssh_path == NULL) {
+        *why = g_strdup("ssh isn't installed: install OpenSSH's client.");
+    } else if ((argv = ts_ssh_command(terminal, terminal_path, ssh_path, user, host)) == NULL) {
+        *why = g_strdup("Out of memory.");
+    } else if (self->terminal_launch != NULL) {
+        self->terminal_launch(argv, self->terminal_launch_data);
+        ok = TRUE;
+    } else if (!(ok = start_terminal(self, terminal, argv, &error))) {
+        *why = g_strdup_printf("Couldn't open %s: %s", terminal->name, error->message);
+        g_error_free(error);
+    }
+    ts_ssh_command_free(argv);
+    free(ssh_path);
+    free(terminal_path);
+    return ok;
 }
 
 /* A rule turned the exit node on or off, or failed to: see ts_window_follow_networks. */

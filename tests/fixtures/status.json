@@ -104,6 +104,10 @@
       "PeerAPIURL": ["http://100.100.3.3:41112"],
       "TaildropTarget": 3,
       "NoFileSharingReason": "",
+      "sshHostKeys": [
+        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs/Q0dLT1NXW19g=",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFS"
+      ],
       "InNetworkMap": true,
       "InMagicSock": true,
       "InEngine": true
@@ -134,6 +138,9 @@
       "PeerAPIURL": null,
       "TaildropTarget": 2,
       "NoFileSharingReason": "",
+      "sshHostKeys": [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIERFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJj"
+      ],
       "InNetworkMap": true,
       "InMagicSock": false,
       "InEngine": false
@@ -172,6 +179,10 @@
       "PeerAPIURL": ["http://100.100.5.5:41112"],
       "TaildropTarget": 3,
       "NoFileSharingReason": "",
+      "sshHostKeys": [
+        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBP8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4=",
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0"
+      ],
       "Tags": ["tag:router"],
       "InNetworkMap": true,
       "InMagicSock": true,

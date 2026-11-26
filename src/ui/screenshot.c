@@ -5,6 +5,7 @@
 
 #include "core/mullvad.h"
 #include "core/sidebar.h"
+#include "core/ssh.h"
 #include "ui/about.h"
 #include "ui/accounts.h"
 #include "ui/client.h"
@@ -13,6 +14,7 @@
 #include "ui/exit-node-menu.h"
 #include "ui/mini-window.h"
 #include "ui/offer-route.h"
+#include "ui/peer-page.h"
 #include "ui/preferences.h"
 #include "ui/share-port.h"
 #include "ui/sharing-page.h"
@@ -37,6 +39,8 @@
  * sampled at the last one's time, which changes no graph. */
 #define TRAFFIC_READS 61
 #define TRAFFIC_READ_GAP (60 * G_USEC_PER_SEC)
+/* The user the ssh page types into a device's SSH group, as the user would. */
+#define SSH_USER "alex"
 
 /* What a page saves. */
 typedef enum {
@@ -72,6 +76,8 @@ typedef struct {
     char *pin[2]; /* devices to pin first, in order, with their pages' Pin button, or NULL */
     char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
     gboolean watch;             /* turns the device's Watch switch on, as a click does */
+    gboolean ssh;               /* types SSH_USER as its SSH group's user, and presses Open
+                                 * Terminal: ssh_opens */
     gboolean policy_rows;       /* checks its rows show what the policies lock or hide */
     gboolean login;             /* checks the login page's Change… is offered as it should be */
     gboolean try_addresses;     /* types addresses into the control server dialog it shows */
@@ -94,6 +100,7 @@ typedef struct {
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
+    char **launched;         /* the command line the terminal opened last would have run, or NULL */
     int *status;
     Page pages[MAX_PAGES];
     guint n_pages;
@@ -142,11 +149,28 @@ static void close_menus(Screenshots *s)
     }
 }
 
+/* Opens no terminal: keeps the command line one would run, for ssh_opens. */
+static void launch_recorded(char *const *argv, gpointer data)
+{
+    Screenshots *s = data;
+
+    g_strfreev(s->launched);
+    s->launched = g_strdupv((char **)argv);
+}
+
+/* Opens no terminal, once the run is done. */
+static void launch_nothing(char *const *argv, gpointer data)
+{
+    (void)argv;
+    (void)data;
+}
+
 /* Ends with the window, and so the application. */
 static void finish(Screenshots *s, gboolean saved_all)
 {
     g_clear_handle_id(&s->timeout, g_source_remove);
     ts_window_set_traffic_clock(s->window, NULL, NULL); /* as s goes before the window */
+    ts_window_set_terminal_launch(s->window, launch_nothing, NULL); /* never a terminal */
     if (s->dialog_tick != 0)
         gtk_widget_remove_tick_callback(GTK_WIDGET(s->window), s->dialog_tick);
     close_menus(s);
@@ -172,6 +196,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     }
     g_free(s->pinged_peer);
     g_free(s->watched_peer);
+    g_strfreev(s->launched);
     g_free(s->policy);
     g_free(s->control_server);
     g_free(s->connection);
@@ -1675,9 +1700,23 @@ static gboolean share_port_follows(TsWindow *window, const char *whom)
            strstr(gtk_label_get_text(GTK_LABEL(link)), snapshot->status.self.dns_name) != NULL;
 }
 
+/* Whether another device's SSH group follows the policies: while it runs Tailscale SSH, its button
+ * and its user drawn but while they hide SSH, and sensitive just while they let it be; else not
+ * drawn at all. */
+static gboolean ssh_follows(TsWindow *window, const ts_peer *peer)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GtkWidget *button = find_button(GTK_WIDGET(window), TS_OPEN_TERMINAL_LABEL);
+
+    if (ts_ssh_host(&snapshot->status, &snapshot->prefs, peer) == NULL)
+        return button == NULL && find_row(GTK_WIDGET(window), TS_SSH_USER_TITLE) == NULL;
+    return widget_follows(window, button, TS_POLICY_SSH, TRUE) &&
+           row_follows(window, TS_SSH_USER_TITLE, TS_POLICY_SSH, TRUE);
+}
+
 /* Whether the page's rows show what the policies lock or hide: the login page's control
  * server; this device's settings, its routes' buttons, and the sidebar's Automatic choice and
- * Use button; another device's exit node and Taildrop; the Automatic choice's switch; or the
+ * Use button; another device's exit node, Taildrop and SSH; the Automatic choice's switch; or the
  * preferences' Taildrop. */
 static gboolean policy_rows_match(Screenshots *s)
 {
@@ -1707,7 +1746,9 @@ static gboolean policy_rows_match(Screenshots *s)
         peer = ts_status_find_peer(&snapshot->status, page->peer_id);
         return peer != NULL && row_follows(s->window, "Use This Exit Node", TS_POLICY_EXIT_NODES, TRUE) &&
                row_follows(s->window, "Send Files…", TS_POLICY_TAILDROP,
-                           !snapshot->files_refused && ts_taildrop_can_send(peer->taildrop_target));
+                           !snapshot->files_refused &&
+                               ts_taildrop_can_send(peer->taildrop_target)) &&
+               ssh_follows(s->window, peer);
     }
     if (page->sharing)
         return sharing_matches(s->window);
@@ -1862,6 +1903,22 @@ static const char *refusals_fail(TsWindow *window)
         for (size_t i = 0; snapshot->have_shares && i < snapshot->shares.n_shares; i++) {
             if (!serve || snapshot->shares.shares[i].funnel)
                 ts_window_stop_share(window, &snapshot->shares.shares[i]);
+        }
+    }
+    if (!ts_policy_allows(policy, TS_POLICY_SSH)) {
+        for (size_t i = 0; i < snapshot->status.n_peers; i++) {
+            const ts_peer *peer = &snapshot->status.peers[i];
+            char *why = NULL;
+            gboolean opened;
+
+            if (ts_ssh_host(&snapshot->status, prefs, peer) == NULL)
+                continue;
+            /* As its page's Open Terminal would. */
+            opened = ts_window_open_ssh(window, peer->id, SSH_USER, &why);
+            g_free(why);
+            if (opened)
+                return "the window opened a terminal with ssh, though the policy locks SSH";
+            break;
         }
     }
     if (!ts_policy_allows(policy, TS_POLICY_TAILDROP)) {
@@ -2771,6 +2828,54 @@ static gboolean watch_device(Screenshots *s, const char *id)
     return TRUE;
 }
 
+/*
+ * Opens a terminal on the device shown as the user would: types SSH_USER, spaces around it, as its
+ * SSH group's user, and presses Open Terminal; checks that the window would run the first of
+ * ts_terminals with ssh to the device as SSH_USER, at the name or the address ts_ssh_host gives,
+ * and keeps SSH_USER for it, unless it's this computer's user name, which needs no keeping.
+ */
+static gboolean ssh_opens(Screenshots *s, const char *id)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
+    const ts_peer *peer = ts_status_find_peer(&snapshot->status, id);
+    const char *host = peer != NULL ? ts_ssh_host(&snapshot->status, &snapshot->prefs, peer) : NULL;
+    GtkWidget *row = find_row(GTK_WIDGET(s->window), TS_SSH_USER_TITLE);
+    GtkWidget *button = find_button(GTK_WIDGET(s->window), TS_OPEN_TERMINAL_LABEL);
+    const char *kept = strcmp(SSH_USER, g_get_user_name()) != 0 ? SSH_USER : NULL;
+    char *terminal = g_build_filename("/usr/bin", ts_terminals[0].program, NULL);
+    GPtrArray *want = g_ptr_array_new();
+    gboolean ok;
+
+    if (host == NULL || row == NULL || button == NULL || !gtk_widget_is_sensitive(button)) {
+        g_ptr_array_unref(want);
+        g_free(terminal);
+        fail(s, "the device's page has no SSH group to open a terminal with");
+        return FALSE;
+    }
+    g_ptr_array_add(want, terminal);
+    if (ts_terminals[0].exec != NULL)
+        g_ptr_array_add(want, (gpointer)ts_terminals[0].exec);
+    g_ptr_array_add(want, "/usr/bin/ssh");
+    g_ptr_array_add(want, "-l");
+    g_ptr_array_add(want, SSH_USER);
+    g_ptr_array_add(want, "--");
+    g_ptr_array_add(want, (gpointer)host);
+    g_ptr_array_add(want, NULL);
+    g_clear_pointer(&s->launched, g_strfreev);
+    gtk_editable_set_text(GTK_EDITABLE(row), " " SSH_USER " ");
+    g_signal_emit_by_name(button, "clicked"); /* as a click does */
+    ok = s->launched != NULL &&
+         g_strv_equal((const char *const *)s->launched, (const char *const *)want->pdata) &&
+         g_strcmp0(ts_window_get_ssh_user(s->window, id), kept) == 0 &&
+         g_strcmp0(gtk_editable_get_text(GTK_EDITABLE(row)), SSH_USER) == 0;
+    g_ptr_array_unref(want);
+    g_free(terminal);
+    if (!ok)
+        fail(s, "Open Terminal didn't open the first terminal with ssh to the device, as the user "
+                "typed, or didn't keep that user for it");
+    return ok;
+}
+
 /* Pins the page's devices, and checks that each is now first in its section of the sidebar, but for
  * the Automatic choice and the recommended exit node, which stay above it, unless it's that one. */
 static gboolean pin_devices(Screenshots *s, const Page *page)
@@ -2815,6 +2920,8 @@ static void show_next(Screenshots *s)
     if (page->peer_id != NULL)
         ts_window_show_peer(s->window, page->peer_id);
     if (page->watch && !watch_device(s, page->peer_id))
+        return;
+    if (page->ssh && !ssh_opens(s, page->peer_id))
         return;
     if (page->traffic) {
         ts_window_show_traffic(s->window);
@@ -2997,6 +3104,20 @@ static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_
     return last;
 }
 
+/* The device listed first online that runs Tailscale SSH, which Tailspin can reach, or NULL. */
+static const ts_peer *first_with_ssh(const TsSnapshot *snapshot, const ts_sidebar_entry *rows,
+                                     size_t n)
+{
+    const ts_status *status = &snapshot->status;
+
+    for (size_t i = 0; i < n; i++) {
+        if (rows[i].section == TS_SECTION_ONLINE && rows[i].peer < status->n_peers &&
+            ts_ssh_host(status, &snapshot->prefs, &status->peers[rows[i].peer]) != NULL)
+            return &status->peers[rows[i].peer];
+    }
+    return NULL;
+}
+
 /* A page's name made from the policy run's: NAME and suffix. */
 static const char *policy_page(Screenshots *s, const char *suffix)
 {
@@ -3018,7 +3139,7 @@ static const char *sharing_page(Screenshots *s, const char *suffix)
 /*
  * The pages that show what the policies lock or hide, named after the run:
  * this device's, with the routes it offers, and the sidebar; the exit node's,
- * while they lock or hide choosing it or Taildrop; while the exit node is
+ * while they lock or hide choosing it, Taildrop or SSH; while the exit node is
  * locked, Mullvad's exit nodes, and the Automatic choice from a tailscaled
  * that can choose it; the Sharing page, while they lock sharing, or Funnel,
  * but don't hide sharing; the main menu, while they lock or hide one of its
@@ -3038,7 +3159,8 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
     add_page(s, (Page){.name = policy_page(s, ""), .peer_id = g_strdup(""), .policy_rows = TRUE});
     if (exit_node != NULL &&
         (exit_state != TS_ITEM_SHOWN ||
-         ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN))
+         ts_window_get_item_state(s->window, TS_POLICY_TAILDROP) != TS_ITEM_SHOWN ||
+         ts_window_get_item_state(s->window, TS_POLICY_SSH) != TS_ITEM_SHOWN))
         add_page(s, (Page){.name = policy_page(s, "-peer"),
                            .peer_id = g_strdup(exit_node->id),
                            .policy_rows = TRUE});
@@ -3092,6 +3214,7 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * choice while there are exit nodes (automatic-in-use while tailscaled chooses
  * the exit node itself, automatic-unsupported from a tailscaled that can't),
  * the first service listed, the Sharing page, the first device listed online or else offline,
+ * the first device listed online that runs Tailscale SSH, its terminal opened as SSH_USER,
  * then, with exit nodes and devices online, the last exit node and device
  * online listed pinned with their pages' Pin buttons, the device's page shown,
  * and a search for the tailnet's domain, which lists them as Pinned, then the
@@ -3114,7 +3237,7 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
     const ts_peer *recommended = ts_suggestion_find(&snapshot->suggestion, status);
-    const ts_peer *exit_node = NULL, *peer, *pinged, *traffic, *pinned_exit, *pinned;
+    const ts_peer *exit_node = NULL, *peer, *pinged, *traffic, *ssh, *pinned_exit, *pinned;
     gboolean mullvad_in_use = FALSE;
     ts_sidebar_entry *rows;
     size_t n;
@@ -3227,6 +3350,9 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         add_page(s, (Page){.name = "peer", .peer_id = g_strdup(peer->id)});
         add_page(s, (Page){.name = "watched", .peer_id = g_strdup(peer->id), .watch = TRUE});
     }
+    ssh = first_with_ssh(snapshot, rows, n);
+    if (ssh != NULL)
+        add_page(s, (Page){.name = "ssh", .peer_id = g_strdup(ssh->id), .ssh = TRUE});
     /* The exit node and the device online listed last, which pinning puts first. */
     pinned_exit = last_in_section(status, rows, n, TS_SECTION_EXIT_NODES);
     pinned = last_in_section(status, rows, n, TS_SECTION_ONLINE);
@@ -3374,6 +3500,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     ts_window_set_traffic_clock(window, made_up_time, s);
+    ts_window_set_terminal_launch(window, launch_recorded, s);
     gtk_window_get_default_size(GTK_WINDOW(window), &width, NULL);
     gtk_window_set_default_size(GTK_WINDOW(window), width, height > 0 ? height : WINDOW_HEIGHT);
     /* A page is saved as soon as a frame draws it, so nothing may still be animating. */
