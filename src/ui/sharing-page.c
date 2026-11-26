@@ -125,8 +125,7 @@ static char *describe(const ts_share *share)
 
     switch (share->kind) {
     case TS_SHARE_FILES:
-        /* Translators: whom it's shared with, as "With the tailnet", then what's shared, then
-         * ", while a tailscale command runs in a terminal" or nothing; as the formats below. */
+        /* Translators: whom, as "With the tailnet", what, then a terminal's note or nothing. */
         return g_strdup_printf(_("%s: the files at %s%s"), whom, share->target, held);
     case TS_SHARE_TEXT:
         return g_strdup_printf(_("%s: text%s"), whom, held);

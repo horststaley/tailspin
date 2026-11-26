@@ -76,8 +76,7 @@ static char *problem_with(const TsSnapshot *snapshot, const TsPolicy *policy, co
         return g_strdup_printf(_("This device offers %s already."), route);
     case TS_ROUTE_EXIT_LOCKED:
         /* As tailscaled writes routes, an IPv6 one has colons, and an IPv4 one none. */
-        /* Translators: why it's locked, as "Locked by this computer's administrator", then IPv4
-         * or IPv6. */
+        /* Translators: a lock's reason, then IPv4 or IPv6. */
         return g_strdup_printf(_("%s: with the routes this device offers, that covers every %s "
                                  "address, which makes this device an exit node."),
                                ts_policy_lock_reason(policy),

@@ -161,8 +161,7 @@ static void fail(TsActions *self, GTask *task, TsActionsError code, const char *
 {
     Run *run = g_task_get_task_data(task);
 
-    /* Translators: what failed, then why, as in "Couldn't connect: Cancelled.", which each of
-     * the actions' errors says, and a notification takes apart again. */
+    /* Translators: what failed, then why, as "Couldn't connect: Cancelled."; keep that order. */
     finish(self, task, g_error_new(TS_ACTIONS_ERROR, code, _("%s: %s"), what(run), reason));
 }
 

@@ -43,6 +43,8 @@ msgmerge --update po/de.po po/tailspin.pot
   for. Write `%2$s` and `%1$s` to take them in another order.
 - An underscore in a label, as in `_Quit`, marks the key that goes with Alt. Keep one in each such
   label, before a letter of your translation.
+- Most labels, as rows' and groups' titles and descriptions, are read as Pango markup: write
+  `&amp;` for `&`, `&lt;` for `<` and `&gt;` for `>`, or GTK can't show the label.
 - Leave the names of Tailscale's parts as they are: Tailscale, tailscaled, Taildrop, MagicDNS,
   DERP, Serve, Funnel, Mullvad, Headscale, NetworkManager; commands, options and paths, as
   `sudo tailscale set --operator=$USER`; and what an administrator writes in Tailspin's policy

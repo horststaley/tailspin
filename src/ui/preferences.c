@@ -453,12 +453,10 @@ static char *rules_description(Preferences *p, TsNetworks *networks)
     /* Why is "Chosen by tailscaled's system policy (KEY)" or "Locked by this computer's
      * administrator", or another lock's reason, as ts_policy_lock_reason gives it. */
     if (exit_nodes == TS_ITEM_ENFORCED && reason != NULL)
-        /* Translators: %s is why, its first letter made lower case, as "chosen by tailscaled's
-         * system policy (ExitNodeID)". */
+        /* Translators: why, lower-cased first, as "chosen by tailscaled's system policy (…)". */
         g_string_append_printf(text, _("\n\nThe exit node is %s, so no mark changes it."), reason);
     else if (exit_nodes == TS_ITEM_LOCKED && reason != NULL)
-        /* Translators: %s is why, its first letter made lower case, as "locked by this computer's
-         * administrator". */
+        /* Translators: why, lower-cased first, as "locked by this computer's administrator". */
         g_string_append_printf(text, _("\n\nChoosing exit nodes is %s, so no mark changes the "
                                        "exit node."),
                                reason);
@@ -511,8 +509,7 @@ static void update_refresh(Preferences *p)
                               "changes: each device's connection and traffic, and what this "
                               "device shares"));
     else if (why != NULL)
-        /* Translators: %s says why Tailspin reads everything: why tailscaled's event stream is
-         * down. */
+        /* Translators: %s says why tailscaled's event stream is down. */
         subtitle = g_strdup_printf(_("Seconds between readings of Tailscale's state. %s"), why);
     else
         subtitle = g_strdup(_("Seconds between readings of Tailscale's state"));

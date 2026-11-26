@@ -1211,8 +1211,7 @@ static void show_reason(TsPeerPage *page, const TsConnectionCheck *check)
     const ts_relay_text *text = ts_relay_describe(ts_connection_check_get_cause(check));
     char *detail = network != NULL && network->error != NULL
                        ? g_strdup(network->error)
-                       /* Translators: what a relayed connection's likely cause means, then what
-                        * to try: two sentences. */
+                       /* Translators: a relayed connection's likely cause, then what to try. */
                        : g_strdup_printf(_("%s %s"), _(text->explanation), _(text->suggestion));
 
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(page->reason_row), _(text->title));

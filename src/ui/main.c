@@ -614,8 +614,7 @@ int main(int argc, char **argv)
     ts_translations_init();
     app = g_object_new(TS_TYPE_APPLICATION, "application-id", TS_APP_ID, "flags",
                        G_APPLICATION_HANDLES_OPEN, NULL);
-    /* Translators: unix:PATH, tcp:IP:PORT and $TAILSPIN_SOCKET are written as they are; %s is
-     * tailscaled's own socket, as /var/run/tailscale/tailscaled.sock. */
+    /* Translators: keep unix:PATH, tcp:IP:PORT and $TAILSPIN_SOCKET; %s is a socket's path. */
     socket_help = g_strdup_printf(_("Where tailscaled listens: an absolute socket path, unix:PATH, "
                                     "or tcp:IP:PORT with a numeric IP ([::1] for IPv6). Default: "
                                     "$TAILSPIN_SOCKET, else %s"),

@@ -162,7 +162,7 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
         const ts_peer *shown = &status->mullvad[in_use ? city->in_use_node : city->node];
         GObject *row = g_ptr_array_index(page->cities, i);
         char *subtitle = shown->online ? g_strdup(shown->name)
-                                       /* Translators: a server's name, as "se-sto-wg-001, offline". */
+                                       /* Translators: a server, as "se-sto-wg-001, offline". */
                                        : g_strdup_printf(_("%s, offline"), shown->name);
 
         g_object_set_data_full(row, "node-id", g_strdup(status->mullvad[city->node].id), g_free);

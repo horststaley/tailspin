@@ -33,7 +33,7 @@ static char *connected_text(const TsSnapshot *snapshot)
 {
     const ts_status *status = &snapshot->status;
     const char *exit_node = exit_node_name(status);
-    /* Translators: what "Connected through %s" names while the status doesn't list the exit node. */
+    /* Translators: what "Connected through %s" says while the exit node isn't known. */
     const char *through = exit_node != NULL ? exit_node : _("an exit node");
     gboolean to = status->tailnet[0] != '\0', via = ts_prefs_uses_exit_node(&snapshot->prefs);
 

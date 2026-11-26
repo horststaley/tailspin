@@ -46,8 +46,7 @@ static char *way(const ts_peer *peer, ts_path path)
 {
     switch (path) {
     case TS_PATH_DIRECT:
-        /* Translators: how traffic goes, which "Traffic to it %s." and "Traffic to %s, a device
-         * you watch, %s now." say. */
+        /* Translators: how traffic goes, as "Traffic to it %s." says it. */
         return g_strdup(_("goes straight to it"));
     case TS_PATH_PEER_RELAY:
         return g_strdup(_("goes through a peer relay"));
@@ -70,8 +69,8 @@ void ts_watcher_notice(const ts_peer *peer, unsigned changes, ts_path path, char
         *body = g_strdup_printf(_("%s, a device you watch, went offline."), peer->name);
     } else if ((changes & TS_WATCH_ONLINE) != 0) {
         *summary = g_strdup_printf(_("%s Is Online"), peer->name);
-        /* Translators: a device's name, then how traffic goes, as "goes straight to it". */
         *body = went != NULL
+                    /* Translators: a name, then how traffic goes, as "goes straight to it". */
                     ? g_strdup_printf(_("%s, a device you watch, came online. Traffic to it %s."),
                                       peer->name, went)
                     : g_strdup_printf(_("%s, a device you watch, came online."), peer->name);

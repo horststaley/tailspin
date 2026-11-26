@@ -101,8 +101,7 @@ gboolean ts_command_line_get_action(GVariantDict *dict, gboolean *found, ts_acti
             g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_FAILED,
                         _("--%s and --%s can't go together"), first, name);
         } else if (value != NULL && value[0] == '\0') {
-            /* Translators: an option, then what it lacks, as in "--exit-node needs a device's
-             * name or address". */
+            /* Translators: an option, then what it lacks: "--exit-node needs a device's name". */
             g_set_error(error, G_OPTION_ERROR, G_OPTION_ERROR_BAD_VALUE, _("--%s needs %s"), name,
                         _(options[i].needs));
         } else {

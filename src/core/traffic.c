@@ -419,8 +419,7 @@ static void span_text(const ts_traffic_hour *hour, char *buf, size_t size)
 
     /* since may be too far before end to subtract: far more than an hour. */
     if (hour->since < 0 && hour->end > INT64_MAX + hour->since) {
-        /* Translators: a span, which "Nothing received or sent over %s." and "Over %s, received
-         * %s, ..." take. */
+        /* Translators: a span, as "Nothing received or sent over %s." takes it. */
         snprintf(buf, size, _("the last hour"));
         ts_format_trim(buf, size);
         return;
@@ -466,8 +465,7 @@ char *ts_traffic_describe(const ts_traffic_hour *hour)
         ts_format_bytes(whole_bytes(hour->tx_total), tx, sizeof tx);
         ts_format_rate(hour->rx_peak, rx_peak, sizeof rx_peak);
         ts_format_rate(hour->tx_peak, tx_peak, sizeof tx_peak);
-        /* Translators: a span, as "the last hour", then the size received and the fastest it
-         * came, as "1.5 MB" and "12 kB/s", then the size sent and the fastest it went. */
+        /* Translators: a span, then the size and fastest rate received, then those sent. */
         snprintf(text, sizeof text, _("Over %s, received %s, at most %s, and sent %s, at most %s."),
                  span, rx, rx_peak, tx, tx_peak);
     }

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-25 19:35-0800\n"
+"POT-Creation-Date: 2026-11-25 20:00-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -456,8 +456,7 @@ msgstr ""
 msgid "%.0f %s/s"
 msgstr ""
 
-#. Translators: a span, which "Nothing received or sent over %s." and "Over %s, received
-#. * %s, ..." take.
+#. Translators: a span, as "Nothing received or sent over %s." takes it.
 #: src/core/traffic.c
 #, c-format
 msgid "the last hour"
@@ -497,8 +496,7 @@ msgstr ""
 msgid "Nothing received or sent over %s."
 msgstr ""
 
-#. Translators: a span, as "the last hour", then the size received and the fastest it
-#. * came, as "1.5 MB" and "12 kB/s", then the size sent and the fastest it went.
+#. Translators: a span, then the size and fastest rate received, then those sent.
 #: src/core/traffic.c
 #, c-format
 msgid "Over %s, received %s, at most %s, and sent %s, at most %s."
@@ -562,8 +560,7 @@ msgstr ""
 msgid "Couldn't switch accounts"
 msgstr ""
 
-#. Translators: what failed, then why, as in "Couldn't connect: Cancelled.", which each of
-#. * the actions' errors says, and a notification takes apart again.
+#. Translators: what failed, then why, as "Couldn't connect: Cancelled."; keep that order.
 #: src/ui/actions.c src/ui/files.c src/ui/settings.c src/ui/window.c
 #, c-format
 msgid "%s: %s"
@@ -878,8 +875,7 @@ msgstr ""
 msgid "--%s and --%s can't go together"
 msgstr ""
 
-#. Translators: an option, then what it lacks, as in "--exit-node needs a device's
-#. * name or address".
+#. Translators: an option, then what it lacks: "--exit-node needs a device's name".
 #: src/ui/command-line.c
 #, c-format
 msgid "--%s needs %s"
@@ -1342,8 +1338,7 @@ msgstr ""
 msgid "[FILE…]"
 msgstr ""
 
-#. Translators: unix:PATH, tcp:IP:PORT and $TAILSPIN_SOCKET are written as they are; %s is
-#. * tailscaled's own socket, as /var/run/tailscale/tailscaled.sock.
+#. Translators: keep unix:PATH, tcp:IP:PORT and $TAILSPIN_SOCKET; %s is a socket's path.
 #: src/ui/main.c
 #, c-format
 msgid ""
@@ -1528,7 +1523,7 @@ msgid_plural "%zu cities"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Translators: a server's name, as "se-sto-wg-001, offline".
+#. Translators: a server, as "se-sto-wg-001, offline".
 #: src/ui/mullvad-page.c
 #, c-format
 msgid "%s, offline"
@@ -1623,8 +1618,7 @@ msgstr ""
 msgid "This device offers %s already."
 msgstr ""
 
-#. Translators: why it's locked, as "Locked by this computer's administrator", then IPv4
-#. * or IPv6.
+#. Translators: a lock's reason, then IPv4 or IPv6.
 #: src/ui/offer-route.c
 #, c-format
 msgid ""
@@ -2025,8 +2019,7 @@ msgstr ""
 msgid "No reply came directly: checking this device's network…"
 msgstr ""
 
-#. Translators: what a relayed connection's likely cause means, then what
-#. * to try: two sentences.
+#. Translators: a relayed connection's likely cause, then what to try.
 #: src/ui/peer-page.c
 #, c-format
 msgid "%s %s"
@@ -2382,8 +2375,7 @@ msgid ""
 "which network this computer is on."
 msgstr ""
 
-#. Translators: %s is why, its first letter made lower case, as "chosen by tailscaled's
-#. * system policy (ExitNodeID)".
+#. Translators: why, lower-cased first, as "chosen by tailscaled's system policy (…)".
 #: src/ui/preferences.c
 #, c-format
 msgid ""
@@ -2392,8 +2384,7 @@ msgid ""
 "The exit node is %s, so no mark changes it."
 msgstr ""
 
-#. Translators: %s is why, its first letter made lower case, as "locked by this computer's
-#. * administrator".
+#. Translators: why, lower-cased first, as "locked by this computer's administrator".
 #: src/ui/preferences.c
 #, c-format
 msgid ""
@@ -2425,8 +2416,7 @@ msgid ""
 "device's connection and traffic, and what this device shares"
 msgstr ""
 
-#. Translators: %s says why Tailspin reads everything: why tailscaled's event stream is
-#. * down.
+#. Translators: %s says why tailscaled's event stream is down.
 #: src/ui/preferences.c
 #, c-format
 msgid "Seconds between readings of Tailscale's state. %s"
@@ -2651,8 +2641,7 @@ msgstr ""
 msgid ", while a tailscale command runs in a terminal"
 msgstr ""
 
-#. Translators: whom it's shared with, as "With the tailnet", then what's shared, then
-#. * ", while a tailscale command runs in a terminal" or nothing; as the formats below.
+#. Translators: whom, as "With the tailnet", what, then a terminal's note or nothing.
 #: src/ui/sharing-page.c
 #, c-format
 msgid "%s: the files at %s%s"
@@ -2723,7 +2712,7 @@ msgstr ""
 msgid "Measuring…"
 msgstr ""
 
-#. Translators: what "Connected through %s" names while the status doesn't list the exit node.
+#. Translators: what "Connected through %s" says while the exit node isn't known.
 #: src/ui/tray-status.c
 msgid "an exit node"
 msgstr ""
@@ -2779,8 +2768,7 @@ msgstr ""
 msgid "This _Device: %s"
 msgstr ""
 
-#. Translators: how traffic goes, which "Traffic to it %s." and "Traffic to %s, a device
-#. * you watch, %s now." say.
+#. Translators: how traffic goes, as "Traffic to it %s." says it.
 #: src/ui/watcher.c
 msgid "goes straight to it"
 msgstr ""
@@ -2810,6 +2798,7 @@ msgstr ""
 msgid "%s Is Online"
 msgstr ""
 
+#. Translators: a name, then how traffic goes, as "goes straight to it".
 #: src/ui/watcher.c
 #, c-format
 msgid "%s, a device you watch, came online. Traffic to it %s."
@@ -3304,8 +3293,7 @@ msgid ""
 "on this device."
 msgstr ""
 
-#. Translators: a sentence after the one before, with its space; %s
-#. * is a command.
+#. Translators: after a sentence, with its space; %s is a command.
 #: src/ui/window.c
 #, c-format
 msgid ""
@@ -3321,8 +3309,7 @@ msgid ""
 "from Tailspin, run %s again."
 msgstr ""
 
-#. Translators: a sentence after the one before, with its space; %s
-#. * is a web address.
+#. Translators: after a sentence, with its space; %s is a URL.
 #: src/ui/window.c
 #, c-format
 msgid ""

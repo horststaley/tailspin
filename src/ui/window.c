@@ -3667,8 +3667,7 @@ static char *logout_body(const TsSnapshot *snapshot)
         char *command = ts_operator_command(prefs->operator_user);
 
         g_string_append_printf(body,
-                               /* Translators: a sentence after the one before, with its space; %s
-                                * is a command. */
+                               /* Translators: after a sentence, with its space; %s is a command. */
                                others ? _(" That makes you no longer Tailscale's operator, so "
                                           "before logging in again or switching accounts from "
                                           "Tailspin, run %s again.")
@@ -3680,8 +3679,7 @@ static char *logout_body(const TsSnapshot *snapshot)
     }
     if (ts_prefs_admin_console_url(prefs) == NULL)
         g_string_append_printf(body,
-                               /* Translators: a sentence after the one before, with its space; %s
-                                * is a web address. */
+                               /* Translators: after a sentence, with its space; %s is a URL. */
                                _(" Logging in again from Tailspin will use Tailscale's control "
                                  "server, not %s."),
                                prefs->control_url);
