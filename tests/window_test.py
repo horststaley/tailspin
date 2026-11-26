@@ -91,6 +91,16 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   that shares no folder, whose event stream says nothing of Taildrive's shares as the tailnet's
   policy takes the drive:share attribute from this device, or gives it back: it reads the shares
   within seconds each time, as the attribute in the status changes, without reading everything.
+- run a nineteenth time hidden in the tray, the devices offline hidden: the desktop's search, as
+  GNOME Shell asks it, finds the laptop, then nothing as it goes offline, then the laptop again;
+  choosing home-router in it shows the window, at home-router's page, which the window's pin
+  button, pressed over D-Bus, then pins; and, the window closed into the tray again, the search's
+  own icon for Tailspin shows it again.
+- start it a twentieth time by D-Bus, for the desktop's search, on a bus of its own whose service
+  file starts it as the installed one does: the search finds the laptop, with no window open, and
+  Tailspin quits 10 seconds after the search's last call; started again, choosing home-router
+  opens the window, at home-router's page once it has read tailscaled's state, which the pin
+  button then pins; and, with the window open, Tailspin runs on past those 10 seconds.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -107,6 +117,7 @@ import ctypes.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -152,6 +163,15 @@ SETTINGS_POLL = "[General]\nTrayIcon=true\nRefreshSeconds=%d\n" % POLL_SECONDS
 # core/ipnbus.h).
 SETTINGS_FULL = "[General]\nTrayIcon=true\nRefreshSeconds=40\n"
 FULL_READ_SECONDS = 60
+# For the nineteenth, with the tray icon on, the devices offline hidden; the desktop's search, as
+# GNOME Shell asks it, and what it finds of the laptop, online, then offline.
+SETTINGS_SEARCH = "[General]\nTrayIcon=true\nRefreshSeconds=1\nShowOfflineDevices=false\n"
+SEARCH_PROVIDER = "org.gnome.Shell.SearchProvider2"
+# How long Tailspin, started by D-Bus for the desktop's search, runs on after its last call
+# (main.c's SEARCH_SERVICE_MS).
+SEARCH_SERVICE_SECONDS = 10
+LAPTOP_FOUND = "(['device:nLaptop2CNTRL', 'copy:device:nLaptop2CNTRL'],)\n"
+NOTHING_FOUND = "(@as [],)\n"
 # For the tenth and eleventh, with the tray icon on, reading once a minute, so that Connected, in
 # the tray's menu, is still enabled once the test breaks the fake's settings, which a read that
 # fails disables.
@@ -1178,6 +1198,168 @@ def check_drive_attribute(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def actions_path(app_id):
+    """Where the window's actions are on D-Bus: at the application's path, and window/1 for the
+    first window, as window_open has them."""
+    return "/" + app_id.replace(".", "/") + "/window/1"
+
+
+def search_provider(bus, app_id, method, *args):
+    """Calls the desktop's search provider of the Tailspin running, as GNOME Shell does: what gdbus
+    prints of the answer, or None for an error. Its .ini file names Tailspin's own ID's path, and
+    this Tailspin, of the fake's address, has an ID of its own, which has it below its own path."""
+    return gdbus(bus, app_id, "/" + app_id.replace(".", "/") + "/SearchProvider",
+                 SEARCH_PROVIDER + "." + method, *args)
+
+
+def searched(bus, app_id, words):
+    """What the desktop's search finds for words, as GNOME Shell asks as they're typed."""
+    return search_provider(bus, app_id, "GetInitialResultSet", repr(words.split()))
+
+
+def check_search(bus, address, tailspin, settings):
+    """The test, Tailspin run a nineteenth time, hidden in the tray, the devices offline hidden, as
+    settings, its settings file, says: the desktop's search finds what its window shows, as it
+    changes; choosing a device in it shows the window, at the device's page, whose pin button then
+    pins that device; and the search's own icon for Tailspin shows the window again, searching."""
+    x = X11()
+    try:
+        app_id = wait_for_window(bus, tailspin)
+        wait_until("the desktop's search to find the laptop",
+                   lambda: searched(bus, app_id, "laptop") == LAPTOP_FOUND)
+        change_peer(address, {"id": "nLaptop2CNTRL", "online": False})
+        wait_until("the desktop's search to find no laptop, offline and hidden",
+                   lambda: searched(bus, app_id, "laptop") == NOTHING_FOUND)
+        change_peer(address, {"id": "nLaptop2CNTRL", "online": True})
+        wait_until("the desktop's search to find the laptop again",
+                   lambda: searched(bus, app_id, "laptop") == LAPTOP_FOUND)
+        if any(x.shown(w) for w in x.windows(tailspin.pid)):
+            raise Failed("Tailspin showed its window, started hidden, before a search's result was "
+                         "chosen")
+        if search_provider(bus, app_id, "ActivateResult", "'device:nRouter5CNTRL'", "['home']",
+                           "0") is None:
+            raise Failed("the desktop's search couldn't choose home-router")
+        wait_until("the window to show for the device chosen in the desktop's search",
+                   lambda: any(x.shown(w) for w in x.windows(tailspin.pid)))
+        window = [w for w in x.windows(tailspin.pid) if x.shown(w)][0]
+        # The page shown is the device's: its pin button, which the window offers on D-Bus with its
+        # other actions, pins it.
+        if gdbus(bus, app_id, actions_path(app_id), "org.gtk.Actions.SetState", "pin", "<true>",
+                 "{}") is None:
+            raise Failed("the window's pin button couldn't be pressed over D-Bus")
+
+        def pinned():
+            with open(settings, encoding="utf-8") as f:
+                return "\nPinned=nRouter5CNTRL;\n" in f.read()
+
+        wait_until("the page shown, home-router's, to pin home-router", pinned)
+        x.close(window)
+        wait_until("the window to hide in the tray", lambda: not x.shown(window), 10)
+        if search_provider(bus, app_id, "LaunchSearch", "['home']", "0") is None:
+            raise Failed("the desktop's search couldn't search in Tailspin")
+        wait_until("the window to show for the desktop's search", lambda: x.shown(window))
+    finally:
+        x.close_display()
+    quit_tailspin(bus, app_id, tailspin)
+    return app_id
+
+
+def check_started(command, config, env, address, app_id, folder, settings):
+    """The test, Tailspin started a twentieth time, by D-Bus, for the desktop's search: on a bus of
+    its own, started with config and a folder of D-Bus service files in folder, whose service file
+    for app_id, Tailspin's ID for the fake's address, starts COMMAND as the installed one does,
+    with env, the search finds the laptop, with no window; Tailspin quits 10 seconds after the
+    search's last call; started again, choosing home-router opens the window at its page, once it
+    has read tailscaled's state, which its pin button then pins, settings says; and Tailspin runs
+    on with the window till it quits."""
+    services = os.path.join(folder, "services")
+    os.makedirs(services)
+    with open(os.path.join(services, app_id + ".service"), "w", encoding="utf-8") as f:
+        f.write("[D-BUS Service]\nName=%s\nExec=%s --socket %s --gapplication-service\n"
+                % (app_id, shlex.quote(os.path.abspath(command)), address))
+    bus_config = os.path.join(folder, "bus.conf")
+    with open(bus_config, "w", encoding="utf-8") as f:
+        f.write('<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"\n'
+                ' "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">\n'
+                "<busconfig>\n  <include>%s</include>\n  <servicedir>%s</servicedir>\n"
+                "</busconfig>\n" % (os.path.abspath(config), services))
+    # What the bus starts gets its environment, and the bus's own address as the session bus's;
+    # and its stderr, where dbus-daemon doesn't send it to the journal.
+    err_path = os.path.join(folder, "stderr")
+    with open(err_path, "w", encoding="utf-8") as err:
+        daemon = subprocess.Popen(["dbus-daemon", "--config-file=" + bus_config, "--nofork",
+                                   "--print-address=1"], stdout=subprocess.PIPE, stderr=err,
+                                  text=True, env=env)
+    try:
+        bus = daemon.stdout.readline().strip()
+        if not bus:
+            raise Failed("the bus that starts Tailspin didn't start")
+        if running(bus, app_id):
+            raise Failed("Tailspin ran on the bus before a search started it")
+        found = searched(bus, app_id, "laptop")
+        last = time.monotonic()
+        if found != LAPTOP_FOUND:
+            raise Failed("the desktop's search, starting Tailspin, found %r, not the laptop" % found)
+        if window_open(bus, app_id):
+            raise Failed("Tailspin, started for the desktop's search, opened its window")
+        time.sleep(SEARCH_SERVICE_SECONDS / 2)
+        if not running(bus, app_id):
+            raise Failed("Tailspin, started for the desktop's search, quit within %d seconds of the "
+                         "search's last call" % (SEARCH_SERVICE_SECONDS / 2))
+        wait_until("Tailspin, started for the desktop's search, to quit",
+                   lambda: not running(bus, app_id), SEARCH_SERVICE_SECONDS + 10)
+        if time.monotonic() - last < SEARCH_SERVICE_SECONDS - 1:
+            raise Failed("Tailspin, started for the desktop's search, quit %.1f s after the "
+                         "search's last call, not %d" % (time.monotonic() - last,
+                                                          SEARCH_SERVICE_SECONDS))
+        # Started again, by the search's first call; choosing a device opens the window, at its page
+        # once the window has read tailscaled's state, as it hasn't as it opens.
+        if searched(bus, app_id, "home router") is None:
+            raise Failed("the desktop's search couldn't start Tailspin again")
+        if search_provider(bus, app_id, "ActivateResult", "'device:nRouter5CNTRL'", "['home']",
+                           "0") is None:
+            raise Failed("the desktop's search couldn't choose home-router")
+        wait_until("the window to open for the device chosen", lambda: window_open(bus, app_id))
+
+        def pinnable():
+            """Whether the pin button is enabled, as it is for another device's page."""
+            described = gdbus(bus, app_id, actions_path(app_id), "org.gtk.Actions.Describe", "pin")
+            return described is not None and described.startswith("((true,")
+
+        wait_until("the window's first read to show a page its pin button pins", pinnable)
+        if gdbus(bus, app_id, actions_path(app_id), "org.gtk.Actions.SetState", "pin", "<true>",
+                 "{}") is None:
+            raise Failed("the window's pin button couldn't be pressed over D-Bus")
+
+        def pinned():
+            with open(settings, encoding="utf-8") as f:
+                return "\nPinned=nRouter5CNTRL;\n" in f.read()
+
+        wait_until("the page the window opened at, home-router's, to pin home-router", pinned)
+        time.sleep(SEARCH_SERVICE_SECONDS + 2)
+        if not window_open(bus, app_id):
+            raise Failed("Tailspin, its window opened from the desktop's search, quit as if it had "
+                         "none")
+        if gdbus(bus, app_id, "/" + app_id.replace(".", "/"), "org.gtk.Actions.Activate", "quit",
+                 "[]", "{}") is None:
+            raise Failed("Tailspin, started by D-Bus, couldn't be asked to quit")
+        wait_until("Tailspin, started by D-Bus, to quit", lambda: not running(bus, app_id))
+    finally:
+        # Its connection to the bus closes with the bus, which ends a Tailspin still running.
+        daemon.terminate()
+        try:
+            daemon.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            daemon.kill()
+            daemon.wait()
+        with open(err_path, encoding="utf-8", errors="replace") as f:
+            said = f.read()
+        sys.stderr.write(said)
+    problems = [l for l in said.splitlines() if GLIB_PROBLEM.search(l)]
+    if problems:
+        raise Failed("Tailspin, started by D-Bus, logged: " + "; ".join(problems))
+
+
 def start_notifications(program, bus):
     """Starts the stand-in for the desktop's notification server, once it owns its name."""
     notifications = subprocess.Popen([program, bus], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1346,6 +1528,15 @@ def main():
             set_state(address, {"state": "running", "version": "1.104.7"})
             write_settings(SETTINGS_POLL)
             check_drive_attribute(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"))
+            set_state(address, {"state": "running"})
+            write_settings(SETTINGS_SEARCH)
+            app_id = check_search(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1"),
+                                  os.path.join(folder, "config", "tailspin", "settings.ini"))
+            write_settings(SETTINGS)
+            os.makedirs(os.path.join(folder, "started"))
+            check_started(command, config, dict(env, TAILSPIN_TEST_ACTIVE="1"), address, app_id,
+                          os.path.join(folder, "started"),
+                          os.path.join(folder, "config", "tailspin", "settings.ini"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -1427,7 +1618,10 @@ def main():
           "them; and, without the stream, it read everything and told all the same; and, as the "
           "stream told of a change during a read that would hide it, it read again; and its poll "
           "counted from its last read of what the stream doesn't carry; and it read everything "
-          "once a minute")
+          "once a minute; and the desktop's search found what its window showed, as it changed, "
+          "and showed the window, at the page of the device chosen, and to search; and, started "
+          "by D-Bus for the search, it found the laptop with no window, quit 10 seconds after, "
+          "and, started again, opened its window at the page of the device chosen")
     return 0
 
 

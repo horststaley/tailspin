@@ -184,6 +184,26 @@ static void test_has_words(void)
     CHECK(ts_search_has_words("  web "));
 }
 
+/* The icon each device's row shows, in the sidebar and the desktop's search. */
+static void test_device_icon(void)
+{
+    ts_peer peer;
+
+    memset(&peer, 0, sizeof peer);
+    CHECK_STR(ts_search_device_icon(&peer, TRUE), "computer-symbolic");
+    CHECK_STR(ts_search_device_icon(&peer, FALSE), "network-offline-symbolic");
+    peer.online = true;
+    CHECK_STR(ts_search_device_icon(&peer, FALSE), "network-wired-symbolic");
+    peer.exit_node_option = true;
+    CHECK_STR(ts_search_device_icon(&peer, FALSE), "network-vpn-symbolic");
+    peer.online = false;
+    CHECK_STR(ts_search_device_icon(&peer, FALSE), "network-vpn-disabled-symbolic");
+    /* The exit node in use, though it's offline. */
+    peer.exit_node = true;
+    CHECK_STR(ts_search_device_icon(&peer, FALSE), "network-vpn-symbolic");
+    CHECK_STR(ts_search_device_icon(&peer, TRUE), "computer-symbolic");
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -193,5 +213,6 @@ int main(void)
     test_matches();
     test_pinned_first();
     test_has_words();
+    test_device_icon();
     return check_report("search");
 }

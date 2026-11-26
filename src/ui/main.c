@@ -11,8 +11,26 @@
 #include "ui/command-line.h"
 #include "ui/mini-window.h"
 #include "ui/screenshot.h"
+#include "ui/search-provider.h"
 #include "ui/settings.h"
 #include "ui/window.h"
+
+/* How long Tailspin, started by the desktop's search, runs on after the search's last call, unless
+ * a result chosen opened its window: D-Bus starts it again for the next search. */
+#define SEARCH_SERVICE_MS 10000
+
+/* Tailspin's application: the desktop's search provider goes on D-Bus with it, before it takes its
+ * name, so that the provider is there for the first call to the name, which D-Bus may have started
+ * Tailspin for. */
+#define TS_TYPE_APPLICATION (ts_application_get_type())
+G_DECLARE_FINAL_TYPE(TsApplication, ts_application, TS, APPLICATION, AdwApplication)
+
+struct _TsApplication {
+    AdwApplication parent_instance;
+    TsSearchProvider *search_provider; /* while the application is on the session bus */
+};
+
+G_DEFINE_FINAL_TYPE(TsApplication, ts_application, ADW_TYPE_APPLICATION)
 
 static ts_localapi_addr daemon_addr;
 static char *screenshot_folder; /* --screenshot, or NULL */
@@ -29,7 +47,7 @@ static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
 static gboolean start_hidden;      /* --hidden */
 static int screenshot_status = EXIT_SUCCESS;
-static TsSettings *settings; /* once a window is made */
+static TsSettings *settings; /* once first needed: see get_settings */
 static TsActions *actions;   /* once Tailspin is the instance that runs them */
 static TsCommandLineService *command_line_service; /* while it answers the command line */
 
@@ -293,26 +311,40 @@ static void present(TsWindow *window, Show how)
         ts_window_present(window);
 }
 
-/* Shows Tailspin's window as asked, made now if there's none yet, unless
- * starting hidden: the window. */
-static TsWindow *show_window(GApplication *app, Show how)
+/* Tailspin's own settings, read as a window or the desktop's search first needs them. */
+static TsSettings *get_settings(void)
 {
-    GDBusConnection *connection = g_application_get_dbus_connection(app);
-    TsWindow *created;
-
-    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(app)); l != NULL; l = l->next) {
-        if (TS_IS_WINDOW(l->data)) { /* started again, or the window hidden in the tray */
-            present(l->data, how);
-            return l->data;
-        }
-    }
     if (settings == NULL) {
         /* --screenshot only reads: its settings stay in memory. */
         char *path = screenshot_folder == NULL ? ts_settings_default_path() : NULL;
         settings = ts_settings_new(path);
         g_free(path);
     }
-    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, settings, actions);
+    return settings;
+}
+
+/* Tailspin's window, hidden in the tray or not, or NULL. */
+static TsWindow *find_window(GApplication *app)
+{
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(app)); l != NULL; l = l->next) {
+        if (TS_IS_WINDOW(l->data))
+            return l->data;
+    }
+    return NULL;
+}
+
+/* Shows Tailspin's window as asked, made now if there's none yet, unless
+ * starting hidden: the window. */
+static TsWindow *show_window(GApplication *app, Show how)
+{
+    GDBusConnection *connection = g_application_get_dbus_connection(app);
+    TsWindow *created = find_window(app);
+
+    if (created != NULL) { /* started again, or the window hidden in the tray */
+        present(created, how);
+        return created;
+    }
+    created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, get_settings(), actions);
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
@@ -338,16 +370,6 @@ static TsWindow *show_window(GApplication *app, Show how)
     return created;
 }
 
-/* Whether Tailspin has its window, hidden in the tray or not, which says why an action failed. */
-static gboolean has_window(GApplication *app)
-{
-    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(app)); l != NULL; l = l->next) {
-        if (TS_IS_WINDOW(l->data))
-            return TRUE;
-    }
-    return FALSE;
-}
-
 /*
  * An action ended. If it failed, and no window is open to say why, as when the
  * last closed while it ran, a desktop notification says it, as --notify does,
@@ -364,8 +386,105 @@ static void on_action_done(TsActions *self, int action, gboolean sent, const GEr
     (void)sent;
     if (platform_data != NULL)
         g_variant_lookup(platform_data, "reports-failures", "b", &reported);
-    if (error != NULL && !reported && bus != NULL && !has_window(app))
+    /* A window, hidden in the tray or not, says why itself. */
+    if (error != NULL && !reported && bus != NULL && find_window(app) == NULL)
         ts_command_line_notify_failure(bus, (ts_action)action, error);
+}
+
+/* What the desktop's search searches: what the window shows, as it last read tailscaled's state;
+ * without a window, the search reads it itself. */
+static gboolean search_state(TsSearchState *state, gpointer app)
+{
+    TsWindow *window = find_window(app);
+
+    if (window == NULL)
+        return FALSE;
+    state->snapshot = ts_window_get_snapshot(window);
+    state->pins = ts_window_get_pins(window);
+    state->show_offline = ts_window_shows_offline(window);
+    return TRUE;
+}
+
+/* A call of the desktop's search keeps Tailspin running till it's answered, and, started by the
+ * search, for SEARCH_SERVICE_MS after. */
+static void search_hold(gpointer app)
+{
+    g_application_hold(app);
+}
+
+static void search_release(gpointer app)
+{
+    g_application_release(app);
+}
+
+/* A device chosen in the desktop's search: its page, in the full window, once that has read
+ * tailscaled's state, as one the search opens hasn't yet. */
+static void search_show_device(const char *id, gpointer app)
+{
+    ts_window_show_peer(show_window(app, SHOW_FULL), id);
+}
+
+static void search_show_service(const char *name, gpointer app)
+{
+    ts_window_show_service(show_window(app, SHOW_FULL), name);
+}
+
+/* The desktop's search, asked to search in Tailspin: the window's search, for the same words. */
+static void search_in_window(const char *text, gpointer app)
+{
+    TsWindow *window = show_window(app, SHOW_FULL);
+
+    g_action_group_activate_action(G_ACTION_GROUP(window), "search", NULL);
+    ts_window_search(window, text);
+}
+
+static gboolean ts_application_dbus_register(GApplication *app, GDBusConnection *connection,
+                                             const char *path, GError **error)
+{
+    static const TsSearchProviderCallbacks callbacks = {
+        search_state,       search_hold,         search_release,
+        search_show_device, search_show_service, search_in_window,
+    };
+    TsApplication *self = TS_APPLICATION(app);
+    char *provider_path = g_strconcat(path, TS_SEARCH_PROVIDER_PATH, NULL);
+    GError *provider_error = NULL;
+
+    if (!G_APPLICATION_CLASS(ts_application_parent_class)->dbus_register(app, connection, path,
+                                                                           error)) {
+        g_free(provider_path);
+        return FALSE;
+    }
+    self->search_provider = ts_search_provider_new(connection, provider_path, &daemon_addr,
+                                                   get_settings(), &callbacks, app,
+                                                   &provider_error);
+    if (self->search_provider == NULL) {
+        /* Tailspin runs on without it. */
+        g_message("The desktop's search can't find Tailspin's devices: %s",
+                  provider_error->message);
+        g_error_free(provider_error);
+    }
+    g_free(provider_path);
+    return TRUE;
+}
+
+static void ts_application_dbus_unregister(GApplication *app, GDBusConnection *connection,
+                                           const char *path)
+{
+    g_clear_pointer(&TS_APPLICATION(app)->search_provider, ts_search_provider_free);
+    G_APPLICATION_CLASS(ts_application_parent_class)->dbus_unregister(app, connection, path);
+}
+
+static void ts_application_class_init(TsApplicationClass *klass)
+{
+    GApplicationClass *app_class = G_APPLICATION_CLASS(klass);
+
+    app_class->dbus_register = ts_application_dbus_register;
+    app_class->dbus_unregister = ts_application_dbus_unregister;
+}
+
+static void ts_application_init(TsApplication *self)
+{
+    (void)self;
 }
 
 /* Once Tailspin is the instance that runs its actions: they go on D-Bus as the
@@ -373,6 +492,9 @@ static void on_action_done(TsActions *self, int action, gboolean sent, const GEr
 static void on_startup(GApplication *app, gpointer data)
 {
     (void)data;
+    /* Started by the desktop's search, as its D-Bus service file has it, with no window. */
+    if ((g_application_get_flags(app) & G_APPLICATION_IS_SERVICE) != 0)
+        g_application_set_inactivity_timeout(app, SEARCH_SERVICE_MS);
     actions = ts_actions_new(&daemon_addr);
     ts_actions_add_to(actions, G_ACTION_MAP(app));
     g_signal_connect(actions, "done", G_CALLBACK(on_action_done), app);
@@ -454,7 +576,8 @@ int main(int argc, char **argv)
          "[FILE…]"},
         G_OPTION_ENTRY_NULL,
     };
-    AdwApplication *app = adw_application_new(TS_APP_ID, G_APPLICATION_HANDLES_OPEN);
+    AdwApplication *app = g_object_new(TS_TYPE_APPLICATION, "application-id", TS_APP_ID, "flags",
+                                       G_APPLICATION_HANDLES_OPEN, NULL);
     int status;
 
     g_application_add_main_option(

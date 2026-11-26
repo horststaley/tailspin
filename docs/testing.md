@@ -27,8 +27,11 @@ make uninstall
 ```
 
 `make install` installs `tailspin` in `PREFIX/bin`, the desktop file in
-`PREFIX/share/applications`, the AppStream metainfo in `PREFIX/share/metainfo`, and the icons in
-`PREFIX/share/icons/hicolor`, all named by the app's ID, `io.github.horststaley.Tailspin`, below
+`PREFIX/share/applications`, the AppStream metainfo in `PREFIX/share/metainfo`, the search
+provider's file, for GNOME's search, in `PREFIX/share/gnome-shell/search-providers`, the D-Bus
+service file that starts Tailspin for that search in `PREFIX/share/dbus-1/services`, made from
+`data/io.github.horststaley.Tailspin.service.in` with the installed `tailspin`'s path, and the icons
+in `PREFIX/share/icons/hicolor`, all named by the app's ID, `io.github.horststaley.Tailspin`, below
 `DESTDIR`, which a package's build sets to a folder of its own. `PREFIX` is `/usr/local` unless
 set. `make uninstall` removes them, given the same `PREFIX` and `DESTDIR`. Without `DESTDIR`, both
 update the icon theme's cache, where it has one, as GTK reads the cache in place of its folders.
@@ -122,6 +125,20 @@ network marked, and stopped, as the window stops it, the policies that keep the 
 and failures, a rule that failed as `tailscaled` wasn't ready tried again, a third of a second apart
 rather than 10 seconds, after a moment off the network too, but not once the exit node is chosen
 meanwhile. It skips without `dbus-daemon` too. The tests never talk to a real NetworkManager.
+The search provider's test, on a bus of its own too, stands in for GNOME Shell's search there: it
+calls the provider at the name and path its file gives, as the shell does as you type, searching
+what it reads from the fake, and checks what each search finds, by name, host name, DNS name,
+address and port, in the sidebar's order, the pinned first, devices offline only while the sidebar
+lists them, the exit node recommended that the sidebar lists among them, and nothing for one
+character; what each result shows, and the address its Copy Address copies; that a search that
+narrows the last finds again in the state as it is, which a read that failed, or none, finds nothing
+in; that without a window, as when the search started Tailspin, the provider reads the fake itself
+for each new search, which those that narrow it search too, once for the searches that come as it
+reads, which wait for it, finding the devices pinned, and offline, as Tailspin's settings say, and
+nothing in a read that failed or of a device that isn't connected; that each call holds the
+application till it's answered, and that a provider freed while a search waits answers it with an
+error; and that choosing a result shows its page, Copy Address none, and the provider's own icon
+searches in Tailspin. It skips without `dbus-daemon` too.
 `build/test/tailspin` is Tailspin built to read the administrator's policy
 from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
 missing, unreadable and malformed policies among valid ones in a folder of its own. The core's test
@@ -304,14 +321,23 @@ system policy changed while Tailspin reads what a device's change called for, it
 read, which would show the policy it had, and read the services again with the policy; against a
 `tailscaled` 1.104, reading every 5 seconds, as another app changes a setting a second after a
 poll's read, Tailspin must read everything, and poll again 5 seconds after that read, not nearly 9,
-as the poll counts from the last read of what the stream doesn't carry; and, against a
-`tailscaled` 1.104, reading every 40 seconds, nothing changing, it must read everything with its
-poll's first read, 40 seconds on, as the minute would go by before the poll's next, 80 seconds on,
-and make no other read before it; and last, against a `tailscaled` 1.104 that shares no folder,
-reading every 5 seconds, as the tailnet's policy takes the `drive:share` attribute from this
-device, and gives it back, which the stream says nothing of, it must read Taildrive's shares within
-seconds each time, without reading everything. It needs an X display that no window manager runs
-on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
+as the poll counts from the last read of what the stream doesn't carry; against a `tailscaled`
+1.104, reading every 40 seconds, nothing changing, it must read everything with its poll's first
+read, 40 seconds on, as the minute would go by before the poll's next, 80 seconds on, and make no
+other read before it; against a `tailscaled` 1.104 that shares no folder, reading every 5 seconds,
+as the tailnet's policy takes the `drive:share` attribute from this device, and gives it back, which
+the stream says nothing of, it must read Taildrive's shares within seconds each time, without
+reading everything; and last, hidden in the tray, the devices offline hidden, the desktop's
+search, as GNOME Shell asks it on the bus, must find the laptop, then nothing as it goes offline,
+then the laptop again; choosing home-router in it must show the window, at home-router's page,
+which the window's pin button, pressed over D-Bus, then pins; and, the window closed into the tray
+again, the search's own icon for Tailspin must show it again; and then, on a bus of its own, whose
+D-Bus service file starts `build/test/tailspin` as the installed one starts `tailspin`, the search
+must start Tailspin and find the laptop, with no window open, and Tailspin must quit 10 seconds
+after the search's last call; started again, choosing home-router must open the window at
+home-router's page once it has read `tailscaled`'s state, which the pin button then pins, and
+Tailspin must run on past those 10 seconds with its window open. It needs an X display that no
+window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install
@@ -320,9 +346,10 @@ make check-install
 This installs Tailspin into `build/install-test`, as a package's build does, with `DESTDIR`, and
 lists what it installed; it validates the desktop file with `desktop-file-validate`, which must say
 nothing, and the metainfo with `appstreamcli validate --no-net --strict`; it checks that the
-desktop file runs `tailspin` and names Tailspin's icon, as installed, that the metainfo's newest
-release is `VERSION`, and that the installed `tailspin --version` prints it; then it runs
-`make uninstall`, which must remove all of it.
+desktop file runs `tailspin` and names Tailspin's icon, as installed, that the search provider's
+file names the desktop file, that the D-Bus service file names Tailspin's ID and runs `tailspin` as
+installed, that the metainfo's newest release is `VERSION`, and that the installed
+`tailspin --version` prints it; then it runs `make uninstall`, which must remove all of it.
 
 GitHub Actions runs all six on pull requests and pushes to `main`, with a throwaway
 `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and `readme-images`
@@ -341,9 +368,10 @@ to prove about Tailspin's code, and the results.
   without GTK.
 - `src/ui/`: the GTK 4 and libadwaita interface.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
-  config for the tray icon's, the notifier's, the actions', the networks' and the window's tests,
-  the helpers the first four start it and connect to it with, the window test's stand-in for the
-  desktop's notification server, and the stand-in for NetworkManager that the networks' and the
-  window's tests use.
-- `data/`: the desktop file, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by
-  the app's ID.
+  config for the tray icon's, the notifier's, the actions', the networks', the search provider's
+  and the window's tests, the helpers the first five start it and connect to it with, the window
+  test's stand-in for the desktop's notification server, and the stand-in for NetworkManager that
+  the networks' and the window's tests use.
+- `data/`: the desktop file, the search provider's file for GNOME's search, the D-Bus service
+  file's template, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by the app's
+  ID.

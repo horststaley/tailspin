@@ -1502,15 +1502,6 @@ static void on_switch_toggled(GObject *sw, GParamSpec *pspec, gpointer data)
         set_connected(self, gtk_switch_get_active(GTK_SWITCH(sw)));
 }
 
-static const ts_peer *row_peer(const ts_status *status, const ts_sidebar_entry *row)
-{
-    if (row->peer == TS_SIDEBAR_SELF)
-        return &status->self;
-    if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
-        return &status->mullvad[row->node];
-    return &status->peers[row->peer];
-}
-
 /* The device with this stable ID: a peer, or one of Mullvad's exit nodes the status lists apart,
  * as the sidebar lists the one tailscaled recommends; NULL for "", this device. */
 static const ts_peer *find_node(const ts_status *status, const char *id)
@@ -1708,7 +1699,7 @@ static GtkListBoxRow *service_row_new(const char *name)
     SidebarRow *data = sidebar_row_data(row);
 
     data->service = g_strdup(name);
-    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), "network-server-symbolic");
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), TS_SEARCH_SERVICE_ICON);
     gtk_widget_set_visible(data->check, FALSE);
     return row;
 }
@@ -1749,26 +1740,21 @@ static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboole
                                  gboolean pinned, gboolean recommended)
 {
     SidebarRow *data = sidebar_row_data(row);
-    const char *icon, *tooltip;
+    const char *icon = ts_search_device_icon(peer, is_self), *tooltip;
     char *search_text = ts_search_text(peer);
     gboolean search_changed = g_strcmp0(data->search_text, search_text) != 0;
 
-    if (is_self) {
-        icon = "computer-symbolic";
+    if (is_self)
         tooltip = "This device";
-    } else if (peer->exit_node) {
-        icon = "network-vpn-symbolic";
+    else if (peer->exit_node)
         tooltip = recommended ? "The exit node in use, which Tailscale recommends"
                               : "The exit node in use";
-    } else if (peer->exit_node_option) {
-        icon = peer->online ? "network-vpn-symbolic" : "network-vpn-disabled-symbolic";
+    else if (peer->exit_node_option)
         tooltip = recommended    ? "The exit node Tailscale recommends"
                   : peer->online ? "Offers an exit node"
                                  : "Offers an exit node, offline";
-    } else {
-        icon = peer->online ? "network-wired-symbolic" : "network-offline-symbolic";
+    else
         tooltip = peer->online ? "Online" : "Offline";
-    }
     if (g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(data->icon)), icon) != 0)
         gtk_image_set_from_icon_name(GTK_IMAGE(data->icon), icon);
     if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), peer->name) != 0) {
@@ -2295,7 +2281,7 @@ static void update_sidebar(TsWindow *self)
         } else {
             const char *id;
 
-            peer = row_peer(status, &entries[i]);
+            peer = ts_search_row_device(status, &entries[i]);
             id = is_self ? "" : peer->id;
             row = g_hash_table_lookup(self->rows, id);
             if (row == NULL) {
@@ -2449,7 +2435,7 @@ static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 
 void ts_window_show_peer(TsWindow *self, const char *id)
 {
-    if (self->snapshot == NULL || !g_hash_table_contains(self->rows, id))
+    if (self->snapshot != NULL && !g_hash_table_contains(self->rows, id))
         return;
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
@@ -2458,8 +2444,10 @@ void ts_window_show_peer(TsWindow *self, const char *id)
     g_clear_pointer(&self->service_shown, g_free);
     g_free(self->selected_id);
     self->selected_id = g_strdup(id);
-    update_content(self);
-    sync_rows(self);
+    if (self->snapshot != NULL) { /* else the next read that works shows it, if it lists it */
+        update_content(self);
+        sync_rows(self);
+    }
     adw_navigation_split_view_set_show_content(self->split, TRUE);
 }
 
@@ -2521,7 +2509,7 @@ void ts_window_show_file_sharing(TsWindow *self)
 
 gboolean ts_window_show_service(TsWindow *self, const char *name)
 {
-    if (self->snapshot == NULL || !g_hash_table_contains(self->service_rows, name))
+    if (self->snapshot != NULL && !g_hash_table_contains(self->service_rows, name))
         return FALSE;
     self->mullvad_shown = FALSE;
     self->automatic_shown = FALSE;
@@ -2529,9 +2517,11 @@ gboolean ts_window_show_service(TsWindow *self, const char *name)
     self->file_sharing_shown = FALSE;
     g_free(self->service_shown);
     self->service_shown = g_strdup(name);
+    adw_navigation_split_view_set_show_content(self->split, TRUE);
+    if (self->snapshot == NULL) /* the next read that works shows it, if it lists it */
+        return FALSE;
     update_content(self);
     sync_rows(self);
-    adw_navigation_split_view_set_show_content(self->split, TRUE);
     return TRUE;
 }
 
@@ -2852,6 +2842,11 @@ ts_pins ts_window_get_pins(TsWindow *self)
         g_free(account);
     }
     return pins;
+}
+
+gboolean ts_window_shows_offline(TsWindow *self)
+{
+    return self->show_offline;
 }
 
 /* A notification was clicked: the window in use shows, raised with the click's activation token,

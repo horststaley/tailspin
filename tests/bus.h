@@ -1,5 +1,5 @@
-/* A D-Bus daemon of a test's own, as the tray icon's, the actions' and the notifier's tests start
- * with tests/dbus.conf, and their connections to it. */
+/* A D-Bus daemon of a test's own, as the tray icon's, the actions', the notifier's, the networks'
+ * and the search provider's tests start with tests/dbus.conf, and their connections to it. */
 #ifndef TAILSPIN_BUS_H
 #define TAILSPIN_BUS_H
 

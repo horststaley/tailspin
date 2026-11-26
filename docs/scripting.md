@@ -89,3 +89,13 @@ and a failure shows in a notification, or, on a desktop that shows none, in that
 window. `make install` installs the desktop file where the desktop finds it, and `tailspin` in a
 folder on your `PATH`, where its actions find it, as [the README's Install](../README.md#install)
 says.
+
+## GNOME's search
+
+GNOME Shell asks Tailspin for the results of its Activities search, described in [Using
+Tailspin](usage.md), through `org.gnome.Shell.SearchProvider2`, under the name
+`io.github.horststaley.Tailspin` at `/io/github/horststaley/Tailspin/SearchProvider`, as the search
+provider's file `make install` installs says; while no Tailspin owns the name, D-Bus starts one with
+`tailspin --gapplication-service`, as the D-Bus service file says. A result's ID is `device:` and a
+device's stable ID, `device:` alone for this device, or `service:` and a service's name, as
+`svc:web`; `copy:` before one of those is its Copy Address, which GNOME Shell copies itself.

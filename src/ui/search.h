@@ -5,6 +5,7 @@
 #include <glib.h>
 
 #include "core/services.h"
+#include "core/sidebar.h"
 #include "core/status.h"
 
 /*
@@ -30,5 +31,16 @@ gboolean ts_search_matches(const char *text, const char *query);
 
 /* Whether a query has a word in it, so that it doesn't match everything. */
 gboolean ts_search_has_words(const char *query);
+
+/* The icon a device's row shows, by its name in the icon theme, in the sidebar and in the
+ * desktop's search: this device, an exit node, online or not, or another device, online or not. */
+const char *ts_search_device_icon(const ts_peer *peer, gboolean is_self);
+
+/* A service's row's. */
+#define TS_SEARCH_SERVICE_ICON "network-server-symbolic"
+
+/* The device a device's row shows, as ts_sidebar_build wrote it: this device, one of Mullvad's exit
+ * nodes the status lists apart, or a peer. */
+const ts_peer *ts_search_row_device(const ts_status *status, const ts_sidebar_entry *row);
 
 #endif

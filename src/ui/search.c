@@ -51,6 +51,26 @@ gboolean ts_search_has_words(const char *query)
     return query[strspn(query, SPACES)] != '\0';
 }
 
+const char *ts_search_device_icon(const ts_peer *peer, gboolean is_self)
+{
+    if (is_self)
+        return "computer-symbolic";
+    if (peer->exit_node)
+        return "network-vpn-symbolic";
+    if (peer->exit_node_option)
+        return peer->online ? "network-vpn-symbolic" : "network-vpn-disabled-symbolic";
+    return peer->online ? "network-wired-symbolic" : "network-offline-symbolic";
+}
+
+const ts_peer *ts_search_row_device(const ts_status *status, const ts_sidebar_entry *row)
+{
+    if (row->peer == TS_SIDEBAR_SELF)
+        return &status->self;
+    if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
+        return &status->mullvad[row->node];
+    return &status->peers[row->peer];
+}
+
 gboolean ts_search_matches(const char *text, const char *query)
 {
     const char *p = query + strspn(query, SPACES);
