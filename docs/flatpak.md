@@ -1,0 +1,66 @@
+# Tailspin in a Flatpak
+
+Tailspin's Flatpak, `io.github.horststaley.Tailspin`, runs it in Flatpak's sandbox, on GNOME's
+runtime. It isn't on Flathub yet; [the packaging notes](../packaging/README.md) say how to build
+it, and each CI run keeps one as its `flatpak` artifact. It needs Tailscale installed and running
+on the computer, outside the sandbox, as Tailspin always does.
+
+## What it reaches
+
+- `tailscaled`'s socket, in `/run/tailscale`, read-only, which is all Tailspin needs to read and
+  change Tailscale's state, its own folder being read-only.
+- The network, for the network check alone, on this device's page and in why a device is relayed,
+  which asks the tailnet's DERP servers and the router itself.
+- The desktop's tray, through its StatusNotifierWatcher on D-Bus; NetworkManager, on the system
+  bus, for exit node by network; and the file manager, through `org.freedesktop.FileManager1`, for
+  Taildrive's Open in Files.
+- The window's display, Wayland's or X11's, and the GPU, to draw it.
+
+All else goes through the desktop's portals: notifications, the files and folders chosen to send,
+save or share, files dropped on a device's page, and the login page and the admin console, which
+open in your browser. [The packaging notes](../packaging/README.md#its-permissions) say why each
+permission is there.
+
+In a Flatpak, its user can change these permissions, as `flatpak override` and Flatseal do, so an
+[administrator's policy](admin-policy.md) can't hold there: Tailspin enforces it only where it's
+installed on the system, from source with `make install` or from a distribution's package. A
+Flatpak doesn't read it.
+
+## What works differently
+
+- **Settings:** Tailspin keeps them in its own folder,
+  `~/.var/app/io.github.horststaley.Tailspin/config/tailspin/settings.ini`, not in
+  `~/.config/tailspin/settings.ini`. To keep a system install's pins, devices watched and the rest,
+  copy that file there while Tailspin isn't running.
+- **The command line:** `flatpak run io.github.horststaley.Tailspin` runs Tailspin, and takes its
+  options, as `flatpak run io.github.horststaley.Tailspin --connect`. Files to send go through
+  Flatpak's file forwarding, which lends them to the sandbox:
+  `flatpak run --file-forwarding io.github.horststaley.Tailspin @@ FILE... @@`. The desktop file's
+  actions, Connect, Disconnect and Use Exit Node, and `gapplication`'s, work as in a system
+  install, as [Scripts and the desktop](scripting.md) has them.
+- **GNOME's search:** Flatpak installs the search provider turned off, as it does every app's: turn
+  Tailspin on in GNOME's Settings, under Search. It then finds devices and services, and starts
+  Tailspin in the background, as in a system install.
+- **Notifications** go through the desktop's notification portal, which shows them as Tailspin's.
+  A click shows what it told of, as in a system install, starting Tailspin first if it isn't
+  running; its text shows as it is, without markup.
+- **Sharing folders through Taildrive:** Add Folder… shares the folder chosen through the desktop's
+  file chooser, which lends it to the sandbox at a path of its own; Tailspin gives `tailscaled` the
+  folder's own path, which xdg-desktop-portal 1.19 or newer, on the computer, tells it. With an
+  older one, it says it can't, and `tailscale drive share NAME PATH`, in a terminal, shares one.
+  Open in Files has the file manager open other devices' folders itself, through GVfs: GNOME Files
+  and the other file managers that take `dav:` addresses through GVfs do.
+- **Received files** saved as they come go into the folder chosen through the file chooser, which
+  the desktop's document portal goes on lending Tailspin, at the same path, after it restarts.
+- **Another `tailscaled`:** the sandbox reaches the default socket alone. A `tcp:` address, as
+  `--socket` and `TAILSPIN_SOCKET` take it, works, but a socket elsewhere needs its folder given
+  to the Flatpak, as `flatpak override --user --filesystem=/path/to/folder:ro
+  io.github.horststaley.Tailspin` does.
+
+## What can't work in a Flatpak
+
+- **An administrator's policy,** as above. `tailscaled`'s own system policy still holds, as
+  `tailscaled` enforces it, and Tailspin shows it.
+- **SSH's Open Terminal:** the sandbox has no terminal to open, and can't start the computer's.
+  Run `ssh` in a terminal, as the SSH group says, or install Tailspin on the system.
+- **Taildrive's Add Folder with an xdg-desktop-portal older than 1.19**, as above.

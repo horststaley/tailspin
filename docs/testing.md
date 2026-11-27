@@ -107,13 +107,17 @@ blocked, a hard NAT and no port mapping, is staged with those servers, and gives
 as does what can't tell one; a test's option has the check ask no router, as where none is found. The tests never
 talk to a real `tailscaled`. They are built with AddressSanitizer and UndefinedBehaviorSanitizer.
 The tray icon's test starts a D-Bus daemon of its own with `tests/dbus.conf`, on 127.0.0.1, and
-stands in for the desktop's tray there; it skips that part if `dbus-daemon` isn't installed. The
+stands in for the desktop's tray there, where an icon registers by a name it owns, and, as in a
+Flatpak, whose sandbox lets it own none, by its connection's unique name; it skips that part if
+`dbus-daemon` isn't installed. The
 actions' test runs each action against the fake, failures too; then, on a bus of its own started
 the same way, where it stands in for the Tailspin running, it runs them as `gapplication` and the
 command line do, runs `build/test/tailspin` with each action, without a display, handed over or
 done alone, hands `--mini-window` over too, and runs the desktop file's actions; with an
 administrator's policy, it checks each action it locks or hides is refused, asking `tailscaled`
-nothing, each way. On that bus, it also checks that an application runs on till the fake has
+nothing, each way; and, as in a Flatpak, that `--notify` says why through a stand-in for the
+desktop's notification portal, `tests/portal.c`, the body as text, or, without the portal, on
+stderr alone, never through the notification server. On that bus, it also checks that an application runs on till the fake has
 answered the actions it was asked for, though its last window closes meanwhile; and that
 `build/test/tailspin`, started as D-Bus starts it for the desktop's search, takes the default
 socket's name, which D-Bus started it for, though `TAILSPIN_SOCKET` names the fake's, ending as it
@@ -122,7 +126,10 @@ either, before it could read any `tailscaled`. It too skips the bus without `dbu
 notifier's test, on a bus of its own too, stands in for the desktop's notification server: it
 checks what each notification is sent as, each of a kind in place
 of the one before, its body as markup only for a server that reads it, and that a click on one
-hands its kind back. The networks' test, on a bus of its own too, stands in for NetworkManager
+hands its kind back; and, as in a Flatpak, that each goes to a stand-in for the desktop's
+notification portal instead, `tests/portal.c`, named by its kind, in place of the one before, its
+body as text, its click the application's `open-notification` action, counting as shown till it's
+clicked or the portal refuses it, and never to the server. The networks' test, on a bus of its own too, stands in for NetworkManager
 there, with `tests/networkmanager.c`: it checks the networks Preferences lists, from the stand-in's
 connections as they're added, renamed and removed, and, against the fake, the exit node each
 network's mark turns on or off as the computer joins it, and what each says: a network in neither
@@ -161,7 +168,13 @@ translations' test puts its own, from `tests/xx.po`, of a language that's none: 
 Tailspin's text domain is set, then, in a fake locale, `xx_XX.UTF-8`, a link to glibc's C.UTF-8 in
 a folder of its own for `LOCPATH`, that a string comes out translated, from gettext and from
 `build/test/tailspin`, and in C that it doesn't. The core's test makes a folder's archive, as
-Taildrop sends one, and unpacks it with `tar`.
+Taildrop sends one, and unpacks it with `tar`. `build/test/tailspin`, and the tests built with
+`src/ui/flatpak.c`, take themselves to run in a Flatpak's sandbox as `TAILSPIN_TEST_FLATPAK` says,
+`1` or not, never as the machine runs them; the Flatpak's test checks that, and the path on the
+host of a folder the desktop's document portal lends the sandbox, which Tailspin reads from the
+portal's `user.document-portal.host-path` attribute, in a runtime folder of the test's own, as each
+xdg-desktop-portal from 1.19 gives it, and none before, a value that's no path, and a folder no
+longer there; it skips the attribute on a file system that holds no user attributes.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -389,8 +402,8 @@ compiles with `msgfmt --check`. [Translating Tailspin](TRANSLATING.md) has the r
 
 GitHub Actions runs all of these but `make pot` on pull requests and pushes to `main`, with a
 throwaway `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and
-`readme-images` artifacts; and it builds and tests the AUR's packages in Arch Linux's container, as
-[`packaging/README.md`](../packaging/README.md) says.
+`readme-images` artifacts; it builds and tests the AUR's packages in Arch Linux's container, as
+[`packaging/README.md`](../packaging/README.md) says; and it builds the Flatpak, as below.
 Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
 mirror has taken 13 minutes to send them, or each of Arch Linux's after 15. Each job on Ubuntu
 caches the packages it downloads, so that a later run downloads only those that Ubuntu has updated
@@ -398,6 +411,34 @@ since; it gives up on restoring or saving that cache after 5 minutes, and runs o
 
 [`verification.md`](verification.md) records what Aristotle, a formal verification agent, is asked
 to prove about Tailspin's code, and the results.
+
+## The Flatpak
+
+```sh
+make check-flatpak
+```
+
+This checks that `packaging/flatpak/local/io.github.horststaley.Tailspin.yml`, the Flatpak's
+manifest that builds the checkout, which CI builds, is the same as the release's,
+`packaging/flatpak/io.github.horststaley.Tailspin.yml`, up to their last module's sources, and
+that the release's builds the tarball of `VERSION`'s tag. [The packaging
+notes](../packaging/README.md) say how to build the Flatpak yourself, and fill in the release's
+tarball at tagging time.
+
+CI's Flatpak job runs in Flathub's image for building GNOME 51's apps,
+`ghcr.io/flathub-infra/flatpak-github-actions:gnome-51`, pinned by its digest, which has
+`flatpak-builder`, Flathub's linter, `flatpak-builder-lint`, and GNOME's runtime and SDK. It runs
+`make check-flatpak`; lints both manifests; builds the checkout's, with `make install` in GNOME's
+SDK; lints the build and the repository it exports, and the metainfo, its URLs online too, letting
+through only what a private repository, and a build that doesn't mirror the screenshots as
+Flathub's does, can't pass, which `packaging/flatpak/lint-exceptions.json` lists, and the URLs that
+can't be reached; then installs the Flatpak, and, with the fake `tailscaled` listening at
+`tailscaled`'s own socket, `/run/tailscale/tailscaled.sock`, runs `--version`, `--disconnect`,
+`--connect`, `--exit-node` and `--stop-using-exit-node` in its sandbox, which reaches the socket
+through its permission alone, as `/var/run/tailscale`, where Tailspin looks; checks the desktop
+file, its actions, GNOME's search provider and the D-Bus service file as Flatpak exports them,
+each running Tailspin in its sandbox; and keeps the Flatpak as its `flatpak` artifact, a bundle
+that `flatpak install --user tailspin.flatpak` installs. It stops after 30 minutes.
 
 ## Layout
 
@@ -407,10 +448,12 @@ to prove about Tailspin's code, and the results.
 - `tests/`: the unit and integration tests, the fake `tailscaled` they use, the D-Bus daemon's
   config for the tray icon's, the notifier's, the actions', the networks', the search provider's
   and the window's tests, the helpers the first five start it and connect to it with, the window
-  test's stand-in for the desktop's notification server, and the stand-in for NetworkManager that
-  the networks' and the window's tests use.
+  test's stand-in for the desktop's notification server, the stand-in for its notification portal
+  that the notifier's and the actions' tests use, and the stand-in for NetworkManager that the
+  networks' and the window's tests use.
 - `data/`: the desktop file, the search provider's file for GNOME's search, the D-Bus service
   file's template, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by the app's
   ID.
-- `packaging/`: the recipes for Tailspin's packages, the AUR's, which
+- `packaging/`: the recipes for Tailspin's packages, the AUR's, and the Flatpak's manifests, for
+  Flathub and for the checkout, with the linter's exceptions CI lets through, which
   [`packaging/README.md`](../packaging/README.md) describes.

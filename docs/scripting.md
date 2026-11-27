@@ -62,6 +62,10 @@ $ tailspin --exit-node=laptop
 tailspin: Couldn't change the exit node: "laptop" doesn't offer an exit node.
 ```
 
+In a Flatpak, the command is `flatpak run io.github.horststaley.Tailspin`, as in
+`flatpak run io.github.horststaley.Tailspin --connect`; its notifications go through the desktop's
+notification portal.
+
 On D-Bus, the Tailspin running offers them as its application's actions, which `gapplication`
 runs; scripts can activate them with any D-Bus library. While none runs, D-Bus starts one for an
 action, as for [GNOME's search](#gnomes-search), once `make install` has installed the D-Bus service

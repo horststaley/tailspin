@@ -936,6 +936,10 @@ commit, as 360d5c7. Since then, [#29](https://github.com/horststaley/tailspin/pu
 `body_markup` to `src/ui/notifier.c` as `ts_notifier_body_markup`, with the same body, which
 `notify_failure` now calls; the other four read the same, and
 [#21](https://github.com/horststaley/tailspin/pull/21) has changed other parts of `command-line.c`.
+[#53](https://github.com/horststaley/tailspin/pull/53) changes `shows_notifications` and
+`notify_failure`: in a Flatpak, as `ts_flatpak_sandboxed` in `src/ui/flatpak.c` says, they ask the
+desktop's notification portal instead of the server. The run's properties are of them as they were
+before it; no run has checked them as they are since.
 Of the run's other files, #21 has changed `actions.h` and
 [#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`; `command-line.h` and
 `localapi.h` are as they were, and the Makefile's rules that build `command-line.c` have changed

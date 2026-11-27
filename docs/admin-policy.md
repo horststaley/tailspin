@@ -99,3 +99,12 @@ which names the control server, in place of the one the user sets. It reads them
 through the local API (`/localapi/v0/policy/`). `tailscaled` doesn't enforce its settings for
 Tailscale's apps, such as `ExitNodesPicker` or `AdminConsole`, so Tailspin doesn't read those
 there: set them in its own file.
+
+## In a Flatpak
+
+A Flatpak's user can change its sandbox's permissions, as `flatpak override` and Flatseal do, so a
+policy can't hold there: Tailspin enforces it only where it's installed on the system, from source
+with `make install` or from a distribution's package. In a Flatpak, it reads none, as Flatpak keeps
+the computer's `/etc` from its sandbox, and nothing is locked or hidden by it.
+`tailscaled`'s own system policy still holds there, as `tailscaled` enforces it, and Tailspin shows
+what it sets, as above. [Tailspin in a Flatpak](flatpak.md) has the rest of what differs there.

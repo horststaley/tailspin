@@ -143,7 +143,8 @@ Tailspin is not made by or affiliated with Tailscale.
 ```
 
 That runs it from the checkout; once [installed](../README.md#install), it's `tailspin`, and among
-your apps.
+your apps. In a Flatpak, `flatpak run io.github.horststaley.Tailspin` runs it, and [Tailspin in a
+Flatpak](flatpak.md) says what works differently there, and what can't work.
 
 Any user can see the status. Connecting, disconnecting, logging in and out, switching accounts,
 changing settings, and sending and receiving files need root or Tailscale's operator, and only
@@ -268,8 +269,9 @@ one whose save you cancelled, which Tailspin forgets when it starts again or swi
 nor one it saved but whose copy `tailscaled` kept; turning it off drops the saves that haven't
 started. Preferences has the same switch, Save Received Files as They Come.
 
-Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, a key file it writes as they
-change: in its `General` group, `TrayIcon`, `ShowOfflineDevices` and `Notifications`, true unless
+Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, or in a Flatpak in
+`~/.var/app/io.github.horststaley.Tailspin/config/tailspin/settings.ini`, a key file it writes as
+they change: in its `General` group, `TrayIcon`, `ShowOfflineDevices` and `Notifications`, true unless
 set to false, `MiniWindow`, false unless set to true, and `RefreshSeconds`, from 1 to 60, 5 unless
 set; in its `Taildrop` group, `ReceiveFolder`; in its `Networks` group, `Trusted` and `Untrusted`,
 lists of the networks marked, each `wifi:` and a Wi-Fi network's name, or `wired:` and a wired

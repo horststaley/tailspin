@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-27 12:47-0800\n"
+"POT-Creation-Date: 2026-11-27 12:53-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -91,7 +91,8 @@ msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid ""
-"Let a computer's administrator lock or hide parts of Tailspin for every user"
+"Let a computer's administrator lock or hide parts of Tailspin for every "
+"user, where it's installed from source or a distribution's package"
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
