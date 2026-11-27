@@ -36,8 +36,8 @@ and warning failing but one: that `tailscale` may not be needed, as namcap can't
 ### At each release
 
 1. The release's pull request, which sets the Makefile's `VERSION`, sets `tailspin-gtk`'s `pkgver`
-   to it too, and `pkgrel` to 1, and its `sha256sums` back to zeros, under the comment that says
-   they're not filled in yet; and it makes `.SRCINFO` again, beside the PKGBUILD, with
+   to it too, and `pkgrel` to 1, and its `sha256sums` back to zeros, which the comment above them
+   says aren't filled in yet; and it makes `.SRCINFO` again, beside the PKGBUILD, with
    `makepkg --printsrcinfo >.SRCINFO`, or, without Arch Linux, by changing its `pkgver`, `pkgrel`,
    `source` and `sha256sums` lines as the PKGBUILD's changed. CI fails while `pkgver` and `VERSION`
    differ, or `.SRCINFO` and the PKGBUILD.
@@ -53,7 +53,7 @@ and warning failing but one: that `tailscale` may not be needed, as namcap can't
    While the repository is private, the tarball downloads only signed in to GitHub: download it
    from the tag's page, under Tags, and save it there under that name. On Arch Linux, `updpkgsums`,
    from `pacman-contrib`, downloads it and writes its SHA-256 in. The SHA-256 takes the zeros'
-   place, in the PKGBUILD and in `.SRCINFO`, and their comment goes.
+   place, in the PKGBUILD and in `.SRCINFO`; the comment above them stays, true at each release.
 3. Beside the PKGBUILD, `makepkg --verifysource` checks the tarball's SHA-256, and
    `makepkg --syncdeps --install` builds the package and installs it; what they leave there, git
    ignores. Commit the PKGBUILD and the `.SRCINFO` in a pull request.
@@ -90,5 +90,5 @@ git push
 The first push makes the package. At each release, copy the PKGBUILD and the `.SRCINFO` into the
 same clone again, then commit and push them; `tailspin-gtk-git` is pushed again only as its
 PKGBUILD changes for more than its `pkgver`. Once `tailspin-gtk` is published, switch on the
-README's From the AUR section: take away the comment's marks around it, and the AUR from the
-packages it says are coming.
+README's From the AUR section: take away the note above it, and the comment's marks around it, and
+the AUR from the packages it says are coming.

@@ -251,7 +251,8 @@ jobs:
 
       # A clean chroot has base-devel and the packages' dependencies alone, which pacman would
       # install in an empty root, where the image has base too: the rest goes, but iproute2, whose
-      # ip brings the builds' loopback up. git, one of tailspin-gtk-git's, stays.
+      # ip brings the builds' loopback up, and what the image lacks of them comes, such as another
+      # provider of one. git stays, as tailspin-gtk-git needs it.
       - name: Install the packages' dependencies, and remove what a clean chroot wouldn't have
         timeout-minutes: 15
         working-directory: /home/builder/aur
@@ -267,6 +268,10 @@ jobs:
           pacman -Qq | sort | comm -23 - "$clean/packages" | tee "$clean/extra"
           if [ -s "$clean/extra" ]; then
             pacman -Rdd --noconfirm $(cat "$clean/extra")
+          fi
+          pacman -Qq | sort | comm -13 - "$clean/packages" | tee "$clean/missing"
+          if [ -s "$clean/missing" ]; then
+            pacman -S --noconfirm --asdeps $(cat "$clean/missing")
           fi
 
       # Offline. Its tarball's SHA-256 is the release's, which this one, made of the checkout,

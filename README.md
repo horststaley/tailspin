@@ -194,9 +194,9 @@ interface do, as of November 2026:
 
 ## Install
 
-<!-- The AUR's section, to switch on once tailspin-gtk is published there, as
-packaging/README.md says.
-
+<!-- From the AUR, below, waits to be switched on once tailspin-gtk is published there: take this
+note away, and the comment's marks around the section, as packaging/README.md says. -->
+<!--
 ### From the AUR
 
 On Arch Linux, and the distributions built on it, install the `tailspin-gtk` package from the AUR,

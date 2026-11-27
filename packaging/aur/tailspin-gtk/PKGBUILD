@@ -34,8 +34,8 @@ optdepends=(
   'xdg-terminal-exec: open Tailscale SSH in the terminal you prefer'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# Not filled in yet, as v0.1.0 isn't tagged: packaging/README.md says how to fill it in at tagging
-# time. Until then, makepkg refuses the tarball.
+# Zeros mean the SHA-256 isn't filled in yet, as before the release's tag is pushed, and makepkg
+# refuses the tarball; Tailspin's packaging/README.md says how to fill it in at tagging time.
 sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
 
 # PREFIX=/usr each time: Tailspin is built to read its translations from under it, and built
