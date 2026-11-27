@@ -329,7 +329,7 @@ jobs:
             }
           done
           bsdtar -xOf "$package" "usr/share/dbus-1/services/$app.service" |
-            grep -Fqx "Exec='/usr/bin/tailspin' --gapplication-service"
+            grep -Fqx "Exec=/usr/bin/tailspin --gapplication-service"
 
       # pacman refuses a package whose files another installed one has; and their lists, the
       # folders aside, must share none, those the image leaves unextracted, as man pages, among
