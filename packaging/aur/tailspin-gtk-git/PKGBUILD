@@ -1,0 +1,67 @@
+# Maintainer: Horst Staley <https://github.com/horststaley>
+
+pkgname=tailspin-gtk-git
+pkgver=0.1.0.r53.g21b7e7b
+pkgrel=1
+pkgdesc='An unofficial graphical interface for the Tailscale daemon'
+arch=(x86_64)
+url='https://github.com/horststaley/tailspin'
+license=(MIT)
+depends=(
+  cairo
+  glib2
+  glibc
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  pango
+  # For tailscaled: Tailspin works through its local API alone, and does nothing without it.
+  tailscale
+)
+makedepends=(
+  # Its rules translate the metainfo.
+  appstream
+  git
+)
+checkdepends=(
+  dbus
+  python
+)
+optdepends=(
+  'gnome-shell-extension-appindicator: show the tray icon on GNOME'
+  'gvfs-dnssd: open the folders other devices share through Taildrive in the file manager'
+  'networkmanager: turn the exit node on or off by the network the computer joins'
+  'openssh: open a terminal on a device over Tailscale SSH'
+  'xdg-terminal-exec: open Tailscale SSH in the terminal you prefer'
+)
+provides=(tailspin-gtk)
+conflicts=(tailspin-gtk)
+# Named after the package: a clone named tailspin could be Arch's log highlighter's.
+source=("tailspin-gtk::git+$url.git")
+sha256sums=('SKIP')
+
+# The Makefile's version, then the count of main's commits, which only grows, and the last one's
+# hash, as in 0.1.0.r53.g21b7e7b.
+pkgver() {
+  cd tailspin-gtk
+  printf '%s.r%s.g%s' "$(sed -n 's/^VERSION := //p' Makefile)" "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=7 HEAD)"
+}
+
+# PREFIX=/usr each time: Tailspin is built to read its translations from under it, and built
+# again as it changes.
+build() {
+  cd tailspin-gtk
+  make PREFIX=/usr
+}
+
+check() {
+  cd tailspin-gtk
+  make PREFIX=/usr check
+}
+
+package() {
+  cd tailspin-gtk
+  make PREFIX=/usr DESTDIR="$pkgdir" install
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

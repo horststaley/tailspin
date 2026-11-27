@@ -1,0 +1,57 @@
+# Maintainer: Horst Staley <https://github.com/horststaley>
+
+pkgname=tailspin-gtk
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='An unofficial graphical interface for the Tailscale daemon'
+arch=(x86_64)
+url='https://github.com/horststaley/tailspin'
+license=(MIT)
+depends=(
+  cairo
+  glib2
+  glibc
+  gtk4
+  hicolor-icon-theme
+  libadwaita
+  pango
+  # For tailscaled: Tailspin works through its local API alone, and does nothing without it.
+  tailscale
+)
+makedepends=(
+  # Its rules translate the metainfo.
+  appstream
+)
+checkdepends=(
+  dbus
+  python
+)
+optdepends=(
+  'gnome-shell-extension-appindicator: show the tray icon on GNOME'
+  'gvfs-dnssd: open the folders other devices share through Taildrive in the file manager'
+  'networkmanager: turn the exit node on or off by the network the computer joins'
+  'openssh: open a terminal on a device over Tailscale SSH'
+  'xdg-terminal-exec: open Tailscale SSH in the terminal you prefer'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Zeros mean the SHA-256 isn't filled in yet, as before the release's tag is pushed, and makepkg
+# refuses the tarball; Tailspin's packaging/README.md says how to fill it in at tagging time.
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+
+# PREFIX=/usr each time: Tailspin is built to read its translations from under it, and built
+# again as it changes.
+build() {
+  cd tailspin-$pkgver
+  make PREFIX=/usr
+}
+
+check() {
+  cd tailspin-$pkgver
+  make PREFIX=/usr check
+}
+
+package() {
+  cd tailspin-$pkgver
+  make PREFIX=/usr DESTDIR="$pkgdir" install
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}

@@ -1,0 +1,7 @@
+# What makepkg leaves beside a PKGBUILD: the sources, tailspin-gtk-git's clone among them, the
+# build, and the packages.
+*/src/
+*/pkg/
+*/*.tar.*
+*/*.log
+tailspin-gtk-git/tailspin-gtk/
