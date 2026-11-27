@@ -198,10 +198,10 @@ WATCHED = "[Watch 1001 example-tailnet.ts.net]\nWatched=nLaptop2CNTRL;nExit3CNTR
 WATCH_HOLD_READS = 8
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
 # window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the last runs, which read less often.
-# Taildrive's address, at the fixture's tailnet's folder, which Open in Files opens.
-TAILDRIVE_URI = "dav://100.100.100.100:8080/example-tailnet.ts.net/"
 HIDDEN_WAIT_READS = 12
 HIDDEN_WAIT_SECONDS = 12
+# Taildrive's address, at the fixture's tailnet's folder, which Open in Files opens.
+TAILDRIVE_URI = "dav://100.100.100.100:8080/example-tailnet.ts.net/"
 # The last runs' This Device, which waits 3 seconds from the click for the focus (window.c's
 # COPY_WAIT_SECONDS), though GLib may end that wait a quarter of a second early: how long the test
 # waits before giving the window the focus; how soon after the click it must give it, a second

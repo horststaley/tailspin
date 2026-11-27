@@ -249,4 +249,6 @@ agent to review it.
 Once Tailspin's listing on Flathub is live, switch on the README's From Flathub section: take away
 the note above it, and the comment's marks around it, and the Flatpak from the packages it says are
 coming. While From source's heading, after the AUR's section, is still hidden, switch it on too:
-take away its note, and the comment's marks around it.
+take away its note, and the comment's marks around it. Then, where the first paragraph of
+[Tailspin in a Flatpak](../docs/flatpak.md) says it isn't on Flathub yet, say it is, and link its
+listing.
