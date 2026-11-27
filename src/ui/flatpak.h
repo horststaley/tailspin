@@ -7,6 +7,8 @@
 
 #include <glib.h>
 
+#include "core/localapi.h"
+
 /* Whether Tailspin runs in a Flatpak's sandbox; in the tests' build, whether the environment
  * variable TS_TEST_FLATPAK_ENV names is 1. */
 gboolean ts_flatpak_sandboxed(void);
@@ -23,5 +25,13 @@ char *ts_flatpak_host_path(const char *path, GError **error);
 /* The name the file at path goes by for people, as g_filename_display_name gives it: in a Flatpak,
  * its path on the host where the document portal lent it (ts_flatpak_host_path), else path. */
 char *ts_flatpak_display_name(const char *path);
+
+/*
+ * What to do, for people, in a Flatpak whose sandbox finds no socket at addr, a socket's: start
+ * Tailspin again, as the sandbox keeps the folder of tailscaled's socket as it was when Tailspin
+ * started, and systemd makes that folder anew as tailscaled starts, or restarts, as when it's
+ * upgraded. NULL outside a Flatpak, for another address, or while the socket is there.
+ */
+const char *ts_flatpak_unreachable_hint(const ts_localapi_addr *addr);
 
 #endif

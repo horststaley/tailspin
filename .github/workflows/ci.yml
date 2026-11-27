@@ -411,7 +411,8 @@ jobs:
       - name: Install the Flatpak, and run its actions in its sandbox against the fake tailscaled
         run: |
           flatpak remote-add --no-gpg-verify tailspin-ci "$RUNNER_TEMP/flatpak/repo"
-          flatpak install --noninteractive tailspin-ci io.github.horststaley.Tailspin
+          # On the image's runtime, as it was built on its SDK, without updating it from Flathub.
+          flatpak install --noninteractive --no-deps --no-related tailspin-ci io.github.horststaley.Tailspin
           mkdir -p /run/tailscale
           mkfifo "$RUNNER_TEMP/fake.in"
           python3 tests/fake_tailscaled.py --listen unix:/run/tailscale/tailscaled.sock \

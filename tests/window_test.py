@@ -105,7 +105,8 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   seconds, and ends at once as it quits; started again, choosing the nas service opens the window
   at its page, which the pin button pins too; started again, the search's own icon for Tailspin
   shows the window; and started once more, a tailspin --hidden handed to it starts it hidden, its
-  window made but not shown.
+  window made but not shown; and started once more by the application's open-notification action,
+  as the desktop's portal activates it for a click on a notification, the window shows.
 - run a twenty-second time hidden in the tray, as the sixth, as in a Flatpak, as
   TAILSPIN_TEST_FLATPAK=1 has the tests' build take itself: its tray icon registers by its
   connection's unique name, owning no name of its own, as a Flatpak's sandbox lets it own none, and
@@ -1331,7 +1332,9 @@ def check_started(command, config, env, address, app_id, folder, settings):
     on with the window, and ends at once as it quits; started again, choosing the nas service opens
     the window at its page, which the pin button pins too; started again, the search's own icon for
     Tailspin shows the window; and started once more, a tailspin --hidden handed to it starts it
-    hidden, its window made but not shown."""
+    hidden, its window made but not shown; and started once more by the application's
+    open-notification action, as the desktop's portal activates it for a click on a notification,
+    the window shows."""
     services = os.path.join(folder, "services")
     os.makedirs(services)
     with open(os.path.join(services, app_id + ".service"), "w", encoding="utf-8") as f:
@@ -1451,6 +1454,16 @@ def check_started(command, config, env, address, app_id, folder, settings):
             if any(x.shown(w) for w in x.windows()):
                 raise Failed("Tailspin, started by the desktop's search, showed its window for a "
                              "start with --hidden")
+        finally:
+            x.close_display()
+        quit_started(bus, app_id)
+        # Started by D-Bus for a click on a notification, as the desktop's portal activates the
+        # application's open-notification action while Tailspin doesn't run: it shows its window.
+        activate(bus, app_id, "open-notification", "'files'")
+        x = X11()
+        try:
+            wait_until("the window to show for the notification's click",
+                       lambda: any(x.shown(w) for w in x.windows()))
         finally:
             x.close_display()
         quit_started(bus, app_id)

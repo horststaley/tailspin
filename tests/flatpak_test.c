@@ -116,6 +116,31 @@ static void test_host_path(const char *runtime)
     g_free(path);
 }
 
+/* What to do once the sandbox finds no socket, as after tailscaled restarted: said in a Flatpak
+ * alone, for a socket alone, and while none is at its path alone. */
+static void test_unreachable_hint(const char *runtime)
+{
+    ts_localapi_addr socket_addr = {.kind = TS_ADDR_UNIX}, tcp = {.kind = TS_ADDR_TCP};
+    char *there = g_build_filename(runtime, "tailscaled.sock", NULL);
+    const char *hint;
+
+    g_strlcpy(socket_addr.path, "/run/tailscale/no-such.sock", sizeof socket_addr.path);
+    g_strlcpy(tcp.host, "127.0.0.1", sizeof tcp.host);
+    g_strlcpy(tcp.port, "41112", sizeof tcp.port);
+    g_unsetenv("TAILSPIN_TEST_FLATPAK");
+    CHECK(ts_flatpak_unreachable_hint(&socket_addr) == NULL);
+    g_setenv("TAILSPIN_TEST_FLATPAK", "1", TRUE);
+    hint = ts_flatpak_unreachable_hint(&socket_addr);
+    CHECK(hint != NULL && strstr(hint, "start it again") != NULL);
+    CHECK(ts_flatpak_unreachable_hint(&tcp) == NULL);
+    /* A file there, as the socket would be. */
+    CHECK(g_file_set_contents(there, "", 0, NULL));
+    g_strlcpy(socket_addr.path, there, sizeof socket_addr.path);
+    CHECK(ts_flatpak_unreachable_hint(&socket_addr) == NULL);
+    g_unsetenv("TAILSPIN_TEST_FLATPAK");
+    g_free(there);
+}
+
 /* Removes what the test made in its runtime folder. */
 static void remove_tree(const char *path)
 {
@@ -156,6 +181,7 @@ int main(void)
     g_unsetenv("TAILSPIN_TEST_FLATPAK");
 
     test_host_path(runtime);
+    test_unreachable_hint(runtime);
     remove_tree(runtime);
     g_free(runtime);
     return check_report("flatpak");

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-27 13:16-0800\n"
+"POT-Creation-Date: 2026-11-27 13:42-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1381,6 +1381,13 @@ msgstr ""
 
 #: src/ui/flatpak.c
 msgid "the desktop's portal gives no path on this computer for it."
+msgstr ""
+
+#: src/ui/flatpak.c
+msgid ""
+"In a Flatpak, Tailspin finds tailscaled's socket only where it was as "
+"Tailspin started: if tailscaled started or restarted since, as an upgrade "
+"restarts it, quit Tailspin and start it again."
 msgstr ""
 
 #: src/ui/main.c

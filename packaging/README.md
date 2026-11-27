@@ -193,14 +193,29 @@ and the repository is public, which Flathub's build needs too, its `sha256` is t
 
 2. Put it in the manifest in the placeholder's place, and take out the comment above the source
    that says it isn't filled.
-3. Build the release's manifest, as above but with
-   `packaging/flatpak/io.github.horststaley.Tailspin.yml`, and run it.
-4. Lint it as above, now that the repository's URLs and screenshots can be reached:
-   `appid-url-not-reachable` and `appstream-missing-screenshots` no longer come, so take them out of
-   `flatpak/lint-exceptions.json`; the other two do, as only Flathub's build mirrors the
-   screenshots. And check the metainfo online, which must now pass:
-   `flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream
-   build/flatpak/files/share/metainfo/io.github.horststaley.Tailspin.metainfo.xml`.
+3. Build the release's manifest as Flathub's build does, which mirrors the metainfo's screenshots
+   into its repository, in a folder of its own, as it leaves `builddir` and `repo` where it runs,
+   and run it:
+
+   ```sh
+   flatpak run --command=flathub-build org.flatpak.Builder --install \
+       /path/to/tailspin/packaging/flatpak/io.github.horststaley.Tailspin.yml
+   flatpak run io.github.horststaley.Tailspin
+   ```
+
+4. Lint the manifest and that build with nothing excepted, now that the repository's URLs and
+   screenshots can be reached, and check the metainfo's URLs online:
+
+   ```sh
+   lint() { flatpak run --command=flatpak-builder-lint org.flatpak.Builder "$@"; }
+   lint manifest /path/to/tailspin/packaging/flatpak/io.github.horststaley.Tailspin.yml
+   lint repo repo
+   lint appstream builddir/files/share/metainfo/io.github.horststaley.Tailspin.metainfo.xml
+   ```
+
+   Then take `appid-url-not-reachable` and `appstream-missing-screenshots` out of
+   `flatpak/lint-exceptions.json`, which a public repository no longer meets; CI's build, which
+   mirrors no screenshots, still needs the other two.
 
 A new version changes the Makefile's `VERSION`, the metainfo's newest `<release>`, and this
 manifest's URL, with its `sha256` the placeholder again till the tag; `make check-flatpak`, and so

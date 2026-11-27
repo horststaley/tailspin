@@ -39,10 +39,11 @@ char *ts_flatpak_host_path(const char *path, GError **error)
 
     if (!lent(path))
         return g_strdup(path);
-    /* Its size first; should it grow before it's read, it's asked for again. */
+    /* Its size first; should it grow before it's read, it's asked for again. An empty one is read
+     * as no path: a read of 0 bytes would ask for its size again, which may have grown. */
     for (;;) {
         size = getxattr(path, HOST_PATH_ATTRIBUTE, NULL, 0);
-        if (size < 0) {
+        if (size <= 0) {
             saved = errno;
             break;
         }
@@ -64,16 +65,17 @@ char *ts_flatpak_host_path(const char *path, GError **error)
                         _("couldn't read where it is on this computer: %s"), g_strerror(saved));
         return NULL;
     }
-    /* xdg-desktop-portal 1.19.0 and 1.19.1 count the path's NUL in its size; later ones don't. */
+    /* Read, size is at most the size value was made for, but for its end. xdg-desktop-portal before
+     * 1.19.3 counts the path's NUL in its size; later ones don't. */
     while (size > 0 && value[size - 1] == '\0')
         size--;
-    value[size] = '\0';
-    if (value[0] != '/' || strlen(value) != (size_t)size) {
+    if (size == 0 || value[0] != '/' || memchr(value, '\0', (size_t)size) != NULL) {
         g_free(value);
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
                             _("the desktop's portal gives no path on this computer for it."));
         return NULL;
     }
+    value[size] = '\0';
     return value;
 }
 
@@ -84,4 +86,14 @@ char *ts_flatpak_display_name(const char *path)
 
     g_free(host);
     return name;
+}
+
+const char *ts_flatpak_unreachable_hint(const ts_localapi_addr *addr)
+{
+    if (!ts_flatpak_sandboxed() || addr->kind != TS_ADDR_UNIX ||
+        g_file_test(addr->path, G_FILE_TEST_EXISTS))
+        return NULL;
+    return _("In a Flatpak, Tailspin finds tailscaled's socket only where it was as Tailspin "
+             "started: if tailscaled started or restarted since, as an upgrade restarts it, quit "
+             "Tailspin and start it again.");
 }

@@ -179,7 +179,8 @@ host of a folder the desktop's document portal lends the sandbox, which Tailspin
 portal's `user.document-portal.host-path` attribute, in a runtime folder of the test's own, as each
 xdg-desktop-portal from 1.19 gives it, and none before, a value that's no path, and a folder no
 longer there, and the name such a folder is shown by, in a Flatpak and outside one; it skips the
-attribute on a file system that holds no user attributes.
+attribute on a file system that holds no user attributes. It also checks what the window says, in
+a Flatpak alone, once the sandbox finds no socket where `tailscaled`'s was, as after it restarted.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -381,7 +382,9 @@ home-router's page once it has read `tailscaled`'s state, which the pin button t
 Tailspin must run on past those 10 seconds with its window open, and end at once as it quits;
 started again, choosing the nas service must open the window at its page, which the pin button pins
 too; started again, the search's own icon for Tailspin must show the window; and, started once
-more, a `tailspin --hidden` handed to it must start it hidden, its window made but not shown.
+more, a `tailspin --hidden` handed to it must start it hidden, its window made but not shown;
+and, started once more by the application's `open-notification` action, as the desktop's portal
+activates it for a click on a notification while Tailspin doesn't run, its window must show.
 Last, run as in a Flatpak, as `TAILSPIN_TEST_FLATPAK` has `build/test/tailspin` take itself, hidden
 in the tray: its tray icon must register by its connection's unique name, owning no name of its
 own, and the tray take it, the window staying hidden; Open in Files must have the file manager,

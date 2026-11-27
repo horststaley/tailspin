@@ -61,7 +61,13 @@ Flatpak doesn't read it.
 - **Another `tailscaled`:** the sandbox reaches the default socket alone. A `tcp:` address, as
   `--socket` and `TAILSPIN_SOCKET` take it, works, but a socket elsewhere needs its folder given
   to the Flatpak, as `flatpak override --user --filesystem=/path/to/folder:ro
-  io.github.horststaley.Tailspin` does.
+  io.github.horststaley.Tailspin` does. A click on a notification of a Tailspin for another
+  address goes to the Tailspin of the default socket, starting one if none runs, as the desktop's
+  portal hands it to the Flatpak's own ID.
+- **`tailscaled` restarting:** the sandbox keeps the folder of `tailscaled`'s socket as it was when
+  Tailspin started, and systemd makes that folder anew each time `tailscaled` starts, as an
+  upgrade restarts it. So a Tailspin started before `tailscaled` last started can't reach it: its
+  window says so, and to quit Tailspin and start it again.
 
 ## What can't work in a Flatpak
 
@@ -71,3 +77,4 @@ Flatpak doesn't read it.
   computer's without a permission that would let Tailspin run anything outside it. Copy Command
   copies the command in its place, as above.
 - **Taildrive's Add Folder with an xdg-desktop-portal older than 1.19**, as above.
+- **Following `tailscaled` as it restarts,** without starting Tailspin again, as above.

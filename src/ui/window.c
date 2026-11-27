@@ -3257,8 +3257,13 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     self->switch_pending = FALSE;
     g_clear_pointer(&self->fetch_error, g_free);
     if (!snapshot->ok) {
-        show_message(self, "network-offline-symbolic", _("Can't Reach Tailscale"), snapshot->error, FALSE,
+        const char *hint = ts_flatpak_unreachable_hint(&self->addr);
+        char *text = hint != NULL ? g_strconcat(snapshot->error, "\n\n", hint, NULL)
+                                  : g_strdup(snapshot->error);
+
+        show_message(self, "network-offline-symbolic", _("Can't Reach Tailscale"), text, FALSE,
                      FALSE);
+        g_free(text);
         set_switches(self, FALSE, FALSE);
         update_policy(self);
         update_actions(self);
