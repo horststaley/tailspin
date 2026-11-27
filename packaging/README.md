@@ -92,7 +92,8 @@ The first push makes the package. At each release, copy the PKGBUILD and the `.S
 same clone again, then commit and push them; `tailspin-gtk-git` is pushed again only as its
 PKGBUILD changes for more than its `pkgver`. Once `tailspin-gtk` is published, switch on the
 README's From the AUR section: take away the note above it, and the comment's marks around it, and
-the AUR from the packages it says are coming.
+the AUR from the packages it says are coming. While From source's heading, after it, is still
+hidden, switch it on too: take away its note, and the comment's marks around it.
 
 ## The Flatpak, for Flathub
 
@@ -244,3 +245,8 @@ Tailspin's code, its documentation, its metainfo and the manifests here were wri
 for this repository and its CI. So the manifest submitted must be written by hand, the submission
 must disclose the rest, and a person, not an agent, opens it, answers its review, and asks no
 agent to review it.
+
+Once Tailspin's listing on Flathub is live, switch on the README's From Flathub section: take away
+the note above it, and the comment's marks around it, and the Flatpak from the packages it says are
+coming. While From source's heading, after the AUR's section, is still hidden, switch it on too:
+take away its note, and the comment's marks around it.

@@ -306,8 +306,8 @@ turn it off, under Search.
 - [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, and
   CI.
 - [Translating Tailspin](docs/TRANSLATING.md): its translations, and how to make one.
-- [Packaging Tailspin](packaging/README.md): the recipes for its packages, the AUR's, and how to
-  bring them up to date at a release and publish them.
+- [Packaging Tailspin](packaging/README.md): the recipes for its packages, the AUR's and the
+  Flatpak's, and how to bring them up to date at a release and publish them.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
 - [Changelog](CHANGELOG.md): what each release brings, and its known limits.
