@@ -179,8 +179,9 @@ host of a folder the desktop's document portal lends the sandbox, which Tailspin
 portal's `user.document-portal.host-path` attribute, in a runtime folder of the test's own, as each
 xdg-desktop-portal from 1.19 gives it, and none before, a value that's no path, and a folder no
 longer there, and the name such a folder is shown by, in a Flatpak and outside one; it skips the
-attribute on a file system that holds no user attributes. It also checks what the window says, in
-a Flatpak alone, once the sandbox finds no socket where `tailscaled`'s was, as after it restarted.
+attribute on a file system that holds no user attributes. It also checks the hint the window adds
+to Can't Reach Tailscale, in a Flatpak alone, once the sandbox finds no socket where
+`tailscaled`'s was, as after it restarted; no test reads the window's page itself.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -215,7 +216,8 @@ them too, the mini window, with its exit node menu and its
 account menu open, with one of Mullvad's exit nodes in use, and with Tailscale choosing the
 exit node itself, the switch to another account, a device's connection, checked with its page's
 Check, relayed through DERP for each likely reason the fake's STUN servers and router stage, and for
-none, and direct, the mini window disconnected, logged out, the
+none, and direct, as in a Flatpak, the first device online that runs Tailscale SSH, its user typed
+and Copy Command pressed in Open Terminal's place, the mini window disconnected, logged out, the
 dialog that changes the control server, holding a login whose key expired, the control server
 changed, and put back as a login came meanwhile, and needs login; the Web Sharing page alone where
 this device can't share, saying why: without HTTPS certificates for the tailnet, for a user who
@@ -259,9 +261,12 @@ and `ssh` were in `/usr/bin`, and it checks that command line, and that the devi
 typed; after its last picture, as the toast it shows would be in the next, it copies the command
 that logs in to that device, as a Flatpak's Copy Command does in Open Terminal's place, for a user
 with a space, and checks the clipboard holds it, the user quoted, but for a run that switched
-accounts meanwhile; and it checks that each other device's page offers SSH just while `tailscaled`
-lists the device's host keys. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages
-by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
+accounts meanwhile. Run as in a Flatpak, as `TAILSPIN_TEST_FLATPAK=1` has the tests' build take
+itself to be, it saves that device's page alone, its Copy Command pressed in Open Terminal's place,
+and checks that it opens no terminal, that the clipboard holds `ssh -l USER -- HOST`, and that the
+device keeps the user typed. It checks that each other device's page offers SSH just while
+`tailscaled` lists the device's host keys. `--screenshot` needs `--socket`, so that it never saves
+your own tailnet's pages by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
 button on the page of the last device listed online, and saves that page with the replies. With

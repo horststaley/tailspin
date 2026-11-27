@@ -13,6 +13,7 @@
 #include "ui/dbusmenu.h"
 #include "ui/exit-node-menu.h"
 #include "ui/file-sharing-page.h"
+#include "ui/flatpak.h"
 #include "ui/mini-window.h"
 #include "ui/offer-route.h"
 #include "ui/peer-page.h"
@@ -86,7 +87,7 @@ typedef struct {
     char *pinned_group[2]; /* the devices the search's Pinned group lists, in order, or NULL */
     gboolean watch;             /* turns the device's Watch switch on, as a click does */
     gboolean ssh;               /* types SSH_USER as its SSH group's user, and presses Open
-                                 * Terminal: ssh_opens */
+                                 * Terminal, or Copy Command as in a Flatpak: ssh_opens */
     gboolean policy_rows;       /* checks its rows show what the policies lock or hide */
     gboolean login;             /* checks the login page's Change… is offered as it should be */
     gboolean try_addresses;     /* types addresses into the control server dialog it shows */
@@ -111,8 +112,8 @@ typedef struct {
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
-    char *ssh_peer;          /* the device ssh_opens opened a terminal on, which ssh_copies copies
-                              * the command for, or NULL */
+    char *ssh_peer;          /* the device ssh_opens opened a terminal on, or copied the command
+                              * for, which ssh_copies copies the command for, or NULL */
     char **launched;         /* the command line the terminal opened last would have run, or NULL */
     int *status;
     Page pages[MAX_PAGES];
@@ -178,6 +179,21 @@ static void launch_nothing(char *const *argv, gpointer data)
     (void)data;
 }
 
+/* Whether the window's clipboard holds the text want, as the window put it there. */
+static gboolean clipboard_holds(Screenshots *s, const char *want)
+{
+    GdkContentProvider *content =
+        gdk_clipboard_get_content(gtk_widget_get_clipboard(GTK_WIDGET(s->window)));
+    GValue value = G_VALUE_INIT;
+    gboolean holds;
+
+    g_value_init(&value, G_TYPE_STRING);
+    holds = content != NULL && gdk_content_provider_get_value(content, &value, NULL) &&
+            g_strcmp0(g_value_get_string(&value), want) == 0;
+    g_value_unset(&value);
+    return holds;
+}
+
 /*
  * Copies the command that logs in to the device with this stable ID, as a Flatpak's Copy Command
  * does in Open Terminal's place, as a user with a space, which the command quotes; checks the
@@ -189,21 +205,15 @@ static gboolean ssh_copies(Screenshots *s, const char *id)
     const ts_peer *peer = snapshot != NULL ? ts_status_find_peer(&snapshot->status, id) : NULL;
     const char *host = peer != NULL ? ts_ssh_host(&snapshot->status, &snapshot->prefs, peer) : NULL;
     char *want = g_strdup_printf("ssh -l 'Alex Example' -- %s", host != NULL ? host : "");
-    GValue value = G_VALUE_INIT;
-    GdkContentProvider *content;
     char *why = NULL;
     gboolean ok;
 
-    g_value_init(&value, G_TYPE_STRING);
-    ok = host != NULL && ts_window_copy_ssh_command(s->window, id, "Alex Example", &why);
-    content = gdk_clipboard_get_content(gtk_widget_get_clipboard(GTK_WIDGET(s->window)));
-    ok = ok && content != NULL && gdk_content_provider_get_value(content, &value, NULL) &&
-         g_strcmp0(g_value_get_string(&value), want) == 0;
+    ok = host != NULL && ts_window_copy_ssh_command(s->window, id, "Alex Example", &why) &&
+         clipboard_holds(s, want);
     if (!ok)
         g_printerr("tailspin: Copy Command didn't copy ssh's command to the device, the user "
                    "quoted: %s\n",
                    why != NULL ? why : "the clipboard doesn't hold it");
-    g_value_unset(&value);
     g_free(why);
     g_free(want);
     return ok;
@@ -1908,13 +1918,20 @@ static gboolean share_port_follows(TsWindow *window, const char *whom)
            strstr(gtk_label_get_text(GTK_LABEL(link)), snapshot->status.self.dns_name) != NULL;
 }
 
+/* The SSH group's button: Copy Command as in a Flatpak, as TAILSPIN_TEST_FLATPAK has the tests'
+ * build take itself to run in one, else Open Terminal. */
+static const char *ssh_button_label(void)
+{
+    return ts_flatpak_sandboxed() ? TS_COPY_COMMAND_LABEL : TS_OPEN_TERMINAL_LABEL;
+}
+
 /* Whether another device's SSH group follows the policies: while it runs Tailscale SSH, its button
  * and its user drawn but while they hide SSH, and sensitive just while they let it be; else not
  * drawn at all. */
 static gboolean ssh_follows(TsWindow *window, const ts_peer *peer)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
-    GtkWidget *button = find_button(GTK_WIDGET(window), TS_OPEN_TERMINAL_LABEL);
+    GtkWidget *button = find_button(GTK_WIDGET(window), ssh_button_label());
 
     if (ts_ssh_host(&snapshot->status, &snapshot->prefs, peer) == NULL)
         return button == NULL && find_row(GTK_WIDGET(window), TS_SSH_USER_TITLE) == NULL;
@@ -3123,18 +3140,22 @@ static gboolean watch_device(Screenshots *s, const char *id)
  * Opens a terminal on the device shown as the user would: types SSH_USER, spaces around it, as its
  * SSH group's user, and presses Open Terminal; checks that the window would run the first of
  * ts_terminals with ssh to the device as SSH_USER, at the name or the address ts_ssh_host gives,
- * and keeps SSH_USER for it, unless it's this computer's user name, which needs no keeping.
+ * and keeps SSH_USER for it, unless it's this computer's user name, which needs no keeping. As in a
+ * Flatpak, it presses Copy Command instead, and checks that the window opens no terminal but copies
+ * the command, `ssh -l SSH_USER -- HOST`, and keeps the user as Open Terminal does.
  */
 static gboolean ssh_opens(Screenshots *s, const char *id)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
     const ts_peer *peer = ts_status_find_peer(&snapshot->status, id);
     const char *host = peer != NULL ? ts_ssh_host(&snapshot->status, &snapshot->prefs, peer) : NULL;
+    gboolean flatpak = ts_flatpak_sandboxed();
     GtkWidget *row = find_row(GTK_WIDGET(s->window), TS_SSH_USER_TITLE);
-    GtkWidget *button = find_button(GTK_WIDGET(s->window), TS_OPEN_TERMINAL_LABEL);
+    GtkWidget *button = find_button(GTK_WIDGET(s->window), ssh_button_label());
     const char *kept = strcmp(SSH_USER, g_get_user_name()) != 0 ? SSH_USER : NULL;
     char *terminal = g_build_filename("/usr/bin", ts_terminals[0].program, NULL);
     GPtrArray *want = g_ptr_array_new();
+    char *copied;
     gboolean ok;
 
     if (host == NULL || row == NULL || button == NULL || !gtk_widget_is_sensitive(button)) {
@@ -3152,16 +3173,22 @@ static gboolean ssh_opens(Screenshots *s, const char *id)
     g_ptr_array_add(want, "--");
     g_ptr_array_add(want, (gpointer)host);
     g_ptr_array_add(want, NULL);
+    copied = g_strdup_printf("ssh -l %s -- %s", SSH_USER, host);
     g_clear_pointer(&s->launched, g_strfreev);
     gtk_editable_set_text(GTK_EDITABLE(row), " " SSH_USER " ");
     g_signal_emit_by_name(button, "clicked"); /* as a click does */
-    ok = s->launched != NULL &&
-         g_strv_equal((const char *const *)s->launched, (const char *const *)want->pdata) &&
+    ok = (flatpak ? s->launched == NULL && clipboard_holds(s, copied)
+                  : s->launched != NULL && g_strv_equal((const char *const *)s->launched,
+                                                        (const char *const *)want->pdata)) &&
          g_strcmp0(ts_window_get_ssh_user(s->window, id), kept) == 0 &&
          g_strcmp0(gtk_editable_get_text(GTK_EDITABLE(row)), SSH_USER) == 0;
     g_ptr_array_unref(want);
     g_free(terminal);
-    if (!ok) {
+    g_free(copied);
+    if (!ok && flatpak) {
+        fail(s, "Copy Command, as in a Flatpak, didn't copy ssh's command to the device, as the "
+                "user typed, or opened a terminal, or didn't keep that user for it");
+    } else if (!ok) {
         fail(s, "Open Terminal didn't open the first terminal with ssh to the device, as the user "
                 "typed, or didn't keep that user for it");
     } else {
@@ -3691,6 +3718,15 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
             add_page(s, (Page){.name = s->connection,
                                .peer_id = g_strdup(checked->id),
                                .check_connection = TRUE});
+        g_free(rows);
+        return;
+    }
+    /* As in a Flatpak, the one page of the first device online that runs Tailscale SSH, with Copy
+     * Command pressed in Open Terminal's place. */
+    if (ts_flatpak_sandboxed()) {
+        ssh = first_with_ssh(snapshot, rows, n);
+        if (ssh != NULL)
+            add_page(s, (Page){.name = "ssh-copy", .peer_id = g_strdup(ssh->id), .ssh = TRUE});
         g_free(rows);
         return;
     }

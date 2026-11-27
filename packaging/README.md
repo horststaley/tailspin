@@ -233,10 +233,14 @@ include a generative AI policy:
 - a submission must disclose the AI-generated code, documentation, packaging and other material
   in the app or its Flathub packaging, naming the parts and about how much of each;
 - AI tools or agents must not open or automate the submission's pull request, nor write its
-  commit messages, its description, its review comments or its replies;
+  commit messages, its description, its review comments or its replies, and the submitter must
+  not ask for an AI agent's review;
 - the reviewers may reject a submission for how much generated material it has, or the part it
-  plays.
+  plays;
+- material undisclosed or misrepresented, or a submission or review an AI took part in as above,
+  may be rejected, and repeated violations may bring a permanent ban from submitting.
 
 Tailspin's code, its documentation, its metainfo and the manifests here were written with AI help,
 for this repository and its CI. So the manifest submitted must be written by hand, the submission
-must disclose the rest, and a person, not an agent, opens it and answers its review.
+must disclose the rest, and a person, not an agent, opens it, answers its review, and asks no
+agent to review it.

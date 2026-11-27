@@ -63,7 +63,7 @@ static void test_host_path(const char *runtime)
     g_free(host);
     g_free(path);
 
-    /* Lent, the attribute's path, as later portals give it, and as 1.19.0 and 1.19.1 do, which
+    /* Lent, the attribute's path, as later portals give it, and as those before 1.19.3 do, which
      * count its NUL. */
     folder = lend(runtime, "a1b2c3d4", "/home/alex/Projects", strlen("/home/alex/Projects"));
     if (folder == NULL) {

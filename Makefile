@@ -407,7 +407,7 @@ $(BUILD)/test/integration: $(BUILD)/test/tests/integration.o $(BUILD)/test/tests
 
 $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 # The client again, saving as on a file system without O_TMPFILE or hard links, and as on one
@@ -422,17 +422,17 @@ $(BUILD)/test/ui-rename/client.o: src/ui/client.c
 
 $(BUILD)/test/client-fallback: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui-fallback/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/client-rename: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui-rename/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/files: $(BUILD)/test/tests/files_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/files.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o \
-		$(BUILD)/test/ui/policy-file.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/policy-file.o $(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GTK_LIBS)
 
 $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.o $(TEST_CORE_OBJ)
@@ -443,7 +443,7 @@ $(BUILD)/test/search: $(BUILD)/test/tests/search_test.o $(BUILD)/test/ui/search.
 $(BUILD)/test/search-provider: $(BUILD)/test/tests/search_provider_test.o \
 		$(BUILD)/test/tests/fake.o $(BUILD)/test/tests/bus.o $(BUILD)/test/ui/search-provider.o \
 		$(BUILD)/test/ui/search.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/accounts: $(BUILD)/test/tests/accounts_test.o $(BUILD)/test/ui/accounts.o
@@ -481,7 +481,8 @@ $(BUILD)/test/networks: $(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/
 		$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/fake.o $(BUILD)/test/ui/networks.o \
 		$(BUILD)/test/ui/actions.o \
 		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/settings.o $(BUILD)/test/ui/accounts.o \
-		$(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o $(BUILD)/test/ui/flatpak.o \
+		$(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/policy: $(BUILD)/test/tests/policy_test.o $(BUILD)/test/ui/policy-file.o \
@@ -496,12 +497,13 @@ $(TEST_LOCALEDIR)/xx/LC_MESSAGES/$(GETTEXT_PACKAGE).mo: tests/xx.po
 $(BUILD)/test/translations: $(BUILD)/test/tests/translations_test.o $(BUILD)/test/ui/translations.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
-$(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o $(TEST_CORE_OBJ)
+$(BUILD)/test/daemon: $(BUILD)/test/tests/daemon_test.o $(BUILD)/test/ui/client.o \
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/ping: $(BUILD)/test/tests/ping_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/ping-run.o $(BUILD)/test/ui/connection-check.o $(BUILD)/test/ui/client.o \
-		$(TEST_CORE_OBJ)
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 # The window's test stands in for the desktop's notification server with this.
