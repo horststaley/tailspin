@@ -236,7 +236,7 @@ jobs:
           cp -R packaging/aur /home/builder/aur
           git archive --format=tar.gz --prefix="tailspin-$VERSION/" \
             --output="/home/builder/aur/tailspin-gtk/tailspin-gtk-$VERSION.tar.gz" HEAD
-          git clone --quiet --mirror . /home/builder/aur/tailspin-gtk-git/tailspin
+          git clone --quiet --mirror . /home/builder/aur/tailspin-gtk-git/tailspin-gtk
           chown -R builder: /home/builder/aur
 
       - name: Check that each .SRCINFO is what makepkg makes of its PKGBUILD

@@ -24,7 +24,7 @@ pkgbase = tailspin-gtk-git
 	optdepends = xdg-terminal-exec: open Tailscale SSH in the terminal you prefer
 	provides = tailspin-gtk
 	conflicts = tailspin-gtk
-	source = git+https://github.com/horststaley/tailspin.git
+	source = tailspin-gtk::git+https://github.com/horststaley/tailspin.git
 	sha256sums = SKIP
 
 pkgname = tailspin-gtk-git

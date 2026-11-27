@@ -44,10 +44,11 @@ and warning failing but one: that `tailscale` may not be needed, as namcap can't
 2. Once the release's tag, `v` and the version, as in `v0.1.0`, is pushed, GitHub serves its
    tarball, the PKGBUILD's `source`. Download it beside the PKGBUILD, under the name `makepkg` gives
    it, so that `makepkg` takes it rather than download it again, and print its SHA-256, which the
-   `&&` keeps from printing after a download that failed:
+   `&&` keeps from printing after a download that failed, with `v` set to the release's version:
 
    ```sh
-   curl -fsSLo tailspin-gtk-0.1.0.tar.gz https://github.com/horststaley/tailspin/archive/refs/tags/v0.1.0.tar.gz && sha256sum tailspin-gtk-0.1.0.tar.gz
+   v=0.1.0
+   curl -fsSLo "tailspin-gtk-$v.tar.gz" "https://github.com/horststaley/tailspin/archive/refs/tags/v$v.tar.gz" && sha256sum "tailspin-gtk-$v.tar.gz"
    ```
 
    While the repository is private, the tarball downloads only signed in to GitHub: download it

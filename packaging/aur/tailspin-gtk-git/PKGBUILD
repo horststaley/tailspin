@@ -36,13 +36,14 @@ optdepends=(
 )
 provides=(tailspin-gtk)
 conflicts=(tailspin-gtk)
-source=("git+$url.git")
+# Named after the package: a clone named tailspin could be Arch's log highlighter's.
+source=("tailspin-gtk::git+$url.git")
 sha256sums=('SKIP')
 
 # The Makefile's version, then the count of main's commits, which only grows, and the last one's
 # hash, as in 0.1.0.r53.g21b7e7b.
 pkgver() {
-  cd tailspin
+  cd tailspin-gtk
   printf '%s.r%s.g%s' "$(sed -n 's/^VERSION := //p' Makefile)" "$(git rev-list --count HEAD)" \
     "$(git rev-parse --short=7 HEAD)"
 }
@@ -50,17 +51,17 @@ pkgver() {
 # PREFIX=/usr each time: Tailspin is built to read its translations from under it, and built
 # again as it changes.
 build() {
-  cd tailspin
+  cd tailspin-gtk
   make PREFIX=/usr
 }
 
 check() {
-  cd tailspin
+  cd tailspin-gtk
   make PREFIX=/usr check
 }
 
 package() {
-  cd tailspin
+  cd tailspin-gtk
   make PREFIX=/usr DESTDIR="$pkgdir" install
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
 }
