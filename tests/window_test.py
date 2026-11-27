@@ -7,9 +7,9 @@ that no window manager runs on, such as CI's Xvfb, since the last runs act as on
 with its window against tests/fake_tailscaled.py, never a real tailscaled, on a D-Bus daemon of its
 own started with DBUS_CONFIG, as the actions' test does, which Tailspin takes for the system bus
 too, never reaching the real one's NetworkManager; there NOTIFICATIONS, built from
-tests/notifications.c, stands in for the desktop's notification server, and, for the thirteenth
-run, NETWORKMANAGER, built from tests/networkmanager_main.c, for NetworkManager. It gives Tailspin
-settings of its own, in a temporary folder, that turn the tray icon off, but for the sixth run and
+tests/notifications.c, stands in for the desktop's notification server and its file manager,
+and, for the thirteenth run, NETWORKMANAGER, built from tests/networkmanager_main.c, for
+NetworkManager. It gives Tailspin settings of its own, in a temporary folder, that turn the tray icon off, but for the sixth run and
 the last four, so that closing the window ends Tailspin; and no administrator's policy
 at POLICY, which TAILSPIN reads, as another test cut short may have left one there. Then it asks
 Tailspin for actions over D-Bus, as `gapplication action` does:
@@ -106,6 +106,13 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   at its page, which the pin button pins too; started again, the search's own icon for Tailspin
   shows the window; and started once more, a tailspin --hidden handed to it starts it hidden, its
   window made but not shown.
+- run a twenty-second time hidden in the tray, as the sixth, as in a Flatpak, as
+  TAILSPIN_TEST_FLATPAK=1 has the tests' build take itself: its tray icon registers by its
+  connection's unique name, owning no name of its own, as a Flatpak's sandbox lets it own none, and
+  the tray takes it; Open in Files has the stand-in, standing in for the file manager too, open
+  Taildrive's address, as no portal opens a dav: address; and the application's open-notification
+  action, which the desktop's portal activates for a click on a notification of files received,
+  shows the window.
 
 It fails if Tailspin exits with a status other than 0, logs a GLib warning or critical, or sends
 any notification but those: the connect's failure, then the connect, the files and the login
@@ -113,7 +120,8 @@ needed, then the disconnect, then the connect, then the laptop offline and the f
 window doesn't show, then the disconnect beside the mini window, then the laptop offline,
 exit-amsterdam reached straight, the laptop online again, and exit-amsterdam relayed,
 then the exit node turned off and on as the networks change, then the laptop offline and the
-disconnect the event stream told of, then the disconnect without it.
+disconnect the event stream told of, then the disconnect without it; or if, as in a Flatpak, Open
+in Files doesn't have the file manager show Taildrive's address alone, with a startup ID.
 """
 
 import codecs
@@ -189,6 +197,8 @@ WATCHED = "[Watch 1001 example-tailnet.ts.net]\nWatched=nLaptop2CNTRL;nExit3CNTR
 WATCH_HOLD_READS = 8
 # Reads a second apart, past the 10 seconds a hidden start waits for a tray before showing the
 # window (START_HIDDEN_WAIT_SECONDS); and those seconds, for the last runs, which read less often.
+# Taildrive's address, at the fixture's tailnet's folder, which Open in Files opens.
+TAILDRIVE_URI = "dav://100.100.100.100:8080/example-tailnet.ts.net/"
 HIDDEN_WAIT_READS = 12
 HIDDEN_WAIT_SECONDS = 12
 # The last runs' This Device, which waits 3 seconds from the click for the focus (window.c's
@@ -1205,6 +1215,35 @@ def check_drive_attribute(bus, address, tailspin):
     quit_tailspin(bus, app_id, tailspin)
 
 
+def check_flatpak(bus, address, tailspin):
+    """The test, Tailspin run a twenty-second time, as in a Flatpak, as TAILSPIN_TEST_FLATPAK has the
+    tests' build take itself, hidden in the tray: its icon, which a Flatpak's sandbox lets own no name of its own,
+    registers by its connection's unique name, so that no org.kde.StatusNotifierItem name is
+    Tailspin's, and the tray takes it, as the window stays hidden past a hidden start's wait; Open
+    in Files asks the file manager to open Taildrive's address, as no portal opens a dav: address;
+    and the click on a notification of files received, which the desktop's portal hands to the
+    application's open-notification action, shows the window."""
+    x = X11()
+    try:
+        app_id = wait_for_window(bus, tailspin)
+        wait_for_reads(address, "the reads past a hidden start's wait for a tray", HIDDEN_WAIT_READS)
+        if any(x.shown(w) for w in x.windows(tailspin.pid)):
+            raise Failed("Tailspin, as in a Flatpak, showed its window, started hidden, as if no tray "
+                         "had its icon")
+        icons = [n for n in bus_names(bus) if n.startswith("org.kde.StatusNotifierItem-%d-" % tailspin.pid)]
+        if icons:
+            raise Failed("Tailspin, as in a Flatpak, owned a name for its tray icon: %r" % icons)
+        if gdbus(bus, app_id, actions_path(app_id), "org.gtk.Actions.Activate", "open-shared-folders",
+                 "[]", "{}") is None:
+            raise Failed("the window refused Open in Files")
+        activate(bus, app_id, "open-notification", "'files'")
+        wait_until("the window to show for the notification's click",
+                   lambda: any(x.shown(w) for w in x.windows(tailspin.pid)))
+    finally:
+        x.close_display()
+    quit_tailspin(bus, app_id, tailspin)
+
+
 def actions_path(app_id):
     """Where the window's actions are on D-Bus: at the application's path, and window/1 for the
     first window, as window_open has them."""
@@ -1444,17 +1483,19 @@ def start_notifications(program, bus):
 
 def stop_notifications(notifications):
     """Stops the stand-in: the notifications it was asked to show, as (application, summary,
-    body, desktop entry)."""
+    body, desktop entry); and the folders the file manager was asked to show, as (URI..., startup
+    ID)."""
     notifications.stdin.close()
     try:
         notifications.wait(timeout=10)
     except subprocess.TimeoutExpired:
         notifications.kill()
         notifications.wait()
-    out = notifications.stdout.read()
-    return [tuple(codecs.escape_decode(field.encode("ascii"))[0].decode("utf-8")
-                  for field in line.split("\t"))
-            for line in out.splitlines()]
+    lines = [[codecs.escape_decode(field.encode("ascii"))[0].decode("utf-8")
+              for field in line.split("\t")]
+             for line in notifications.stdout.read().splitlines()]
+    return ([tuple(fields) for fields in lines if fields[0] != "folders"],
+            [tuple(fields[1:]) for fields in lines if fields[0] == "folders"])
 
 
 def start_networkmanager(program, bus):
@@ -1487,7 +1528,7 @@ def main():
         os.remove(policy)
 
     problems = []
-    shown = None
+    shown = folders = None
     with tempfile.TemporaryDirectory(prefix="tailspin-window-test-") as folder:
         os.makedirs(os.path.join(folder, "config", "tailspin"))
 
@@ -1608,6 +1649,10 @@ def main():
             check_started(command, config, dict(env, TAILSPIN_TEST_ACTIVE="1"), address, app_id,
                           os.path.join(folder, "started"),
                           os.path.join(folder, "config", "tailspin", "settings.ini"))
+            set_state(address, {"state": "running"})
+            write_settings(SETTINGS_TRAY)
+            check_flatpak(bus, address, start("--hidden", TAILSPIN_TEST_ACTIVE="1",
+                                              TAILSPIN_TEST_FLATPAK="1"))
         except Failed as e:
             problems.append(str(e))
         finally:
@@ -1619,7 +1664,7 @@ def main():
                 networkmanager.kill()
                 networkmanager.wait()
             if notifications is not None:
-                shown = stop_notifications(notifications)
+                shown, folders = stop_notifications(notifications)
             fake.stdin.close()
             bus_daemon.terminate()
             for process in (fake, bus_daemon):
@@ -1667,6 +1712,12 @@ def main():
                         "exit node off and on as the networks changed, then the laptop offline "
                         "and the disconnect the event stream told of, then the disconnect "
                         "without it" % shown)
+    # As in a Flatpak, Open in Files had the file manager open Taildrive's address, at the tailnet's
+    # folder, raised with a startup notification's ID from the window's X display.
+    if not problems and (len(folders) != 1 or folders[0][:-1] != (TAILDRIVE_URI,)
+                         or not folders[0][-1]):
+        problems.append("Tailspin, as in a Flatpak, asked the file manager to show %r, not %s with "
+                        "a startup ID" % (folders, TAILDRIVE_URI))
     for problem in problems:
         print("window_test: " + problem, file=sys.stderr)
     if problems:
@@ -1677,7 +1728,10 @@ def main():
           "connect; nor a file saved as it came, nor anything with notifications off; and, hidden "
           "in the tray, another app's connect; and, the mini window active, a file, but not a disconnect "
           "or a login needed; and, the mini window inactive, a disconnect; nor anything while the "
-          "full window is active; and, closed into the tray, it showed its window again for This "
+          "full window is active; and, as in a Flatpak, its tray icon went by its connection's "
+          "unique name, Open in Files had the file manager open Taildrive's address, and a "
+          "notification's click through the application's action showed its window; "
+          "and, closed into the tray, it showed its window again for This "
           "Device, which copied the address once the window had the focus, and to say why a "
           "connect from the tray's menu failed, whether the window manager told the focus or not; "
           "and told the changes of the devices it watched that lasted, hidden in the tray, and "

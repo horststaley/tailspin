@@ -396,11 +396,13 @@ jobs:
           lint builddir "$RUNNER_TEMP/flatpak/build"
           lint repo "$RUNNER_TEMP/flatpak/repo"
           # The metainfo with its URLs too, which can't be reached while the repository is private:
-          # those are all that may fail.
+          # those are all that may fail, as appstreamcli says it failed on warnings alone, each of
+          # them one of those, not as the linter itself failed.
           metainfo="$RUNNER_TEMP/flatpak/build/files/share/metainfo/io.github.horststaley.Tailspin.metainfo.xml"
           if ! said="$(flatpak-builder-lint appstream "$metainfo")"; then
             echo "$said"
-            others="$(echo "$said" | grep -E '^[EW]: ' |
+            grep -Eq 'Validation failed: warnings: [0-9]+' <<<"$said"
+            others="$(grep -E '^[EW]: ' <<<"$said" |
               grep -v -E ': (url-not-reachable|screenshot-image-not-found)$' || true)"
             [ -z "$others" ]
           fi

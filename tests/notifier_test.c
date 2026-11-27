@@ -281,6 +281,16 @@ static void test_show(GDBusConnection *bus, const char *address)
     CHECK(shows(&s, n, "files", "File Received", "c.txt"));
     CHECK(s.replaces == 0);
 
+    /* Asked for the application's action, as a script can ask for it outside a Flatpak: the click
+     * is handed back, but what's shown is the server's to say. */
+    settle(); /* for the server's answer, which numbers it */
+    CHECK(ts_notifier_is_shown(n, "files"));
+    clicks.got = FALSE;
+    ts_notifier_clicked(n, "files");
+    CHECK(clicks.got && clicks.count == 5 && clicks.token == NULL);
+    CHECK_STR(clicks.kind, "files");
+    CHECK(ts_notifier_is_shown(n, "files"));
+
     /* Freed with a notification on its way: nothing is called back after. */
     ts_notifier_show(n, "files", "File Received", "d.txt");
     ts_notifier_free(n);

@@ -76,3 +76,12 @@ char *ts_flatpak_host_path(const char *path, GError **error)
     }
     return value;
 }
+
+char *ts_flatpak_display_name(const char *path)
+{
+    char *host = ts_flatpak_sandboxed() ? ts_flatpak_host_path(path, NULL) : NULL;
+    char *name = g_filename_display_name(host != NULL ? host : path);
+
+    g_free(host);
+    return name;
+}

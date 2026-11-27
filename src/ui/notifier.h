@@ -45,7 +45,8 @@ gboolean ts_notifier_is_shown(TsNotifier *notifier, const char *kind);
 
 /* A notification of kind, sent through the portal, was clicked, as the application's
  * TS_NOTIFIER_ACTION says: it no longer counts as shown, and activated is called for it, without
- * a token, as GTK takes the click's from the action itself. */
+ * a token, as GTK takes the click's from the action itself. Not through the portal, as when
+ * something else asks for the action, the notification server alone says what's shown. */
 void ts_notifier_clicked(TsNotifier *notifier, const char *kind);
 
 /* Text as markup for a notification's body: &, < and > escaped, all a body's text needs. */

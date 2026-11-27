@@ -282,7 +282,9 @@ gboolean ts_notifier_is_shown(TsNotifier *notifier, const char *kind)
 
 void ts_notifier_clicked(TsNotifier *notifier, const char *kind)
 {
-    g_hash_table_remove(notifier->shown, kind);
+    /* The server's notifications, which the action may be asked for too, say when they close. */
+    if (notifier->portal)
+        g_hash_table_remove(notifier->shown, kind);
     notifier->activated(kind, NULL, notifier->data);
 }
 

@@ -1716,7 +1716,7 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_sensitive(page->save_all, usable);
     gtk_widget_set_sensitive(page->auto_save, usable);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), ts_files_get_auto_save(files));
-    where = folder != NULL ? g_filename_display_name(folder) : g_strdup(_("Into a folder you choose"));
+    where = folder != NULL ? ts_flatpak_display_name(folder) : g_strdup(_("Into a folder you choose"));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
     g_free(where);
     for (size_t i = 0; snapshot->have_files && i < snapshot->n_files; i++) {

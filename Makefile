@@ -35,7 +35,8 @@
 #                     that the window, closed into the tray, shows again for This Device, which
 #                     copies the address once it has the focus, and when an action from the
 #                     tray's menu fails, and the notifications that tell of the exit node a
-#                     network's mark turns on or off, against the fake tailscaled and a
+#                     network's mark turns on or off, and, as in a Flatpak, the tray icon, Open in
+#                     Files and a notification's click, against the fake tailscaled and a
 #                     stand-in for NetworkManager, with build/test/tailspin too; it needs an X
 #                     display that no window manager runs on, such as Xvfb's, and dbus-daemon
 #   make check-flatpak
@@ -200,8 +201,9 @@ SEARCH_PROVIDER = $(DATADIR)/gnome-shell/search-providers/$(APP_ID).search-provi
 # build folder would be root's after sudo make install.
 DBUS_SERVICES = $(DATADIR)/dbus-1/services
 DBUS_SERVICE = $(DBUS_SERVICES)/$(APP_ID).service
-DBUS_PROGRAM = $(shell program='$(BINDIR)/tailspin'; \
-	case "$$program" in (*[!A-Za-z0-9_./+-]*) program="'$$program'" ;; esac; \
+DBUS_PROGRAM = $(shell program='$(subst ','\'',$(BINDIR))/tailspin'; \
+	case "$$program" in (*[!A-Za-z0-9_./+-]*) \
+		program="'$$(printf '%s' "$$program" | sed "s/'/'\\\\''/g")'" ;; esac; \
 	printf '%s' "$$program")
 UPDATE_ICON_CACHE = if [ -z "$(DESTDIR)" ] && [ -f "$(ICON_THEME)/icon-theme.cache" ]; then \
 		for tool in gtk4-update-icon-cache gtk-update-icon-cache; do \
@@ -279,12 +281,12 @@ FLATPAK_TARBALL := https://github.com/horststaley/tailspin/archive/refs/tags/v$(
 BEFORE_SOURCES := awk '{ line[NR] = $$0 } /^    sources:$$/ { last = NR } \
 	END { for (i = 1; i <= last; i++) print line[i] }'
 check-flatpak:
-	@mkdir -p $(BUILD)/flatpak
-	@$(BEFORE_SOURCES) $(FLATPAK_MANIFEST) >$(BUILD)/flatpak/release.yml
-	@$(BEFORE_SOURCES) $(FLATPAK_LOCAL_MANIFEST) >$(BUILD)/flatpak/local.yml
-	@test -s $(BUILD)/flatpak/release.yml || { \
+	@mkdir -p $(BUILD)/flatpak-check
+	@$(BEFORE_SOURCES) $(FLATPAK_MANIFEST) >$(BUILD)/flatpak-check/release.yml
+	@$(BEFORE_SOURCES) $(FLATPAK_LOCAL_MANIFEST) >$(BUILD)/flatpak-check/local.yml
+	@test -s $(BUILD)/flatpak-check/release.yml || { \
 		echo "$(FLATPAK_MANIFEST) has no module with sources." >&2; exit 1; }
-	@diff -u $(BUILD)/flatpak/release.yml $(BUILD)/flatpak/local.yml || { \
+	@diff -u $(BUILD)/flatpak-check/release.yml $(BUILD)/flatpak-check/local.yml || { \
 		echo "$(FLATPAK_LOCAL_MANIFEST) must be $(FLATPAK_MANIFEST) but for its sources." >&2; \
 		exit 1; }
 	@grep -Fqx '        url: $(FLATPAK_TARBALL)' $(FLATPAK_MANIFEST) || { \

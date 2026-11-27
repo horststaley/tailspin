@@ -20,4 +20,8 @@ gboolean ts_flatpak_sandboxed(void);
  */
 char *ts_flatpak_host_path(const char *path, GError **error);
 
+/* The name the file at path goes by for people, as g_filename_display_name gives it: in a Flatpak,
+ * its path on the host where the document portal lent it (ts_flatpak_host_path), else path. */
+char *ts_flatpak_display_name(const char *path);
+
 #endif

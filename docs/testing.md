@@ -130,8 +130,10 @@ checks what each notification is sent as, each of a kind in place
 of the one before, its body as markup only for a server that reads it, and that a click on one
 hands its kind back; and, as in a Flatpak, that each goes to a stand-in for the desktop's
 notification portal instead, `tests/portal.c`, named by its kind, in place of the one before, its
-body as text, its click the application's `open-notification` action, counting as shown till it's
-clicked or the portal refuses it, and never to the server. The networks' test, on a bus of its own too, stands in for NetworkManager
+body as text, its default action, for a click, the application's `open-notification` action with
+its kind, counting as shown till it's clicked or the portal refuses it, and never to the server;
+and that a click handed to it outside a Flatpak, as when a script asks for that action, leaves what
+the server shows to the server. The networks' test, on a bus of its own too, stands in for NetworkManager
 there, with `tests/networkmanager.c`: it checks the networks Preferences lists, from the stand-in's
 connections as they're added, renamed and removed, and, against the fake, the exit node each
 network's mark turns on or off as the computer joins it, and what each says: a network in neither
@@ -176,7 +178,8 @@ Taildrop sends one, and unpacks it with `tar`. `build/test/tailspin`, and the te
 host of a folder the desktop's document portal lends the sandbox, which Tailspin reads from the
 portal's `user.document-portal.host-path` attribute, in a runtime folder of the test's own, as each
 xdg-desktop-portal from 1.19 gives it, and none before, a value that's no path, and a folder no
-longer there; it skips the attribute on a file system that holds no user attributes.
+longer there, and the name such a folder is shown by, in a Flatpak and outside one; it skips the
+attribute on a file system that holds no user attributes.
 
 ```sh
 make check-daemon TAILSCALED=unix:PATH
@@ -378,9 +381,14 @@ home-router's page once it has read `tailscaled`'s state, which the pin button t
 Tailspin must run on past those 10 seconds with its window open, and end at once as it quits;
 started again, choosing the nas service must open the window at its page, which the pin button pins
 too; started again, the search's own icon for Tailspin must show the window; and, started once
-more, a `tailspin --hidden` handed to it must start it hidden, its window made but not shown. It
-needs an X display that no window manager runs on, such as Xvfb's, as some of its runs act as one,
-and `dbus-daemon`.
+more, a `tailspin --hidden` handed to it must start it hidden, its window made but not shown.
+Last, run as in a Flatpak, as `TAILSPIN_TEST_FLATPAK` has `build/test/tailspin` take itself, hidden
+in the tray: its tray icon must register by its connection's unique name, owning no name of its
+own, and the tray take it, the window staying hidden; Open in Files must have the file manager,
+which `tests/notifications.c` stands in for too, open Taildrive's address, with a startup
+notification's ID; and the application's `open-notification` action, which the desktop's portal
+activates for a click on a notification, must show the window. It needs an X display that no
+window manager runs on, such as Xvfb's, as some of its runs act as one, and `dbus-daemon`.
 
 ```sh
 make check-install

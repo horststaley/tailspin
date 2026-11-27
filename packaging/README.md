@@ -195,10 +195,12 @@ and the repository is public, which Flathub's build needs too, its `sha256` is t
    that says it isn't filled.
 3. Build the release's manifest, as above but with
    `packaging/flatpak/io.github.horststaley.Tailspin.yml`, and run it.
-4. Lint it with nothing excepted, now that the repository's URLs and screenshots can be reached:
-   the manifest, the build, and the metainfo, as `lint appstream
-   build/flatpak/files/share/metainfo/io.github.horststaley.Tailspin.metainfo.xml` does, which
-   checks its URLs online.
+4. Lint it as above, now that the repository's URLs and screenshots can be reached:
+   `appid-url-not-reachable` and `appstream-missing-screenshots` no longer come, so take them out of
+   `flatpak/lint-exceptions.json`; the other two do, as only Flathub's build mirrors the
+   screenshots. And check the metainfo online, which must now pass:
+   `flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream
+   build/flatpak/files/share/metainfo/io.github.horststaley.Tailspin.metainfo.xml`.
 
 A new version changes the Makefile's `VERSION`, the metainfo's newest `<release>`, and this
 manifest's URL, with its `sha256` the placeholder again till the tag; `make check-flatpak`, and so
@@ -209,7 +211,17 @@ CI, fails while the URL names another version than the Makefile's.
 Submitting Tailspin to Flathub, and keeping its listing, are the owner's, and aren't this
 repository's. Flathub takes the manifest in a repository of its own, named after the app ID, at
 its top level. Its [requirements](https://docs.flathub.org/docs/for-app-authors/requirements)
-include a generative AI policy: a Flathub manifest must not contain AI-generated or AI-assisted
-content, which disclosure doesn't exempt, and AI-generated code in the app must be disclosed. The
-manifests here were written with AI help, for this repository's CI, so the one submitted must be
-written by hand, and the submission must disclose the AI-written code in Tailspin.
+include a generative AI policy:
+
+- a Flathub manifest must not contain AI-generated or AI-assisted content, which disclosure
+  doesn't exempt;
+- a submission must disclose the AI-generated code, documentation, packaging and other material
+  in the app or its Flathub packaging, naming the parts and about how much of each;
+- AI tools or agents must not open or automate the submission's pull request, nor write its
+  commit messages, its description, its review comments or its replies;
+- the reviewers may reject a submission for how much generated material it has, or the part it
+  plays.
+
+Tailspin's code, its documentation, its metainfo and the manifests here were written with AI help,
+for this repository and its CI. So the manifest submitted must be written by hand, the submission
+must disclose the rest, and a person, not an agent, opens it and answers its review.

@@ -1,6 +1,7 @@
-# Tailspin as a Flatpak, for Flathub: the release's tarball, built with make install on GNOME's
-# runtime. local/io.github.horststaley.Tailspin.yml, which CI builds, is the same but for its
-# source, the checkout's own; packaging/README.md says how to build either.
+# Tailspin as a Flatpak, built with make install on GNOME's runtime. The manifest in
+# packaging/flatpak builds a release's tarball, for Flathub; the one in packaging/flatpak/local,
+# which CI builds, the checkout it's in, and is the same but for that. packaging/README.md says how
+# to build either.
 id: io.github.horststaley.Tailspin
 runtime: org.gnome.Platform
 runtime-version: '51'

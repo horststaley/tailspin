@@ -74,6 +74,16 @@ static void test_host_path(const char *runtime)
     host = host_path(folder, &code);
     CHECK_STR(host, "/home/alex/Projects");
     g_free(host);
+    /* Shown to people by that path in a Flatpak, and by its own outside one. */
+    g_setenv("TAILSPIN_TEST_FLATPAK", "1", TRUE);
+    host = ts_flatpak_display_name(folder);
+    CHECK_STR(host, "/home/alex/Projects");
+    g_free(host);
+    g_setenv("TAILSPIN_TEST_FLATPAK", "0", TRUE);
+    host = ts_flatpak_display_name(folder);
+    CHECK_STR(host, folder);
+    g_free(host);
+    g_unsetenv("TAILSPIN_TEST_FLATPAK");
     g_free(folder);
     folder = lend(runtime, "e5f6", with_nul, sizeof with_nul - 1);
     host = host_path(folder, &code);
@@ -81,9 +91,15 @@ static void test_host_path(const char *runtime)
     g_free(host);
     g_free(folder);
 
-    /* Without the attribute, as from a portal before 1.19, or one that isn't a path: no path. */
+    /* Without the attribute, as from a portal before 1.19, or one that isn't a path: no path, and
+     * shown by the one the portal lends it at. */
     folder = lend(runtime, "0001", NULL, 0);
     CHECK(host_path(folder, &code) == NULL && code == G_IO_ERROR_NOT_SUPPORTED);
+    g_setenv("TAILSPIN_TEST_FLATPAK", "1", TRUE);
+    host = ts_flatpak_display_name(folder);
+    CHECK_STR(host, folder);
+    g_free(host);
+    g_unsetenv("TAILSPIN_TEST_FLATPAK");
     g_free(folder);
     folder = lend(runtime, "0002", "relative/Projects", strlen("relative/Projects"));
     CHECK(host_path(folder, &code) == NULL && code == G_IO_ERROR_INVALID_DATA);

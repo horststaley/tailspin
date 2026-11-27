@@ -31,7 +31,9 @@ Flatpak doesn't read it.
 - **Settings:** Tailspin keeps them in its own folder,
   `~/.var/app/io.github.horststaley.Tailspin/config/tailspin/settings.ini`, not in
   `~/.config/tailspin/settings.ini`. To keep a system install's pins, devices watched and the rest,
-  copy that file there while Tailspin isn't running.
+  copy that file there while Tailspin isn't running; then choose the folder received files are
+  saved into again, in Preferences, as the sandbox reaches only a folder chosen through the
+  desktop's file chooser, and the file names the system install's own.
 - **The command line:** `flatpak run io.github.horststaley.Tailspin` runs Tailspin, and takes its
   options, as `flatpak run io.github.horststaley.Tailspin --connect`. Files to send go through
   Flatpak's file forwarding, which lends them to the sandbox:
