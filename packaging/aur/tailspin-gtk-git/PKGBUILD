@@ -28,8 +28,11 @@ checkdepends=(
   python
 )
 optdepends=(
+  'gnome-shell-extension-appindicator: show the tray icon on GNOME'
   'gvfs-dnssd: open the folders other devices share through Taildrive in the file manager'
+  'networkmanager: turn the exit node on or off by the network the computer joins'
   'openssh: open a terminal on a device over Tailscale SSH'
+  'xdg-terminal-exec: open Tailscale SSH in the terminal you prefer'
 )
 provides=(tailspin-gtk)
 conflicts=(tailspin-gtk)

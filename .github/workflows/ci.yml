@@ -196,10 +196,9 @@ jobs:
     name: AUR packages
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Arch Linux's own image, with base-devel, as a clean chroot has it, to which only git, for the
-    # checkout, and the packages' dependencies are added before the builds. They run in a network
-    # namespace of their own, with loopback alone: making it, and bringing its loopback up, take
-    # these capabilities.
+    # Arch Linux's own image, made a clean chroot's set of packages before the builds. They run in a
+    # network namespace of their own, with loopback alone: making it, and bringing its loopback up,
+    # take these capabilities.
     container:
       image: archlinux:base-devel-20261122.0.629543@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --cap-add=SYS_ADMIN --cap-add=NET_ADMIN
@@ -250,13 +249,25 @@ jobs:
             }
           done
 
-      - name: Install the packages' dependencies, as makepkg --syncdeps does
+      # A clean chroot has base-devel and the packages' dependencies alone, which pacman would
+      # install in an empty root, where the image has base too: the rest goes, but iproute2, whose
+      # ip brings the builds' loopback up. git, one of tailspin-gtk-git's, stays.
+      - name: Install the packages' dependencies, and remove what a clean chroot wouldn't have
         timeout-minutes: 15
         working-directory: /home/builder/aur
         run: |
-          pacman -S --noconfirm --needed --asdeps \
-            $(sed -n 's/^\t\(check\|make\)\?depends = //p' tailspin-gtk/.SRCINFO \
-              tailspin-gtk-git/.SRCINFO | sort -u)
+          deps="$(sed -n 's/^\t\(check\|make\)\?depends = //p' tailspin-gtk/.SRCINFO \
+            tailspin-gtk-git/.SRCINFO | sort -u)"
+          pacman -S --noconfirm --needed --asdeps $deps
+          clean="$RUNNER_TEMP/clean"
+          mkdir -p "$clean/db"
+          ln -s /var/lib/pacman/sync "$clean/db/sync"
+          pacman --dbpath "$clean/db" --noconfirm -Sp --print-format %n base-devel iproute2 $deps |
+            grep -xE '[[:alnum:]@._+-]+' | sort >"$clean/packages"
+          pacman -Qq | sort | comm -23 - "$clean/packages" | tee "$clean/extra"
+          if [ -s "$clean/extra" ]; then
+            pacman -Rdd --noconfirm $(cat "$clean/extra")
+          fi
 
       # Offline. Its tarball's SHA-256 is the release's, which this one, made of the checkout,
       # isn't. The tests that skip where Unix sockets or dbus-daemon can't be had mustn't here.
@@ -323,9 +334,9 @@ jobs:
         run: |
           pacman -S --noconfirm tailspin
           ours="$(echo /home/builder/aur/tailspin-gtk/tailspin-gtk-[0-9]*.pkg.tar.zst)"
-          theirs="$(echo /var/cache/pacman/pkg/tailspin-[0-9]*.pkg.tar.zst)"
-          shared="$(comm -12 <(bsdtar -tf "$theirs" | grep -v '^\.\|/$' | sort) \
-            <(bsdtar -tf "$ours" | grep -v '^\.\|/$' | sort))"
+          pacman -Qlq tailspin | grep -v '/$' | sort >"$RUNNER_TEMP/theirs"
+          pacman -Qlpq "$ours" | grep -v '/$' | sort >"$RUNNER_TEMP/ours"
+          shared="$(comm -12 "$RUNNER_TEMP/theirs" "$RUNNER_TEMP/ours")"
           if [ -n "$shared" ]; then
             echo "::error::tailspin-gtk and Arch's tailspin both have these: $shared"
             exit 1
