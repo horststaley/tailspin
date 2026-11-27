@@ -38,6 +38,9 @@
 #                     network's mark turns on or off, against the fake tailscaled and a
 #                     stand-in for NetworkManager, with build/test/tailspin too; it needs an X
 #                     display that no window manager runs on, such as Xvfb's, and dbus-daemon
+#   make check-flatpak
+#                     checks that the Flatpak's manifest for the checkout, which CI builds, is
+#                     the release's but for its source, and that the release's is this version's
 #   make clean        removes what the build made
 
 # Tailspin's version, which tailspin --version prints and the About window shows.
@@ -115,7 +118,7 @@ XGETTEXT_FLAGS := --from-code=UTF-8 --add-comments=Translators: --add-location=f
 	--flag=g_printerr:1:c-format --flag=g_print:1:c-format
 
 .PHONY: all install uninstall check-install check declarations pot check-po check-daemon \
-	screenshots readme-images check-window clean FORCE
+	screenshots readme-images check-window check-flatpak clean FORCE
 
 all: tailspin $(MO) $(DESKTOP) $(METAINFO)
 
@@ -256,6 +259,27 @@ check-install: tailspin
 	$(MAKE) --no-print-directory uninstall DESTDIR="$(INSTALL_TEST)"
 	@left="$$(cd "$(INSTALL_TEST)" && find . ! -type d)"; \
 	if [ -n "$$left" ]; then echo "make uninstall left:" $$left >&2; exit 1; fi
+
+# The Flatpak's manifests: the release's, which builds its tagged tarball, and the checkout's, which
+# CI builds. Each up to its last module's sources, the checkout's own, must be the same, and the
+# release's tarball this version's.
+FLATPAK_MANIFEST := packaging/flatpak/$(APP_ID).yml
+FLATPAK_LOCAL_MANIFEST := packaging/flatpak/local/$(APP_ID).yml
+FLATPAK_TARBALL := https://github.com/horststaley/tailspin/archive/refs/tags/v$(VERSION).tar.gz
+BEFORE_SOURCES := awk '{ line[NR] = $$0 } /^    sources:$$/ { last = NR } \
+	END { for (i = 1; i <= last; i++) print line[i] }'
+check-flatpak:
+	@mkdir -p $(BUILD)/flatpak
+	@$(BEFORE_SOURCES) $(FLATPAK_MANIFEST) >$(BUILD)/flatpak/release.yml
+	@$(BEFORE_SOURCES) $(FLATPAK_LOCAL_MANIFEST) >$(BUILD)/flatpak/local.yml
+	@test -s $(BUILD)/flatpak/release.yml || { \
+		echo "$(FLATPAK_MANIFEST) has no module with sources." >&2; exit 1; }
+	@diff -u $(BUILD)/flatpak/release.yml $(BUILD)/flatpak/local.yml || { \
+		echo "$(FLATPAK_LOCAL_MANIFEST) must be $(FLATPAK_MANIFEST) but for its sources." >&2; \
+		exit 1; }
+	@grep -Fqx '        url: $(FLATPAK_TARBALL)' $(FLATPAK_MANIFEST) || { \
+		echo "$(FLATPAK_MANIFEST) must build $(FLATPAK_TARBALL)." >&2; exit 1; }
+	@echo "The Flatpak's manifests agree, and the release's builds $(VERSION)."
 
 # Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its translations from
 # TEST_LOCALEDIR, and its window, while shown, takes itself for active or not as

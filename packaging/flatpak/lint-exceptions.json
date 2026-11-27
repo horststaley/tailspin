@@ -1,0 +1,6 @@
+{
+    "io.github.horststaley.Tailspin": {
+        "appid-url-not-reachable": "The repository is private until the owner makes it public, so github.com/horststaley/Tailspin answers 404 to anyone not signed in.",
+        "appstream-external-screenshot-url": "Flathub's build mirrors the metainfo's screenshots to dl.flathub.org; CI's build doesn't, and couldn't fetch them from a private repository."
+    }
+}

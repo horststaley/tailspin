@@ -1,0 +1,44 @@
+# Tailspin as a Flatpak, for Flathub: the release's tarball, built with make install on GNOME's
+# runtime. local/io.github.horststaley.Tailspin.yml, which CI builds, is the same but for its
+# source, the checkout's own; packaging/README.md says how to build either.
+id: io.github.horststaley.Tailspin
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: tailspin
+finish-args:
+  # The window, through Wayland, else X11, whose shared memory needs IPC.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # GTK draws the window with the GPU; without it, it draws every frame on the CPU.
+  - --device=dri
+  # tailscaled's local API, its socket in /run/tailscale, where /var/run/tailscale leads: read-only,
+  # as connecting to a socket writes nothing to its folder.
+  - --filesystem=/run/tailscale:ro
+  # The network check, on this device's page and in why a device is relayed: STUN and HTTP to the
+  # tailnet's DERP servers, and NAT-PMP, PCP and UPnP to the router.
+  - --share=network
+  # The tray icon, which Tailspin registers with the desktop's tray by its connection's own name.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Exit node by network: the networks NetworkManager knows, and the one the computer is on.
+  - --system-talk-name=org.freedesktop.NetworkManager
+  # Taildrive's Open in Files: the file manager opens Taildrive's WebDAV address, which no portal
+  # opens, as no app claims dav: addresses.
+  - --talk-name=org.freedesktop.FileManager1
+modules:
+  - name: tailspin
+    buildsystem: simple
+    build-commands:
+      - make -j"$FLATPAK_BUILDER_N_JOBS" PREFIX="$FLATPAK_DEST"
+      - make install PREFIX="$FLATPAK_DEST"
+    sources:
+      # The checkout this file is in, but for what a build there leaves: make's build folder and
+      # program, and flatpak-builder's state folder.
+      - type: dir
+        path: ../../..
+        skip:
+          - .git
+          - .flatpak-builder
+          - build
+          - tailspin
