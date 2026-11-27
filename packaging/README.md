@@ -20,10 +20,10 @@ Tailscale SSH, and `gvfs-dnssd`, which has GVfs's WebDAV support, to open the fo
 share through Taildrive. `tailspin-gtk-git`'s version is the Makefile's `VERSION`, then the count
 of `main`'s commits, which only grows, and the last one's hash, as in `0.1.0.r53.g21b7e7b`.
 
-CI's AUR packages job builds both in Arch Linux's container, with `base-devel` and the packages'
-dependencies alone, as a clean chroot has them, and no network but loopback: `tailspin-gtk` from a
-tarball of the checkout, made as GitHub makes a tag's, running its `check()`, and
-`tailspin-gtk-git` from a clone of the checkout. It checks that `tailspin-gtk`'s `pkgver` is the
+CI's AUR packages job builds both in Arch Linux's container, with `base-devel`, as a clean chroot
+has it, `git`, for the checkout, and the packages' dependencies alone, and no network but loopback:
+`tailspin-gtk` from a tarball of the checkout, made as GitHub makes a tag's, running its `check()`,
+and `tailspin-gtk-git` from a clone of the checkout. It checks that `tailspin-gtk`'s `pkgver` is the
 Makefile's `VERSION`, that each `.SRCINFO` is what `makepkg --printsrcinfo` makes of its PKGBUILD,
 and the PKGBUILDs and the packages with namcap, every error and warning failing but one: that
 `tailscale` may not be needed, as namcap can't see Tailspin reach `tailscaled` through its socket.
@@ -72,9 +72,9 @@ as the 0BSD License, which the AUR encourages and Arch's own packages use.
 Then, from the top of this repository, publish `tailspin-gtk`, and the same way `tailspin-gtk-git`:
 
 ```sh
-git -c init.defaultBranch=master clone ssh://aur@aur.archlinux.org/tailspin-gtk.git ../aur-tailspin-gtk
-cp packaging/aur/tailspin-gtk/PKGBUILD packaging/aur/tailspin-gtk/.SRCINFO LICENSE ../aur-tailspin-gtk/
-cd ../aur-tailspin-gtk
+git -c init.defaultBranch=master clone ssh://aur@aur.archlinux.org/tailspin-gtk.git ../tailspin-gtk
+cp packaging/aur/tailspin-gtk/PKGBUILD packaging/aur/tailspin-gtk/.SRCINFO LICENSE ../tailspin-gtk/
+cd ../tailspin-gtk
 git add PKGBUILD .SRCINFO LICENSE
 git commit -m 'tailspin-gtk 0.1.0'
 git push

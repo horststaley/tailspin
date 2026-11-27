@@ -15,7 +15,7 @@ depends=(
   hicolor-icon-theme
   libadwaita
   pango
-  # Its tailscaled, which Tailspin does nothing without, through its local API's socket.
+  # For tailscaled: Tailspin works through its local API alone, and does nothing without it.
   tailscale
 )
 makedepends=(

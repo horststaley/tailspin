@@ -196,9 +196,10 @@ jobs:
     name: AUR packages
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Arch Linux's own image, with base-devel, as a clean chroot has it, to which the packages'
-    # dependencies alone are added. The builds run in a network namespace of their own, with
-    # loopback alone: making it, and bringing its loopback up, take these capabilities.
+    # Arch Linux's own image, with base-devel, as a clean chroot has it, to which only git, for the
+    # checkout, and the packages' dependencies are added before the builds. They run in a network
+    # namespace of their own, with loopback alone: making it, and bringing its loopback up, take
+    # these capabilities.
     container:
       image: archlinux:base-devel-20261122.0.629543@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
       options: --cap-add=SYS_ADMIN --cap-add=NET_ADMIN
@@ -279,6 +280,7 @@ jobs:
       # namcap can't see Tailspin use tailscale, whose tailscaled it reaches through its socket
       # alone: each other warning, and each error, fails.
       - name: Check the PKGBUILDs and the packages with namcap
+        timeout-minutes: 15
         working-directory: /home/builder/aur
         run: |
           pacman -S --noconfirm --needed namcap
@@ -317,6 +319,7 @@ jobs:
       # folders aside, must share none, those the image leaves unextracted, as man pages, among
       # them.
       - name: Install tailspin-gtk beside Arch's tailspin, whose files mustn't clash with it
+        timeout-minutes: 15
         run: |
           pacman -S --noconfirm tailspin
           ours="$(echo /home/builder/aur/tailspin-gtk/tailspin-gtk-[0-9]*.pkg.tar.zst)"
