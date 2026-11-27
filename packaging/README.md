@@ -133,6 +133,11 @@ console, opened in the browser through the OpenURI portal. Tailspin owns no D-Bu
 application ID's, and its ID's for another socket, which the sandbox lets it own: GNOME's search,
 D-Bus's activation of it for that search, and scripts' actions reach it there.
 
+The manifest asks for no `org.freedesktop.Flatpak`, which `flatpak-spawn --host` needs to start
+the computer's terminal for SSH's Open Terminal, and which would let Tailspin run anything outside
+the sandbox: in a Flatpak, the SSH group's button is Copy Command, which copies the command for the
+user to paste in a terminal.
+
 The manifest asks for no `/etc/tailspin` for the administrator's policy, which can't be had:
 Flatpak reserves `/etc`, and only `--filesystem=host-etc` would reach it, exposing the whole of
 `/etc`. A Flatpak's user can change its permissions all the same, so a policy can't hold there:

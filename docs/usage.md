@@ -468,7 +468,10 @@ so when it finds no terminal, or no `ssh`. It runs nothing else, the `tailscale`
 The tailnet's access controls decide whom Tailscale SSH lets in, and as whom, and may have you log
 in in your browser first, as the terminal then says; `ssh` asks you to trust the device's host key
 the first time, as for any host. Most terminals close as `ssh` ends, so one whose `ssh` couldn't
-connect may close at once. An [administrator's policy](admin-policy.md) can lock or hide it.
+connect may close at once. An [administrator's policy](admin-policy.md) can lock or hide it. In a
+Flatpak, whose sandbox can't start the computer's terminal, Copy Command takes Open Terminal's
+place: it copies the same command, `ssh -l USER -- HOST`, quoted as a shell reads it, for you to
+paste in a terminal, as [Tailspin in a Flatpak](flatpak.md) says.
 
 Mullvad's exit nodes, which `tailscaled` lists by the hundred for a tailnet with Mullvad's
 add-on, stay out of the sidebar's devices, as `tailscale status` leaves them out, but for the one

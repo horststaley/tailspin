@@ -62,7 +62,9 @@ a change awaited will have lasted, and of SSH: which devices run Tailscale SSH, 
 their host keys, where `ssh` goes, the device's MagicDNS name or else its address, names and
 addresses that could pass for one of `ssh`'s options or make a command passed over, the user names
 `ssh` takes, and the command line each terminal is given, each argument its own, and refused where
-an argument could pass for an option, and tests that drive the
+an argument could pass for an option, and the command a Flatpak's Copy Command copies, each
+argument quoted where a shell would read it otherwise, and nothing, not a command cut short, as
+memory runs out, and tests that drive the
 core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
@@ -250,8 +252,11 @@ buttons, and watches the device online listed first, with its page's Watch switc
 terminal: Open Terminal, which it presses on the page of the first device online that runs
 Tailscale SSH, hands it the command line it would run, as if the first terminal Tailspin looks for
 and `ssh` were in `/usr/bin`, and it checks that command line, and that the device keeps the user
-typed; and it checks that each other device's page offers SSH just while `tailscaled` lists the
-device's host keys. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages
+typed; after its last picture, as the toast it shows would be in the next, it copies the command
+that logs in to that device, as a Flatpak's Copy Command does in Open Terminal's place, for a user
+with a space, and checks the clipboard holds it, the user quoted, but for a run that switched
+accounts meanwhile; and it checks that each other device's page offers SSH just while `tailscaled`
+lists the device's host keys. `--screenshot` needs `--socket`, so that it never saves your own tailnet's pages
 by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
 page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping

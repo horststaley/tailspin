@@ -4558,28 +4558,40 @@ static gboolean start_terminal(TsWindow *self, const ts_terminal *terminal, char
     return ok;
 }
 
-gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, char **why)
+/* Where ssh goes to log in to the device id as user, pointing into the snapshot; or NULL, with why
+ * in *why, or, as the policies refuse it, a toast that says what didn't happen, what. */
+static const char *ssh_host_for(TsWindow *self, const char *id, const char *user, const char *what,
+                                char **why)
 {
     const ts_peer *peer;
     const char *host;
+
+    *why = NULL;
+    if (!allowed(self, TS_POLICY_SSH, what))
+        return NULL;
+    peer = self->snapshot != NULL ? ts_status_find_peer(&self->snapshot->status, id) : NULL;
+    host = peer != NULL ? ts_ssh_host(&self->snapshot->status, &self->snapshot->prefs, peer) : NULL;
+    if (host == NULL) {
+        *why = g_strdup(_("The device doesn't run Tailscale SSH now."));
+        return NULL;
+    }
+    if (ts_ssh_user_problem(user) != NULL) {
+        *why = g_strdup(ts_ssh_user_problem(user));
+        return NULL;
+    }
+    return host;
+}
+
+gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, char **why)
+{
+    const char *host = ssh_host_for(self, id, user, _("Didn't open a terminal"), why);
     const ts_terminal *terminal;
     char *terminal_path = NULL, *ssh_path = NULL, **argv = NULL;
     GError *error = NULL;
     gboolean ok = FALSE;
 
-    *why = NULL;
-    if (!allowed(self, TS_POLICY_SSH, _("Didn't open a terminal")))
+    if (host == NULL)
         return FALSE;
-    peer = self->snapshot != NULL ? ts_status_find_peer(&self->snapshot->status, id) : NULL;
-    host = peer != NULL ? ts_ssh_host(&self->snapshot->status, &self->snapshot->prefs, peer) : NULL;
-    if (host == NULL) {
-        *why = g_strdup(_("The device doesn't run Tailscale SSH now."));
-        return FALSE;
-    }
-    if (ts_ssh_user_problem(user) != NULL) {
-        *why = g_strdup(ts_ssh_user_problem(user));
-        return FALSE;
-    }
     terminal = ts_terminal_find(find_program, self, &terminal_path);
     if (terminal != NULL)
         ssh_path = find_program("ssh", self);
@@ -4605,6 +4617,21 @@ gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, ch
     free(ssh_path);
     free(terminal_path);
     return ok;
+}
+
+gboolean ts_window_copy_ssh_command(TsWindow *self, const char *id, const char *user, char **why)
+{
+    const char *host = ssh_host_for(self, id, user, _("Didn't copy the command"), why);
+    char *text = host != NULL ? ts_ssh_command_text(user, host) : NULL;
+
+    if (host != NULL && text == NULL)
+        *why = g_strdup(_("Out of memory."));
+    if (text == NULL)
+        return FALSE;
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(self)), text);
+    ts_window_toast(self, _("Copied the command: paste it in a terminal."));
+    free(text);
+    return TRUE;
 }
 
 /* A rule turned the exit node on or off, or failed to: see ts_window_follow_networks. */

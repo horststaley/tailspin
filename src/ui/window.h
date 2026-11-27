@@ -357,6 +357,14 @@ gboolean ts_window_set_ssh_user(TsWindow *self, const char *id, const char *user
  */
 gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, char **why);
 
+/*
+ * Copies the command that would log in to that device as user, ssh -l USER -- HOST, quoted as a
+ * shell reads it (ts_ssh_command_text), and says in a toast to paste it in a terminal, as its
+ * page's Copy Command does in a Flatpak, whose sandbox can't start the desktop's terminal; on the
+ * same conditions as ts_window_open_ssh, and FALSE as it is, with why the same way.
+ */
+gboolean ts_window_copy_ssh_command(TsWindow *self, const char *id, const char *user, char **why);
+
 /* For --screenshot: opens no terminal, but hands launch the command line it would run, as if the
  * first of ts_terminals and ssh were in /usr/bin, without looking for them; NULL puts back the
  * desktop's terminal. */

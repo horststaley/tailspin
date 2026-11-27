@@ -52,6 +52,10 @@ Flatpak doesn't read it.
   and the other file managers that take `dav:` addresses through GVfs do.
 - **Received files** saved as they come go into the folder chosen through the file chooser, which
   the desktop's document portal goes on lending Tailspin, at the same path, after it restarts.
+- **SSH:** a device's SSH group has Copy Command in Open Terminal's place, as the sandbox can't
+  start the computer's terminal. It copies the command Open Terminal would run in it,
+  `ssh -l USER -- HOST`, quoted as a shell reads it where the user name needs it, and says to paste
+  it in a terminal; it keeps the user name for the device, as Open Terminal does.
 - **Another `tailscaled`:** the sandbox reaches the default socket alone. A `tcp:` address, as
   `--socket` and `TAILSPIN_SOCKET` take it, works, but a socket elsewhere needs its folder given
   to the Flatpak, as `flatpak override --user --filesystem=/path/to/folder:ro
@@ -61,6 +65,7 @@ Flatpak doesn't read it.
 
 - **An administrator's policy,** as above. `tailscaled`'s own system policy still holds, as
   `tailscaled` enforces it, and Tailspin shows it.
-- **SSH's Open Terminal:** the sandbox has no terminal to open, and can't start the computer's.
-  Run `ssh` in a terminal, as the SSH group says, or install Tailspin on the system.
+- **Opening a terminal,** for SSH: the sandbox has no terminal to open, and can't start the
+  computer's without a permission that would let Tailspin run anything outside it. Copy Command
+  copies the command in its place, as above.
 - **Taildrive's Add Folder with an xdg-desktop-portal older than 1.19**, as above.

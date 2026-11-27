@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-27 12:53-0800\n"
+"POT-Creation-Date: 2026-11-27 13:16-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2383,6 +2383,10 @@ msgid "Open Terminal"
 msgstr ""
 
 #: src/ui/peer-page.h
+msgid "Copy Command"
+msgstr ""
+
+#: src/ui/peer-page.h
 msgid "User Name"
 msgstr ""
 
@@ -3702,11 +3706,11 @@ msgid "Couldn't keep the user name"
 msgstr ""
 
 #: src/ui/window.c
-msgid "Didn't open a terminal"
+msgid "The device doesn't run Tailscale SSH now."
 msgstr ""
 
 #: src/ui/window.c
-msgid "The device doesn't run Tailscale SSH now."
+msgid "Didn't open a terminal"
 msgstr ""
 
 #. Translators: ssh is the command, which stays as it is.
@@ -3718,6 +3722,14 @@ msgstr ""
 #: src/ui/window.c
 #, c-format
 msgid "Couldn't open %s: %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't copy the command"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Copied the command: paste it in a terminal."
 msgstr ""
 
 #: src/ui/window.c

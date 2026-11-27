@@ -7702,6 +7702,52 @@ static void test_ssh_command(void)
     ts_ssh_command_free(NULL);
 }
 
+/* The command a Flatpak's Copy Command copies, as a shell reads it: the arguments ts_ssh_command
+ * gives ssh, each quoted where a shell would read it otherwise, and nothing for what it refuses. */
+static void test_ssh_command_text(void)
+{
+    static const struct {
+        const char *user, *host, *text;
+    } texts[] = {
+        {"alex", "laptop.example-tailnet.ts.net", "ssh -l alex -- laptop.example-tailnet.ts.net"},
+        {"alex", "100.100.5.5", "ssh -l alex -- 100.100.5.5"},
+        {"alex", "fd7a:115c:a1e0::5", "ssh -l alex -- fd7a:115c:a1e0::5"},
+        {"alex@corp.example", "laptop", "ssh -l alex@corp.example -- laptop"},
+        {"DOMAIN+user", "laptop", "ssh -l DOMAIN+user -- laptop"},
+        {"a.b-c_d", "laptop", "ssh -l a.b-c_d -- laptop"},
+        {"%u", "laptop", "ssh -l %u -- laptop"},
+        {"a:b,c/d", "laptop", "ssh -l a:b,c/d -- laptop"},
+        /* What a shell would split, expand or take for a comment, and bytes past ASCII. */
+        {"Alex Example", "laptop", "ssh -l 'Alex Example' -- laptop"},
+        {"~alex", "laptop", "ssh -l '~alex' -- laptop"},
+        {"a*", "laptop", "ssh -l 'a*' -- laptop"},
+        {"a?", "laptop", "ssh -l 'a?' -- laptop"},
+        {"a[1]", "laptop", "ssh -l 'a[1]' -- laptop"},
+        {"#alex", "laptop", "ssh -l '#alex' -- laptop"},
+        {"a!b", "laptop", "ssh -l 'a!b' -- laptop"},
+        {"=alex", "laptop", "ssh -l '=alex' -- laptop"},
+        {"a^b", "laptop", "ssh -l 'a^b' -- laptop"},
+        {"jos\xc3\xa9", "laptop", "ssh -l 'jos\xc3\xa9' -- laptop"},
+    };
+    char *text;
+
+    for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
+        text = ts_ssh_command_text(texts[i].user, texts[i].host);
+        CHECK_STR(text, texts[i].text);
+        free(text);
+    }
+    /* Refused as ts_ssh_command refuses them: a user or a host ssh could take for an option, or
+     * that could make a command, or with a quote, which quoting couldn't hold; an empty one. */
+    CHECK(ts_ssh_command_text("-oProxyCommand=reboot", "laptop") == NULL);
+    CHECK(ts_ssh_command_text("a'b", "laptop") == NULL);
+    CHECK(ts_ssh_command_text("a;reboot", "laptop") == NULL);
+    CHECK(ts_ssh_command_text("", "laptop") == NULL);
+    CHECK(ts_ssh_command_text("alex", "-oProxyCommand=reboot") == NULL);
+    CHECK(ts_ssh_command_text("alex", "a$(reboot)") == NULL);
+    CHECK(ts_ssh_command_text("alex", "a b") == NULL);
+    CHECK(ts_ssh_command_text("alex", "") == NULL);
+}
+
 /* The request that sends a change only while what it changes has the ETag given, and the ETag of
  * an answer. */
 static void test_http_etag(void)
@@ -8841,6 +8887,28 @@ static void test_drive_out_of_memory(void)
     ts_drive_shares_clear(&taken);
 }
 
+/* Copy Command's text, its allocations failing in turn: nothing, rather than a command cut short. */
+static void test_ssh_text_out_of_memory(void)
+{
+    size_t made = 0;
+
+    for (size_t n = 0; n == 0 || n <= made; n++) {
+        char *text;
+
+        alloc_calls = 0;
+        alloc_fail_at = n == 0 ? SIZE_MAX : n;
+        text = ts_ssh_command_text("Alex Example", "laptop.example-tailnet.ts.net");
+        alloc_fail_at = 0;
+        if (n == 0) {
+            made = alloc_calls;
+            CHECK(text != NULL && made > 0);
+        } else {
+            CHECK(text == NULL);
+        }
+        free(text);
+    }
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -8950,6 +9018,7 @@ int main(int argc, char **argv)
     test_ssh_host();
     test_ssh_user();
     test_ssh_command();
+    test_ssh_command_text();
     test_http_etag();
     test_drive_shares();
     test_drive_names();
@@ -8957,6 +9026,7 @@ int main(int argc, char **argv)
     test_drive_bodies();
     test_drive_uri();
     test_drive_out_of_memory();
+    test_ssh_text_out_of_memory();
     test_ipnbus_reader();
     test_notify_parse();
     test_notify_reads();

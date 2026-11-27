@@ -111,6 +111,8 @@ typedef struct {
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
+    char *ssh_peer;          /* the device ssh_opens opened a terminal on, which ssh_copies copies
+                              * the command for, or NULL */
     char **launched;         /* the command line the terminal opened last would have run, or NULL */
     int *status;
     Page pages[MAX_PAGES];
@@ -176,6 +178,37 @@ static void launch_nothing(char *const *argv, gpointer data)
     (void)data;
 }
 
+/*
+ * Copies the command that logs in to the device with this stable ID, as a Flatpak's Copy Command
+ * does in Open Terminal's place, as a user with a space, which the command quotes; checks the
+ * clipboard holds that command, saying why if not.
+ */
+static gboolean ssh_copies(Screenshots *s, const char *id)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
+    const ts_peer *peer = snapshot != NULL ? ts_status_find_peer(&snapshot->status, id) : NULL;
+    const char *host = peer != NULL ? ts_ssh_host(&snapshot->status, &snapshot->prefs, peer) : NULL;
+    char *want = g_strdup_printf("ssh -l 'Alex Example' -- %s", host != NULL ? host : "");
+    GValue value = G_VALUE_INIT;
+    GdkContentProvider *content;
+    char *why = NULL;
+    gboolean ok;
+
+    g_value_init(&value, G_TYPE_STRING);
+    ok = host != NULL && ts_window_copy_ssh_command(s->window, id, "Alex Example", &why);
+    content = gdk_clipboard_get_content(gtk_widget_get_clipboard(GTK_WIDGET(s->window)));
+    ok = ok && content != NULL && gdk_content_provider_get_value(content, &value, NULL) &&
+         g_strcmp0(g_value_get_string(&value), want) == 0;
+    if (!ok)
+        g_printerr("tailspin: Copy Command didn't copy ssh's command to the device, the user "
+                   "quoted: %s\n",
+                   why != NULL ? why : "the clipboard doesn't hold it");
+    g_value_unset(&value);
+    g_free(why);
+    g_free(want);
+    return ok;
+}
+
 /* Ends with the window, and so the application. */
 static void finish(Screenshots *s, gboolean saved_all)
 {
@@ -193,6 +226,10 @@ static void finish(Screenshots *s, gboolean saved_all)
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
     g_clear_object(&s->clock);
+    /* After the last picture, as the toast it shows would be in the next; not once the run switched
+     * to another account, whose devices the device may not be among. */
+    if (saved_all && s->ssh_peer != NULL && !s->switch_account && !ssh_copies(s, s->ssh_peer))
+        saved_all = FALSE;
     if (saved_all)
         *s->status = EXIT_SUCCESS;
     for (guint i = 0; i < s->n_pages; i++) {
@@ -208,6 +245,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     }
     g_free(s->pinged_peer);
     g_free(s->watched_peer);
+    g_free(s->ssh_peer);
     g_strfreev(s->launched);
     g_free(s->policy);
     g_free(s->control_server);
@@ -3123,9 +3161,13 @@ static gboolean ssh_opens(Screenshots *s, const char *id)
          g_strcmp0(gtk_editable_get_text(GTK_EDITABLE(row)), SSH_USER) == 0;
     g_ptr_array_unref(want);
     g_free(terminal);
-    if (!ok)
+    if (!ok) {
         fail(s, "Open Terminal didn't open the first terminal with ssh to the device, as the user "
                 "typed, or didn't keep that user for it");
+    } else {
+        g_free(s->ssh_peer);
+        s->ssh_peer = g_strdup(id);
+    }
     return ok;
 }
 
