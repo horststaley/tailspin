@@ -191,3 +191,148 @@ jobs:
           name: readme-images
           path: docs/images
           if-no-files-found: error
+
+  aur:
+    name: AUR packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Arch Linux's own image, with base-devel, as a clean chroot has it, to which the packages'
+    # dependencies alone are added. The builds run in a network namespace of their own, with
+    # loopback alone: making it, and bringing its loopback up, take these capabilities.
+    container:
+      image: archlinux:base-devel-20261122.0.629543@sha256:949ecb1661609ab7e8f6854ba03efd62792e7a796313738e94b040c095c20d91
+      options: --cap-add=SYS_ADMIN --cap-add=NET_ADMIN
+    steps:
+      # The keyring first, as the newest packages may be signed with keys the image's lacks.
+      - name: Bring Arch Linux up to date, and install git
+        timeout-minutes: 15
+        run: |
+          pacman -Sy --noconfirm --needed archlinux-keyring
+          pacman -Su --noconfirm --needed git
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # tailspin-gtk-git's version counts the commits.
+          fetch-depth: 0
+
+      - name: Check that tailspin-gtk's version is the Makefile's
+        run: |
+          version="$(sed -n 's/^VERSION := //p' Makefile)"
+          pkgver="$(sed -n 's/^pkgver=//p' packaging/aur/tailspin-gtk/PKGBUILD)"
+          if [ "$pkgver" != "$version" ]; then
+            echo "::error file=packaging/aur/tailspin-gtk/PKGBUILD::pkgver is $pkgver, not the Makefile's VERSION, $version: packaging/README.md says how to bump it."
+            exit 1
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      # makepkg won't build as root. The user gets a copy of the recipes, with the tarball that
+      # tailspin-gtk downloads, made of this checkout as GitHub makes a tag's, and the clone that
+      # tailspin-gtk-git makes, of this checkout's history.
+      - name: Make a user to build as, with the recipes and their sources
+        run: |
+          useradd --create-home builder
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cp -R packaging/aur /home/builder/aur
+          git archive --format=tar.gz --prefix="tailspin-$VERSION/" \
+            --output="/home/builder/aur/tailspin-gtk/tailspin-gtk-$VERSION.tar.gz" HEAD
+          git clone --quiet --mirror . /home/builder/aur/tailspin-gtk-git/tailspin
+          chown -R builder: /home/builder/aur
+
+      - name: Check that each .SRCINFO is what makepkg makes of its PKGBUILD
+        working-directory: /home/builder/aur
+        run: |
+          for pkg in tailspin-gtk tailspin-gtk-git; do
+            (cd "$pkg" && runuser -u builder -- makepkg --printsrcinfo) | diff -u "$pkg/.SRCINFO" - || {
+              echo "::error file=packaging/aur/$pkg/.SRCINFO::.SRCINFO is out of date: run makepkg --printsrcinfo >.SRCINFO beside its PKGBUILD, and commit it."
+              exit 1
+            }
+          done
+
+      - name: Install the packages' dependencies, as makepkg --syncdeps does
+        timeout-minutes: 15
+        working-directory: /home/builder/aur
+        run: |
+          pacman -S --noconfirm --needed --asdeps \
+            $(sed -n 's/^\t\(check\|make\)\?depends = //p' tailspin-gtk/.SRCINFO \
+              tailspin-gtk-git/.SRCINFO | sort -u)
+
+      # Offline. Its tarball's SHA-256 is the release's, which this one, made of the checkout,
+      # isn't. The tests that skip where Unix sockets or dbus-daemon can't be had mustn't here.
+      - name: Build tailspin-gtk from the tarball, offline, and run its check()
+        working-directory: /home/builder/aur/tailspin-gtk
+        env:
+          TAILSPIN_REQUIRE_UNIX_SOCKETS: 1
+          TAILSPIN_REQUIRE_DBUS: 1
+        run: |
+          unshare --net -- sh -c \
+            'ip link set lo up && exec runuser -u builder -- makepkg --skipchecksums'
+
+      # Offline too, from the clone as it is, at this checkout's HEAD; check() ran its tests on
+      # the same source just before.
+      - name: Build tailspin-gtk-git from the clone, offline
+        working-directory: /home/builder/aur/tailspin-gtk-git
+        run: |
+          unshare --net -- sh -c \
+            'ip link set lo up && exec runuser -u builder -- makepkg --holdver --nocheck'
+
+      # namcap can't see Tailspin use tailscale, whose tailscaled it reaches through its socket
+      # alone: each other warning, and each error, fails.
+      - name: Check the PKGBUILDs and the packages with namcap
+        working-directory: /home/builder/aur
+        run: |
+          pacman -S --noconfirm --needed namcap
+          namcap -i -m tailspin-gtk/PKGBUILD tailspin-gtk-git/PKGBUILD \
+            tailspin-gtk/tailspin-gtk-[0-9]*.pkg.tar.zst \
+            tailspin-gtk-git/tailspin-gtk-git-[0-9]*.pkg.tar.zst | tee "$RUNNER_TEMP/namcap.log"
+          if grep -E ' [EW]: |^Error' "$RUNNER_TEMP/namcap.log" |
+            grep -vxE 'tailspin-gtk(-git)? W: dependency-not-needed tailscale'; then
+            echo "::error::namcap found the problems above."
+            exit 1
+          fi
+
+      - name: Check that tailspin-gtk holds what make install installs, under /usr, and the license
+        run: |
+          package="$(echo /home/builder/aur/tailspin-gtk/tailspin-gtk-[0-9]*.pkg.tar.zst)"
+          bsdtar -tf "$package" | grep -v '^\.' | sort | tee "$RUNNER_TEMP/files"
+          app=io.github.horststaley.Tailspin
+          files="usr/bin/tailspin usr/share/applications/$app.desktop
+            usr/share/metainfo/$app.metainfo.xml usr/share/icons/hicolor/scalable/apps/$app.svg
+            usr/share/icons/hicolor/symbolic/apps/$app-symbolic.svg
+            usr/share/gnome-shell/search-providers/$app.search-provider.ini
+            usr/share/dbus-1/services/$app.service usr/share/licenses/tailspin-gtk/LICENSE"
+          for lang in $(sed -e 's/#.*//' po/LINGUAS); do
+            files="$files usr/share/locale/$lang/LC_MESSAGES/tailspin.mo"
+          done
+          for file in $files; do
+            grep -qxF "$file" "$RUNNER_TEMP/files" || {
+              echo "::error::tailspin-gtk's package lacks /$file."
+              exit 1
+            }
+          done
+          bsdtar -xOf "$package" "usr/share/dbus-1/services/$app.service" |
+            grep -Fqx "Exec='/usr/bin/tailspin' --gapplication-service"
+
+      # pacman refuses a package whose files another installed one has; and their lists, the
+      # folders aside, must share none, those the image leaves unextracted, as man pages, among
+      # them.
+      - name: Install tailspin-gtk beside Arch's tailspin, whose files mustn't clash with it
+        run: |
+          pacman -S --noconfirm tailspin
+          ours="$(echo /home/builder/aur/tailspin-gtk/tailspin-gtk-[0-9]*.pkg.tar.zst)"
+          theirs="$(echo /var/cache/pacman/pkg/tailspin-[0-9]*.pkg.tar.zst)"
+          shared="$(comm -12 <(bsdtar -tf "$theirs" | grep -v '^\.\|/$' | sort) \
+            <(bsdtar -tf "$ours" | grep -v '^\.\|/$' | sort))"
+          if [ -n "$shared" ]; then
+            echo "::error::tailspin-gtk and Arch's tailspin both have these: $shared"
+            exit 1
+          fi
+          pacman -U --noconfirm "$ours"
+          test "$(tailspin --version)" = "Tailspin $VERSION"
+          tspin --version
+
+      - name: Install tailspin-gtk-git in tailspin-gtk's place
+        run: |
+          pacman -R --noconfirm tailspin-gtk
+          pacman -U --noconfirm /home/builder/aur/tailspin-gtk-git/tailspin-gtk-git-[0-9]*.pkg.tar.zst
+          test "$(tailspin --version)" = "Tailspin $VERSION"

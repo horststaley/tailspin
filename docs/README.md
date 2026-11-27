@@ -6,6 +6,8 @@
 - [An administrator's policy](admin-policy.md): what it locks or hides, and how.
 - [Building and testing](testing.md): the build, its install, the tests, the screenshots, and CI.
 - [Translating Tailspin](TRANSLATING.md): its translations, and how to make one.
+- [Packaging Tailspin](../packaging/README.md): the recipes for its packages, the AUR's, and how
+  to bring them up to date at a release and publish them.
 - [Verification](verification.md): what Aristotle, a formal verification agent, is asked to prove
   about Tailspin's code, and the results.
 - [Changelog](../CHANGELOG.md): what each release brings, and its known limits.

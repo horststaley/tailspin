@@ -194,6 +194,34 @@ interface do, as of November 2026:
 
 ## Install
 
+<!-- The AUR's section, to switch on once tailspin-gtk is published there, as
+packaging/README.md says.
+
+### From the AUR
+
+On Arch Linux, and the distributions built on it, install the `tailspin-gtk` package from the AUR,
+with an AUR helper, as in `yay -S tailspin-gtk`, or with `makepkg`:
+
+```sh
+git clone https://aur.archlinux.org/tailspin-gtk.git
+cd tailspin-gtk
+makepkg --syncdeps --install
+```
+
+It installs Tailscale too. Start its daemon, and, to connect, disconnect and change settings
+without root, make your user its operator:
+
+```sh
+sudo systemctl enable --now tailscaled
+sudo tailscale set --operator=$USER
+```
+
+The package is named `tailspin-gtk`, as Arch's own `tailspin` is a log file highlighter, which it
+doesn't conflict with; the command is still `tailspin`. `tailspin-gtk-git` builds `main` instead.
+
+### From source
+-->
+
 Packages are coming: a Flatpak on Flathub, and a package in the AUR. Until then, build Tailspin
 from source. It needs a C compiler, `make`, `pkg-config`, gettext and AppStream, whose rules
 translate the metainfo, and GTK 4.14 or newer and libadwaita 1.5 or newer, with their development
@@ -254,6 +282,8 @@ turn it off, under Search.
 - [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, and
   CI.
 - [Translating Tailspin](docs/TRANSLATING.md): its translations, and how to make one.
+- [Packaging Tailspin](packaging/README.md): the recipes for its packages, the AUR's, and how to
+  bring them up to date at a release and publish them.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
 - [Changelog](CHANGELOG.md): what each release brings, and its known limits.

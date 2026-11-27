@@ -389,11 +389,12 @@ compiles with `msgfmt --check`. [Translating Tailspin](TRANSLATING.md) has the r
 
 GitHub Actions runs all of these but `make pot` on pull requests and pushes to `main`, with a
 throwaway `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and
-`readme-images` artifacts.
+`readme-images` artifacts; and it builds and tests the AUR's packages in Arch Linux's container, as
+[`packaging/README.md`](../packaging/README.md) says.
 Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
-mirror has taken 13 minutes to send them. Each job caches the packages it downloads, so that a
-later run downloads only those that Ubuntu has updated since; it gives up on restoring or saving
-that cache after 5 minutes, and runs on without it.
+mirror has taken 13 minutes to send them, or each of Arch Linux's after 15. Each job on Ubuntu
+caches the packages it downloads, so that a later run downloads only those that Ubuntu has updated
+since; it gives up on restoring or saving that cache after 5 minutes, and runs on without it.
 
 [`verification.md`](verification.md) records what Aristotle, a formal verification agent, is asked
 to prove about Tailspin's code, and the results.
@@ -411,3 +412,5 @@ to prove about Tailspin's code, and the results.
 - `data/`: the desktop file, the search provider's file for GNOME's search, the D-Bus service
   file's template, the AppStream metainfo, and Tailspin's icon and its symbolic icon, by the app's
   ID.
+- `packaging/`: the recipes for Tailspin's packages, the AUR's, which
+  [`packaging/README.md`](../packaging/README.md) describes.

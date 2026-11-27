@@ -1,0 +1,27 @@
+pkgbase = tailspin-gtk-git
+	pkgdesc = An unofficial graphical interface for the Tailscale daemon
+	pkgver = 0.1.0.r53.g21b7e7b
+	pkgrel = 1
+	url = https://github.com/horststaley/tailspin
+	arch = x86_64
+	license = MIT
+	checkdepends = dbus
+	checkdepends = python
+	makedepends = appstream
+	makedepends = git
+	depends = cairo
+	depends = glib2
+	depends = glibc
+	depends = gtk4
+	depends = hicolor-icon-theme
+	depends = libadwaita
+	depends = pango
+	depends = tailscale
+	optdepends = gvfs-dnssd: open the folders other devices share through Taildrive in the file manager
+	optdepends = openssh: open a terminal on a device over Tailscale SSH
+	provides = tailspin-gtk
+	conflicts = tailspin-gtk
+	source = git+https://github.com/horststaley/tailspin.git
+	sha256sums = SKIP
+
+pkgname = tailspin-gtk-git
