@@ -38,8 +38,9 @@ int ts_command_line_run(const char *app_id, const ts_localapi_addr *addr, ts_act
 
 /*
  * Says why the action failed, as error does, in a desktop notification, as
- * --notify does, through the desktop's notification server on bus, waiting
- * for its answer; best effort, and nothing if the desktop shows none.
+ * --notify does, through the desktop's notification server on bus, or in a
+ * Flatpak its notification portal, waiting for its answer; best effort, and
+ * nothing if the desktop shows none.
  */
 void ts_command_line_notify_failure(GDBusConnection *bus, ts_action action, const GError *error);
 

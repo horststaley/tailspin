@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-26 00:27-0800\n"
+"POT-Creation-Date: 2026-11-27 12:47-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1365,6 +1365,21 @@ msgstr[1] ""
 
 #: src/ui/files.c
 msgid "Choose the device to send to."
+msgstr ""
+
+#: src/ui/flatpak.c
+msgid ""
+"the desktop's portal doesn't say where it is on this computer, as xdg-"
+"desktop-portal 1.19 and newer do."
+msgstr ""
+
+#: src/ui/flatpak.c
+#, c-format
+msgid "couldn't read where it is on this computer: %s"
+msgstr ""
+
+#: src/ui/flatpak.c
+msgid "the desktop's portal gives no path on this computer for it."
 msgstr ""
 
 #: src/ui/main.c
@@ -3254,7 +3269,6 @@ msgstr ""
 msgid "%s: it isn't a folder on this computer."
 msgstr ""
 
-#. Translators: what failed, as "Couldn't share Documents", then why.
 #: src/ui/window.c
 #, c-format
 msgid "%s: its path isn't UTF-8, which tailscaled needs."
@@ -3291,6 +3305,10 @@ msgstr ""
 #, c-format
 msgid ""
 "Couldn't open other devices' folders, which needs GVfs's WebDAV support: %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Files"
 msgstr ""
 
 #: src/ui/window.c

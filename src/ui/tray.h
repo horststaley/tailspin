@@ -30,10 +30,13 @@ typedef struct {
 /*
  * Puts the icon, with title and id, on connection, with menu as its menu,
  * whose actions are app's and win's, as for ts_dbus_menu_new, and registers it
- * with the StatusNotifierWatcher whenever one is on the bus.
+ * with the StatusNotifierWatcher whenever one is on the bus: by a name it
+ * owns, org.kde.StatusNotifierItem-PID-N, as the specification has it, if
+ * named is TRUE; else by connection's unique name, as in a Flatpak, whose
+ * sandbox lets it own no such name.
  */
 TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *title,
-                    GMenuModel *menu, GActionGroup *app, GActionGroup *win,
+                    GMenuModel *menu, GActionGroup *app, GActionGroup *win, gboolean named,
                     const TsTrayCallbacks *callbacks, gpointer data);
 void ts_tray_free(TsTray *tray);
 
@@ -45,7 +48,8 @@ void ts_tray_free(TsTray *tray);
  */
 TsTray *ts_tray_new_for_address(const char *address, const char *id, const char *title,
                                 GMenuModel *menu, GActionGroup *app, GActionGroup *win,
-                                const TsTrayCallbacks *callbacks, gpointer data, GError **error);
+                                gboolean named, const TsTrayCallbacks *callbacks, gpointer data,
+                                GError **error);
 
 ts_tray_state ts_tray_get_state(TsTray *tray);
 

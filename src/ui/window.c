@@ -23,6 +23,7 @@
 #include "ui/exit-node-menu.h"
 #include "ui/file-sharing-page.h"
 #include "ui/files.h"
+#include "ui/flatpak.h"
 #include "ui/mini-window.h"
 #include "ui/mullvad-page.h"
 #include "ui/networks.h"
@@ -997,17 +998,33 @@ void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account)
         ts_window_toast(self, text);
         g_free(text);
         g_free(what);
-    } else if (!g_utf8_validate(path, -1, NULL)) {
-        /* Translators: what failed, as "Couldn't share Documents", then why. */
-        char *text = g_strdup_printf(_("%s: its path isn't UTF-8, which tailscaled needs."), what);
-
-        ts_window_toast(self, text);
-        g_free(text);
-        g_free(what);
     } else {
-        change_sent(self);
-        ts_client_drive_share_async(&self->addr, path, name, self, self->cancellable,
-                                    on_folder_shared, what);
+        GError *error = NULL;
+        /* In a Flatpak, the portal lends the folder chosen at a path of its own, which tailscaled,
+         * outside the sandbox, can't read: it shares the folder's own. */
+        char *host = ts_flatpak_sandboxed() ? ts_flatpak_host_path(path, &error) : g_strdup(path);
+
+        if (host == NULL) {
+            char *text = g_strdup_printf(_("%s: %s"), what, error->message);
+
+            ts_window_toast(self, text);
+            g_free(text);
+            g_error_free(error);
+            g_free(what);
+        } else if (!g_utf8_validate(host, -1, NULL)) {
+            /* Translators: what failed, as "Couldn't share Documents", then why. */
+            char *text =
+                g_strdup_printf(_("%s: its path isn't UTF-8, which tailscaled needs."), what);
+
+            ts_window_toast(self, text);
+            g_free(text);
+            g_free(what);
+        } else {
+            change_sent(self);
+            ts_client_drive_share_async(&self->addr, host, name, self, self->cancellable,
+                                        on_folder_shared, what);
+        }
+        g_free(host);
     }
     g_free(shown);
     g_free(path);
@@ -1197,14 +1214,76 @@ static void on_shared_folders_mounted(GObject *source, GAsyncResult *result, gpo
     g_object_unref(self);
 }
 
+/* Open in Files' request to the file manager, in a Flatpak: the window, and the launch context
+ * and activation token the file manager was given, to end its startup notification if it fails. */
+typedef struct {
+    TsWindow *window;
+    GAppLaunchContext *context;
+    char *token;
+} FoldersShow;
+
+static void on_shared_folders_shown(GObject *source, GAsyncResult *result, gpointer data)
+{
+    FoldersShow *show = data;
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+
+    if (reply != NULL) {
+        g_variant_unref(reply);
+    } else {
+        if (show->token != NULL)
+            g_app_launch_context_launch_failed(show->context, show->token);
+        if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            char *text;
+
+            g_dbus_error_strip_remote_error(error);
+            text = g_strdup_printf(_("%s: %s"), OPEN_FOLDERS_FAILED, error->message);
+            reveal(show->window);
+            ts_window_toast(show->window, text);
+            g_free(text);
+        }
+    }
+    g_clear_error(&error);
+    g_object_unref(show->window);
+    g_object_unref(show->context);
+    g_free(show->token);
+    g_free(show);
+}
+
+/* In a Flatpak, where no portal opens a dav: address, as no app claims them: the file manager
+ * opens it, mounting it through GVfs itself, raised with an activation token from the window's
+ * display, which GDK names for a stand-in for it, through bus, the application's session bus. */
+static void show_shared_folders(TsWindow *self, GDBusConnection *bus, const char *uri)
+{
+    const char *uris[] = {uri, NULL};
+    FoldersShow *show = g_new0(FoldersShow, 1);
+    GAppInfo *info = g_app_info_create_from_commandline(
+        "files", _("Files"), G_APP_INFO_CREATE_SUPPORTS_STARTUP_NOTIFICATION, NULL);
+
+    show->window = g_object_ref(self);
+    show->context = G_APP_LAUNCH_CONTEXT(
+        gdk_display_get_app_launch_context(gtk_widget_get_display(GTK_WIDGET(self))));
+    if (info != NULL)
+        show->token = g_app_launch_context_get_startup_notify_id(show->context, info, NULL);
+    g_clear_object(&info);
+    g_dbus_connection_call(bus, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                           "org.freedesktop.FileManager1", "ShowFolders",
+                           g_variant_new("(^ass)", uris, show->token != NULL ? show->token : ""),
+                           NULL, G_DBUS_CALL_FLAGS_NONE, -1, self->cancellable,
+                           on_shared_folders_shown, show);
+}
+
 /* Mounts Taildrive's address through GVfs, at the tailnet's folder, and opens it in the file
- * manager, which lists a folder for each device that shares with this one. */
+ * manager, which lists a folder for each device that shares with this one; in a Flatpak, the file
+ * manager does both. */
 static void on_open_shared_folders_action(GSimpleAction *action, GVariant *parameter,
                                           gpointer data)
 {
     TsWindow *self = data;
     const char *problem;
     char *uri, *text;
+    GtkApplication *app;
+    GDBusConnection *bus;
     GFile *folder;
     GMountOperation *operation;
 
@@ -1222,6 +1301,13 @@ static void on_open_shared_folders_action(GSimpleAction *action, GVariant *param
     uri = ts_drive_folder_uri(self->snapshot->status.tailnet);
     if (uri == NULL) {
         ts_window_toast(self, _("Out of memory."));
+        return;
+    }
+    app = gtk_window_get_application(GTK_WINDOW(self));
+    bus = app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
+    if (ts_flatpak_sandboxed() && bus != NULL) {
+        show_shared_folders(self, bus, uri);
+        free(uri);
         return;
     }
     folder = g_file_new_for_uri(uri);
@@ -2906,6 +2992,22 @@ static void on_notification_clicked(const char *kind, const char *token, gpointe
     }
 }
 
+/* The window's notifications, as first needed: through the desktop's portal in a Flatpak. */
+static void make_notifier(TsWindow *self, GDBusConnection *bus)
+{
+    if (self->notifier == NULL)
+        self->notifier = ts_notifier_new(bus, TS_APP_ID, ts_flatpak_sandboxed(),
+                                         on_notification_clicked, self);
+}
+
+void ts_window_open_notification(TsWindow *self, const char *kind)
+{
+    if (self->notifier != NULL)
+        ts_notifier_clicked(self->notifier, kind);
+    else /* one sent before Tailspin started, as a click starts it */
+        on_notification_clicked(kind, NULL, self);
+}
+
 static void reading_of(const TsSnapshot *snapshot, ts_reading *r)
 {
     r->account =
@@ -3044,8 +3146,7 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
         n.n_received = 0;
     if (!n.connected && !n.disconnected && !n.login_needed && n.n_received == 0)
         return;
-    if (self->notifier == NULL)
-        self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+    make_notifier(self, bus);
     if (n.connected || n.disconnected || n.login_needed)
         self->login_told = !n.connected && !n.disconnected;
     if (ts_window_connection_notice(&n, &connection_summary, &connection_body))
@@ -3126,8 +3227,7 @@ static void watch_devices(TsWindow *self, const TsSnapshot *snapshot)
     schedule_watch_due(self);
     if (notices->len > 0 && bus != NULL && ts_settings_get_notifications(self->settings) &&
         (self->mini_in_use || !window_active(self))) {
-        if (self->notifier == NULL)
-            self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+        make_notifier(self, bus);
         for (guint i = 0; i < notices->len; i++) {
             TsWatchNotice *notice = g_ptr_array_index(notices, i);
             char *kind = g_strconcat(WATCH_KIND, notice->id, NULL);
@@ -4282,7 +4382,8 @@ static void make_tray(TsWindow *self)
         return;
     self->tray = ts_tray_new_for_address(self->tray_bus, self->tray_id, "Tailspin",
                                          G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
-                                         G_ACTION_GROUP(self), &callbacks, self, &error);
+                                         G_ACTION_GROUP(self), !ts_flatpak_sandboxed(), &callbacks,
+                                         self, &error);
     if (self->tray == NULL) {
         toast_error(self, _("Couldn't put the icon in the tray"), error);
         return;
@@ -4525,8 +4626,7 @@ static void on_network_ruled(TsNetworks *networks, gboolean failed, const char *
     if (bus == NULL || window_active(self) ||
         (!failed && !ts_settings_get_notifications(self->settings)))
         return;
-    if (self->notifier == NULL)
-        self->notifier = ts_notifier_new(bus, TS_APP_ID, on_notification_clicked, self);
+    make_notifier(self, bus);
     ts_notifier_show(self->notifier, "network", summary, body);
 }
 

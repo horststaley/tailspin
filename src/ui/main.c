@@ -12,6 +12,7 @@
 #include "ui/client.h"
 #include "ui/command-line.h"
 #include "ui/mini-window.h"
+#include "ui/notifier.h"
 #include "ui/screenshot.h"
 #include "ui/search-provider.h"
 #include "ui/settings.h"
@@ -568,6 +569,18 @@ static void on_mini_window(GSimpleAction *action, GVariant *parameter, gpointer 
     show_window(app, SHOW_MINI);
 }
 
+/* A notification sent through the desktop's portal, as in a Flatpak, was clicked: the portal
+ * activates this, with the notification's kind, starting Tailspin first if it isn't running. */
+static void on_open_notification(GSimpleAction *action, GVariant *parameter, gpointer app)
+{
+    TsWindow *window = find_window(app);
+
+    (void)action;
+    if (window == NULL) /* made hidden, as the click shows the window it needs */
+        window = show_window(app, SHOW_HIDDEN);
+    ts_window_open_notification(window, g_variant_get_string(parameter, NULL));
+}
+
 /* Closes the windows for good, which quits once the last is gone: unlike
  * g_application_quit, this lets a logout under way finish, as the window
  * then only hides until the answer. */
@@ -600,6 +613,7 @@ int main(int argc, char **argv)
     static const GActionEntry entries[] = {
         {"quit", on_quit, NULL, NULL, NULL, {0}},
         {"mini-window", on_mini_window, NULL, NULL, NULL, {0}},
+        {TS_NOTIFIER_ACTION, on_open_notification, "s", NULL, NULL, {0}},
     };
     static const char *const quit_accels[] = {"<Control>q", NULL};
     static const char *const refresh_accels[] = {"<Control>r", "F5", NULL};

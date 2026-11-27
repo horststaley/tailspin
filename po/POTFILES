@@ -22,6 +22,7 @@ src/ui/control-server.h
 src/ui/exit-node-menu.c
 src/ui/file-sharing-page.c
 src/ui/files.c
+src/ui/flatpak.c
 src/ui/main.c
 src/ui/mini-window.c
 src/ui/mullvad-page.c

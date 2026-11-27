@@ -5,6 +5,7 @@
 
 #include "ui/accounts.h"
 #include "ui/client.h"
+#include "ui/flatpak.h"
 #include "ui/notifier.h"
 
 /*
@@ -34,6 +35,13 @@ static const char interface_xml[] = "<node>"
 
 /* How long it waits for the desktop to take a notification. */
 #define NOTIFY_TIMEOUT_MS 5000
+
+/* In a Flatpak, the desktop's notification portal, and the ID of the notification that says why
+ * an action failed, each in place of the one before. */
+#define PORTAL_NAME "org.freedesktop.portal.Desktop"
+#define PORTAL_PATH "/org/freedesktop/portal/desktop"
+#define PORTAL_INTERFACE "org.freedesktop.portal.Notification"
+#define FAILURE_ID "action-failed"
 
 static const struct {
     ts_action action;
@@ -232,19 +240,32 @@ static int report(GError *error)
 }
 
 /*
- * Whether the desktop shows notifications, its server answering on bus, and
- * whether it reads markup in their bodies; a server that's D-Bus activated
- * starts.
+ * Whether the desktop shows notifications, its server answering on bus, or in
+ * a Flatpak its notification portal, and whether it reads markup in their
+ * bodies; a server that's D-Bus activated starts.
  */
 static gboolean shows_notifications(GDBusConnection *bus, gboolean *markup)
 {
-    GVariant *reply = g_dbus_connection_call_sync(
-        bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications", "GetCapabilities", NULL, G_VARIANT_TYPE("(as)"),
-        G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+    GVariant *reply;
     const char **capabilities;
 
     *markup = FALSE;
+    /* In a Flatpak, the portal, which takes text, has notifications while it has their
+     * interface, as it has while the desktop's part of it shows them. */
+    if (ts_flatpak_sandboxed()) {
+        reply = g_dbus_connection_call_sync(
+            bus, PORTAL_NAME, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get",
+            g_variant_new("(ss)", PORTAL_INTERFACE, "version"), G_VARIANT_TYPE("(v)"),
+            G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+        if (reply == NULL)
+            return FALSE;
+        g_variant_unref(reply);
+        return TRUE;
+    }
+    reply = g_dbus_connection_call_sync(
+        bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "GetCapabilities", NULL, G_VARIANT_TYPE("(as)"),
+        G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
     if (reply == NULL)
         return FALSE;
     g_variant_get(reply, "(^a&s)", &capabilities);
@@ -268,7 +289,8 @@ static void capitalize(GString *text)
 }
 
 /* Tells the desktop why the action failed, in a notification, through its server on bus, which
- * reads markup in the body or not. Best effort: what fails here was said on stderr all the same. */
+ * reads markup in the body or not, or in a Flatpak its portal. Best effort: what fails here was
+ * said on stderr all the same. */
 static void notify_failure(GDBusConnection *bus, ts_action action, const GError *error,
                            gboolean markup)
 {
@@ -276,7 +298,7 @@ static void notify_failure(GDBusConnection *bus, ts_action action, const GError 
     /* The summary says what failed; the body, why: the error's message after "TITLE: ". */
     const char *reason = ts_action_failure_reason(action, failure_text(error));
     char *advice = hint(error), *text;
-    GVariantBuilder hints;
+    GVariantBuilder fields; /* the server's hints, or the portal's notification */
     GVariant *reply;
     GString *body;
 
@@ -287,14 +309,24 @@ static void notify_failure(GDBusConnection *bus, ts_action action, const GError 
         g_string_append_printf(body, "\n%s", advice);
     g_free(advice);
     text = markup ? ts_notifier_body_markup(body->str) : g_strdup(body->str);
-    g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(TS_APP_ID));
-    reply = g_dbus_connection_call_sync(
-        bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications", "Notify",
-        g_variant_new("(susss@as@a{sv}i)", "Tailspin", 0, "", title, text,
-                      g_variant_new_strv(NULL, 0), g_variant_builder_end(&hints), -1),
-        G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+    g_variant_builder_init(&fields, G_VARIANT_TYPE_VARDICT);
+    if (ts_flatpak_sandboxed()) {
+        /* Through the portal, which names it for the Flatpak's ID; a click on it opens Tailspin. */
+        g_variant_builder_add(&fields, "{sv}", "title", g_variant_new_string(title));
+        g_variant_builder_add(&fields, "{sv}", "body", g_variant_new_string(text));
+        reply = g_dbus_connection_call_sync(
+            bus, PORTAL_NAME, PORTAL_PATH, PORTAL_INTERFACE, "AddNotification",
+            g_variant_new("(s@a{sv})", FAILURE_ID, g_variant_builder_end(&fields)), NULL,
+            G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+    } else {
+        g_variant_builder_add(&fields, "{sv}", "desktop-entry", g_variant_new_string(TS_APP_ID));
+        reply = g_dbus_connection_call_sync(
+            bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify",
+            g_variant_new("(susss@as@a{sv}i)", "Tailspin", 0, "", title, text,
+                          g_variant_new_strv(NULL, 0), g_variant_builder_end(&fields), -1),
+            G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
+    }
     if (reply != NULL)
         g_variant_unref(reply);
     g_free(text);

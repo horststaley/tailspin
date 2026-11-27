@@ -5,6 +5,9 @@
 
 #define NAME "org.freedesktop.Notifications"
 #define PATH "/org/freedesktop/Notifications"
+#define PORTAL_NAME "org.freedesktop.portal.Desktop"
+#define PORTAL_PATH "/org/freedesktop/portal/desktop"
+#define PORTAL_INTERFACE "org.freedesktop.portal.Notification"
 #define TIMEOUT_MS 5000
 
 typedef enum { MARKUP_UNKNOWN, MARKUP_ASKING, MARKUP_NO, MARKUP_YES } Markup;
@@ -17,17 +20,21 @@ typedef struct {
 struct _TsNotifier {
     GDBusConnection *bus;
     char *desktop_entry;
+    gboolean portal;              /* through the desktop's portal rather than the server */
     TsNotifierActivated activated;
     gpointer data;
     GCancellable *cancellable;
-    guint invoked, closed, token; /* the signals' subscriptions */
+    guint invoked, closed, token; /* the server's signals' subscriptions */
     guint watch;                  /* of the server's name */
     Markup markup;
     gboolean actions;             /* whether the server shows actions, as its capabilities say */
     GPtrArray *waiting;  /* of Waiting, while the capabilities are asked for */
-    GHashTable *shown;   /* the server's ID of each kind shown last: kind to ID */
+    /* The server's ID of each kind shown last: kind to ID; through the portal, kind to the number
+     * of the last sent, which counts them. */
+    GHashTable *shown;
     GHashTable *kinds;   /* ID to kind, for the notifications still shown */
     GHashTable *tokens;  /* ID to the activation token the server gave for its click */
+    guint32 sent;        /* the notifications sent through the portal */
 };
 
 char *ts_notifier_body_markup(const char *text)
@@ -57,10 +64,12 @@ static void waiting_free(gpointer data)
     g_free(w);
 }
 
-/* A notification sent: the server's ID for it, kept to replace it and to know its clicks by. */
+/* A notification sent: the server's ID for it, kept to replace it and to know its clicks by;
+ * through the portal, its number. */
 typedef struct {
     TsNotifier *notifier;
     char *kind;
+    guint32 number;
 } Sent;
 
 static void on_notified(GObject *source, GAsyncResult *result, gpointer data)
@@ -106,6 +115,48 @@ static void notify(TsNotifier *n, const char *kind, const char *summary, const c
     g_free(text);
 }
 
+static void on_portal_added(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Sent *sent = data;
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+
+    if (reply != NULL) {
+        g_variant_unref(reply);
+    } else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED) &&
+               GPOINTER_TO_UINT(g_hash_table_lookup(sent->notifier->shown, sent->kind)) ==
+                   sent->number) {
+        /* Refused, or no portal: none of its kind shows, unless one sent since does. */
+        g_hash_table_remove(sent->notifier->shown, sent->kind);
+    }
+    g_clear_error(&error);
+    g_free(sent->kind);
+    g_free(sent);
+}
+
+/* Through the portal, named by its kind, which a click hands to the application's action. */
+static void notify_portal(TsNotifier *n, const char *kind, const char *summary, const char *body)
+{
+    GVariantBuilder notification;
+    Sent *sent = g_new0(Sent, 1);
+
+    g_variant_builder_init(&notification, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&notification, "{sv}", "title", g_variant_new_string(summary));
+    g_variant_builder_add(&notification, "{sv}", "body", g_variant_new_string(body));
+    g_variant_builder_add(&notification, "{sv}", "default-action",
+                          g_variant_new_string("app." TS_NOTIFIER_ACTION));
+    g_variant_builder_add(&notification, "{sv}", "default-action-target",
+                          g_variant_new_string(kind));
+    sent->notifier = n;
+    sent->kind = g_strdup(kind);
+    sent->number = ++n->sent;
+    g_hash_table_replace(n->shown, g_strdup(kind), GUINT_TO_POINTER(sent->number));
+    g_dbus_connection_call(n->bus, PORTAL_NAME, PORTAL_PATH, PORTAL_INTERFACE, "AddNotification",
+                           g_variant_new("(s@a{sv})", kind, g_variant_builder_end(&notification)),
+                           NULL, G_DBUS_CALL_FLAGS_NONE, TIMEOUT_MS, n->cancellable,
+                           on_portal_added, sent);
+}
+
 static void on_capabilities(GObject *source, GAsyncResult *result, gpointer data)
 {
     GError *error = NULL;
@@ -140,6 +191,10 @@ void ts_notifier_show(TsNotifier *notifier, const char *kind, const char *summar
 {
     Waiting *w;
 
+    if (notifier->portal) {
+        notify_portal(notifier, kind, summary, body);
+        return;
+    }
     if (notifier->markup == MARKUP_YES || notifier->markup == MARKUP_NO) {
         notify(notifier, kind, summary, body);
         return;
@@ -225,6 +280,12 @@ gboolean ts_notifier_is_shown(TsNotifier *notifier, const char *kind)
     return g_hash_table_contains(notifier->shown, kind);
 }
 
+void ts_notifier_clicked(TsNotifier *notifier, const char *kind)
+{
+    g_hash_table_remove(notifier->shown, kind);
+    notifier->activated(kind, NULL, notifier->data);
+}
+
 /* A notification closed: one of its kind shows anew, and it has no clicks to come. */
 static void on_closed(GDBusConnection *connection, const char *sender, const char *path,
                       const char *interface, const char *signal, GVariant *parameters,
@@ -251,13 +312,14 @@ static void on_closed(GDBusConnection *connection, const char *sender, const cha
     g_hash_table_remove(n->tokens, GUINT_TO_POINTER(id));
 }
 
-TsNotifier *ts_notifier_new(GDBusConnection *bus, const char *desktop_entry,
+TsNotifier *ts_notifier_new(GDBusConnection *bus, const char *desktop_entry, gboolean portal,
                             TsNotifierActivated activated, gpointer data)
 {
     TsNotifier *n = g_new0(TsNotifier, 1);
 
     n->bus = g_object_ref(bus);
     n->desktop_entry = g_strdup(desktop_entry);
+    n->portal = portal;
     n->activated = activated;
     n->data = data;
     n->cancellable = g_cancellable_new();
@@ -265,6 +327,8 @@ TsNotifier *ts_notifier_new(GDBusConnection *bus, const char *desktop_entry,
     n->shown = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     n->kinds = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     n->tokens = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+    if (portal) /* whose clicks come through the application */
+        return n;
     n->invoked = g_dbus_connection_signal_subscribe(bus, NAME, NAME, "ActionInvoked", PATH, NULL,
                                                     G_DBUS_SIGNAL_FLAGS_NONE, on_action_invoked,
                                                     n, NULL);
@@ -284,10 +348,12 @@ void ts_notifier_free(TsNotifier *notifier)
     if (notifier == NULL)
         return;
     g_cancellable_cancel(notifier->cancellable);
-    g_dbus_connection_signal_unsubscribe(notifier->bus, notifier->invoked);
-    g_dbus_connection_signal_unsubscribe(notifier->bus, notifier->closed);
-    g_dbus_connection_signal_unsubscribe(notifier->bus, notifier->token);
-    g_bus_unwatch_name(notifier->watch);
+    if (!notifier->portal) {
+        g_dbus_connection_signal_unsubscribe(notifier->bus, notifier->invoked);
+        g_dbus_connection_signal_unsubscribe(notifier->bus, notifier->closed);
+        g_dbus_connection_signal_unsubscribe(notifier->bus, notifier->token);
+        g_bus_unwatch_name(notifier->watch);
+    }
     g_object_unref(notifier->cancellable);
     g_object_unref(notifier->bus);
     g_free(notifier->desktop_entry);

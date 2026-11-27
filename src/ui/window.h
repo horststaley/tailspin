@@ -312,6 +312,10 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown);
  * preferences window does, and keeps the setting, or says it couldn't with a toast. */
 void ts_window_set_notifications(TsWindow *self, gboolean shown);
 
+/* A notification of kind was clicked, as the desktop's portal tells the application in a Flatpak:
+ * the window shows what it told of, as for a click the notification server tells of. */
+void ts_window_open_notification(TsWindow *self, const char *kind);
+
 /* Whether notifications tell of files received: while Taildrop shows, and they aren't saved as
  * they come. */
 gboolean ts_window_tells_of_files(TsWindow *self);

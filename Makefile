@@ -95,6 +95,9 @@ TEST_POLICY_DEFINE := -DTS_POLICY_FILE='"$(TEST_POLICY)"'
 # And their translations here, never where make install puts them: the translations test's alone.
 TEST_LOCALEDIR := $(abspath $(BUILD))/test/locale
 TEST_LOCALEDIR_DEFINE := -DTS_LOCALEDIR='"$(TEST_LOCALEDIR)"'
+# And whether they run in a Flatpak's sandbox from this environment variable, never from the
+# machine's.
+TEST_FLATPAK_DEFINE := -DTS_TEST_FLATPAK_ENV='"TAILSPIN_TEST_FLATPAK"'
 
 # The translations: po/LINGUAS names their languages, each translated in po/LANGUAGE.po from
 # po/tailspin.pot, the template, which make pot makes from the files po/POTFILES lists. The desktop
@@ -191,10 +194,15 @@ ICON_THEME = $(DATADIR)/icons/hicolor
 # GNOME Shell reads its search providers from the system's data folders alone, not the user's.
 SEARCH_PROVIDER = $(DATADIR)/gnome-shell/search-providers/$(APP_ID).search-provider.ini
 # D-Bus starts Tailspin with this for that search while it isn't running; it runs the program as
-# installed, whose path install writes in, quoted as D-Bus reads it, for a PREFIX with a space, and
-# straight into place, as a file left in the build folder would be root's after sudo make install.
+# installed, whose path install writes in, quoted as D-Bus reads it if it needs to be, as for a
+# PREFIX with a space, but not else, as Flatpak's export, which splits the line at its spaces,
+# would take the quotes for the program's name; and straight into place, as a file left in the
+# build folder would be root's after sudo make install.
 DBUS_SERVICES = $(DATADIR)/dbus-1/services
 DBUS_SERVICE = $(DBUS_SERVICES)/$(APP_ID).service
+DBUS_PROGRAM = $(shell program='$(BINDIR)/tailspin'; \
+	case "$$program" in (*[!A-Za-z0-9_./+-]*) program="'$$program'" ;; esac; \
+	printf '%s' "$$program")
 UPDATE_ICON_CACHE = if [ -z "$(DESTDIR)" ] && [ -f "$(ICON_THEME)/icon-theme.cache" ]; then \
 		for tool in gtk4-update-icon-cache gtk-update-icon-cache; do \
 			if command -v $$tool >/dev/null; then exec $$tool -q -t -f "$(ICON_THEME)"; fi; \
@@ -209,7 +217,7 @@ install: tailspin $(MO) $(DESKTOP) $(METAINFO)
 	install -D -m 644 $(METAINFO) "$(DESTDIR)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml"
 	install -D -m 644 data/$(APP_ID).search-provider.ini "$(DESTDIR)$(SEARCH_PROVIDER)"
 	install -d "$(DESTDIR)$(DBUS_SERVICES)"
-	sed "s|@PROGRAM@|'$$(printf '%s' "$(BINDIR)/tailspin" | sed 's/[\\&|]/\\&/g')'|" \
+	sed "s|@PROGRAM@|$$(printf '%s' "$(DBUS_PROGRAM)" | sed 's/[\\&|]/\\&/g')|" \
 		data/$(APP_ID).service.in >"$(DESTDIR)$(DBUS_SERVICE)"
 	chmod 644 "$(DESTDIR)$(DBUS_SERVICE)"
 	install -D -m 644 data/icons/hicolor/scalable/apps/$(APP_ID).svg \
@@ -252,7 +260,9 @@ check-install: tailspin
 	test -f "$(INSTALL_TEST)$(ICON_THEME)/symbolic/apps/$(APP_ID)-symbolic.svg"
 	grep -qx 'DesktopId=$(APP_ID).desktop' "$(INSTALL_TEST)$(SEARCH_PROVIDER)"
 	grep -Fqx 'Name=$(APP_ID)' "$(INSTALL_TEST)$(DBUS_SERVICE)"
-	grep -Fqx "Exec='$(BINDIR)/tailspin' --gapplication-service" "$(INSTALL_TEST)$(DBUS_SERVICE)"
+	exec_line="$$(sed -n 's/^Exec=//p' "$(INSTALL_TEST)$(DBUS_SERVICE)")" && \
+		eval "set -- $$exec_line" && [ "$$#" = 2 ] && [ "$$1" = "$(BINDIR)/tailspin" ] && \
+		[ "$$2" = --gapplication-service ]
 	test "$$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' \
 		"$(INSTALL_TEST)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" | head -n 1)" = "$(VERSION)"
 	test "$$("$(INSTALL_TEST)$(BINDIR)/tailspin" --version)" = "Tailspin $(VERSION)"
@@ -284,7 +294,8 @@ check-flatpak:
 # Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its translations from
 # TEST_LOCALEDIR, and its window, while shown, takes itself for active or not as
 # TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs for notifications, and tells a
-# watched device's change once it has lasted 4 seconds, not a minute.
+# watched device's change once it has lasted 4 seconds, not a minute; and it takes itself to run
+# in a Flatpak's sandbox, or not, as TAILSPIN_TEST_FLATPAK says, 1 or not.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -299,8 +310,13 @@ $(BUILD)/test-app/ui/translations.o: src/ui/translations.c
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_LOCALEDIR_DEFINE) $(CPPFLAGS) $(CFLAGS) -c \
 		-o $@ $<
 
+$(BUILD)/test-app/ui/flatpak.o: src/ui/flatpak.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_FLATPAK_DEFINE) $(CPPFLAGS) $(CFLAGS) -c \
+		-o $@ $<
+
 TEST_APP_OBJ := $(BUILD)/test-app/ui/policy-file.o $(BUILD)/test-app/ui/window.o \
-	$(BUILD)/test-app/ui/translations.o
+	$(BUILD)/test-app/ui/translations.o $(BUILD)/test-app/ui/flatpak.o
 $(BUILD)/test/tailspin: $(filter-out $(TEST_APP_OBJ:$(BUILD)/test-app/%=$(BUILD)/app/%),$(APP_OBJ)) \
 		$(TEST_APP_OBJ)
 	@mkdir -p $(@D)
@@ -333,7 +349,8 @@ GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_te
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
 	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o \
 	$(BUILD)/test/tests/networks_test.o $(BUILD)/test/tests/networkmanager.o \
-	$(BUILD)/test/tests/search_provider_test.o $(BUILD)/test/tests/translations_test.o
+	$(BUILD)/test/tests/search_provider_test.o $(BUILD)/test/tests/translations_test.o \
+	$(BUILD)/test/tests/portal.o $(BUILD)/test/tests/flatpak_test.o
 $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
@@ -370,6 +387,8 @@ $(BUILD)/test/ui/policy-file.o: TEST_DEFINES := $(TEST_POLICY_DEFINE)
 # And the translations test its translations from TEST_LOCALEDIR.
 $(BUILD)/test/ui/translations.o: TEST_DEFINES := $(TEST_LOCALEDIR_DEFINE)
 $(BUILD)/test/tests/translations_test.o: TEST_DEFINES := $(TEST_LOCALEDIR_DEFINE)
+# Whether they run in a Flatpak's sandbox, as TAILSPIN_TEST_FLATPAK says.
+$(BUILD)/test/ui/flatpak.o: TEST_DEFINES := $(TEST_FLATPAK_DEFINE)
 
 $(BUILD)/test/tests/%.o: tests/%.c
 	@mkdir -p $(@D)
@@ -438,13 +457,18 @@ $(BUILD)/test/exit-node-menu: $(BUILD)/test/tests/exit_node_menu_test.o \
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/actions: $(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/fake.o \
-		$(BUILD)/test/tests/bus.o $(BUILD)/test/ui/actions.o $(BUILD)/test/ui/command-line.o \
-		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/accounts.o $(BUILD)/test/ui/search.o \
-		$(BUILD)/test/ui/policy-file.o $(BUILD)/test/ui/notifier.o $(TEST_CORE_OBJ)
+		$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/portal.o $(BUILD)/test/ui/actions.o \
+		$(BUILD)/test/ui/command-line.o $(BUILD)/test/ui/client.o $(BUILD)/test/ui/accounts.o \
+		$(BUILD)/test/ui/search.o $(BUILD)/test/ui/policy-file.o $(BUILD)/test/ui/notifier.o \
+		$(BUILD)/test/ui/flatpak.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/notifier: $(BUILD)/test/tests/notifier_test.o $(BUILD)/test/tests/bus.o \
-		$(BUILD)/test/ui/notifier.o
+		$(BUILD)/test/tests/portal.o $(BUILD)/test/ui/notifier.o
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
+# Tailspin in a Flatpak's sandbox, which the test stands in for as TAILSPIN_TEST_FLATPAK says.
+$(BUILD)/test/flatpak: $(BUILD)/test/tests/flatpak_test.o $(BUILD)/test/ui/flatpak.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
 $(BUILD)/test/watcher: $(BUILD)/test/tests/watcher_test.o $(BUILD)/test/ui/watcher.o $(TEST_CORE_OBJ)
@@ -507,7 +531,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
 		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher \
 		$(BUILD)/test/networks $(BUILD)/test/networkmanager $(BUILD)/test/translations \
-		$(TEST_LOCALEDIR)/xx/LC_MESSAGES/$(GETTEXT_PACKAGE).mo
+		$(BUILD)/test/flatpak $(TEST_LOCALEDIR)/xx/LC_MESSAGES/$(GETTEXT_PACKAGE).mo
 	$(BUILD)/test/unit tests/fixtures
 	$(BUILD)/test/integration $(PYTHON) $(FAKE)
 	$(BUILD)/test/client $(PYTHON) $(FAKE)
@@ -528,6 +552,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 		data/io.github.horststaley.Tailspin.desktop
 	$(BUILD)/test/networks $(PYTHON) $(FAKE) tests/dbus.conf
 	$(BUILD)/test/translations $(BUILD)/test/tailspin
+	$(BUILD)/test/flatpak
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)

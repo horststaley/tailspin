@@ -1,6 +1,7 @@
 /*
  * Tests the notifier against a stand-in for the desktop's notification server,
- * on a D-Bus daemon of the test's own. Run as `notifier DBUS_CONFIG`.
+ * and one for its notification portal, as a Flatpak has, on a D-Bus daemon of
+ * the test's own. Run as `notifier DBUS_CONFIG`.
  */
 #include <gio/gio.h>
 #include <stdlib.h>
@@ -8,6 +9,7 @@
 
 #include "bus.h"
 #include "check.h"
+#include "portal.h"
 #include "ui/notifier.h"
 
 #define WAIT_SECONDS 10
@@ -218,7 +220,7 @@ static void test_show(GDBusConnection *bus, const char *address)
     guint32 files_id;
 
     CHECK(server_start(&s, address, TRUE, TRUE));
-    n = ts_notifier_new(bus, ENTRY, on_activated, &clicks);
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
     CHECK(shows(&s, n, "connection", "Tailscale Disconnected", "Out & <about>"));
     CHECK_STR(s.app_name, "Tailspin");
     CHECK_STR(s.summary, "Tailscale Disconnected");
@@ -284,7 +286,7 @@ static void test_show(GDBusConnection *bus, const char *address)
     ts_notifier_free(n);
     settle();
     /* And while it asks the server what it reads, a new notifier's first: nothing either. */
-    n = ts_notifier_new(bus, ENTRY, on_activated, &clicks);
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
     ts_notifier_show(n, "files", "File Received", "e.txt");
     ts_notifier_free(n);
     settle();
@@ -299,7 +301,7 @@ static void test_restart(GDBusConnection *bus, const char *address)
 {
     Server s;
     Clicks clicks = {0, NULL, NULL, FALSE};
-    TsNotifier *n = ts_notifier_new(bus, ENTRY, on_activated, &clicks);
+    TsNotifier *n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
 
     CHECK(server_start(&s, address, TRUE, TRUE));
     CHECK(shows(&s, n, "files", "File Received", "a & b"));
@@ -330,7 +332,7 @@ static void test_servers(GDBusConnection *bus, const char *address)
 {
     Server s;
     Clicks clicks = {0, NULL, NULL, FALSE};
-    TsNotifier *n = ts_notifier_new(bus, ENTRY, on_activated, &clicks);
+    TsNotifier *n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
 
     ts_notifier_show(n, "files", "File Received", "a & b");
     settle();
@@ -343,12 +345,92 @@ static void test_servers(GDBusConnection *bus, const char *address)
     ts_notifier_free(n);
     server_stop(&s);
     /* One that reads markup but shows no actions, as notify-osd: the body as markup, no action. */
-    n = ts_notifier_new(bus, ENTRY, on_activated, &clicks);
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
     CHECK(server_start(&s, address, TRUE, FALSE));
     CHECK(shows(&s, n, "files", "File Received", "a & b"));
     CHECK_STR(s.body, "a &amp; b");
     CHECK(s.actions != NULL && s.actions[0] == NULL);
     ts_notifier_free(n);
+    server_stop(&s);
+    g_free(clicks.kind);
+    g_free(clicks.token);
+}
+
+static gboolean portal_shows(TestPortal *p, TsNotifier *n, const char *kind, const char *summary,
+                             const char *body)
+{
+    p->got = FALSE;
+    ts_notifier_show(n, kind, summary, body);
+    return wait_for(&p->got);
+}
+
+/* Through the portal, as in a Flatpak: each notification named by its kind, in place of the last
+ * of it, its body as text, its click the application's action with the kind, which it hands back
+ * as the application gives it; shown till clicked or refused, as the portal never says one closed;
+ * and never through the notification server, which the sandbox can't reach. */
+static void test_portal(GDBusConnection *bus, const char *address)
+{
+    static const char *const keys[] = {"title", "body", "default-action", "default-action-target",
+                                       NULL};
+    Server s;
+    TestPortal p;
+    Clicks clicks = {0, NULL, NULL, FALSE};
+    TsNotifier *n;
+
+    CHECK(server_start(&s, address, TRUE, TRUE));
+    CHECK(test_portal_start(&p, "notifier", address));
+    n = ts_notifier_new(bus, ENTRY, TRUE, on_activated, &clicks);
+    CHECK(portal_shows(&p, n, "connection", "Tailscale Disconnected", "Out & <about>"));
+    CHECK_STR(p.id, "connection");
+    CHECK_STR(p.title, "Tailscale Disconnected");
+    CHECK_STR(p.body, "Out & <about>");
+    CHECK_STR(p.action, "app." TS_NOTIFIER_ACTION);
+    CHECK_STR(p.target, "connection");
+    CHECK(p.keys != NULL && g_strv_equal((const char *const *)p.keys, keys));
+    CHECK(portal_shows(&p, n, "files", "File Received", "a.txt"));
+    CHECK_STR(p.id, "files");
+    CHECK_STR(p.target, "files");
+    CHECK(portal_shows(&p, n, "files", "2 Files Received", "b.txt"));
+    CHECK_STR(p.id, "files");
+    CHECK_STR(p.title, "2 Files Received");
+    settle();
+    CHECK(p.added == 3);
+    CHECK(ts_notifier_is_shown(n, "files") && ts_notifier_is_shown(n, "connection"));
+    /* The server's signals aren't the portal's clicks. */
+    server_emit(&s, "ActionInvoked", g_variant_new("(us)", 1, "default"));
+    settle();
+    CHECK(clicks.count == 0);
+
+    /* Clicked, as the application's action says: its kind alone no longer counts as shown. */
+    ts_notifier_clicked(n, "files");
+    CHECK(clicks.count == 1);
+    CHECK_STR(clicks.kind, "files");
+    CHECK(clicks.token == NULL);
+    CHECK(!ts_notifier_is_shown(n, "files") && ts_notifier_is_shown(n, "connection"));
+
+    /* Refused, as by a portal whose desktop shows none: none of its kind counts as shown. */
+    p.refuses = TRUE;
+    CHECK(portal_shows(&p, n, "files", "File Received", "c.txt"));
+    settle();
+    CHECK(!ts_notifier_is_shown(n, "files"));
+    p.refuses = FALSE;
+
+    /* No portal at all: nothing shows, and the next asks again. */
+    test_portal_stop(&p);
+    ts_notifier_show(n, "files", "File Received", "d.txt");
+    settle();
+    CHECK(!ts_notifier_is_shown(n, "files"));
+    CHECK(test_portal_start(&p, "notifier", address));
+    CHECK(portal_shows(&p, n, "files", "File Received", "e.txt"));
+    settle();
+    CHECK(ts_notifier_is_shown(n, "files"));
+
+    /* Freed with a notification on its way: nothing is called back after. */
+    ts_notifier_show(n, "files", "File Received", "f.txt");
+    ts_notifier_free(n);
+    settle();
+    CHECK(s.asked == 0 && s.shown == 0);
+    test_portal_stop(&p);
     server_stop(&s);
     g_free(clicks.kind);
     g_free(clicks.token);
@@ -383,6 +465,7 @@ int main(int argc, char **argv)
         test_show(bus, address);
         test_restart(bus, address);
         test_servers(bus, address);
+        test_portal(bus, address);
         g_dbus_connection_close_sync(bus, NULL, NULL);
         g_object_unref(bus);
     }
