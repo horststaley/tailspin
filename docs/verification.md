@@ -944,9 +944,10 @@ first letter a capital through a new `capitalize`, a letter past ASCII too; and
 `notify_failure`: in a Flatpak, as `ts_flatpak_sandboxed` in `src/ui/flatpak.c` says, they ask the
 desktop's notification portal instead of the server. The run's properties are of the six as the
 run had them; no run has checked them as they are since.
-Of the run's other files, #21 has changed `actions.h`,
-[#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`, and
-[#44](https://github.com/horststaley/tailspin/pull/44) and
+Of the run's other files, #21, [#43](https://github.com/horststaley/tailspin/pull/43) and #51 have
+changed `actions.h`, #51 to declare `ts_action_failure_reason`;
+[#18](https://github.com/horststaley/tailspin/pull/18) and #51 `accounts.h`, #51 to translate its
+labels; and [#44](https://github.com/horststaley/tailspin/pull/44) and
 [#45](https://github.com/horststaley/tailspin/pull/45) `localapi.h`; #53 changes only
 `command-line.h`'s comment on `ts_command_line_notify_failure`, which names the portal now; and the
 Makefile's rules that build `command-line.c` have changed only as

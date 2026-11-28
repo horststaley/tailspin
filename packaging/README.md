@@ -95,7 +95,7 @@ README's From the AUR section: take away the note above it, and the comment's ma
 the AUR from the packages it says are coming, or, if it was the last coming, that sentence and the
 "Until then," after it, so that the paragraph starts "Build Tailspin from source". While From
 source's heading, after it, is still hidden, switch it on too: take away its note, and the comment's
-marks around it. Then say, in these notes' first paragraph, that `tailspin-gtk` is published.
+marks around it. Then say, in these notes' first paragraph, that the AUR's packages are published.
 
 ## The Flatpak, for Flathub
 
