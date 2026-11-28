@@ -303,8 +303,8 @@ turn it off, under Search.
 - [An administrator's policy](docs/admin-policy.md): what it locks or hides, and how.
 - [Tailspin in a Flatpak](docs/flatpak.md): what it reaches there, what works differently, and
   what can't work.
-- [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, and
-  CI.
+- [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, the
+  Flatpak, and CI.
 - [Translating Tailspin](docs/TRANSLATING.md): its translations, and how to make one.
 - [Packaging Tailspin](packaging/README.md): the recipes for its packages, the AUR's and the
   Flatpak's, and how to bring them up to date at a release and publish them.
