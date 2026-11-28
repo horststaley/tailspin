@@ -57,8 +57,10 @@ void ts_traffic_free(ts_traffic *traffic);
  * between it and the sample before, as does a sample more than TS_TRAFFIC_GAP_MAX after the
  * device's last; a negative counter counts as 0. A sample that isn't after the device's last is
  * left out, as is one at a time out of range. Samples older than the hour go, but for the last
- * before it, which starts the hour's first step. False if the sample was left out for its time or
- * for want of memory, which leaves the rest as it was.
+ * before it, which starts the hour's first step. False if the sample was left out: for its time,
+ * which changes nothing; or for want of memory, which leaves every device's samples as they were,
+ * though now still becomes the latest read's time unless a later read came, and may leave a device
+ * the history didn't have in it, without samples.
  */
 bool ts_traffic_sample(ts_traffic *traffic, const char *id, int64_t now, int64_t rx_bytes,
                        int64_t tx_bytes);
@@ -99,8 +101,9 @@ typedef struct {
                                 * shorter, each step spread evenly, as in the slices */
 } ts_traffic_hour;
 
-/* Fills hour with the device's traffic, its slices, end and since too; false if the device has
- * no samples, which leaves it as of a device with no steps. */
+/* Fills hour with the device's traffic, its slices, end and since too; false before any read, or
+ * if the history doesn't have the device, which leaves hour as of a device with no steps. A device
+ * it has without samples, as ts_traffic_sample may leave one, gives true, with no steps. */
 bool ts_traffic_get_hour(const ts_traffic *traffic, const char *id, ts_traffic_hour *hour);
 
 /* Whether a slice has a rate: steps cover TS_TRAFFIC_RATE_MIN or more of it. */

@@ -9,6 +9,7 @@
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -8688,6 +8689,30 @@ char *__wrap_strndup(const char *s, size_t n)
     return alloc_fails() ? NULL : __real_strndup(s, n);
 }
 
+/* snprintf is wrapped too, and counted alike: while snprintf_fail_at is n, more than 0, the nth
+ * call from then on fails alone, as C lets it for a text longer than INT_MAX bytes, returning less
+ * than 0 and leaving buf as it may, here without a NUL. */
+static size_t snprintf_calls, snprintf_fail_at;
+
+int __wrap_snprintf(char *buf, size_t size, const char *format, ...);
+
+int __wrap_snprintf(char *buf, size_t size, const char *format, ...)
+{
+    va_list args;
+    int written;
+
+    if (snprintf_fail_at > 0 && ++snprintf_calls == snprintf_fail_at) {
+        if (size > 0)
+            memset(buf, 'x', size);
+        errno = EOVERFLOW;
+        return -1;
+    }
+    va_start(args, format);
+    written = vsnprintf(buf, size, format, args);
+    va_end(args);
+    return written;
+}
+
 /* Reads one of tailscaled's answers as Tailspin does, and frees what it read: true if it read it. */
 typedef bool read_answer(const char *json, size_t len);
 
@@ -8774,6 +8799,15 @@ static bool read_drive(const char *json, size_t len)
     return ok;
 }
 
+static bool read_notify(const char *json, size_t len)
+{
+    ts_notify notify;
+    bool ok = ts_notify_parse(json, len, &notify);
+
+    ts_notify_clear(&notify);
+    return ok;
+}
+
 /* Reads json once whole, which must succeed, then with each allocation of that read failing in
  * turn, alone, the later ones succeeding: the reads that succeeded all the same. */
 static size_t reads_despite_failure(read_answer *read, const char *json, size_t *made)
@@ -8797,7 +8831,8 @@ static size_t reads_despite_failure(read_answer *read, const char *json, size_t 
 /*
  * Every read that takes fields with fields.c fails when memory runs out, rather than read a string
  * whose copy failed as "", or leave out a list's string, a time, a region or a service named by its
- * key: tailscaled older than 1.48 would read as newer, its HTTPS and Funnel warnings unheeded.
+ * key: tailscaled older than 1.48 would read as newer, its HTTPS and Funnel warnings unheeded. So
+ * does the event stream's message, rather than read its error or the exit node recommended as "".
  */
 static void test_reads_out_of_memory(void)
 {
@@ -8839,6 +8874,10 @@ static void test_reads_out_of_memory(void)
         {"Taildrive's shares", read_drive,
          "[{\"name\":\"docs\",\"path\":\"/srv/docs\",\"who\":\"root\"},"
          "{\"name\":\"photos\",\"path\":\"/home/a/Pictures\"}]"},
+        {"an event stream's message", read_notify,
+         "{\"ErrMessage\":\"IPN bus consumer fell behind; closing watch\","
+         "\"SuggestedExitNode\":\"nExit3CNTRL\"}"},
+        {"an event stream's message holding U+0000", read_notify, "{\"ErrMessage\":\"a\\u0000b\"}"},
     };
 
     for (size_t i = 0; i < sizeof reads / sizeof reads[0]; i++) {
@@ -8906,6 +8945,172 @@ static void test_ssh_text_out_of_memory(void)
             CHECK(text == NULL);
         }
         free(text);
+    }
+}
+
+/* One of the formats test_snprintf_failure tries, with each snprintf it makes failing in turn. */
+static void format_case(int f, char *buf, size_t size)
+{
+    switch (f) {
+    case 0:
+        ts_format_bytes(512, buf, size);
+        break;
+    case 1:
+        ts_format_bytes(1500, buf, size);
+        break;
+    case 2:
+        ts_format_rate(1500, buf, size);
+        break;
+    case 3:
+        ts_format_ago(TS_TIME_NONE, 1000, buf, size);
+        break;
+    case 4:
+        ts_format_ago(1000, 1000, buf, size);
+        break;
+    case 5:
+        ts_format_ago(0, 120, buf, size);
+        break;
+    case 6:
+        ts_format_ago(0, 3 * 3600, buf, size);
+        break;
+    default:
+        ts_format_ago(0, 3 * 86400, buf, size);
+        break;
+    }
+}
+
+/*
+ * Each snprintf a format makes failing in turn, alone, as C lets it: it gives "", never reading
+ * what snprintf left in its buffer, which AddressSanitizer would catch, the rate too when the
+ * size's fails; and writes nothing for a size of 0. A share's name that needs a number takes none
+ * of snprintf.
+ */
+static void test_snprintf_failure(void)
+{
+    static const char *const texts[] = {"512 B",       "1.5 kB",        "1.5 kB/s",
+                                        "Never",       "Just now",      "2 minutes ago",
+                                        "3 hours ago", "3 days ago"};
+    const size_t sizes[] = {0, 1, 2, TS_FORMAT_SIZE};
+    char buf[TS_FORMAT_SIZE], *name;
+    ts_drive_shares taken;
+
+    for (int f = 0; f < (int)(sizeof texts / sizeof texts[0]); f++) {
+        size_t made = 0;
+
+        for (size_t n = 0; n == 0 || n <= made; n++) {
+            for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+                memset(buf, 'x', sizeof buf);
+                snprintf_calls = 0;
+                snprintf_fail_at = n == 0 ? SIZE_MAX : n;
+                format_case(f, buf, sizes[i]);
+                snprintf_fail_at = 0;
+                if (sizes[i] == 0) {
+                    CHECK(buf[0] == 'x'); /* nothing written */
+                } else if (n == 0 && sizes[i] == sizeof buf) {
+                    made = snprintf_calls;
+                    CHECK_STR(buf, texts[f]);
+                } else if (n > 0) {
+                    CHECK(buf[0] == '\0');
+                }
+            }
+        }
+        CHECK(made == (f == 2 ? 2u : 1u));
+    }
+    CHECK(parse_drive("[{\"name\":\"docs\"}]", &taken));
+    snprintf_calls = 0;
+    snprintf_fail_at = SIZE_MAX;
+    name = ts_drive_name_for_folder("Docs", &taken);
+    snprintf_fail_at = 0;
+    CHECK_STR(name, "docs (2)");
+    CHECK(snprintf_calls == 0);
+    free(name);
+    ts_drive_shares_clear(&taken);
+}
+
+/* A history whose room is full: seven devices, then the laptop, as many as its first room for
+ * devices holds, the laptop with eight samples, as many as its first room for samples holds, its
+ * counters climbing, so that no sample is idle. */
+static ts_traffic *full_history(void)
+{
+    ts_traffic *t = ts_traffic_new();
+
+    for (int i = 0; i < 7; i++) {
+        char id[16];
+
+        snprintf(id, sizeof id, "n%d", i);
+        CHECK(ts_traffic_sample(t, id, SECONDS(1000), 100, 100));
+    }
+    for (int i = 0; i < 8; i++)
+        CHECK(ts_traffic_sample(t, "nLaptop", SECONDS(1000 + i), 1000 * i, 500 * i));
+    return t;
+}
+
+/* Whether two histories give the same hour of a device, and say alike whether they have it. */
+static bool same_hour(const ts_traffic *a, const ts_traffic *b, const char *id)
+{
+    ts_traffic_hour x, y;
+    bool in_a = ts_traffic_get_hour(a, id, &x), in_b = ts_traffic_get_hour(b, id, &y);
+
+    return in_a == in_b && x.end == y.end && x.n_slices == y.n_slices && x.since == y.since &&
+           memcmp(x.slices, y.slices, x.n_slices * sizeof x.slices[0]) == 0 &&
+           x.rx_total == y.rx_total && x.tx_total == y.tx_total && x.rx_peak == y.rx_peak &&
+           x.tx_peak == y.tx_peak && x.have_now == y.have_now && x.rx_now == y.rx_now &&
+           x.tx_now == y.tx_now;
+}
+
+/*
+ * A sample memory can't hold, each of its allocations failing in turn: a new device's, room for
+ * one more device, its ID and room for its samples; an old one's, room for one more sample. It's
+ * left out, and every device's samples are as they were, now becoming the latest read's time
+ * unless a later read came, as after a read at now that listed no device; a new device stays,
+ * without samples, only when its samples' room failed. The next sample is taken all the same.
+ */
+static void test_traffic_out_of_memory(void)
+{
+    /* A new device's sample after the latest read, at 1007 seconds, and before it; an old one's. */
+    static const struct {
+        const char *id;
+        int64_t now;
+        size_t allocations;
+    } cases[] = {
+        {"nRouter", SECONDS(1008), 3},
+        {"nRouter", SECONDS(1005), 3},
+        {"nLaptop", SECONDS(1008), 1},
+    };
+    ts_status none;
+
+    memset(&none, 0, sizeof none);
+    for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        const char *id = cases[c].id;
+        int64_t now = cases[c].now, latest = now > SECONDS(1007) ? now : SECONDS(1007);
+        size_t made = 0;
+
+        for (size_t n = 0; n == 0 || n <= made; n++) {
+            ts_traffic *t = full_history(), *want = full_history();
+            ts_traffic_hour hour;
+            bool sampled;
+
+            alloc_calls = 0;
+            alloc_fail_at = n == 0 ? SIZE_MAX : n;
+            sampled = ts_traffic_sample(t, id, now, 9000, 4500);
+            alloc_fail_at = 0;
+            if (n == 0) {
+                made = alloc_calls;
+                CHECK(sampled && made == cases[c].allocations);
+            } else {
+                CHECK(!sampled);
+                CHECK(ts_traffic_read_status(want, &none, now));
+                CHECK(same_hour(t, want, "nLaptop") && same_hour(t, want, "n0"));
+                if (cases[c].allocations == 3) {
+                    CHECK(ts_traffic_get_hour(t, id, &hour) == (n == made));
+                    CHECK(hour.end == latest && hour.since == hour.end && hour.rx_total == 0 &&
+                          hour.tx_total == 0 && !hour.have_now);
+                }
+                CHECK(ts_traffic_sample(t, id, SECONDS(1009), 9000, 4500));
+            }
+            ts_traffic_free(t);
+            ts_traffic_free(want);
+        }
     }
 }
 
@@ -9027,6 +9232,8 @@ int main(int argc, char **argv)
     test_drive_uri();
     test_drive_out_of_memory();
     test_ssh_text_out_of_memory();
+    test_snprintf_failure();
+    test_traffic_out_of_memory();
     test_ipnbus_reader();
     test_notify_parse();
     test_notify_reads();

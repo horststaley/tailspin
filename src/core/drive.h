@@ -44,7 +44,8 @@ typedef struct {
  * or null for none. tailscaled leaves out a field that's empty, and fields Tailspin doesn't know,
  * as bookmarkData, are passed over. On failure, when the answer isn't such an array or null, an
  * element isn't an object, a share has no name, a name, path or user isn't a string or holds
- * U+0000, or memory runs out, returns false and leaves *out empty.
+ * U+0000, or memory runs out, returns false and leaves *out empty. *out mustn't overlap
+ * json[0, len), as it's emptied first.
  */
 bool ts_drive_shares_parse(const char *json, size_t len, ts_drive_shares *out);
 void ts_drive_shares_clear(ts_drive_shares *shares);
@@ -60,11 +61,12 @@ typedef enum {
 } ts_drive_name_check;
 
 /*
- * Writes text into out, which has room for strlen(text) + 1 bytes, as tailscaled keeps a share's
- * name: in lower case, without the spaces around it. tailscaled takes the letters a to z, the
- * digits, the underscore, parentheses and spaces in it, and refuses the rest. Tailspin takes ASCII
- * alone, so it may refuse a name tailscaled takes, as one with a no-break space at its end, but
- * makes the same of each name it takes. out is "" unless TS_DRIVE_NAME_OK.
+ * Writes text into out, which has room for strlen(text) + 1 bytes and mustn't overlap text, as
+ * tailscaled keeps a share's name: in lower case, without the spaces around it. tailscaled takes
+ * the letters a to z, the digits, the underscore, parentheses and spaces in it, and refuses the
+ * rest. Tailspin takes ASCII alone, so it may refuse a name tailscaled takes, as one with a
+ * no-break space at its end, but makes the same of each name it takes. out is "" unless
+ * TS_DRIVE_NAME_OK.
  */
 ts_drive_name_check ts_drive_name_normalize(const char *text, char *out);
 
