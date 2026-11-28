@@ -960,7 +960,8 @@ static void on_folder_shared(GObject *source, GAsyncResult *result, gpointer dat
         if (shared->malformed || shared->nomem) {
             char *text = g_strdup_printf(_("%s: %s"), what,
                                          shared->malformed
-                                             ? _("tailscaled's answer couldn't be read.")
+                                             ? _("tailscaled's answer couldn't be read, or "
+                                                 "memory ran out.")
                                              : _("out of memory."));
 
             reveal(self);
@@ -1509,7 +1510,7 @@ static void on_control_server_read(GObject *source, GAsyncResult *result, gpoint
         report_failure(self, resp, SERVER_CHANGE_FAILED);
     } else if (!ts_prefs_parse(resp->body, resp->body_len, &before)) {
         ts_window_toast(self, _("Couldn't change the control server: Tailscale's answer couldn't "
-                                "be read."));
+                                "be read, or memory ran out."));
     } else {
         if (ts_prefs_hold_login(&before))
             ts_window_toast(self, SERVER_NOT_CHANGED);

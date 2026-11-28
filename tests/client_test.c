@@ -473,7 +473,7 @@ static void test_unreadable_status(const fake_daemon *fake)
     CHECK(s != NULL && !s->ok);
     if (s == NULL)
         return;
-    CHECK_STR(s->error, "tailscaled's answer couldn't be read.");
+    CHECK_STR(s->error, "tailscaled's answer couldn't be read, or memory ran out.");
     CHECK(s->status.version == NULL && s->prefs.exit_node_id == NULL);
     ts_snapshot_free(s);
 }

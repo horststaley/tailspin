@@ -338,7 +338,8 @@ static void test_failures(const fake_daemon *fake)
     /* An answer that isn't a PingResult, after a reply. */
     scenario(fake, "{\"pings\":{\"100.100.2.2\":[{\"endpoint\":\"198.51.100.7:41641\"},"
                    "{\"raw\":\"{\\\"LatencySeconds\\\":-1}\"}]}}");
-    check_failed(fake, &fake->addr, "100.100.2.2", 1, "tailscaled's answer couldn't be read.");
+    check_failed(fake, &fake->addr, "100.100.2.2", 1,
+                 "tailscaled's answer couldn't be read, or memory ran out.");
     /* An HTTP error. */
     scenario(fake, "{\"pings\":{\"100.100.2.2\":[{\"status\":500,\"text\":\"engine stopped\\n\"}]}}");
     check_failed(fake, &fake->addr, "100.100.2.2", 0,

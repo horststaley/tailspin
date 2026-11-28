@@ -2507,8 +2507,9 @@ static void test_relay_reasons(const fake_daemon *fake)
     /* London's server sees this device at another port than Frankfurt's, and the router, asked,
      * maps no port: a hard NAT, which may be the router's or a provider's past it. */
     CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), false,
-                      "It has a different address for each server it talks to, so other devices can't "
-                      "tell where to reach it, and its router offers no port mapping to get past that.") ==
+                      "The DERP servers it talks to see it at different addresses or ports, so other "
+                      "devices can't tell where to reach it, and its router offers no port mapping to "
+                      "get past that.") ==
           TS_RELAY_HARD_NAT);
     /* And at another address. */
     CHECK(relay_cause(fake, RELAY_SCENARIO("198.51.100.20:41641", NO_ROUTER_MAPPING), false, NULL) ==
@@ -2516,9 +2517,9 @@ static void test_relay_reasons(const fake_daemon *fake)
     /* Where no router is asked, as where the gateway isn't a private address, a hard NAT still,
      * whose advice isn't the router's, as tailscaled maps no port then either. */
     CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), true,
-                      "It has a different address for each server it talks to, so other devices can't "
-                      "tell where to reach it, and no router was found at a private address, as a home "
-                      "router's is, the only kind Tailscale maps a port through.") ==
+                      "The DERP servers it talks to see it at different addresses or ports, so other "
+                      "devices can't tell where to reach it, and no router was found at a private "
+                      "address, as a home router's is, the only kind Tailscale maps a port through.") ==
           TS_RELAY_HARD_NAT_UNASKED);
     /* With a router that maps ports, UPnP's, NAT-PMP's or PCP's, tailscaled gets past it: it can't
      * tell. */
@@ -2532,9 +2533,9 @@ static void test_relay_reasons(const fake_daemon *fake)
     /* Both servers see this device at one address, the fake's default, but the router maps no
      * port. */
     CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:41641", NO_ROUTER_MAPPING), false,
-                      "This device's address doesn't vary with the server, but its router offers no "
-                      "UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still reach "
-                      "it directly.") == TS_RELAY_NO_PORT_MAPPING);
+                      "This device's address and port don't vary with the server, but its router offers "
+                      "no UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still "
+                      "reach it directly.") == TS_RELAY_NO_PORT_MAPPING);
 
     /* One address, but no router asked: port mapping is unknown, the fake's router hears nothing,
      * and it can't tell. */

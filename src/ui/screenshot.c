@@ -1559,6 +1559,51 @@ static gboolean traffic_follows(TsWindow *window, const char *id)
     return follows;
 }
 
+/*
+ * Whether a click on another device's notification, as one watched gets, shows that device's page,
+ * the keyboard's focus kept on the traffic graph's row, which then tells screen readers that
+ * device's traffic, not the one it told; then shows id's page again, the focus taken off, as it
+ * was. Prints that device's summary for CI's log.
+ */
+static gboolean click_shows_device(TsWindow *window, const char *id)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    const ts_traffic *traffic = ts_window_get_traffic(window);
+    GtkWidget *group = find_group(GTK_WIDGET(window), "Traffic");
+    GtkWidget *graph = group != NULL ? find_graph(group) : NULL;
+    GtkWidget *row = graph != NULL ? gtk_widget_get_ancestor(graph, GTK_TYPE_LIST_BOX_ROW) : NULL;
+    const char *other = NULL;
+    ts_traffic_hour hour;
+    char *kind, *summary, *wrong;
+    gboolean shows;
+
+    for (size_t i = 0; snapshot != NULL && traffic != NULL && i < snapshot->status.n_peers; i++) {
+        const char *peer = snapshot->status.peers[i].id;
+
+        if (other == NULL && strcmp(peer, id) != 0 && ts_traffic_get_hour(traffic, peer, &hour) &&
+            hour.since < hour.end)
+            other = peer;
+    }
+    if (row == NULL || other == NULL || !gtk_widget_grab_focus(row) || !gtk_widget_has_focus(row))
+        return FALSE;
+    /* A watched device's notifications are of this kind, as window.c names them. */
+    kind = g_strconcat("watch ", other, NULL);
+    ts_window_open_notification(window, kind);
+    g_free(kind);
+    summary = ts_traffic_get_hour(traffic, other, &hour) ? ts_traffic_describe(&hour) : NULL;
+    wrong = summary != NULL ? gtk_test_accessible_check_property(
+                                  GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, summary)
+                            : NULL;
+    g_print("notification's click: %s%s%s\n", summary != NULL ? summary : "(no summary)",
+            wrong != NULL ? " But the graph's row reads: " : "", wrong != NULL ? wrong : "");
+    shows = summary != NULL && wrong == NULL && gtk_widget_has_focus(row);
+    gtk_root_set_focus(gtk_widget_get_root(row), NULL);
+    ts_window_show_peer(window, id);
+    g_free(wrong);
+    free(summary);
+    return shows;
+}
+
 /* Whether the window still has the traffic of a device whose traffic a page showed. */
 static gboolean traffic_kept(Screenshots *s)
 {
@@ -3252,6 +3297,11 @@ static void show_next(Screenshots *s)
     if (page->ssh && !ssh_opens(s, page->peer_id))
         return;
     if (page->traffic) {
+        if (!click_shows_device(s->window, page->peer_id)) {
+            fail(s, "a click on another device's notification didn't show that device's page, its "
+                    "traffic told to screen readers though the keyboard's focus was on the graph");
+            return;
+        }
         ts_window_show_traffic(s->window);
         if (!traffic_follows(s->window, page->peer_id)) {
             fail(s, "the device's page doesn't show its traffic over the hour, or doesn't tell "

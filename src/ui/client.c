@@ -410,7 +410,8 @@ TsSnapshot *ts_client_fetch_finish(GAsyncResult *result)
     if (!snapshot->ok) {
         char message[512];
         if (fetched->malformed)
-            g_strlcpy(message, _("tailscaled's answer couldn't be read."), sizeof message);
+            g_strlcpy(message, _("tailscaled's answer couldn't be read, or memory ran out."),
+                      sizeof message);
         else
             ts_localapi_describe_failure(&fetched->addr, &fetched->failure, message, sizeof message);
         snapshot->error = g_strdup(message);
@@ -1645,7 +1646,7 @@ static void ping_thread(GTask *task, gpointer source, gpointer task_data, GCance
         done->failure = resp;
         memset(&resp, 0, sizeof resp);
     } else if (!ts_ping_parse(resp.body, resp.body_len, &pinged->result)) {
-        pinged->error = g_strdup(_("tailscaled's answer couldn't be read."));
+        pinged->error = g_strdup(_("tailscaled's answer couldn't be read, or memory ran out."));
     } else if (pinged->result.via == TS_PING_VIA_DERP) {
         pinged->region_name =
             region_name(&job->addr, pinged->result.derp_region, cancel_fd, job->timeout_ms);

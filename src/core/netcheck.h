@@ -37,7 +37,9 @@ typedef struct {
     bool ipv6;           /* one came over IPv6 */
     bool os_has_ipv6;    /* the system can make an IPv6 socket */
     bool over_tcp;       /* no STUN answer came, so latencies were measured over TCP */
-    ts_found mapping_varies_by_dest_ip; /* STUN servers saw this device's IPv4 at different addresses */
+    /* STUN servers saw this device's IPv4 at different addresses or ports; no once two answers
+     * were alike, even one server's */
+    ts_found mapping_varies_by_dest_ip;
     ts_found upnp;    /* the router offers it: unknown when no router was asked */
     ts_found nat_pmp; /* likewise */
     ts_found pcp;     /* likewise */

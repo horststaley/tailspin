@@ -240,7 +240,10 @@ offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet rout
 `tailscaled`'s state 61 times before it shows a page, sampling each read's traffic as a minute
 after the one before, while the fake makes up a minute of traffic between reads for each device
 online with a connection, so that each device's page graphs an hour of it; it checks that the
-graph gives screen readers its summary. It also checks the tray's menu, as it goes to the tray, in
+graph gives screen readers its summary, and that a click on another device's notification, as a
+watched device's gets, shows that device's page, the graph's row then telling screen readers that
+device's summary though the keyboard's focus was on it. It also checks the tray's menu, as it goes
+to the tray, in
 each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
 Tailspin's policy locks or hides, offering and stopping offering a route, opening a terminal with

@@ -5200,6 +5200,20 @@ static void test_relay(void)
         }
     }
 
+    /* Whether the address varies, as the Network group says: as the check found, but that it
+     * doesn't only where servers of two regions or more answered over IPv4, not one server's
+     * answers alike alone. */
+    CHECK(ts_relay_address_varies(NULL) == U);
+    for (int v4 = 0; v4 <= 2; v4++) {
+        for (size_t v = 0; v < 3; v++) {
+            r = relay_report(true, v4, founds[v], N, N, N);
+            CHECK(ts_relay_address_varies(&r) == (founds[v] == N && v4 < 2 ? U : founds[v]));
+        }
+    }
+    r = relay_report(true, 2, N, N, N, N);
+    r.latencies = NULL;
+    CHECK(ts_relay_address_varies(&r) == U);
+
     /* Each cause says what it is, what it means and what to try; one out of range is unknown's. */
     for (int c = TS_RELAY_UNKNOWN; c <= TS_RELAY_NO_PORT_MAPPING; c++) {
         const ts_relay_text *t = ts_relay_describe((ts_relay_cause)c);
