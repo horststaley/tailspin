@@ -37,9 +37,10 @@ Flatpak doesn't read it.
 - **The command line:** `flatpak run io.github.horststaley.Tailspin` runs Tailspin, and takes its
   options, as `flatpak run io.github.horststaley.Tailspin --connect`. Files to send go through
   Flatpak's file forwarding, which lends them to the sandbox:
-  `flatpak run --file-forwarding io.github.horststaley.Tailspin @@ FILE... @@`. The desktop file's
-  actions, Connect, Disconnect and Use Exit Node, and `gapplication`'s, work as in a system
-  install, as [Scripts and the desktop](scripting.md) has them.
+  `flatpak run --file-forwarding io.github.horststaley.Tailspin @@ FILE... @@`; a folder needs
+  Flatpak 1.17.0 or newer, which forwards folders as well as files. The desktop file's actions,
+  Connect, Disconnect and Use Exit Node, and `gapplication`'s, work as in a system install, as
+  [Scripts and the desktop](scripting.md) has them.
 - **GNOME's search:** Flatpak installs the search provider turned off, as it does every app's: turn
   Tailspin on in GNOME's Settings, under Search. It then finds devices and services, and starts
   Tailspin in the background, as in a system install.
@@ -53,7 +54,10 @@ Flatpak doesn't read it.
   Open in Files has the file manager open other devices' folders itself, through GVfs: GNOME Files
   and the other file managers that take `dav:` addresses through GVfs do.
 - **Received files** saved as they come go into the folder chosen through the file chooser, which
-  the desktop's document portal goes on lending Tailspin, at the same path, after it restarts.
+  the desktop's document portal goes on lending Tailspin, at the same path, after it restarts. The
+  portal's file system can't hold a file without a name, so a save cut short as Tailspin is killed
+  can leave a hidden `.tailspin-` file in the folder, which a system install's wouldn't on ext4,
+  XFS, Btrfs or tmpfs; a save cancelled, or one that fails, takes its file away.
 - **SSH:** a device's SSH group has Copy Command in Open Terminal's place, as the sandbox can't
   start the computer's terminal. It copies the command Open Terminal would run in it,
   `ssh -l USER -- HOST`, quoted as a shell reads it where the user name needs it, and says to paste
