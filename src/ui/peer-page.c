@@ -974,6 +974,11 @@ void ts_peer_page_show_traffic(TsPeerPage *page)
     scroll_to(page, page->traffic_group);
 }
 
+void ts_peer_page_forget_traffic(TsPeerPage *page)
+{
+    ts_traffic_graph_update(page->traffic, NULL, NULL);
+}
+
 /* ---- Pings ---- */
 
 static void on_ping_clicked(GtkButton *button, gpointer data)

@@ -254,7 +254,8 @@ make, and, with Run as Exit Node locked alone, offering `128.0.0.0/1`, which mus
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
-the switch to another account is under way. It needs an X display, but no tray. It runs
+the switch to another account is under way. It needs an X display, where its window can take the
+keyboard's focus, as under Xvfb, with no other window holding it, but no tray. It runs
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it shows them in English, whatever the locale, as it finds and checks
 them by their English text; it only reads `tailscaled`'s state, and keeps Tailspin's own settings

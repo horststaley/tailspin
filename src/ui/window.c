@@ -3353,10 +3353,10 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 
 /*
  * Samples the traffic of the devices a read that worked lists, prefs being the ones it goes with.
- * A read of another account than the one sampled forgets every device first, as its devices can
- * have the other's IDs, where control servers such as Headscale number their devices from 1; a
- * read that names no account, as before a network map, forgets none, so that a restart keeps the
- * hour. A sample memory can't hold is lost.
+ * A read of another account than the one sampled forgets every device first, the page's graph's
+ * too, as its devices can have the other's IDs, where control servers such as Headscale number
+ * their devices from 1; a read that names no account, as before a network map, forgets none, so
+ * that a restart keeps the hour. A sample memory can't hold is lost.
  */
 static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot, const ts_prefs *prefs)
 {
@@ -3364,6 +3364,7 @@ static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot, const ts_
 
     if (account != NULL && g_strcmp0(account, self->traffic_account) != 0) {
         ts_traffic_keep(self->traffic, NULL, 0);
+        ts_peer_page_forget_traffic(self->page);
         g_free(self->traffic_account);
         self->traffic_account = account;
     } else {

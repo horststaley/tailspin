@@ -1562,8 +1562,9 @@ static gboolean traffic_follows(TsWindow *window, const char *id)
 /*
  * Whether a click on another device's notification, as one watched gets, shows that device's page,
  * the keyboard's focus kept on the traffic graph's row, which then tells screen readers that
- * device's traffic, not the one it told; then shows id's page again, the focus taken off, as it
- * was. Prints that device's summary for CI's log.
+ * device's traffic, not the one it told; then shows id's page again, the focus taken off, though
+ * without the ping it showed, which the other device's page dropped. Prints that device's summary
+ * for CI's log.
  */
 static gboolean click_shows_device(TsWindow *window, const char *id)
 {
@@ -1584,8 +1585,13 @@ static gboolean click_shows_device(TsWindow *window, const char *id)
             hour.since < hour.end)
             other = peer;
     }
-    if (row == NULL || other == NULL || !gtk_widget_grab_focus(row) || !gtk_widget_has_focus(row))
+    if (row == NULL || other == NULL)
         return FALSE;
+    if (!gtk_widget_grab_focus(row) || !gtk_widget_has_focus(row)) {
+        g_printerr("notification's click: the graph's row can't take the keyboard's focus, as the "
+                   "window isn't the active one, which this check needs\n");
+        return FALSE;
+    }
     /* A watched device's notifications are of this kind, as window.c names them. */
     kind = g_strconcat("watch ", other, NULL);
     ts_window_open_notification(window, kind);
@@ -2290,6 +2296,12 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
     g_free(file);
     if (!saved)
         return;
+    /* Once its picture is saved, as another device's page drops the ping the page shows. */
+    if (s->pages[s->next].traffic && !click_shows_device(s->window, s->pages[s->next].peer_id)) {
+        fail(s, "a click on another device's notification didn't show that device's page, its "
+                "traffic told to screen readers though the keyboard's focus was on the graph");
+        return;
+    }
     if (++s->next < s->n_pages) {
         show_next(s);
     } else if (s->policy != NULL) {
@@ -3297,11 +3309,6 @@ static void show_next(Screenshots *s)
     if (page->ssh && !ssh_opens(s, page->peer_id))
         return;
     if (page->traffic) {
-        if (!click_shows_device(s->window, page->peer_id)) {
-            fail(s, "a click on another device's notification didn't show that device's page, its "
-                    "traffic told to screen readers though the keyboard's focus was on the graph");
-            return;
-        }
         ts_window_show_traffic(s->window);
         if (!traffic_follows(s->window, page->peer_id)) {
             fail(s, "the device's page doesn't show its traffic over the hour, or doesn't tell "

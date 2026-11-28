@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-27 23:34-0800\n"
+"POT-Creation-Date: 2026-11-28 07:48-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -684,7 +684,7 @@ msgid ""
 msgstr ""
 
 #: src/ui/actions.c
-msgid "tailscaled's accounts couldn't be read."
+msgid "tailscaled's accounts couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/actions.c
@@ -772,7 +772,7 @@ msgid "tailscaled's answer couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/client.c
-msgid "Tailscale's account couldn't be read."
+msgid "Tailscale's account couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/client.c
@@ -831,7 +831,7 @@ msgid "The folder %s couldn't be written: %s."
 msgstr ""
 
 #: src/ui/client.c
-msgid "Tailscale's list of DERP servers couldn't be read."
+msgid "Tailscale's list of DERP servers couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/client.c

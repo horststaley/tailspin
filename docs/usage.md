@@ -373,10 +373,7 @@ servers of the tailnet's map, up to three to each region over IPv4 and IPv6, a t
 apart, and waits up to three seconds for every region to answer; meanwhile it asks your router,
 the default route's gateway if it and this device's address are private, whether it offers
 NAT-PMP, PCP or UPnP, which UPnP's discovery also asks of the local network's multicast group;
-without such a router, port mapping shows as unknown. Address Varies by Destination says yes when
-two answers over IPv4 gave this device different addresses or ports, and no only when servers of
-two regions or more answered over IPv4, all with the same; with one region's answers alike, it
-shows as unknown, as nothing compared servers.
+without such a router, port mapping shows as unknown.
 Unless three regions, or all of them, have answered after a fifth of a second, it also asks up
 to five DERP servers that answer plain HTTP for a page: an answer other than theirs means a
 captive portal, as on a hotel's Wi-Fi, intercepts the traffic; if none of the map's servers
@@ -390,7 +387,10 @@ All of it goes out by the default route's interface, IPv4's, else IPv6's, as
 not the exit node's; that needs Linux 5.7 or newer, and a default route in the main routing
 table, and otherwise the probes go where the routes take them. Tailspin checks only when you
 ask, and drops the result when you switch to another account, whose tailnet may have other DERP
-servers.
+servers. Address Varies by Destination says yes when two answers over IPv4 gave this device
+different addresses or ports, and no only when servers of two regions or more answered over IPv4,
+all with the same; with one region's answers alone it says unknown, as they may all be one
+server's.
 
 Ping, on another device's page, pings it four times through `tailscaled`, with the request
 `tailscale ping` sends, at the device's first Tailscale address: each a second after the reply

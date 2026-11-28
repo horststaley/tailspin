@@ -48,6 +48,10 @@ void ts_peer_page_show_received(TsPeerPage *page);
 /* Scrolls another device's page to its traffic, once laid out. */
 void ts_peer_page_show_traffic(TsPeerPage *page);
 
+/* Forgets the traffic the page shows, as the window forgets every device's: the graph's row then
+ * tells screen readers the next device's at once, though it has the same ID. */
+void ts_peer_page_forget_traffic(TsPeerPage *page);
+
 /* Shows the ping of the device shown, on another device's page: the run, or NULL for none. */
 void ts_peer_page_update_ping(TsPeerPage *page, const TsPingRun *run);
 

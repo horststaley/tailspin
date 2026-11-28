@@ -820,7 +820,7 @@ static char *account_error(const ts_localapi_addr *addr, const char *profile_id)
 {
     ts_localapi_response resp;
     ts_profile current = {0};
-    const char *error = _("Tailscale's account couldn't be read.");
+    const char *error = _("Tailscale's account couldn't be read, or memory ran out.");
 
     if (profile_id == NULL)
         return NULL;
@@ -1484,7 +1484,8 @@ static void netcheck_thread(GTask *task, gpointer source, gpointer task_data,
         done->failure = resp;
         memset(&resp, 0, sizeof resp);
     } else if (!ts_derp_map_parse(resp.body, resp.body_len, &check->map)) {
-        check->error = g_strdup(_("Tailscale's list of DERP servers couldn't be read."));
+        check->error =
+            g_strdup(_("Tailscale's list of DERP servers couldn't be read, or memory ran out."));
     } else {
         look_up_servers(&check->map, cancellable);
         switch (ts_netcheck_run(&check->map, &job->options, cancel_fd, &check->report)) {

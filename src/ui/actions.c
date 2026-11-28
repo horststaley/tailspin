@@ -545,7 +545,8 @@ static void switch_account(TsActions *self, GTask *task, const TsSnapshot *snaps
         return;
     }
     if (!snapshot->have_profiles) {
-        fail(self, task, TS_ACTIONS_ERROR_FAILED, _("tailscaled's accounts couldn't be read."));
+        fail(self, task, TS_ACTIONS_ERROR_FAILED,
+             _("tailscaled's accounts couldn't be read, or memory ran out."));
         return;
     }
     profile = find_account(snapshot, run->target, &error);
