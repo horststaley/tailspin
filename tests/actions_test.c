@@ -22,6 +22,7 @@
 #include "core/prefs.h"
 #include "core/profiles.h"
 #include "fake.h"
+#include "portal.h"
 #include "ui/accounts.h"
 #include "ui/actions.h"
 #include "ui/client.h"
@@ -1056,8 +1057,9 @@ static void test_held(const fake_daemon *fake)
 
 typedef struct {
     const char *tailspin;
-    char *socket; /* the fake's address, as --socket takes it */
-    char *bus;    /* DBUS_SESSION_BUS_ADDRESS for Tailspin */
+    char *socket;     /* the fake's address, as --socket takes it */
+    char *bus;        /* DBUS_SESSION_BUS_ADDRESS for Tailspin */
+    gboolean flatpak; /* Tailspin takes itself to run in a Flatpak's sandbox */
 } Command;
 
 typedef struct {
@@ -1103,6 +1105,7 @@ static int run_tailspin(const Command *cmd, const char *const *args, const char 
     g_subprocess_launcher_unsetenv(launcher, "DISPLAY");
     g_subprocess_launcher_unsetenv(launcher, "WAYLAND_DISPLAY");
     g_subprocess_launcher_unsetenv(launcher, "TAILSPIN_SOCKET");
+    g_subprocess_launcher_setenv(launcher, "TAILSPIN_TEST_FLATPAK", cmd->flatpak ? "1" : "0", TRUE);
     if (cwd != NULL)
         g_subprocess_launcher_set_cwd(launcher, cwd);
     g_ptr_array_add(argv, (gpointer)cmd->tailspin);
@@ -1263,7 +1266,7 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
 static void test_command_line(const fake_daemon *fake, const char *tailspin)
 {
     ts_localapi_addr nowhere = closed_address();
-    Command cmd = {tailspin, NULL, NULL};
+    Command cmd = {tailspin, NULL, NULL, FALSE};
     char *out = NULL;
 
     cmd.socket = g_strdup_printf("tcp:%s:%s", fake->addr.host, fake->addr.port);
@@ -1983,7 +1986,7 @@ static void test_desktop_file_valid(const char *file)
 static void test_bus(const fake_daemon *fake, const char *address, const char *tailspin,
                      const char *desktop)
 {
-    Command cmd = {tailspin, NULL, (char *)address};
+    Command cmd = {tailspin, NULL, (char *)address, FALSE};
     GDBusConnection *client = NULL;
     gboolean started;
     Notifications n;
@@ -2034,6 +2037,40 @@ static void test_bus(const fake_daemon *fake, const char *address, const char *t
     CHECK_STR(n.body, "\"Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad "
                       "\xf0\x9f\x98\x80\" doesn't offer an exit node.");
     n.markup = TRUE;
+    /* In a Flatpak, whose sandbox has no notification server, through the desktop's portal, which
+     * takes the body as text, each failure's in place of the last; without the portal, on stderr
+     * alone, never through the server. */
+    {
+        TestPortal portal;
+
+        cmd.flatpak = TRUE;
+        CHECK(test_portal_start(&portal, "actions", address));
+        CHECK_TAILSPIN_FAILS(&cmd,
+                             "tailspin: Couldn't change the exit node: \"Caf\xc3\xa9\xe2\x80\x99s "
+                             "<b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80\" doesn't offer an "
+                             "exit node.\n",
+                             "--exit-node=nCafe7CNTRL", "--notify");
+        CHECK(portal.added == 1 && n.shown == 3);
+        CHECK_STR(portal.id, "action-failed");
+        CHECK_STR(portal.title, "Couldn't change the exit node");
+        CHECK_STR(portal.body, "\"Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad "
+                               "\xf0\x9f\x98\x80\" doesn't offer an exit node.");
+        CHECK(portal.action == NULL && portal.target == NULL);
+        CHECK_TAILSPIN_FAILS(&cmd,
+                             "tailspin: Couldn't change the exit node: there's no device called "
+                             "\"nosuch\" in the tailnet.\n",
+                             "--exit-node=nosuch", "--notify");
+        CHECK(portal.added == 2 && n.shown == 3);
+        CHECK_STR(portal.id, "action-failed");
+        CHECK_STR(portal.body, "There's no device called \"nosuch\" in the tailnet.");
+        test_portal_stop(&portal);
+        CHECK_TAILSPIN_FAILS(&cmd,
+                             "tailspin: Couldn't change the exit node: there's no device called "
+                             "\"nosuch\" in the tailnet.\n",
+                             "--exit-node=nosuch", "--notify");
+        CHECK(n.shown == 3);
+        cmd.flatpak = FALSE;
+    }
     scenario(fake, "{\"deny_writes\": true}");
     said = not_operator("Couldn't disconnect");
     CHECK_TAILSPIN_FAILS(&cmd, said, "--disconnect", "--notify");

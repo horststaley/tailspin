@@ -329,7 +329,7 @@ jobs:
             }
           done
           bsdtar -xOf "$package" "usr/share/dbus-1/services/$app.service" |
-            grep -Fqx "Exec='/usr/bin/tailspin' --gapplication-service"
+            grep -Fqx "Exec=/usr/bin/tailspin --gapplication-service"
 
       # pacman refuses a package whose files another installed one has; and their lists, the
       # folders aside, must share none, those the image leaves unextracted, as man pages, among
@@ -355,3 +355,107 @@ jobs:
           pacman -R --noconfirm tailspin-gtk
           pacman -U --noconfirm /home/builder/aur/tailspin-gtk-git/tailspin-gtk-git-[0-9]*.pkg.tar.zst
           test "$(tailspin --version)" = "Tailspin $VERSION"
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Flathub's image for building GNOME 51's apps, made with flatpak-builder-lint: flatpak-builder,
+    # the linter, and GNOME's runtime and SDK. bubblewrap's sandbox needs it privileged.
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:78d969b18225ae107ca29497bf09c4a3f791e5f1838a9a912a529d0024fb6210
+      options: --privileged
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the checkout's manifest is the release's but for its source
+        run: make check-flatpak
+
+      # The exceptions are what a private repository can't pass: see the file.
+      - name: Lint the manifests
+        run: |
+          for manifest in packaging/flatpak/io.github.horststaley.Tailspin.yml \
+              packaging/flatpak/local/io.github.horststaley.Tailspin.yml; do
+            flatpak-builder-lint --exceptions --user-exceptions packaging/flatpak/lint-exceptions.json \
+              manifest "$manifest"
+          done
+
+      - name: Build the Flatpak from the checkout
+        run: |
+          flatpak-builder --disable-rofiles-fuse --force-clean \
+            --state-dir="$RUNNER_TEMP/flatpak/state" --repo="$RUNNER_TEMP/flatpak/repo" \
+            "$RUNNER_TEMP/flatpak/build" packaging/flatpak/local/io.github.horststaley.Tailspin.yml
+
+      - name: Lint the build, its metainfo among it
+        run: |
+          lint() {
+            flatpak-builder-lint --exceptions --user-exceptions packaging/flatpak/lint-exceptions.json "$@"
+          }
+          lint builddir "$RUNNER_TEMP/flatpak/build"
+          lint repo "$RUNNER_TEMP/flatpak/repo"
+          # The metainfo with its URLs too, which can't be reached while the repository is private:
+          # those are all that may fail, as appstreamcli says it failed on warnings alone, each of
+          # them one of those, not as the linter itself failed.
+          metainfo="$RUNNER_TEMP/flatpak/build/files/share/metainfo/io.github.horststaley.Tailspin.metainfo.xml"
+          if ! said="$(flatpak-builder-lint appstream "$metainfo")"; then
+            echo "$said"
+            grep -Eq 'Validation failed: warnings: [0-9]+' <<<"$said"
+            others="$(grep -E '^[EW]: ' <<<"$said" |
+              grep -v -E ': (url-not-reachable|screenshot-image-not-found)$' || true)"
+            [ -z "$others" ]
+          fi
+
+      # The fake listens at tailscaled's own socket, which the sandbox reaches as Tailspin does.
+      - name: Install the Flatpak, and run its actions in its sandbox against the fake tailscaled
+        run: |
+          flatpak remote-add --no-gpg-verify tailspin-ci "$RUNNER_TEMP/flatpak/repo"
+          # On the image's runtime, as it was built on its SDK, without updating it from Flathub.
+          flatpak install --noninteractive --no-deps --no-related tailspin-ci io.github.horststaley.Tailspin
+          mkdir -p /run/tailscale
+          mkfifo "$RUNNER_TEMP/fake.in"
+          python3 tests/fake_tailscaled.py --listen unix:/run/tailscale/tailscaled.sock \
+            <"$RUNNER_TEMP/fake.in" >"$RUNNER_TEMP/fake.out" 2>&1 &
+          # Its standard input, which it runs till it closes, as the step ends.
+          exec 3>"$RUNNER_TEMP/fake.in"
+          for i in $(seq 100); do
+            grep -q '^LISTENING' "$RUNNER_TEMP/fake.out" && break
+            sleep 0.1
+          done
+          cat "$RUNNER_TEMP/fake.out"
+          grep -qx 'LISTENING unix:/run/tailscale/tailscaled.sock' "$RUNNER_TEMP/fake.out"
+          run_tailspin() { flatpak run io.github.horststaley.Tailspin "$@"; }
+          test "$(run_tailspin --version)" = "Tailspin $(sed -n 's/^VERSION := //p' Makefile)"
+          run_tailspin --disconnect
+          run_tailspin --connect
+          run_tailspin --exit-node=exit-amsterdam
+          run_tailspin --stop-using-exit-node
+
+      # What the desktop finds of it: the desktop file and its actions, GNOME's search, and the
+      # D-Bus service that starts Tailspin for the search, each running it in its sandbox.
+      - name: Check what the Flatpak exports to the desktop
+        run: |
+          exports=/var/lib/flatpak/exports/share
+          desktop="$exports/applications/io.github.horststaley.Tailspin.desktop"
+          grep -Eqx 'Exec=.* run .*--command=tailspin io\.github\.horststaley\.Tailspin' "$desktop"
+          grep -Eqx 'Exec=.* run .*--command=tailspin io\.github\.horststaley\.Tailspin --connect --notify' \
+            "$desktop"
+          grep -qx 'DesktopId=io.github.horststaley.Tailspin.desktop' \
+            "$exports/gnome-shell/search-providers/io.github.horststaley.Tailspin.search-provider.ini"
+          grep -Eqx 'Exec=.* run .*--command=/app/bin/tailspin io\.github\.horststaley\.Tailspin --gapplication-service' \
+            "$exports/dbus-1/services/io.github.horststaley.Tailspin.service"
+          test -f "$exports/icons/hicolor/scalable/apps/io.github.horststaley.Tailspin.svg"
+
+      - name: Bundle the Flatpak
+        run: |
+          flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
+            "$RUNNER_TEMP/flatpak/repo" "$RUNNER_TEMP/flatpak/tailspin.flatpak" \
+            io.github.horststaley.Tailspin
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/flatpak/tailspin.flatpak
+          if-no-files-found: error

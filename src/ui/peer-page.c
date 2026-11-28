@@ -15,6 +15,7 @@
 #include "ui/accounts.h"
 #include "ui/exit-node-menu.h"
 #include "ui/files.h"
+#include "ui/flatpak.h"
 #include "ui/traffic-graph.h"
 
 /* What another device's Watch switch does, under it, while notifications tell it. */
@@ -52,12 +53,14 @@ struct _TsPeerPage {
 
     /* SSH, on the page of another device that runs Tailscale SSH. */
     AdwPreferencesGroup *ssh_group;
-    GtkWidget *open_terminal; /* opens the desktop's terminal with ssh to the device */
+    GtkWidget *open_terminal; /* opens the desktop's terminal with ssh to the device, or, in a
+                               * Flatpak, Copy Command, which copies ssh's command */
     GtkWidget *ssh_user;      /* the user ssh logs in as: an AdwEntryRow */
     char *ssh_host;           /* where ssh goes, as the page last showed it */
     char *ssh_account;        /* the account whose user the row was set to (ts_pins_account) */
     gboolean ssh_online;      /* the device is online, as the status last said */
-    char *ssh_problem;        /* why the terminal didn't open, or the user won't do, or NULL */
+    char *ssh_problem;        /* why the terminal didn't open, or the command wasn't copied, or
+                               * the user won't do, or NULL */
 
     AdwPreferencesGroup *watch_group;
     GtkWidget *watch; /* another device's Watch switch */
@@ -472,21 +475,25 @@ static void on_ssh_user_applied(AdwEntryRow *row, gpointer data)
     show_ssh(page);
 }
 
-/* Opens the terminal, then keeps the user, so that a policy that locks SSH, read again as the
- * terminal is asked for, stops both. */
+/* Opens the terminal, or in a Flatpak, whose sandbox can't start it, copies ssh's command, then
+ * keeps the user, so that a policy that locks SSH, read again as the terminal is asked for, stops
+ * both. */
 static void on_open_terminal_clicked(GtkButton *button, gpointer data)
 {
     TsPeerPage *page = data;
     char *user, *why = NULL;
-    gboolean typed;
+    gboolean typed, done;
 
     (void)button;
     if (page->peer_id == NULL || page->peer_id[0] == '\0')
         return;
     if (read_ssh_user(page, &user, &typed)) {
-        if (ts_window_open_ssh(page->window, page->peer_id, user, &why))
+        done = ts_flatpak_sandboxed()
+                   ? ts_window_copy_ssh_command(page->window, page->peer_id, user, &why)
+                   : ts_window_open_ssh(page->window, page->peer_id, user, &why);
+        if (done)
             keep_ssh_user(page, user, typed);
-        page->ssh_problem = why; /* NULL once it opened, or as a toast said why */
+        page->ssh_problem = why; /* NULL once it opened or copied, or as a toast said why */
     }
     g_free(user);
     show_ssh(page);
@@ -496,7 +503,8 @@ static void build_ssh(TsPeerPage *page, GtkWidget *box)
 {
     page->ssh_group = add_group(box, _("SSH"));
     /* No mnemonic, as Check's has none (see CHECK_LABEL). */
-    page->open_terminal = gtk_button_new_with_label(TS_OPEN_TERMINAL_LABEL);
+    page->open_terminal = gtk_button_new_with_label(
+        ts_flatpak_sandboxed() ? TS_COPY_COMMAND_LABEL : TS_OPEN_TERMINAL_LABEL);
     gtk_widget_add_css_class(page->open_terminal, "flat");
     g_signal_connect(page->open_terminal, "clicked", G_CALLBACK(on_open_terminal_clicked), page);
     adw_preferences_group_set_header_suffix(page->ssh_group, page->open_terminal);
@@ -1708,7 +1716,7 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_sensitive(page->save_all, usable);
     gtk_widget_set_sensitive(page->auto_save, usable);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), ts_files_get_auto_save(files));
-    where = folder != NULL ? g_filename_display_name(folder) : g_strdup(_("Into a folder you choose"));
+    where = folder != NULL ? ts_flatpak_display_name(folder) : g_strdup(_("Into a folder you choose"));
     adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
     g_free(where);
     for (size_t i = 0; snapshot->have_files && i < snapshot->n_files; i++) {

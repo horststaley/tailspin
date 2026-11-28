@@ -4,10 +4,13 @@
 - [Scripts and the desktop](scripting.md): its actions, through D-Bus, the command line and the
   desktop file.
 - [An administrator's policy](admin-policy.md): what it locks or hides, and how.
-- [Building and testing](testing.md): the build, its install, the tests, the screenshots, and CI.
+- [Tailspin in a Flatpak](flatpak.md): what it reaches there, what works differently, and what
+  can't work.
+- [Building and testing](testing.md): the build, its install, the tests, the screenshots, the
+  Flatpak, and CI.
 - [Translating Tailspin](TRANSLATING.md): its translations, and how to make one.
-- [Packaging Tailspin](../packaging/README.md): the recipes for its packages, the AUR's, and how
-  to bring them up to date at a release and publish them.
+- [Packaging Tailspin](../packaging/README.md): the recipes for its packages, the AUR's and the
+  Flatpak's, and how to bring them up to date at a release and publish them.
 - [Verification](verification.md): what Aristotle, a formal verification agent, is asked to prove
   about Tailspin's code, and the results.
 - [Changelog](../CHANGELOG.md): what each release brings, and its known limits.

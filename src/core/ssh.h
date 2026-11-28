@@ -81,4 +81,13 @@ char **ts_ssh_command(const ts_terminal *terminal, const char *terminal_path, co
 
 void ts_ssh_command_free(char **argv);
 
+/*
+ * The command that logs in to host as user, as a shell reads it, for people to paste into a
+ * terminal, as a Flatpak's Copy Command copies it: "ssh -l USER -- HOST", the arguments
+ * ts_ssh_command gives ssh, each in single quotes where a shell would read it otherwise, as a user
+ * name with a space, none of which can hold a single quote. Malloc'd; NULL if memory runs out, or
+ * user or host is one ts_ssh_command refuses.
+ */
+char *ts_ssh_command_text(const char *user, const char *host);
+
 #endif

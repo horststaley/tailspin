@@ -1,0 +1,8 @@
+{
+    "io.github.horststaley.Tailspin": {
+        "appid-url-not-reachable": "The repository is private until the owner makes it public, so github.com/horststaley/Tailspin answers 404 to anyone not signed in.",
+        "appstream-missing-screenshots": "While the repository is private, appstreamcli compose can't fetch the metainfo's screenshots from it, and leaves them out of the build's catalogue; the metainfo itself has them, which the linter checks too.",
+        "appstream-external-screenshot-url": "Flathub's build mirrors the metainfo's screenshots to dl.flathub.org; CI's build doesn't, so once the repository is public, its catalogue keeps their GitHub URLs.",
+        "appstream-screenshots-not-mirrored-in-ostree": "Flathub's build commits the mirrored screenshots to its repository, under screenshots/ARCH; CI's build mirrors none."
+    }
+}

@@ -27,7 +27,11 @@ the mini window, with its exit node picker and its account switcher open;
 connected again with --screenshot-switch, which also switches to another
 account; a device's connection, checked with its page's Check, relayed for each
 likely reason the fake's STUN servers and router stage, and for none, and
-direct; disconnected, the mini window; with --screenshot-sharing, the Web
+direct; as in a Flatpak, as TAILSPIN_TEST_FLATPAK has the tests' build take
+itself to run in one, the first device online that runs Tailscale SSH, its
+Copy Command pressed in Open Terminal's place, which copies ssh's command, read
+back from the clipboard, and opens no terminal; disconnected, the mini window;
+with --screenshot-sharing, the Web
 Sharing page alone where this device can't share, saying why, and where the
 tailnet doesn't let it use Funnel, with Share a Port's dialog saying so; with
 --screenshot-file-sharing, the File Sharing page alone where the tailnet's
@@ -322,8 +326,9 @@ def server_kept(address, made):
 
 # The requests that put the fake in a state, Tailspin's arguments besides
 # --socket and --screenshot, the pages it then saves, the changes it may ask
-# tailscaled for meanwhile, then, if any, the administrator's policy, and what
-# checks the fake and the requests made once Tailspin is done.
+# tailscaled for meanwhile, then, if any, the administrator's policy, what
+# checks the fake and the requests made once Tailspin is done, and Tailspin's
+# environment besides ENVIRONMENT.
 STATES = [
     # With tailscaled choosing the exit node itself, the Automatic choice's
     # switch is on, and the mini window names the exit node after Automatic.
@@ -396,6 +401,9 @@ STATES = [
     (REASON_UNKNOWN, [NETCHECK, "--screenshot-connection=connection-unknown"], ["connection-unknown"],
      {PING}),
     (DIRECT, [NETCHECK, "--screenshot-connection=connection-direct"], ["connection-direct"], {PING}),
+    # As in a Flatpak, whose sandbox can't start the computer's terminal: the first device online
+    # that runs Tailscale SSH, with Copy Command pressed in Open Terminal's place.
+    (CONNECTED, [], ["ssh-copy"], set(), None, None, {"TAILSPIN_TEST_FLATPAK": "1"}),
     (DISCONNECTED, [], ["mini-disconnected"], set()),
     # The Web Sharing page alone, where this device can't share, saying why: then Share a Port…
     # can't be pressed, but where the tailnet doesn't let it use Funnel, whose dialog says so as the
@@ -607,7 +615,7 @@ def run_states(tailspin, folder, policy, states, environment=None):
         ports = fake_json(address, "/fake/netcheck")
         netcheck = "--screenshot-netcheck=%d,%d,%d" % (ports["pxp_port"], ports["upnp_port"], ports["http_port"])
         for setup, arguments, pages, allowed, *rest in states:
-            policy_text, after = (rest + [None, None])[:2]
+            policy_text, after, own = (rest + [None, None, None])[:3]
             set_policy(policy, policy_text)
             arguments = [netcheck if a is NETCHECK else a for a in arguments]
             for method, path, body in setup:
@@ -615,7 +623,8 @@ def run_states(tailspin, folder, policy, states, environment=None):
                 if status not in (200, 204):
                     sys.exit("the fake tailscaled answered %s %s with status %d" % (method, path, status))
             setup_requests = len(requests_made(address))
-            problems += screenshot(tailspin, address, folder, arguments, pages, environment)
+            problems += screenshot(tailspin, address, folder, arguments, pages,
+                                   {**(environment or {}), **(own or {})})
             made = requests_made(address)[setup_requests:]
             for method, path, _ in changes(made):
                 if (method, path) not in allowed:

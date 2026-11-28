@@ -194,6 +194,24 @@ interface do, as of November 2026:
 
 ## Install
 
+<!-- From Flathub, below, waits to be switched on once Tailspin's listing there is live: take this
+note away, and the comment's marks around the section, as packaging/README.md says. -->
+<!--
+### From Flathub
+
+[Get Tailspin on Flathub](https://flathub.org/apps/io.github.horststaley.Tailspin), or:
+
+```sh
+flatpak install flathub io.github.horststaley.Tailspin
+```
+
+In a Flatpak, Tailspin runs in Flatpak's sandbox, whose permissions its user can change, as
+`flatpak override` and Flatseal do, so [an administrator's policy](docs/admin-policy.md) is
+enforced only where Tailspin is installed on the system, from source or a distribution's package,
+not in the Flatpak. [Tailspin in a Flatpak](docs/flatpak.md) says what it can reach, and what
+works differently there.
+-->
+
 <!-- From the AUR, below, waits to be switched on once tailspin-gtk is published there: take this
 note away, and the comment's marks around the section, as packaging/README.md says. -->
 <!--
@@ -218,7 +236,11 @@ sudo tailscale set --operator=$USER
 
 The package is named `tailspin-gtk`, as Arch's own `tailspin` is a log file highlighter, which it
 doesn't conflict with; the command is still `tailspin`. `tailspin-gtk-git` builds `main` instead.
+-->
 
+<!-- From source's heading, below, is switched on with the first package's section above: take this
+note away, and the comment's marks around the heading. -->
+<!--
 ### From source
 -->
 
@@ -279,11 +301,13 @@ turn it off, under Search.
 - [Scripts and the desktop](docs/scripting.md): its actions, through D-Bus, the command line and
   the desktop file.
 - [An administrator's policy](docs/admin-policy.md): what it locks or hides, and how.
-- [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, and
-  CI.
+- [Tailspin in a Flatpak](docs/flatpak.md): what it reaches there, what works differently, and
+  what can't work.
+- [Building and testing](docs/testing.md): the build, its install, the tests, the screenshots, the
+  Flatpak, and CI.
 - [Translating Tailspin](docs/TRANSLATING.md): its translations, and how to make one.
-- [Packaging Tailspin](packaging/README.md): the recipes for its packages, the AUR's, and how to
-  bring them up to date at a release and publish them.
+- [Packaging Tailspin](packaging/README.md): the recipes for its packages, the AUR's and the
+  Flatpak's, and how to bring them up to date at a release and publish them.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
 - [Changelog](CHANGELOG.md): what each release brings, and its known limits.

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-26 00:27-0800\n"
+"POT-Creation-Date: 2026-11-27 13:42-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -91,7 +91,8 @@ msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid ""
-"Let a computer's administrator lock or hide parts of Tailspin for every user"
+"Let a computer's administrator lock or hide parts of Tailspin for every "
+"user, where it's installed from source or a distribution's package"
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
@@ -1367,6 +1368,28 @@ msgstr[1] ""
 msgid "Choose the device to send to."
 msgstr ""
 
+#: src/ui/flatpak.c
+msgid ""
+"the desktop's portal doesn't say where it is on this computer, as xdg-"
+"desktop-portal 1.19 and newer do."
+msgstr ""
+
+#: src/ui/flatpak.c
+#, c-format
+msgid "couldn't read where it is on this computer: %s"
+msgstr ""
+
+#: src/ui/flatpak.c
+msgid "the desktop's portal gives no path on this computer for it."
+msgstr ""
+
+#: src/ui/flatpak.c
+msgid ""
+"In a Flatpak, Tailspin finds tailscaled's socket only where it was as "
+"Tailspin started: if tailscaled started or restarted since, as an upgrade "
+"restarts it, quit Tailspin and start it again."
+msgstr ""
+
 #: src/ui/main.c
 #, c-format
 msgid "tailspin: --%s doesn't go with --%s\n"
@@ -2367,6 +2390,10 @@ msgid "Open Terminal"
 msgstr ""
 
 #: src/ui/peer-page.h
+msgid "Copy Command"
+msgstr ""
+
+#: src/ui/peer-page.h
 msgid "User Name"
 msgstr ""
 
@@ -3254,7 +3281,6 @@ msgstr ""
 msgid "%s: it isn't a folder on this computer."
 msgstr ""
 
-#. Translators: what failed, as "Couldn't share Documents", then why.
 #: src/ui/window.c
 #, c-format
 msgid "%s: its path isn't UTF-8, which tailscaled needs."
@@ -3291,6 +3317,10 @@ msgstr ""
 #, c-format
 msgid ""
 "Couldn't open other devices' folders, which needs GVfs's WebDAV support: %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Files"
 msgstr ""
 
 #: src/ui/window.c
@@ -3683,11 +3713,11 @@ msgid "Couldn't keep the user name"
 msgstr ""
 
 #: src/ui/window.c
-msgid "Didn't open a terminal"
+msgid "The device doesn't run Tailscale SSH now."
 msgstr ""
 
 #: src/ui/window.c
-msgid "The device doesn't run Tailscale SSH now."
+msgid "Didn't open a terminal"
 msgstr ""
 
 #. Translators: ssh is the command, which stays as it is.
@@ -3699,6 +3729,14 @@ msgstr ""
 #: src/ui/window.c
 #, c-format
 msgid "Couldn't open %s: %s"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Didn't copy the command"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Copied the command: paste it in a terminal."
 msgstr ""
 
 #: src/ui/window.c

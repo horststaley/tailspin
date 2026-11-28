@@ -171,3 +171,45 @@ void ts_ssh_command_free(char **argv)
         free(*arg);
     free(argv);
 }
+
+/* Whether a shell reads arg as it is: letters, digits and @ % + : , . / _ - alone, none of which a
+ * shell splits, quotes or expands anywhere in a word, as it does a space, ~ * ? [ # ! = or a byte
+ * past ASCII, which a locale may not take for a letter. */
+static bool shell_plain(const char *arg)
+{
+    for (const char *p = arg; *p != '\0'; p++) {
+        char c = *p;
+
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              strchr("@%+:,./_-", c) != NULL))
+            return false;
+    }
+    return arg[0] != '\0';
+}
+
+/* Appends arg as a shell reads it: as it is, or in single quotes, which it never holds. */
+static void append_shell_word(ts_strbuf *b, const char *arg)
+{
+    bool plain = shell_plain(arg);
+
+    if (!plain)
+        ts_strbuf_append_str(b, "'");
+    ts_strbuf_append_str(b, arg);
+    if (!plain)
+        ts_strbuf_append_str(b, "'");
+}
+
+char *ts_ssh_command_text(const char *user, const char *host)
+{
+    ts_strbuf b;
+
+    /* As ts_ssh_command: a user name ssh takes holds no single quote, nor does a host. */
+    if (ts_ssh_user_problem(user) != NULL || !host_ok(host))
+        return NULL;
+    ts_strbuf_init(&b);
+    ts_strbuf_append_str(&b, "ssh -l ");
+    append_shell_word(&b, user);
+    ts_strbuf_append_str(&b, " -- ");
+    append_shell_word(&b, host);
+    return ts_strbuf_finish(&b, NULL);
+}

@@ -9,7 +9,10 @@
  * stdin closes the last notification it showed, as one dismissed or expired
  * is, with NotificationClosed. It stands in for a tray too, as
  * org.kde.StatusNotifierWatcher, which takes each icon and says a tray shows
- * them, so that Tailspin started with --hidden stays in it.
+ * them, so that Tailspin started with --hidden stays in it; and for the file
+ * manager, as org.freedesktop.FileManager1, writing each ShowFolders call to
+ * stdout as a line too: "folders", then each URI and the startup ID, each
+ * escaped, all tab-separated.
  * Run as `notifications BUS_ADDRESS`.
  */
 #include <gio/gio.h>
@@ -21,6 +24,7 @@
 
 #define NAME "org.freedesktop.Notifications"
 #define WATCHER "org.kde.StatusNotifierWatcher"
+#define FILE_MANAGER "org.freedesktop.FileManager1"
 
 static const char interface_xml[] =
     "<node><interface name='org.freedesktop.Notifications'>"
@@ -36,6 +40,12 @@ static const char watcher_xml[] =
     "<node><interface name='org.kde.StatusNotifierWatcher'>"
     "<method name='RegisterStatusNotifierItem'><arg type='s' direction='in'/></method>"
     "<property name='IsStatusNotifierHostRegistered' type='b' access='read'/>"
+    "</interface></node>";
+
+static const char file_manager_xml[] =
+    "<node><interface name='org.freedesktop.FileManager1'>"
+    "<method name='ShowFolders'>"
+    "<arg type='as' direction='in'/><arg type='s' direction='in'/></method>"
     "</interface></node>";
 
 static guint32 shown;
@@ -112,6 +122,29 @@ static GVariant *on_watcher_property(GDBusConnection *connection, const char *se
     return g_variant_new_boolean(TRUE);
 }
 
+/* The file manager's ShowFolders, as Tailspin in a Flatpak asks it to open Taildrive's address. */
+static void on_file_manager_call(GDBusConnection *connection, const char *sender, const char *path,
+                                 const char *interface, const char *method, GVariant *parameters,
+                                 GDBusMethodInvocation *invocation, gpointer data)
+{
+    const char **uris, *startup_id;
+
+    (void)connection;
+    (void)sender;
+    (void)path;
+    (void)interface;
+    (void)method;
+    (void)data;
+    g_variant_get(parameters, "(^a&s&s)", &uris, &startup_id);
+    printf("folders\t");
+    for (const char **uri = uris; *uri != NULL; uri++)
+        print_field(*uri, "\t");
+    print_field(startup_id, "\n");
+    fflush(stdout);
+    g_free(uris);
+    g_dbus_method_invocation_return_value(invocation, NULL);
+}
+
 /* Registers the interface xml describes at path, with vtable: its registration, or 0. */
 static guint serve(GDBusConnection *connection, const char *xml, const char *path,
                    const GDBusInterfaceVTable *vtable)
@@ -177,10 +210,11 @@ int main(int argc, char **argv)
     static const GDBusInterfaceVTable vtable = {on_method_call, NULL, NULL, {0}};
     static const GDBusInterfaceVTable watcher_vtable = {on_watcher_call, on_watcher_property,
                                                         NULL, {0}};
+    static const GDBusInterfaceVTable file_manager_vtable = {on_file_manager_call, NULL, NULL, {0}};
     GDBusConnection *connection;
     GError *error = NULL;
     GMainLoop *loop;
-    guint registration, watcher;
+    guint registration, watcher, file_manager;
 
     if (argc != 2) {
         fprintf(stderr, "usage: %s BUS_ADDRESS\n", argv[0]);
@@ -198,11 +232,16 @@ int main(int argc, char **argv)
     }
     registration = serve(connection, interface_xml, "/org/freedesktop/Notifications", &vtable);
     watcher = serve(connection, watcher_xml, "/StatusNotifierWatcher", &watcher_vtable);
-    if (registration == 0 || watcher == 0 || !own(connection, NAME) || !own(connection, WATCHER)) {
+    file_manager = serve(connection, file_manager_xml, "/org/freedesktop/FileManager1",
+                         &file_manager_vtable);
+    if (registration == 0 || watcher == 0 || file_manager == 0 || !own(connection, NAME) ||
+        !own(connection, WATCHER) || !own(connection, FILE_MANAGER)) {
         if (registration != 0)
             g_dbus_connection_unregister_object(connection, registration);
         if (watcher != 0)
             g_dbus_connection_unregister_object(connection, watcher);
+        if (file_manager != 0)
+            g_dbus_connection_unregister_object(connection, file_manager);
         g_object_unref(connection);
         return 1;
     }
@@ -215,6 +254,7 @@ int main(int argc, char **argv)
     g_main_loop_unref(loop);
     g_dbus_connection_unregister_object(connection, registration);
     g_dbus_connection_unregister_object(connection, watcher);
+    g_dbus_connection_unregister_object(connection, file_manager);
     g_dbus_connection_close_sync(connection, NULL, NULL);
     g_object_unref(connection);
     return 0;

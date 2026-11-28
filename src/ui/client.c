@@ -15,6 +15,7 @@
 
 #include "core/ipnbus.h"
 #include "core/tar.h"
+#include "ui/flatpak.h"
 
 #ifdef TS_SAVE_FALLBACK
 /*
@@ -939,7 +940,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
 
             local_name = g_strconcat(base, ".tar", NULL);
             if ((tar = ts_tar_open(path, base, cancel_fd, &err, &where)) == NULL) {
-                char *shown = where != NULL ? g_filename_display_name(where) : NULL;
+                char *shown = where != NULL ? ts_flatpak_display_name(where) : NULL;
                 result->local_error =
                     shown != NULL ? g_strdup_printf(_("%s couldn't be read: %s."), shown, g_strerror(err))
                                   : g_strdup_printf(_("The folder couldn't be read: %s."), g_strerror(err));
@@ -1002,7 +1003,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     if (result->response.error == TS_LOCALAPI_ERR_READ && tar != NULL &&
         ts_tar_failed(tar) != NULL) {
         /* A file in the folder, named, as the listing names one. */
-        char *shown = g_filename_display_name(ts_tar_failed(tar));
+        char *shown = ts_flatpak_display_name(ts_tar_failed(tar));
 
         if (result->response.sys_errno != 0)
             result->local_error = g_strdup_printf(_("%s couldn't be read: %s."), shown,
@@ -1208,8 +1209,9 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     TsTransfer *result = g_new0(TsTransfer, 1);
     int cancel_fd = cancellable != NULL ? g_cancellable_get_fd(cancellable) : -1;
     char *dir = g_file_get_path(job->file), *tmp = NULL, *path = NULL;
-    /* The folder's name in messages, as text whatever its bytes. */
-    char *shown = dir != NULL ? g_filename_display_name(dir) : NULL;
+    /* The folder's name in messages, as text whatever its bytes, and in a Flatpak as the computer
+     * has it, not as the document portal lends it. */
+    char *shown = dir != NULL ? ts_flatpak_display_name(dir) : NULL;
     ts_localapi_stream s = {
         .cancel_fd = cancel_fd,
         .idle_timeout_ms = TRANSFER_IDLE_MS,

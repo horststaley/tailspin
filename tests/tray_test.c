@@ -1690,7 +1690,7 @@ static void test_bus(const char *config)
     actions_init(&a);
     menu = test_menu(&accounts);
     e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                         G_ACTION_GROUP(a.win), &callbacks, &e);
+                         G_ACTION_GROUP(a.win), TRUE, &callbacks, &e);
     a.tray = e.tray;
     CHECK(ts_tray_get_state(e.tray) == TS_TRAY_UNKNOWN);
     CHECK(wait_until(shown, &e));
@@ -1736,7 +1736,7 @@ static void test_bus(const char *config)
 
         ts_tray_free(e.tray);
         e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                             G_ACTION_GROUP(a.win), &callbacks, &e);
+                             G_ACTION_GROUP(a.win), TRUE, &callbacks, &e);
         a.tray = e.tray;
         CHECK(wait_until(shown, &e));
         CHECK(w.registrations == 3 && w.service != NULL && g_strcmp0(w.service, before) != 0);
@@ -1755,7 +1755,7 @@ static void test_bus(const char *config)
 
         ts_tray_free(e.tray);
         e.tray = ts_tray_new_for_address(address, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                                         G_ACTION_GROUP(a.win), &callbacks, &e, &error);
+                                         G_ACTION_GROUP(a.win), TRUE, &callbacks, &e, &error);
         a.tray = e.tray;
         CHECK(e.tray != NULL && error == NULL);
         g_clear_error(&error);
@@ -1764,7 +1764,7 @@ static void test_bus(const char *config)
         CHECK(first != NULL && g_strcmp0(first, g_dbus_connection_get_unique_name(app)) != 0);
         ts_tray_free(e.tray);
         e.tray = ts_tray_new_for_address(address, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                                         G_ACTION_GROUP(a.win), &callbacks, &e, NULL);
+                                         G_ACTION_GROUP(a.win), TRUE, &callbacks, &e, NULL);
         a.tray = e.tray;
         if (e.tray != NULL && wait_until(shown, &e))
             second_owner = name_owner(w.connection, w.service);
@@ -1776,14 +1776,58 @@ static void test_bus(const char *config)
         g_free(second_owner);
         ts_tray_free(e.tray);
         e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                             G_ACTION_GROUP(a.win), &callbacks, &e);
+                             G_ACTION_GROUP(a.win), TRUE, &callbacks, &e);
         a.tray = e.tray;
         CHECK(wait_until(shown, &e));
     }
 
+    /* In a Flatpak, whose sandbox lets it own no name but its application's: an icon on a
+     * connection of its own registers by the connection's unique name, which the tray then
+     * reaches it by, and owns no other. Then one on the shared connection again. */
+    {
+        GError *error = NULL;
+        char **names = NULL;
+        GVariant *reply;
+
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new_for_address(address, ID, "Tailspin", G_MENU_MODEL(menu),
+                                         G_ACTION_GROUP(a.app), G_ACTION_GROUP(a.win), FALSE,
+                                         &callbacks, &e, &error);
+        a.tray = e.tray;
+        CHECK(e.tray != NULL && error == NULL);
+        g_clear_error(&error);
+        CHECK(e.tray != NULL && wait_until(shown, &e));
+        CHECK(w.service != NULL && w.service[0] == ':' &&
+              g_strcmp0(w.service, g_dbus_connection_get_unique_name(app)) != 0);
+        if (w.service != NULL)
+            check_properties(w.connection, w.service);
+        reply = call(w.connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                     "org.freedesktop.DBus", "ListNames", NULL, "(as)", NULL);
+        CHECK(reply != NULL);
+        if (reply != NULL) {
+            g_variant_get(reply, "(^as)", &names);
+            for (char **n = names; *n != NULL; n++) {
+                char *owner = g_str_has_prefix(*n, "org.kde.StatusNotifierItem-")
+                                  ? name_owner(w.connection, *n)
+                                  : NULL;
+
+                CHECK(owner == NULL || g_strcmp0(owner, w.service) != 0);
+                g_free(owner);
+            }
+            g_strfreev(names);
+            g_variant_unref(reply);
+        }
+        ts_tray_free(e.tray);
+        e.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
+                             G_ACTION_GROUP(a.win), TRUE, &callbacks, &e);
+        a.tray = e.tray;
+        CHECK(wait_until(shown, &e));
+        CHECK(w.service != NULL && g_str_has_prefix(w.service, "org.kde.StatusNotifierItem-"));
+    }
+
     /* A second icon on the same connection can't have the same object path. */
     second.tray = ts_tray_new(app, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                              G_ACTION_GROUP(a.win), &callbacks, &second);
+                              G_ACTION_GROUP(a.win), TRUE, &callbacks, &second);
     CHECK(ts_tray_get_state(second.tray) == TS_TRAY_HIDDEN);
     ts_tray_free(second.tray);
 
@@ -1855,7 +1899,7 @@ static void test_bus(const char *config)
     /* Without a watcher, no tray shows it. */
     CHECK(bus_name(w.connection, "ReleaseName", "org.kde.StatusNotifierWatcher"));
     lone.tray = ts_tray_new(other, ID, "Tailspin", G_MENU_MODEL(menu), G_ACTION_GROUP(a.app),
-                            G_ACTION_GROUP(a.win), &callbacks, &lone);
+                            G_ACTION_GROUP(a.win), TRUE, &callbacks, &lone);
     CHECK(wait_until(hidden, &lone));
     CHECK(lone.state_changes == 1);
     ts_tray_free(lone.tray);

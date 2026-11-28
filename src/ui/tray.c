@@ -70,7 +70,7 @@ struct _TsTray {
     TsTrayCallbacks callbacks;
     gpointer data;
     guint registration;
-    char *bus_name; /* the name it's known by: org.kde.StatusNotifierItem-PID-N */
+    char *bus_name; /* the name it's known by: org.kde.StatusNotifierItem-PID-N, or its unique one */
     guint own_id;
     gboolean name_owned;
     guint watch_id;
@@ -353,7 +353,7 @@ static void on_menu_click(gpointer data)
 }
 
 TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *title,
-                    GMenuModel *menu, GActionGroup *app, GActionGroup *win,
+                    GMenuModel *menu, GActionGroup *app, GActionGroup *win, gboolean named,
                     const TsTrayCallbacks *callbacks, gpointer data)
 {
     static const GDBusInterfaceVTable vtable = {on_method_call, on_get_property, NULL, {0}};
@@ -383,10 +383,16 @@ TsTray *ts_tray_new(GDBusConnection *connection, const char *id, const char *tit
         return tray;
     }
     g_dbus_node_info_unref(info);
-    tray->bus_name = g_strdup_printf("org.kde.StatusNotifierItem-%d-%u", (int)getpid(), ++count);
-    tray->own_id = g_bus_own_name_on_connection(connection, tray->bus_name,
-                                                G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
-                                                on_name_acquired, on_name_lost, tray, NULL);
+    if (named) {
+        tray->bus_name =
+            g_strdup_printf("org.kde.StatusNotifierItem-%d-%u", (int)getpid(), ++count);
+        tray->own_id = g_bus_own_name_on_connection(connection, tray->bus_name,
+                                                    G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
+                                                    on_name_acquired, on_name_lost, tray, NULL);
+    } else {
+        tray->bus_name = g_strdup(g_dbus_connection_get_unique_name(connection));
+        tray->name_owned = TRUE;
+    }
     tray->watch_id = g_bus_watch_name_on_connection(connection, WATCHER_NAME,
                                                     G_BUS_NAME_WATCHER_FLAGS_NONE,
                                                     on_watcher_appeared, on_watcher_vanished, tray,
@@ -423,7 +429,8 @@ void ts_tray_free(TsTray *tray)
 
 TsTray *ts_tray_new_for_address(const char *address, const char *id, const char *title,
                                 GMenuModel *menu, GActionGroup *app, GActionGroup *win,
-                                const TsTrayCallbacks *callbacks, gpointer data, GError **error)
+                                gboolean named, const TsTrayCallbacks *callbacks, gpointer data,
+                                GError **error)
 {
     /* GLib's own connection to the session bus also crosses user namespaces, which
      * g_dbus_connection_new_for_address_sync doesn't let a program ask for. */
@@ -434,7 +441,7 @@ TsTray *ts_tray_new_for_address(const char *address, const char *id, const char 
 
     if (connection == NULL)
         return NULL;
-    tray = ts_tray_new(connection, id, title, menu, app, win, callbacks, data);
+    tray = ts_tray_new(connection, id, title, menu, app, win, named, callbacks, data);
     tray->own_connection = TRUE;
     g_object_unref(connection);
     return tray;

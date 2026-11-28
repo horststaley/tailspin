@@ -934,13 +934,25 @@ none refuted or unresolved. `ts_command_line_notify_failure` says why an action 
 notification, as `--notify` does, through the desktop's notification server. #25 merged from that
 commit, as 360d5c7. Since then, [#29](https://github.com/horststaley/tailspin/pull/29) has moved
 `body_markup` to `src/ui/notifier.c` as `ts_notifier_body_markup`, with the same body, which
-`notify_failure` now calls; the other four read the same, and
+`notify_failure` now calls; [#39](https://github.com/horststaley/tailspin/pull/39) has had
+`notify_failure` name the desktop file by `TS_APP_ID`, the same ID;
+[#51](https://github.com/horststaley/tailspin/pull/51) has had `failure_text` and `hint` give their
+text translated, and `notify_failure` take the reason from `ts_action_failure_reason` and give its
+first letter a capital through a new `capitalize`, a letter past ASCII too; and
 [#21](https://github.com/horststaley/tailspin/pull/21) has changed other parts of `command-line.c`.
-Of the run's other files, #21 has changed `actions.h` and
-[#18](https://github.com/horststaley/tailspin/pull/18) `accounts.h`; `command-line.h` and
-`localapi.h` are as they were, and the Makefile's rules that build `command-line.c` have changed
-only as [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section
-says. The
+[#53](https://github.com/horststaley/tailspin/pull/53) changes `shows_notifications` and
+`notify_failure`: in a Flatpak, as `ts_flatpak_sandboxed` in `src/ui/flatpak.c` says, they ask the
+desktop's notification portal instead of the server. The run's properties are of the six as the
+run had them; no run has checked them as they are since.
+Of the run's other files, #21, [#43](https://github.com/horststaley/tailspin/pull/43) and #51 have
+changed `actions.h`, #51 to declare `ts_action_failure_reason`;
+[#18](https://github.com/horststaley/tailspin/pull/18) and #51 `accounts.h`, #51 to translate its
+labels; and [#44](https://github.com/horststaley/tailspin/pull/44) and
+[#45](https://github.com/horststaley/tailspin/pull/45) `localapi.h`; #53 changes only
+`command-line.h`'s comment on `ts_command_line_notify_failure`, which names the portal now; and the
+Makefile's rules that build `command-line.c` have changed only as
+[#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says.
+The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/25#issuecomment-7061565518)
 says the four properties asked for are proved of the six functions at that commit, as they are, for
 calls that return. It says the file was checked with

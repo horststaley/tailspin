@@ -25,7 +25,7 @@
       <li>Send files and folders with Taildrop</li>
       <li>Connect, disconnect and turn the exit node on or off from the tray, or from a mini window that fits a corner</li>
       <li>Hear when another app connects or disconnects this device, when it must log in again, and when files come</li>
-      <li>Let a computer's administrator lock or hide parts of Tailspin for every user</li>
+      <li>Let a computer's administrator lock or hide parts of Tailspin for every user, where it's installed from source or a distribution's package</li>
     </ul>
     <p>
       Tailspin needs Tailscale installed and running. To connect, disconnect and change settings
@@ -46,27 +46,27 @@
        release whose pictures changed names a later commit that has them. -->
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/main-window-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/main-window-light.png</image>
       <caption>This device's addresses and settings, beside the tailnet's exit nodes, services and devices</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/exit-nodes-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/exit-nodes-light.png</image>
       <caption>The exit nodes, with Automatic first and the recommended one under it</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/mini-window-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/mini-window-light.png</image>
       <caption>The mini window: the connection, this device's address, the exit node and the account</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/services-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/services-light.png</image>
       <caption>A Tailscale Service, with its addresses, its ports and the device that hosts it</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/ping-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/ping-light.png</image>
       <caption>A device's replies to a ping, and how each came</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/0d7940bd3ace48a1790acda31925b35bdb18c17f/docs/images/send-files-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/send-files-light.png</image>
       <caption>Choosing the device to send a file to</caption>
     </screenshot>
   </screenshots>
