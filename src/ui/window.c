@@ -236,6 +236,7 @@ static void drop_ping(TsWindow *self);
 static TsMiniWindow *get_mini(TsWindow *self);
 static void switch_window(TsWindow *self, gboolean mini);
 static gboolean window_active(TsWindow *self);
+static void toast_error(TsWindow *self, const char *what, GError *error);
 
 gboolean ts_window_is_updating(TsWindow *self)
 {
@@ -1005,11 +1006,7 @@ void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account)
         char *host = ts_flatpak_sandboxed() ? ts_flatpak_host_path(path, &error) : g_strdup(path);
 
         if (host == NULL) {
-            char *text = g_strdup_printf(_("%s: %s"), what, error->message);
-
-            ts_window_toast(self, text);
-            g_free(text);
-            g_error_free(error);
+            toast_error(self, what, error);
             g_free(what);
         } else if (!g_utf8_validate(host, -1, NULL)) {
             /* Translators: what failed, as "Couldn't share Documents", then why. */
@@ -1234,13 +1231,9 @@ static void on_shared_folders_shown(GObject *source, GAsyncResult *result, gpoin
         if (show->token != NULL)
             g_app_launch_context_launch_failed(show->context, show->token);
         if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
-            char *text;
-
             g_dbus_error_strip_remote_error(error);
-            text = g_strdup_printf(_("%s: %s"), OPEN_FOLDERS_FAILED, error->message);
             reveal(show->window);
-            ts_window_toast(show->window, text);
-            g_free(text);
+            toast_error(show->window, OPEN_FOLDERS_FAILED, g_steal_pointer(&error));
         }
     }
     g_clear_error(&error);
@@ -4627,12 +4620,15 @@ gboolean ts_window_open_ssh(TsWindow *self, const char *id, const char *user, ch
 gboolean ts_window_copy_ssh_command(TsWindow *self, const char *id, const char *user, char **why)
 {
     const char *host = ssh_host_for(self, id, user, _("Didn't copy the command"), why);
-    char *text = host != NULL ? ts_ssh_command_text(user, host) : NULL;
+    char *text;
 
-    if (host != NULL && text == NULL)
-        *why = g_strdup(_("Out of memory."));
-    if (text == NULL)
+    if (host == NULL)
         return FALSE;
+    text = ts_ssh_command_text(user, host);
+    if (text == NULL) { /* it takes the user and the host ssh_host_for took */
+        *why = g_strdup(_("Out of memory."));
+        return FALSE;
+    }
     gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(self)), text);
     ts_window_toast(self, _("Copied the command: paste it in a terminal."));
     free(text);

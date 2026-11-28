@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "core/taildrop.h"
+#include "ui/flatpak.h"
 
 /* Sends, and saves, running at once; the rest wait their turn. */
 #define MAX_RUNNING 2
@@ -63,6 +64,8 @@ struct _TsFiles {
     GPtrArray *opened;       /* GFile *s from the command line, waiting for the devices */
     gboolean asking;         /* which device to send them to */
     GCancellable *cancellable; /* requests besides the transfers: deletes */
+    char *shown_folder;        /* the receive folder that shown_name names, or NULL */
+    char *shown_name;          /* its name, as ts_files_get_receive_folder_name gives it */
 };
 
 static void done_free(gpointer data)
@@ -124,6 +127,8 @@ void ts_files_free(TsFiles *files)
     g_ptr_array_unref(files->opened);
     g_cancellable_cancel(files->cancellable);
     g_object_unref(files->cancellable);
+    g_free(files->shown_folder);
+    g_free(files->shown_name);
     g_free(files);
 }
 
@@ -145,6 +150,20 @@ const TsFileTransfer *ts_files_find_save(TsFiles *files, const char *name)
 const char *ts_files_get_receive_folder(TsFiles *files)
 {
     return ts_settings_get_receive_folder(files->settings);
+}
+
+const char *ts_files_get_receive_folder_name(TsFiles *files)
+{
+    const char *folder = ts_settings_get_receive_folder(files->settings);
+
+    /* Named again only as the folder changes: in a Flatpak, each name is asked of the portal. */
+    if (g_strcmp0(folder, files->shown_folder) != 0) {
+        g_free(files->shown_folder);
+        g_free(files->shown_name);
+        files->shown_folder = g_strdup(folder);
+        files->shown_name = folder != NULL ? ts_flatpak_display_name(folder) : NULL;
+    }
+    return files->shown_name;
 }
 
 gboolean ts_files_choosing_receive_folder(TsFiles *files)

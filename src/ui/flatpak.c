@@ -16,7 +16,13 @@ gboolean ts_flatpak_sandboxed(void)
 
     return flatpak != NULL && strcmp(flatpak, "1") == 0;
 #else
-    return g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS);
+    /* 0 till asked, then 1 + the answer, which can't change as Tailspin runs: asked once, by
+     * whichever thread asks first. */
+    static gsize sandboxed;
+
+    if (g_once_init_enter(&sandboxed))
+        g_once_init_leave(&sandboxed, 1 + g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS));
+    return sandboxed == 2;
 #endif
 }
 

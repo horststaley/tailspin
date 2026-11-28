@@ -1703,11 +1703,10 @@ static FileRow *file_row(TsPeerPage *page, const char *name)
 static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *snapshot,
                             gboolean usable)
 {
-    const char *folder = ts_files_get_receive_folder(files);
+    const char *where = ts_files_get_receive_folder_name(files);
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     GHashTableIter iter;
     gpointer key, value;
-    char *where;
 
     gtk_widget_set_visible(page->refused_row, snapshot->files_refused);
     gtk_widget_set_visible(page->auto_save, snapshot->have_files);
@@ -1716,9 +1715,8 @@ static void update_received(TsPeerPage *page, TsFiles *files, const TsSnapshot *
     gtk_widget_set_sensitive(page->save_all, usable);
     gtk_widget_set_sensitive(page->auto_save, usable);
     adw_switch_row_set_active(ADW_SWITCH_ROW(page->auto_save), ts_files_get_auto_save(files));
-    where = folder != NULL ? ts_flatpak_display_name(folder) : g_strdup(_("Into a folder you choose"));
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save), where);
-    g_free(where);
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(page->auto_save),
+                                where != NULL ? where : _("Into a folder you choose"));
     for (size_t i = 0; snapshot->have_files && i < snapshot->n_files; i++) {
         const ts_waiting_file *w = &snapshot->files[i];
         const TsFileTransfer *save = ts_files_find_save(files, w->name);

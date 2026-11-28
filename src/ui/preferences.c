@@ -6,7 +6,6 @@
 #include "core/status.h"
 #include "core/suggest.h"
 #include "ui/files.h"
-#include "ui/flatpak.h"
 #include "ui/networks.h"
 
 /* The dialog's rows, kept on it. */
@@ -522,8 +521,8 @@ void ts_preferences_update(AdwDialog *dialog)
 {
     Preferences *p = preferences_of(dialog);
     TsFiles *files = ts_window_get_files(p->window);
-    const char *folder = files != NULL ? ts_files_get_receive_folder(files) : NULL;
-    char *where = folder != NULL ? ts_flatpak_display_name(folder) : g_strdup(_("Into a folder you choose"));
+    const char *name = files != NULL ? ts_files_get_receive_folder_name(files) : NULL;
+    const char *where = name != NULL ? name : _("Into a folder you choose");
     ts_item_state taildrop = ts_window_get_item_state(p->window, TS_POLICY_TAILDROP);
     const char *locked = ts_window_get_item_reason(p->window, TS_POLICY_TAILDROP);
 
@@ -550,6 +549,5 @@ void ts_preferences_update(AdwDialog *dialog)
     adw_action_row_set_subtitle(ADW_ACTION_ROW(p->auto_save), locked != NULL ? locked : where);
     gtk_widget_set_sensitive(p->auto_save, files != NULL && taildrop == TS_ITEM_SHOWN);
     gtk_widget_set_visible(p->taildrop, taildrop != TS_ITEM_HIDDEN);
-    g_free(where);
     update_networks(dialog, p);
 }

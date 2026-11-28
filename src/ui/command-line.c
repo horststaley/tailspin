@@ -36,11 +36,8 @@ static const char interface_xml[] = "<node>"
 /* How long it waits for the desktop to take a notification. */
 #define NOTIFY_TIMEOUT_MS 5000
 
-/* In a Flatpak, the desktop's notification portal, and the ID of the notification that says why
- * an action failed, each in place of the one before. */
-#define PORTAL_NAME "org.freedesktop.portal.Desktop"
-#define PORTAL_PATH "/org/freedesktop/portal/desktop"
-#define PORTAL_INTERFACE "org.freedesktop.portal.Notification"
+/* In a Flatpak, the ID of the portal's notification that says why an action failed, each in place
+ * of the one before. */
 #define FAILURE_ID "action-failed"
 
 static const struct {
@@ -254,8 +251,8 @@ static gboolean shows_notifications(GDBusConnection *bus, gboolean *markup)
      * interface, as it has while the desktop's part of it shows them. */
     if (ts_flatpak_sandboxed()) {
         reply = g_dbus_connection_call_sync(
-            bus, PORTAL_NAME, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get",
-            g_variant_new("(ss)", PORTAL_INTERFACE, "version"), G_VARIANT_TYPE("(v)"),
+            bus, TS_PORTAL_NAME, TS_PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get",
+            g_variant_new("(ss)", TS_PORTAL_NOTIFICATION, "version"), G_VARIANT_TYPE("(v)"),
             G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
         if (reply == NULL)
             return FALSE;
@@ -315,7 +312,7 @@ static void notify_failure(GDBusConnection *bus, ts_action action, const GError 
         g_variant_builder_add(&fields, "{sv}", "title", g_variant_new_string(title));
         g_variant_builder_add(&fields, "{sv}", "body", g_variant_new_string(text));
         reply = g_dbus_connection_call_sync(
-            bus, PORTAL_NAME, PORTAL_PATH, PORTAL_INTERFACE, "AddNotification",
+            bus, TS_PORTAL_NAME, TS_PORTAL_PATH, TS_PORTAL_NOTIFICATION, "AddNotification",
             g_variant_new("(s@a{sv})", FAILURE_ID, g_variant_builder_end(&fields)), NULL,
             G_DBUS_CALL_FLAGS_NONE, NOTIFY_TIMEOUT_MS, NULL, NULL);
     } else {

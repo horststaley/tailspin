@@ -15,6 +15,11 @@
  * a notification is clicked; the application then hands the click to ts_notifier_clicked. */
 #define TS_NOTIFIER_ACTION "open-notification"
 
+/* The desktop's notification portal, which a Flatpak's notifications go through. */
+#define TS_PORTAL_NAME "org.freedesktop.portal.Desktop"
+#define TS_PORTAL_PATH "/org/freedesktop/portal/desktop"
+#define TS_PORTAL_NOTIFICATION "org.freedesktop.portal.Notification"
+
 typedef struct _TsNotifier TsNotifier;
 
 /* Called as a notification of this kind is clicked, the server invoking its default action, with

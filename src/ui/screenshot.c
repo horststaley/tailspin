@@ -112,8 +112,6 @@ typedef struct {
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
-    char *ssh_peer;          /* the device ssh_opens opened a terminal on, or copied the command
-                              * for, which ssh_copies copies the command for, or NULL */
     char **launched;         /* the command line the terminal opened last would have run, or NULL */
     int *status;
     Page pages[MAX_PAGES];
@@ -236,10 +234,13 @@ static void finish(Screenshots *s, gboolean saved_all)
     if (s->clock != NULL)
         g_clear_signal_handler(&s->paint_handler, s->clock);
     g_clear_object(&s->clock);
-    /* After the last picture, as the toast it shows would be in the next; not once the run switched
-     * to another account, whose devices the device may not be among. */
-    if (saved_all && s->ssh_peer != NULL && !s->switch_account && !ssh_copies(s, s->ssh_peer))
-        saved_all = FALSE;
+    /* After the last picture, as the toast it shows would be in the next, for the device ssh_opens
+     * opened a terminal on or copied the command for; not once the run switched to another account,
+     * whose devices the device may not be among. */
+    for (guint i = 0; saved_all && !s->switch_account && i < s->n_pages; i++) {
+        if (s->pages[i].ssh && !ssh_copies(s, s->pages[i].peer_id))
+            saved_all = FALSE;
+    }
     if (saved_all)
         *s->status = EXIT_SUCCESS;
     for (guint i = 0; i < s->n_pages; i++) {
@@ -255,7 +256,6 @@ static void finish(Screenshots *s, gboolean saved_all)
     }
     g_free(s->pinged_peer);
     g_free(s->watched_peer);
-    g_free(s->ssh_peer);
     g_strfreev(s->launched);
     g_free(s->policy);
     g_free(s->control_server);
@@ -3185,16 +3185,11 @@ static gboolean ssh_opens(Screenshots *s, const char *id)
     g_ptr_array_unref(want);
     g_free(terminal);
     g_free(copied);
-    if (!ok && flatpak) {
-        fail(s, "Copy Command, as in a Flatpak, didn't copy ssh's command to the device, as the "
-                "user typed, or opened a terminal, or didn't keep that user for it");
-    } else if (!ok) {
-        fail(s, "Open Terminal didn't open the first terminal with ssh to the device, as the user "
-                "typed, or didn't keep that user for it");
-    } else {
-        g_free(s->ssh_peer);
-        s->ssh_peer = g_strdup(id);
-    }
+    if (!ok)
+        fail(s, flatpak ? "Copy Command, as in a Flatpak, didn't copy ssh's command to the device, "
+                          "as the user typed, or opened a terminal, or didn't keep that user for it"
+                        : "Open Terminal didn't open the first terminal with ssh to the device, as "
+                          "the user typed, or didn't keep that user for it");
     return ok;
 }
 

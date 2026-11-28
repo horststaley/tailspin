@@ -5,9 +5,6 @@
 
 #define NAME "org.freedesktop.Notifications"
 #define PATH "/org/freedesktop/Notifications"
-#define PORTAL_NAME "org.freedesktop.portal.Desktop"
-#define PORTAL_PATH "/org/freedesktop/portal/desktop"
-#define PORTAL_INTERFACE "org.freedesktop.portal.Notification"
 #define TIMEOUT_MS 5000
 
 typedef enum { MARKUP_UNKNOWN, MARKUP_ASKING, MARKUP_NO, MARKUP_YES } Markup;
@@ -151,7 +148,8 @@ static void notify_portal(TsNotifier *n, const char *kind, const char *summary, 
     sent->kind = g_strdup(kind);
     sent->number = ++n->sent;
     g_hash_table_replace(n->shown, g_strdup(kind), GUINT_TO_POINTER(sent->number));
-    g_dbus_connection_call(n->bus, PORTAL_NAME, PORTAL_PATH, PORTAL_INTERFACE, "AddNotification",
+    g_dbus_connection_call(n->bus, TS_PORTAL_NAME, TS_PORTAL_PATH, TS_PORTAL_NOTIFICATION,
+                           "AddNotification",
                            g_variant_new("(s@a{sv})", kind, g_variant_builder_end(&notification)),
                            NULL, G_DBUS_CALL_FLAGS_NONE, TIMEOUT_MS, n->cancellable,
                            on_portal_added, sent);
