@@ -8689,9 +8689,10 @@ char *__wrap_strndup(const char *s, size_t n)
     return alloc_fails() ? NULL : __real_strndup(s, n);
 }
 
-/* snprintf is wrapped too: while snprintf_fails, it fails as C lets it for a text longer than
- * INT_MAX bytes, returning less than 0, and leaves buf as it may, here without a NUL. */
-static bool snprintf_fails;
+/* snprintf is wrapped too, and counted alike: while snprintf_fail_at is n, more than 0, the nth
+ * call from then on fails alone, as C lets it for a text longer than INT_MAX bytes, returning less
+ * than 0 and leaving buf as it may, here without a NUL. */
+static size_t snprintf_calls, snprintf_fail_at;
 
 int __wrap_snprintf(char *buf, size_t size, const char *format, ...);
 
@@ -8700,7 +8701,7 @@ int __wrap_snprintf(char *buf, size_t size, const char *format, ...)
     va_list args;
     int written;
 
-    if (snprintf_fails) {
+    if (snprintf_fail_at > 0 && ++snprintf_calls == snprintf_fail_at) {
         if (size > 0)
             memset(buf, 'x', size);
         errno = EOVERFLOW;
@@ -8876,6 +8877,7 @@ static void test_reads_out_of_memory(void)
         {"an event stream's message", read_notify,
          "{\"ErrMessage\":\"IPN bus consumer fell behind; closing watch\","
          "\"SuggestedExitNode\":\"nExit3CNTRL\"}"},
+        {"an event stream's message holding U+0000", read_notify, "{\"ErrMessage\":\"a\\u0000b\"}"},
     };
 
     for (size_t i = 0; i < sizeof reads / sizeof reads[0]; i++) {
@@ -8946,47 +8948,86 @@ static void test_ssh_text_out_of_memory(void)
     }
 }
 
-/* snprintf failing, the formats give "", never reading what it left in their buffer, which
- * AddressSanitizer would catch, and a share's name that needs a number after it, NULL. */
+/* One of the formats test_snprintf_failure tries, with each snprintf it makes failing in turn. */
+static void format_case(int f, char *buf, size_t size)
+{
+    switch (f) {
+    case 0:
+        ts_format_bytes(512, buf, size);
+        break;
+    case 1:
+        ts_format_bytes(1500, buf, size);
+        break;
+    case 2:
+        ts_format_rate(1500, buf, size);
+        break;
+    case 3:
+        ts_format_ago(TS_TIME_NONE, 1000, buf, size);
+        break;
+    case 4:
+        ts_format_ago(1000, 1000, buf, size);
+        break;
+    case 5:
+        ts_format_ago(0, 120, buf, size);
+        break;
+    case 6:
+        ts_format_ago(0, 3 * 3600, buf, size);
+        break;
+    default:
+        ts_format_ago(0, 3 * 86400, buf, size);
+        break;
+    }
+}
+
+/*
+ * Each snprintf a format makes failing in turn, alone, as C lets it: it gives "", never reading
+ * what snprintf left in its buffer, which AddressSanitizer would catch, the rate too when the
+ * size's fails; and nothing for a size of 0. A share's name that needs a number takes none of
+ * snprintf.
+ */
 static void test_snprintf_failure(void)
 {
+    static const char *const texts[] = {"512 B",       "1.5 kB",        "1.5 kB/s",
+                                        "Never",       "Just now",      "2 minutes ago",
+                                        "3 hours ago", "3 days ago"};
     const size_t sizes[] = {1, 2, TS_FORMAT_SIZE};
     char buf[TS_FORMAT_SIZE], untouched[] = "kept", *name;
     ts_drive_shares taken;
 
-    CHECK(parse_drive("[{\"name\":\"docs\"}]", &taken));
-    snprintf_fails = true;
-    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
-        for (int f = 0; f < 6; f++) {
-            memset(buf, 'x', sizeof buf);
-            if (f == 0)
-                ts_format_bytes(512, buf, sizes[i]);
-            else if (f == 1)
-                ts_format_bytes(1500, buf, sizes[i]);
-            else if (f == 2)
-                ts_format_rate(1500, buf, sizes[i]);
-            else if (f == 3)
-                ts_format_ago(TS_TIME_NONE, 1000, buf, sizes[i]);
-            else if (f == 4)
-                ts_format_ago(1000, 1000, buf, sizes[i]);
-            else
-                ts_format_ago(0, 3 * 86400, buf, sizes[i]);
-            CHECK(buf[0] == '\0');
+    for (int f = 0; f < (int)(sizeof texts / sizeof texts[0]); f++) {
+        size_t made = 0;
+
+        for (size_t n = 0; n == 0 || n <= made; n++) {
+            for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+                memset(buf, 'x', sizeof buf);
+                snprintf_calls = 0;
+                snprintf_fail_at = n == 0 ? SIZE_MAX : n;
+                format_case(f, buf, sizes[i]);
+                snprintf_fail_at = 0;
+                if (n == 0 && sizes[i] == sizeof buf) {
+                    made = snprintf_calls;
+                    CHECK_STR(buf, texts[f]);
+                } else if (n > 0) {
+                    CHECK(buf[0] == '\0');
+                }
+            }
         }
+        CHECK(made == (f == 2 ? 2u : 1u));
     }
     /* Nothing written for a size of 0. */
+    snprintf_calls = 0;
+    snprintf_fail_at = 1;
     ts_format_bytes(1500, untouched, 0);
+    snprintf_fail_at = 0;
     CHECK_STR(untouched, "kept");
-    /* A name not taken takes no number. */
-    name = ts_drive_name_for_folder("Photos", &taken);
-    CHECK_STR(name, "photos");
-    free(name);
+
+    CHECK(parse_drive("[{\"name\":\"docs\"}]", &taken));
+    snprintf_calls = 0;
+    snprintf_fail_at = SIZE_MAX;
     name = ts_drive_name_for_folder("Docs", &taken);
-    CHECK(name == NULL);
-    free(name);
-    snprintf_fails = false;
-    name = ts_drive_name_for_folder("Docs", &taken);
+    snprintf_fail_at = 0;
     CHECK_STR(name, "docs (2)");
+    CHECK(snprintf_calls == 0);
     free(name);
     ts_drive_shares_clear(&taken);
 }

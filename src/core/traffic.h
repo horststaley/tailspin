@@ -59,8 +59,8 @@ void ts_traffic_free(ts_traffic *traffic);
  * left out, as is one at a time out of range. Samples older than the hour go, but for the last
  * before it, which starts the hour's first step. False if the sample was left out: for its time,
  * which changes nothing; or for want of memory, which leaves every device's samples as they were,
- * though now still counts as the latest read's time, and may leave a device the history didn't
- * have in it, without samples.
+ * though now still becomes the latest read's time unless a later read came, and may leave a device
+ * the history didn't have in it, without samples.
  */
 bool ts_traffic_sample(ts_traffic *traffic, const char *id, int64_t now, int64_t rx_bytes,
                        int64_t tx_bytes);

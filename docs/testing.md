@@ -64,9 +64,9 @@ addresses that could pass for one of `ssh`'s options or make a command passed ov
 `ssh` takes, and the command line each terminal is given, each argument its own, and refused where
 an argument could pass for an option, and the command a Flatpak's Copy Command copies, each
 argument quoted where a shell would read it otherwise, and nothing, not a command cut short, as
-memory runs out; of what the core writes as `snprintf` fails, as C lets it: sizes, rates and times
-as "", and no share's name that needs a number; and of a device's traffic sampled as memory runs
-out; and tests that drive the
+memory runs out; of what the core writes as each `snprintf` it makes fails in turn, as C lets it:
+sizes, rates and times as "", and a share's name with a number all the same, as it makes none; and
+of a device's traffic sampled as memory runs out; and tests that drive the
 core, its GLib client (built three times: the second time saving files as on a file system without
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its

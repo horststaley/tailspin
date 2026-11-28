@@ -110,15 +110,18 @@ void ts_format_trim(char *buf, size_t size)
 }
 
 /* Ends what snprintf wrote in buf[0, size), written being what it returned: "" if it failed, as C
- * lets it for a text longer than INT_MAX bytes, leaving buf as it may; else as ts_format_trim. */
-static void finish(char *buf, size_t size, int written)
+ * lets it for a text longer than INT_MAX bytes, leaving buf as it may; else as ts_format_trim.
+ * False if it failed. */
+static bool finish(char *buf, size_t size, int written)
 {
     if (size > 0 && written < 0)
         buf[0] = '\0';
     ts_format_trim(buf, size);
+    return written >= 0;
 }
 
-void ts_format_bytes(int64_t bytes, char *buf, size_t size)
+/* As ts_format_bytes; false if snprintf failed. */
+static bool format_bytes(int64_t bytes, char *buf, size_t size)
 {
     /* Translators: kilobytes, megabytes and so on, a thousand times more each, as in "1.5 kB". */
     static const char *const units[] = {N_("kB"), N_("MB"), N_("GB"), N_("TB"), N_("PB"), N_("EB")};
@@ -127,11 +130,9 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
     size_t u = 0;
     int written;
 
-    if (n < 1000) {
+    if (n < 1000)
         /* Translators: a count of bytes, as "512 B". */
-        finish(buf, size, snprintf(buf, size, _("%llu B"), (unsigned long long)n));
-        return;
-    }
+        return finish(buf, size, snprintf(buf, size, _("%llu B"), (unsigned long long)n));
     for (;;) {
         tenths = (n + unit / 20) / (unit / 10);
         if (tenths < 10000 || u == 5)
@@ -142,21 +143,29 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
     /* Translators: a size, its whole number, its tenths, then its unit, as "1.5 kB". */
     written = snprintf(buf, size, _("%llu.%llu %s"), (unsigned long long)(tenths / 10),
                        (unsigned long long)(tenths % 10), _(units[u]));
-    finish(buf, size, written);
+    return finish(buf, size, written);
+}
+
+void ts_format_bytes(int64_t bytes, char *buf, size_t size)
+{
+    format_bytes(bytes, buf, size);
 }
 
 void ts_format_rate(double bytes_per_second, char *buf, size_t size)
 {
     char bytes[TS_FORMAT_SIZE];
     int64_t n = 0;
+    int written = -1;
 
     if (bytes_per_second >= 9.2e18)
         n = INT64_MAX;
     else if (bytes_per_second >= 0.5)
         n = (int64_t)(bytes_per_second + 0.5);
-    ts_format_bytes(n, bytes, sizeof bytes);
-    /* Translators: a rate, a size a second, as "1.5 kB/s". */
-    finish(buf, size, snprintf(buf, size, _("%s/s"), bytes));
+    /* A size whose snprintf failed fails the rate too. */
+    if (format_bytes(n, bytes, sizeof bytes))
+        /* Translators: a rate, a size a second, as "1.5 kB/s". */
+        written = snprintf(buf, size, _("%s/s"), bytes);
+    finish(buf, size, written);
 }
 
 /* A count as ngettext takes it, to choose a plural form: one of a million or more keeps its last

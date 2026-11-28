@@ -31,8 +31,8 @@ bool ts_time_parse_rfc3339(const char *s, ts_time *out);
 void ts_format_trim(char *buf, size_t size);
 
 /* Each of the three below writes, given room for a byte or more, a NUL-terminated string, cut
- * short to fit as ts_format_trim cuts it, or "" if snprintf fails, as C lets it for a text longer
- * than INT_MAX bytes. */
+ * short to fit as ts_format_trim cuts it, or "" if an snprintf it makes fails, as C lets it for a
+ * text longer than INT_MAX bytes. */
 
 /* "512 B", "1.5 kB", "12.3 MB", ...: SI units with one decimal. Negative counts give "0 B". */
 void ts_format_bytes(int64_t bytes, char *buf, size_t size);

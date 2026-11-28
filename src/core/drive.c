@@ -1,6 +1,5 @@
 #include "drive.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,8 +9,9 @@
 /* The name a folder's share gets when the folder's own leaves neither a letter nor a digit. */
 #define FALLBACK_NAME "folder"
 
-/* The longest number a name's base takes after it, " (N)", with N a size_t. */
-#define LONGEST_NUMBER " (18446744073709551615)"
+/* Room for the number a name's base takes after it, " (N)", and its NUL, N a size_t: at most
+ * three digits for each of its bytes. */
+#define NUMBER_ROOM (3 * sizeof(size_t) + 4)
 
 static void share_clear(ts_drive_share *s)
 {
@@ -150,6 +150,24 @@ ts_drive_name_check ts_drive_name_normalize(const char *text, char *out)
     return TS_DRIVE_NAME_OK;
 }
 
+/* Writes " (number)" at out, and its NUL, in NUMBER_ROOM bytes at most. */
+static void write_number(char *out, size_t number)
+{
+    char digits[3 * sizeof(size_t)];
+    size_t n = 0;
+
+    do {
+        digits[n++] = (char)('0' + number % 10);
+        number /= 10;
+    } while (number > 0);
+    *out++ = ' ';
+    *out++ = '(';
+    while (n > 0)
+        *out++ = digits[--n];
+    *out++ = ')';
+    *out = '\0';
+}
+
 char *ts_drive_name_for_folder(const char *folder, const ts_drive_shares *taken)
 {
     size_t len = strlen(folder), n = 0, start = 0;
@@ -184,17 +202,13 @@ char *ts_drive_name_for_folder(const char *folder, const ts_drive_shares *taken)
     if (ts_drive_shares_find(taken, base) == NULL)
         return base;
     /* Of the names "BASE (2)" on, n_shares + 1 can't all be taken. The base is copied once, and
-     * snprintf writes each number after it, so that what it writes is short, however long the
-     * base is. */
+     * each number written after it. */
     n = strlen(base);
-    name = malloc(n + sizeof LONGEST_NUMBER);
+    name = malloc(n + NUMBER_ROOM);
     if (name != NULL)
         memcpy(name, base, n);
     for (size_t i = 2; name != NULL && i <= taken->n_shares + 2; i++) {
-        int written = snprintf(name + n, sizeof LONGEST_NUMBER, " (%zu)", i);
-
-        if (written < 0 || (size_t)written >= sizeof LONGEST_NUMBER)
-            break;
+        write_number(name + n, i);
         if (ts_drive_shares_find(taken, name) == NULL) {
             free(base);
             return name;
