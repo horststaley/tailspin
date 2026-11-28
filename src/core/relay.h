@@ -46,8 +46,8 @@ ts_relay_cause ts_relay_cause_of(const ts_netcheck_report *report, bool udp_got_
 /*
  * Whether this device's address, or its port, varies with the server, as report shows it:
  * TS_FOUND_YES as the check found; TS_FOUND_NO only where servers of two regions or more answered
- * over IPv4, as the check takes even one server's answers alike for no, as ts_relay_cause_of does;
- * else, or without a report, TS_FOUND_UNKNOWN.
+ * over IPv4, as ts_relay_cause_of requires, since the check takes even one server's answers alike
+ * for no; else, or without a report, TS_FOUND_UNKNOWN.
  */
 ts_found ts_relay_address_varies(const ts_netcheck_report *report);
 

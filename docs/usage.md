@@ -389,8 +389,8 @@ table, and otherwise the probes go where the routes take them. Tailspin checks o
 ask, and drops the result when you switch to another account, whose tailnet may have other DERP
 servers. Address Varies by Destination says yes when two answers over IPv4 gave this device
 different addresses or ports, and no only when servers of two regions or more answered over IPv4,
-all with the same; with one region's answers alone it says unknown, as they may all be one
-server's.
+all with the same; with one region's answers alone, all alike, it says unknown, as they may all be
+one server's.
 
 Ping, on another device's page, pings it four times through `tailscaled`, with the request
 `tailscale ping` sends, at the device's first Tailscale address: each a second after the reply
