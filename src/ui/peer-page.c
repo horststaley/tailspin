@@ -890,7 +890,7 @@ void ts_peer_page_update_network(TsPeerPage *page, const TsNetcheck *check, gboo
     gtk_label_set_text(GTK_LABEL(page->ipv6), r->global_v6[0] != '\0' ? r->global_v6
                                               : r->os_has_ipv6       ? _("None found")
                                                                      : _("Not on this system"));
-    gtk_label_set_text(GTK_LABEL(page->varies), found_text(r->mapping_varies_by_dest_ip));
+    gtk_label_set_text(GTK_LABEL(page->varies), found_text(ts_relay_address_varies(r)));
     found = g_string_new(NULL);
     if (r->upnp == TS_FOUND_YES)
         g_string_append(found, "UPnP");
@@ -972,6 +972,11 @@ void ts_peer_page_show_received(TsPeerPage *page)
 void ts_peer_page_show_traffic(TsPeerPage *page)
 {
     scroll_to(page, page->traffic_group);
+}
+
+void ts_peer_page_forget_traffic(TsPeerPage *page)
+{
+    ts_traffic_graph_update(page->traffic, NULL, NULL);
 }
 
 /* ---- Pings ---- */

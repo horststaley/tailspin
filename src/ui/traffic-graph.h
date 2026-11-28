@@ -14,7 +14,8 @@ TsTrafficGraph *ts_traffic_graph_new(AdwPreferencesGroup *group);
 void ts_traffic_graph_free(TsTrafficGraph *graph);
 
 /* Shows the device's hour from traffic: none yet for a device it has no samples of, or with
- * traffic NULL. */
+ * traffic NULL. The graph's row, while the keyboard's focus is on it, tells screen readers the
+ * summary it had till the focus leaves, but for another device's, which it tells at once. */
 void ts_traffic_graph_update(TsTrafficGraph *graph, const ts_traffic *traffic, const char *id);
 
 #endif

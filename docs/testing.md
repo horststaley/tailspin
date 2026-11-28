@@ -240,7 +240,10 @@ offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet rout
 `tailscaled`'s state 61 times before it shows a page, sampling each read's traffic as a minute
 after the one before, while the fake makes up a minute of traffic between reads for each device
 online with a connection, so that each device's page graphs an hour of it; it checks that the
-graph gives screen readers its summary. It also checks the tray's menu, as it goes to the tray, in
+graph gives screen readers its summary, and that a click on another device's notification, as a
+watched device's gets, shows that device's page, the graph's row then telling screen readers that
+device's summary though the keyboard's focus was on it. It also checks the tray's menu, as it goes
+to the tray, in
 each state, and the main menu and the pages against the policies,
 this device's page with the subnet route it offers too, and tries, through the window, what
 Tailspin's policy locks or hides, offering and stopping offering a route, opening a terminal with
@@ -251,7 +254,8 @@ make, and, with Run as Exit Node locked alone, offering `128.0.0.0/1`, which mus
 and it checks that the mini window grows to fit its rows as they come, and shows what `tailscaled`
 showed; that the keyboard reaches each of its controls; that they have names for screen readers, as
 GTK's test accessibility backend keeps them; and that its menus' rows say they're disabled while
-the switch to another account is under way. It needs an X display, but no tray. It runs
+the switch to another account is under way. It needs an X display, where its window can take the
+keyboard's focus, as under Xvfb, with no other window holding it, but no tray. It runs
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it shows them in English, whatever the locale, as it finds and checks
 them by their English text; it only reads `tailscaled`'s state, and keeps Tailspin's own settings

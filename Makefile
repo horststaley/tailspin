@@ -23,12 +23,13 @@
 #                     a throwaway one, as CI starts, never this machine's own
 #   make screenshots  saves the window's pages as PNG files in build/screenshots, or in
 #                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
-#                     such as Xvfb's. Like the actions' test, it runs build/test/tailspin, which
-#                     reads the administrator's policy from build/test/policy.ini, not /etc
+#                     such as Xvfb's, where its window can take the focus. Like the actions'
+#                     test, it runs build/test/tailspin, which reads the administrator's policy
+#                     from build/test/policy.ini, not /etc
 #   make readme-images
 #                     saves the pictures README.md shows in docs/images, in the light style and
 #                     the dark one, against the fake tailscaled, with build/test/tailspin too;
-#                     it needs an X display, such as Xvfb's
+#                     it needs an X display, such as Xvfb's, where its window can take the focus
 #   make check-window closes the window while an action is under way, and checks the
 #                     notification that says why one failed then, and those that tell of
 #                     changes while no window is active, or files while the mini one is, and

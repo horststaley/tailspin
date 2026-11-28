@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-27 13:42-0800\n"
+"POT-Creation-Date: 2026-11-28 07:48-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -326,9 +326,9 @@ msgstr ""
 
 #: src/core/relay.c
 msgid ""
-"It has a different address for each server it talks to, so other devices "
-"can't tell where to reach it, and its router offers no port mapping to get "
-"past that."
+"The DERP servers it talks to see it at different addresses or ports, so "
+"other devices can't tell where to reach it, and its router offers no port "
+"mapping to get past that."
 msgstr ""
 
 #: src/core/relay.c
@@ -340,9 +340,10 @@ msgstr ""
 
 #: src/core/relay.c
 msgid ""
-"It has a different address for each server it talks to, so other devices "
-"can't tell where to reach it, and no router was found at a private address, "
-"as a home router's is, the only kind Tailscale maps a port through."
+"The DERP servers it talks to see it at different addresses or ports, so "
+"other devices can't tell where to reach it, and no router was found at a "
+"private address, as a home router's is, the only kind Tailscale maps a port "
+"through."
 msgstr ""
 
 #: src/core/relay.c
@@ -357,9 +358,9 @@ msgstr ""
 
 #: src/core/relay.c
 msgid ""
-"This device's address doesn't vary with the server, but its router offers no "
-"UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still "
-"reach it directly."
+"This device's address and port don't vary with the server, but its router "
+"offers no UPnP, NAT-PMP or PCP, through which a device behind a hard NAT "
+"could still reach it directly."
 msgstr ""
 
 #: src/core/relay.c
@@ -683,7 +684,7 @@ msgid ""
 msgstr ""
 
 #: src/ui/actions.c
-msgid "tailscaled's accounts couldn't be read."
+msgid "tailscaled's accounts couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/actions.c
@@ -767,11 +768,11 @@ msgid "tailscaled stopped sending changes."
 msgstr ""
 
 #: src/ui/client.c src/ui/window.c
-msgid "tailscaled's answer couldn't be read."
+msgid "tailscaled's answer couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/client.c
-msgid "Tailscale's account couldn't be read."
+msgid "Tailscale's account couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/client.c
@@ -830,7 +831,7 @@ msgid "The folder %s couldn't be written: %s."
 msgstr ""
 
 #: src/ui/client.c
-msgid "Tailscale's list of DERP servers couldn't be read."
+msgid "Tailscale's list of DERP servers couldn't be read, or memory ran out."
 msgstr ""
 
 #: src/ui/client.c
@@ -3222,6 +3223,10 @@ msgid "a tailscale command that runs in a terminal holds it."
 msgstr ""
 
 #: src/ui/window.c
+msgid "tailscaled's answer couldn't be read."
+msgstr ""
+
+#: src/ui/window.c
 msgid "this device has no MagicDNS name."
 msgstr ""
 
@@ -3388,7 +3393,8 @@ msgstr ""
 
 #: src/ui/window.c
 msgid ""
-"Couldn't change the control server: Tailscale's answer couldn't be read."
+"Couldn't change the control server: Tailscale's answer couldn't be read, or "
+"memory ran out."
 msgstr ""
 
 #: src/ui/window.c

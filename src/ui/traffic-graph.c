@@ -31,6 +31,7 @@ struct _TsTrafficGraph {
     GtkWidget *receiving; /* the legend's values */
     GtkWidget *sending;
     ts_traffic_hour hour; /* the hour shown */
+    char *id;             /* the device whose hour it is, or NULL */
 };
 
 static void draw_dot(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data)
@@ -224,6 +225,9 @@ TsTrafficGraph *ts_traffic_graph_new(AdwPreferencesGroup *group)
 
 void ts_traffic_graph_free(TsTrafficGraph *graph)
 {
+    if (graph == NULL)
+        return;
+    g_free(graph->id);
     g_free(graph);
 }
 
@@ -240,8 +244,13 @@ static void show_rate(GtkWidget *label, gboolean have, double rate)
 
 void ts_traffic_graph_update(TsTrafficGraph *graph, const ts_traffic *traffic, const char *id)
 {
+    gboolean another = g_strcmp0(id, graph->id) != 0;
     char *summary;
 
+    if (another) {
+        g_free(graph->id);
+        graph->id = g_strdup(id);
+    }
     if (traffic == NULL || id == NULL) {
         memset(&graph->hour, 0, sizeof graph->hour);
         graph->hour.end = INT64_MIN;
@@ -253,8 +262,9 @@ void ts_traffic_graph_update(TsTrafficGraph *graph, const ts_traffic *traffic, c
     gtk_accessible_update_property(GTK_ACCESSIBLE(graph->plot), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
                                    summary != NULL ? summary : "", -1);
     /* The row the keyboard's focus is on keeps what it says, which screen readers would read
-     * again at each read, till the focus leaves it (on_row_left). */
-    if (!gtk_widget_has_focus(graph->row))
+     * again at each read, till the focus leaves it (on_row_left): but not another device's, as
+     * when a notification's click shows another device's page. */
+    if (another || !gtk_widget_has_focus(graph->row))
         gtk_accessible_update_property(GTK_ACCESSIBLE(graph->row),
                                        GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
                                        summary != NULL ? summary : "", -1);

@@ -110,9 +110,9 @@ Tailspin is not made by or affiliated with Tailscale.
   watched.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
-  whether that address varies with the server, which port mapping protocols the router offers
-  (UPnP, NAT-PMP, PCP), a captive portal, and the latency to each DERP region, the nearest
-  first.
+  whether that address, or its port, varies with the server, which port mapping protocols the
+  router offers (UPnP, NAT-PMP, PCP), a captive portal, and the latency to each DERP region, the
+  nearest first.
 - Pings another device from its page a few times, through the part of `tailscaled`'s local API
   that `tailscale ping` uses: how long each reply took, and which way it came, straight from the
   device, with the address it answered from, through a peer relay, or relayed by a DERP server,
@@ -120,9 +120,9 @@ Tailspin is not made by or affiliated with Tailscale.
   ping gets no reply in time. Pinging can be stopped, and stops when you leave the page.
 - Checks the connection to another device from its page: whether it's direct or relayed, and
   through which DERP region or peer relay; and when it's relayed, the likely reason, from this
-  device's network check: UDP blocked, an address that varies with the server (a hard NAT), or no
-  port mapping on the router, with what to try, such as allowing outgoing UDP or turning on UPnP or
-  NAT-PMP. When the check can't tell, it says so.
+  device's network check: UDP blocked, an address or port that varies with the server (a hard
+  NAT), or no port mapping on the router, with what to try, such as allowing outgoing UDP or
+  turning on UPnP or NAT-PMP. When the check can't tell, it says so.
 - Lets scripts and the desktop's launcher connect, disconnect, use an exit node or stop using
   one, and switch accounts: through D-Bus, its command line and its desktop file.
 - Lets GNOME's Activities search find the tailnet's devices and services, with their addresses,
@@ -387,7 +387,10 @@ All of it goes out by the default route's interface, IPv4's, else IPv6's, as
 not the exit node's; that needs Linux 5.7 or newer, and a default route in the main routing
 table, and otherwise the probes go where the routes take them. Tailspin checks only when you
 ask, and drops the result when you switch to another account, whose tailnet may have other DERP
-servers.
+servers. Address Varies by Destination says yes when two answers over IPv4 gave this device
+different addresses or ports, and no only when servers of two regions or more answered over IPv4,
+all with the same; with one region's answers alone, all alike, it says unknown, as they may all be
+one server's.
 
 Ping, on another device's page, pings it four times through `tailscaled`, with the request
 `tailscale ping` sends, at the device's first Tailscale address: each a second after the reply
@@ -425,22 +428,22 @@ network, as Check on this device's page does, and gives the likely reason, with 
 
 - UDP is blocked, as no DERP server answered the STUN requests it sent over UDP: allow outgoing
   UDP on this device's firewall and its network's.
-- This device is behind a hard NAT: the DERP servers saw it at different addresses, so other
-  devices can't tell where to reach it, and its router, asked, offers no port mapping, UPnP,
+- This device is behind a hard NAT: the DERP servers saw it at different addresses or ports, so
+  other devices can't tell where to reach it, and its router, asked, offers no port mapping, UPnP,
   NAT-PMP or PCP, that `tailscaled` could map a port through: turn on UPnP or NAT-PMP on the
   router, which won't help if the NAT is a provider's, past the router, as a carrier-grade NAT
   is. Where no router was asked, as when this device's gateway isn't a private address,
   `tailscaled` maps no port either, as it maps one only through a router at a private address: it
   says so, and that from another network, or with IPv6 on both devices, the connection may be
   direct.
-- No port mapping on the router: this device's address doesn't vary, but its router, asked, maps
-  no port, through which a device behind a hard NAT could still reach it: turn on UPnP or NAT-PMP
-  on the router, and check the network on the other device too.
+- No port mapping on the router: this device's address and port don't vary, but its router,
+  asked, maps no port, through which a device behind a hard NAT could still reach it: turn on UPnP
+  or NAT-PMP on the router, and check the network on the other device too.
 
 Otherwise it says it can't tell from this device: as when its router maps ports, which gets past a
 hard NAT; when no DERP server answered over IPv4, as on a network without IPv4; when servers of
-fewer than two regions answered over IPv4, too few to show that its address doesn't vary; when no
-router was asked and the address doesn't vary; and, though no STUN answer came, when a reply came
+fewer than two regions answered over IPv4, too few to show that its address and port don't vary;
+when no router was asked and they don't vary; and, though no STUN answer came, when a reply came
 through a peer relay, which it reaches over UDP, or when no STUN request went out, as when none of
 the DERP servers had an address. The cause may then be on the other device's network, which only a
 check there shows. Stop stops the check, as does leaving the page, as for Ping. Mullvad's exit

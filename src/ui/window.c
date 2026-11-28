@@ -960,7 +960,8 @@ static void on_folder_shared(GObject *source, GAsyncResult *result, gpointer dat
         if (shared->malformed || shared->nomem) {
             char *text = g_strdup_printf(_("%s: %s"), what,
                                          shared->malformed
-                                             ? _("tailscaled's answer couldn't be read.")
+                                             ? _("tailscaled's answer couldn't be read, or "
+                                                 "memory ran out.")
                                              : _("out of memory."));
 
             reveal(self);
@@ -1509,7 +1510,7 @@ static void on_control_server_read(GObject *source, GAsyncResult *result, gpoint
         report_failure(self, resp, SERVER_CHANGE_FAILED);
     } else if (!ts_prefs_parse(resp->body, resp->body_len, &before)) {
         ts_window_toast(self, _("Couldn't change the control server: Tailscale's answer couldn't "
-                                "be read."));
+                                "be read, or memory ran out."));
     } else {
         if (ts_prefs_hold_login(&before))
             ts_window_toast(self, SERVER_NOT_CHANGED);
@@ -3352,10 +3353,10 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
 
 /*
  * Samples the traffic of the devices a read that worked lists, prefs being the ones it goes with.
- * A read of another account than the one sampled forgets every device first, as its devices can
- * have the other's IDs, where control servers such as Headscale number their devices from 1; a
- * read that names no account, as before a network map, forgets none, so that a restart keeps the
- * hour. A sample memory can't hold is lost.
+ * A read of another account than the one sampled forgets every device first, the page's graph's
+ * too, as its devices can have the other's IDs, where control servers such as Headscale number
+ * their devices from 1; a read that names no account, as before a network map, forgets none, so
+ * that a restart keeps the hour. A sample memory can't hold is lost.
  */
 static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot, const ts_prefs *prefs)
 {
@@ -3363,6 +3364,7 @@ static void sample_traffic(TsWindow *self, const TsSnapshot *snapshot, const ts_
 
     if (account != NULL && g_strcmp0(account, self->traffic_account) != 0) {
         ts_traffic_keep(self->traffic, NULL, 0);
+        ts_peer_page_forget_traffic(self->page);
         g_free(self->traffic_account);
         self->traffic_account = account;
     } else {

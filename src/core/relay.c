@@ -16,23 +16,24 @@ static const ts_relay_text texts[] = {
     },
     [TS_RELAY_HARD_NAT] = {
         N_("This device is behind a hard NAT"),
-        N_("It has a different address for each server it talks to, so other devices can't tell "
-           "where to reach it, and its router offers no port mapping to get past that."),
+        N_("The DERP servers it talks to see it at different addresses or ports, so other devices "
+           "can't tell where to reach it, and its router offers no port mapping to get past that."),
         N_("Turn on UPnP or NAT-PMP on the router, so that Tailscale can map a port through it; if "
            "the NAT is your provider's, beyond the router, that won't help."),
     },
     [TS_RELAY_HARD_NAT_UNASKED] = {
         N_("This device is behind a hard NAT"),
-        N_("It has a different address for each server it talks to, so other devices can't tell "
-           "where to reach it, and no router was found at a private address, as a home router's "
-           "is, the only kind Tailscale maps a port through."),
+        N_("The DERP servers it talks to see it at different addresses or ports, so other devices "
+           "can't tell where to reach it, and no router was found at a private address, as a home "
+           "router's is, the only kind Tailscale maps a port through."),
         N_("From another network, behind a router with UPnP or NAT-PMP, or with IPv6 on both "
            "devices, the connection may be direct."),
     },
     [TS_RELAY_NO_PORT_MAPPING] = {
         N_("No port mapping on the router"),
-        N_("This device's address doesn't vary with the server, but its router offers no UPnP, "
-           "NAT-PMP or PCP, through which a device behind a hard NAT could still reach it directly."),
+        N_("This device's address and port don't vary with the server, but its router offers no "
+           "UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still reach it "
+           "directly."),
         N_("Turn on UPnP or NAT-PMP on the router, so that Tailscale can map a port through it, "
            "and check the network on the device too."),
     },
@@ -70,6 +71,14 @@ ts_relay_cause ts_relay_cause_of(const ts_netcheck_report *report, bool udp_got_
     if (report->mapping_varies_by_dest_ip == TS_FOUND_NO && asked && regions_v4(report) >= 2)
         return TS_RELAY_NO_PORT_MAPPING;
     return TS_RELAY_UNKNOWN;
+}
+
+ts_found ts_relay_address_varies(const ts_netcheck_report *report)
+{
+    if (report == NULL ||
+        (report->mapping_varies_by_dest_ip == TS_FOUND_NO && regions_v4(report) < 2))
+        return TS_FOUND_UNKNOWN;
+    return report->mapping_varies_by_dest_ip;
 }
 
 const ts_relay_text *ts_relay_describe(ts_relay_cause cause)
