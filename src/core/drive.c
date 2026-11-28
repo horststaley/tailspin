@@ -10,6 +10,9 @@
 /* The name a folder's share gets when the folder's own leaves neither a letter nor a digit. */
 #define FALLBACK_NAME "folder"
 
+/* The longest number a name's base takes after it, " (N)", with N a size_t. */
+#define LONGEST_NUMBER " (18446744073709551615)"
+
 static void share_clear(ts_drive_share *s)
 {
     free(s->name);
@@ -149,7 +152,7 @@ ts_drive_name_check ts_drive_name_normalize(const char *text, char *out)
 
 char *ts_drive_name_for_folder(const char *folder, const ts_drive_shares *taken)
 {
-    size_t len = strlen(folder), n = 0, start = 0, size;
+    size_t len = strlen(folder), n = 0, start = 0;
     char *base = malloc(len + sizeof FALLBACK_NAME), *name;
     bool refused = false, named = false;
 
@@ -180,11 +183,18 @@ char *ts_drive_name_for_folder(const char *folder, const ts_drive_shares *taken)
     }
     if (ts_drive_shares_find(taken, base) == NULL)
         return base;
-    /* Of the names "BASE (2)" on, n_shares + 1 can't all be taken. */
-    size = strlen(base) + sizeof " (18446744073709551615)";
-    name = malloc(size);
+    /* Of the names "BASE (2)" on, n_shares + 1 can't all be taken. The base is copied once, and
+     * snprintf writes each number after it, so that what it writes is short, however long the
+     * base is. */
+    n = strlen(base);
+    name = malloc(n + sizeof LONGEST_NUMBER);
+    if (name != NULL)
+        memcpy(name, base, n);
     for (size_t i = 2; name != NULL && i <= taken->n_shares + 2; i++) {
-        snprintf(name, size, "%s (%zu)", base, i);
+        int written = snprintf(name + n, sizeof LONGEST_NUMBER, " (%zu)", i);
+
+        if (written < 0 || (size_t)written >= sizeof LONGEST_NUMBER)
+            break;
         if (ts_drive_shares_find(taken, name) == NULL) {
             free(base);
             return name;

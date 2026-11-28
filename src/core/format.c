@@ -109,6 +109,15 @@ void ts_format_trim(char *buf, size_t size)
         buf[start] = '\0';
 }
 
+/* Ends what snprintf wrote in buf[0, size), written being what it returned: "" if it failed, as C
+ * lets it for a text longer than INT_MAX bytes, leaving buf as it may; else as ts_format_trim. */
+static void finish(char *buf, size_t size, int written)
+{
+    if (size > 0 && written < 0)
+        buf[0] = '\0';
+    ts_format_trim(buf, size);
+}
+
 void ts_format_bytes(int64_t bytes, char *buf, size_t size)
 {
     /* Translators: kilobytes, megabytes and so on, a thousand times more each, as in "1.5 kB". */
@@ -116,11 +125,11 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
     uint64_t n = bytes > 0 ? (uint64_t)bytes : 0;
     uint64_t unit = 1000, tenths;
     size_t u = 0;
+    int written;
 
     if (n < 1000) {
         /* Translators: a count of bytes, as "512 B". */
-        snprintf(buf, size, _("%llu B"), (unsigned long long)n);
-        ts_format_trim(buf, size);
+        finish(buf, size, snprintf(buf, size, _("%llu B"), (unsigned long long)n));
         return;
     }
     for (;;) {
@@ -131,9 +140,9 @@ void ts_format_bytes(int64_t bytes, char *buf, size_t size)
         u++;
     }
     /* Translators: a size, its whole number, its tenths, then its unit, as "1.5 kB". */
-    snprintf(buf, size, _("%llu.%llu %s"), (unsigned long long)(tenths / 10),
-             (unsigned long long)(tenths % 10), _(units[u]));
-    ts_format_trim(buf, size);
+    written = snprintf(buf, size, _("%llu.%llu %s"), (unsigned long long)(tenths / 10),
+                       (unsigned long long)(tenths % 10), _(units[u]));
+    finish(buf, size, written);
 }
 
 void ts_format_rate(double bytes_per_second, char *buf, size_t size)
@@ -147,8 +156,7 @@ void ts_format_rate(double bytes_per_second, char *buf, size_t size)
         n = (int64_t)(bytes_per_second + 0.5);
     ts_format_bytes(n, bytes, sizeof bytes);
     /* Translators: a rate, a size a second, as "1.5 kB/s". */
-    snprintf(buf, size, _("%s/s"), bytes);
-    ts_format_trim(buf, size);
+    finish(buf, size, snprintf(buf, size, _("%s/s"), bytes));
 }
 
 /* A count as ngettext takes it, to choose a plural form: one of a million or more keeps its last
@@ -161,10 +169,10 @@ static unsigned long plural_count(int64_t n)
 void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
 {
     int64_t elapsed;
+    int written;
 
     if (then == TS_TIME_NONE) {
-        snprintf(buf, size, _("Never"));
-        ts_format_trim(buf, size);
+        finish(buf, size, snprintf(buf, size, _("Never")));
         return;
     }
     if (then >= now)
@@ -174,18 +182,18 @@ void ts_format_ago(ts_time then, ts_time now, char *buf, size_t size)
     else
         elapsed = now - then;
     if (elapsed < 60)
-        snprintf(buf, size, _("Just now"));
+        written = snprintf(buf, size, _("Just now"));
     else if (elapsed < 3600)
-        snprintf(buf, size, ngettext("%lld minute ago", "%lld minutes ago",
-                                     plural_count(elapsed / 60)),
-                 (long long)(elapsed / 60));
+        written = snprintf(buf, size, ngettext("%lld minute ago", "%lld minutes ago",
+                                               plural_count(elapsed / 60)),
+                           (long long)(elapsed / 60));
     else if (elapsed < 86400)
-        snprintf(buf, size, ngettext("%lld hour ago", "%lld hours ago",
-                                     plural_count(elapsed / 3600)),
-                 (long long)(elapsed / 3600));
+        written = snprintf(buf, size, ngettext("%lld hour ago", "%lld hours ago",
+                                               plural_count(elapsed / 3600)),
+                           (long long)(elapsed / 3600));
     else
-        snprintf(buf, size, ngettext("%lld day ago", "%lld days ago",
-                                     plural_count(elapsed / 86400)),
-                 (long long)(elapsed / 86400));
-    ts_format_trim(buf, size);
+        written = snprintf(buf, size, ngettext("%lld day ago", "%lld days ago",
+                                               plural_count(elapsed / 86400)),
+                           (long long)(elapsed / 86400));
+    finish(buf, size, written);
 }

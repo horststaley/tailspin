@@ -464,15 +464,16 @@ static ts_backend_state state_of(const char *s, size_t start, size_t end)
 static char *string_of(const char *s, size_t start, size_t end)
 {
     ts_json_doc doc;
-    char *text = NULL;
+    char *text;
 
     if (start >= end || s[start] != '"')
         return strdup("");
     switch (ts_json_parse(&doc, s + start, end - start)) {
     case TS_JSON_OK:
-        text = ts_json_get_string(&doc, 0);
+        /* A copy of one without U+0000 fails only for want of memory. */
+        text = ts_json_string_holds_nul(&doc, 0) ? strdup("") : ts_json_get_string(&doc, 0);
         ts_json_free(&doc);
-        return text != NULL ? text : strdup(""); /* NULL: it holds U+0000 */
+        return text;
     case TS_JSON_ERR_NOMEM:
         return NULL;
     default:
