@@ -8982,16 +8982,16 @@ static void format_case(int f, char *buf, size_t size)
 /*
  * Each snprintf a format makes failing in turn, alone, as C lets it: it gives "", never reading
  * what snprintf left in its buffer, which AddressSanitizer would catch, the rate too when the
- * size's fails; and nothing for a size of 0. A share's name that needs a number takes none of
- * snprintf.
+ * size's fails; and writes nothing for a size of 0. A share's name that needs a number takes none
+ * of snprintf.
  */
 static void test_snprintf_failure(void)
 {
     static const char *const texts[] = {"512 B",       "1.5 kB",        "1.5 kB/s",
                                         "Never",       "Just now",      "2 minutes ago",
                                         "3 hours ago", "3 days ago"};
-    const size_t sizes[] = {1, 2, TS_FORMAT_SIZE};
-    char buf[TS_FORMAT_SIZE], untouched[] = "kept", *name;
+    const size_t sizes[] = {0, 1, 2, TS_FORMAT_SIZE};
+    char buf[TS_FORMAT_SIZE], *name;
     ts_drive_shares taken;
 
     for (int f = 0; f < (int)(sizeof texts / sizeof texts[0]); f++) {
@@ -9004,7 +9004,9 @@ static void test_snprintf_failure(void)
                 snprintf_fail_at = n == 0 ? SIZE_MAX : n;
                 format_case(f, buf, sizes[i]);
                 snprintf_fail_at = 0;
-                if (n == 0 && sizes[i] == sizeof buf) {
+                if (sizes[i] == 0) {
+                    CHECK(buf[0] == 'x'); /* nothing written */
+                } else if (n == 0 && sizes[i] == sizeof buf) {
                     made = snprintf_calls;
                     CHECK_STR(buf, texts[f]);
                 } else if (n > 0) {
@@ -9014,13 +9016,6 @@ static void test_snprintf_failure(void)
         }
         CHECK(made == (f == 2 ? 2u : 1u));
     }
-    /* Nothing written for a size of 0. */
-    snprintf_calls = 0;
-    snprintf_fail_at = 1;
-    ts_format_bytes(1500, untouched, 0);
-    snprintf_fail_at = 0;
-    CHECK_STR(untouched, "kept");
-
     CHECK(parse_drive("[{\"name\":\"docs\"}]", &taken));
     snprintf_calls = 0;
     snprintf_fail_at = SIZE_MAX;
@@ -9066,17 +9061,28 @@ static bool same_hour(const ts_traffic *a, const ts_traffic *b, const char *id)
 /*
  * A sample memory can't hold, each of its allocations failing in turn: a new device's, room for
  * one more device, its ID and room for its samples; an old one's, room for one more sample. It's
- * left out, and every device's samples are as they were, now counting as the latest read's time,
- * as after a read at now that listed no device; a new device stays, without samples, only when
- * its samples' room failed. The next sample is taken all the same.
+ * left out, and every device's samples are as they were, now becoming the latest read's time
+ * unless a later read came, as after a read at now that listed no device; a new device stays,
+ * without samples, only when its samples' room failed. The next sample is taken all the same.
  */
 static void test_traffic_out_of_memory(void)
 {
-    static const char *const ids[] = {"nRouter", "nLaptop"};
+    /* A new device's sample after the latest read, at 1007 seconds, and before it; an old one's. */
+    static const struct {
+        const char *id;
+        int64_t now;
+        size_t allocations;
+    } cases[] = {
+        {"nRouter", SECONDS(1008), 3},
+        {"nRouter", SECONDS(1005), 3},
+        {"nLaptop", SECONDS(1008), 1},
+    };
     ts_status none;
 
     memset(&none, 0, sizeof none);
-    for (size_t d = 0; d < sizeof ids / sizeof ids[0]; d++) {
+    for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+        const char *id = cases[c].id;
+        int64_t now = cases[c].now, latest = now > SECONDS(1007) ? now : SECONDS(1007);
         size_t made = 0;
 
         for (size_t n = 0; n == 0 || n <= made; n++) {
@@ -9086,21 +9092,21 @@ static void test_traffic_out_of_memory(void)
 
             alloc_calls = 0;
             alloc_fail_at = n == 0 ? SIZE_MAX : n;
-            sampled = ts_traffic_sample(t, ids[d], SECONDS(1008), 9000, 4500);
+            sampled = ts_traffic_sample(t, id, now, 9000, 4500);
             alloc_fail_at = 0;
             if (n == 0) {
                 made = alloc_calls;
-                CHECK(sampled && made == (d == 0 ? 3u : 1u));
+                CHECK(sampled && made == cases[c].allocations);
             } else {
                 CHECK(!sampled);
-                CHECK(ts_traffic_read_status(want, &none, SECONDS(1008)));
+                CHECK(ts_traffic_read_status(want, &none, now));
                 CHECK(same_hour(t, want, "nLaptop") && same_hour(t, want, "n0"));
-                if (d == 0) {
-                    CHECK(ts_traffic_get_hour(t, ids[d], &hour) == (n == made));
-                    CHECK(hour.end == SECONDS(1008) && hour.since == hour.end &&
-                          hour.rx_total == 0 && hour.tx_total == 0 && !hour.have_now);
+                if (cases[c].allocations == 3) {
+                    CHECK(ts_traffic_get_hour(t, id, &hour) == (n == made));
+                    CHECK(hour.end == latest && hour.since == hour.end && hour.rx_total == 0 &&
+                          hour.tx_total == 0 && !hour.have_now);
                 }
-                CHECK(ts_traffic_sample(t, ids[d], SECONDS(1009), 9000, 4500));
+                CHECK(ts_traffic_sample(t, id, SECONDS(1009), 9000, 4500));
             }
             ts_traffic_free(t);
             ts_traffic_free(want);
