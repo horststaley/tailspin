@@ -48,10 +48,6 @@ void ts_files_delete(TsFiles *files, const char *name);
 /* The folder received files are saved into as they come, or NULL. */
 const char *ts_files_get_receive_folder(TsFiles *files);
 
-/* That folder's name as it's shown, in a Flatpak by its path on the computer, as
- * ts_flatpak_display_name gives it; NULL as there's none. Files keeps it, till the folder changes. */
-const char *ts_files_get_receive_folder_name(TsFiles *files);
-
 /* Whether that folder is being asked for, as turning saving them as they come on does. */
 gboolean ts_files_choosing_receive_folder(TsFiles *files);
 
