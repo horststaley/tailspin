@@ -156,10 +156,9 @@ sources and headers, [#46](https://github.com/horststaley/tailspin/pull/46) has 
 fails for want of memory, as its run proved them, and changed `ts_field_time`, which it doesn't,
 `fields.h` saying so; and [#42](https://github.com/horststaley/tailspin/pull/42), #51 and
 [#55](https://github.com/horststaley/tailspin/pull/55) have changed `format.c` and `format.h`, which
-`services.c` doesn't call. The rest are as they were, and
-the Makefile's rules that build the core have changed only as #13 and
-[#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says.
-The
+`services.c` doesn't call. The rest are as they were, and the Makefile's rules that build the core
+have changed only as #13 and [#37](https://github.com/horststaley/tailspin/pull/37) changed them,
+which the HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/15#issuecomment-7045599392)
 says the code wasn't changed, that it was built with
 `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` for Linux x86-64, and that the results
@@ -245,16 +244,16 @@ merged, [#18](https://github.com/horststaley/tailspin/pull/18),
 [#28](https://github.com/horststaley/tailspin/pull/28) a function, and a field to its `ts_status`,
 which these functions read; [#44](https://github.com/horststaley/tailspin/pull/44) has given
 `ts_status` this device's capabilities, [#49](https://github.com/horststaley/tailspin/pull/49) it
-and `ts_peer` a field each, and [#50](https://github.com/horststaley/tailspin/pull/50) `status.h`
-a function, none of which they read. #44 and #50 have also given `sidebar.h` a constant each for
-the sharing pages' rows, which `ts_sidebar_build` writes none of, and
+and `ts_peer` a field each, and [#50](https://github.com/horststaley/tailspin/pull/50) `status.h` a
+function, none of which they read. #44 and #50 have also given `sidebar.h` a constant each for the
+sharing pages' rows, which `ts_sidebar_build` writes none of, and
 [#51](https://github.com/horststaley/tailspin/pull/51) has translated `sidebar.c`'s section titles;
 [#48](https://github.com/horststaley/tailspin/pull/48) has changed `services.c`'s static
 `service_from` and `fields.h`, [#46](https://github.com/horststaley/tailspin/pull/46) has added a
 function to `json.h`, and [#42](https://github.com/horststaley/tailspin/pull/42), #51 and
 [#55](https://github.com/horststaley/tailspin/pull/55) have changed `format.h`, none of which these
-functions call. The run's other sources and headers are as
-they were at the run, and the Makefile's rules that build the core have changed since only as
+functions call. The run's other sources and headers are as they were at the run, and the Makefile's
+rules that build the core have changed since only as
 [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says.
 The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/21#issuecomment-7057473020)
@@ -772,10 +771,9 @@ another, which they don't call; [#41](https://github.com/horststaley/tailspin/pu
 `netcheck.h`'s report and options a field each, which these functions don't read, and changed
 comments in it, as #56 has; and [#42](https://github.com/horststaley/tailspin/pull/42), merged as
 8d23958, has given `client.h` and `format.h` a function each, and the snapshot, `TsSnapshot`, a
-field, which these functions don't call or read; #51 has given `format.h` another, with a macro,
-and
-[#55](https://github.com/horststaley/tailspin/pull/55) a comment. The run's other headers are
-as they were, and the Makefile's rules that build `actions.c` have changed only as #13 and
+field, which these functions don't call or read; #51 has given `format.h` another, with a macro, and
+[#55](https://github.com/horststaley/tailspin/pull/55) a comment. The run's other headers are as
+they were, and the Makefile's rules that build `actions.c` have changed only as #13 and
 [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says.
 The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/16#issuecomment-7048554690)
@@ -1177,23 +1175,23 @@ the Makefile, which [#56](https://github.com/horststaley/tailspin/pull/56) has c
 Two runs before it had these functions as they were then.
 [#39](https://github.com/horststaley/tailspin/pull/39)'s, at 4ceb07d, a run for CDT-71, had
 `ts_format_bytes` as `main` had it, in English alone: 3 of 3 properties proved. That for every
-`int64_t` count and every `size` of 1 or more there's no undefined behaviour, and it writes only
-within `buf[0, size)`, leaving a NUL-terminated string shorter than `size`; that its text, before
-`snprintf` cuts it, is at most 8 characters, so that the callers' 32-byte buffers never cut it; and
-what the text is. The
+`int64_t` count and every `size` of 1 or more there's no undefined behaviour, and, `errno` aside, it
+writes only within `buf[0, size)`, leaving a NUL-terminated string shorter than `size`; that its
+text, before `snprintf` cuts it, is at most 8 characters, so that the callers' 32-byte buffers never
+cut it; and what the text is. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/39#issuecomment-7124333996)
 lists its files as `format.c`, which #39 didn't change, with `format.h` as context, and the
 Makefile, which #39 changed. [#51](https://github.com/horststaley/tailspin/pull/51) then had the
 three functions give their text through gettext, and cut it at a character's edge with the new
 `ts_format_trim`, so that a translation cut short stays UTF-8; its run, at bfcc3c0, a run for
 CDT-69, had `format.c` as #51 merged it, as 21b7e7b: 8 of 11 properties proved, 3 unresolved, none
-refuted. The unresolved three were the same property for each of the three functions: that
-there's no undefined behaviour, and that `buf` ends up holding a NUL-terminated string that ends
-with no incomplete UTF-8 sequence. The run proved
-it only for translations shorter than 2^30 bytes, a limit the comment says the request hadn't
-approved, and its text stops before it says why. #55's description gives the cause it fixed: the
-code took `snprintf`'s result for granted, and C lets `snprintf` fail for a text longer than
-`INT_MAX` bytes, leaving the buffer as it may, without its NUL. The
+refuted. The unresolved three were the same property for each of the three functions: that there's
+no undefined behaviour, and that `buf` ends up holding a NUL-terminated string that ends with no
+incomplete UTF-8 sequence. The run proved it only for translations shorter than 2^30 bytes, a limit
+the comment says the request hadn't approved, and what its text shows doesn't say why. #55's
+description gives the cause it fixed: the code took `snprintf`'s result for granted, and C lets
+`snprintf` fail for a text longer than `INT_MAX` bytes, leaving the buffer as it may, without its
+NUL. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/51#issuecomment-7209454361)
 lists its files as `format.c`, `format.h`, `i18n.h` and the Makefile, which #51 changed.
 
@@ -1202,8 +1200,8 @@ when it's negative, and otherwise trims as `ts_format_trim` does; `ts_format_rat
 when its size's `snprintf` fails, through `format_bytes`, which says whether it did. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/55#issuecomment-7246209051)
 says all eight properties asked for are proved, of the code as submitted at 6f5c3db, with no
-changes, and that the results are about calls that return; its summary is cut before it says what
-the run assumed. Its rows take an `snprintf` to fail exactly when its text would be longer than
+changes, and that the results are about calls that return; what it shows of its summary doesn't say
+what the run assumed. Its rows take an `snprintf` to fail exactly when its text would be longer than
 `INT_MAX` bytes, translations of any length included, and give the English text for when gettext
 returns its msgid. It lists these ten rows of `format.c`, all proved:
 
@@ -1239,10 +1237,9 @@ project on Aristotle's site, and lists the run's files as `format.c`, `format.h`
 the static `lasted`, at 3180e29 in [#40](https://github.com/horststaley/tailspin/pull/40), a run for
 CDT-56: 5 of 5 properties proved, none refuted or unresolved; `watch.c`'s other functions,
 `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed`, weren't part of it. `watch.c` follows a
-device the user
-watches from read to read: whether it's online, and which way traffic to it goes, directly, through
-a peer relay or through a DERP server, and tells a change once it has lasted, so that one undone
-sooner isn't told. #40 merged from that commit, as 2ca2e47. Since then,
+device the user watches from read to read: whether it's online, and which way traffic to it goes,
+directly, through a peer relay or through a DERP server, and tells a change once it has lasted, so
+that one undone sooner isn't told. #40 merged from that commit, as 2ca2e47. Since then,
 [#45](https://github.com/horststaley/tailspin/pull/45), merged as c242562, has added `ts_watch_due`
 and its static `lasts_at` to `watch.c`, declaring `ts_watch_due` in `watch.h`, which give the time
 an awaited change will have lasted, and no run has checked; the five functions the run verified read
@@ -1303,7 +1300,8 @@ shows and no run has checked; the three functions the run verified read the same
 explanations still differ from each other. #51 has had `relay.h` say that `ts_relay_describe`'s
 texts are in English, for gettext to translate, and #56 has declared `ts_relay_address_varies`
 there, and reworded its comments on the hard NAT, on no port mapping and on `ts_relay_cause_of` as
-it reworded the texts; #56 has also changed a comment in `netcheck.h`, which the run had. The Makefile has changed since, but not its rules that compile the core. The
+it reworded the texts; #56 has also changed a comment in `netcheck.h`, which the run had. The
+Makefile has changed since, but not its rules that compile the core. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/41#issuecomment-7144919911)
 says all the properties asked for are proved of the code as of that commit, unchanged, built as the
 Makefile builds the core, on Linux x86-64, for calls that return, with no external library involved.
@@ -1333,13 +1331,13 @@ All of `src/core/traffic.c`'s functions that sample a device's counters and give
 the hour, `ts_traffic_new`, `ts_traffic_sample`, `ts_traffic_keep`, `ts_traffic_read_status`,
 `ts_traffic_get_hour`, `ts_traffic_slice_has_rate` and `ts_traffic_slice_rate`, with the static
 functions they call, at 29cb640 in [#42](https://github.com/horststaley/tailspin/pull/42), a run for
-CDT-59: 19 of 19 properties proved, none refuted or unresolved. `traffic.c` keeps an hour of each
-device's byte counters, as the window samples them at each read, in memory alone, and gives a
-device's traffic in slices of 30 seconds, with its peaks and its rates now, for the graph on its
-page. 29cb640 is a commit of #42's branch from before it was rewritten, and #42 merged as 8d23958,
-with the run's sources and headers as the run had them, and the Makefile but for what
-[#40](https://github.com/horststaley/tailspin/pull/40), merged first, changed, as the section on why
-a connection is relayed says; those functions read the same on `main`.
+CDT-59: 19 of 19 properties proved, none refuted or unresolved; `ts_traffic_free` wasn't part of it.
+`traffic.c` keeps an hour of each device's byte counters, as the window samples them at each read,
+in memory alone, and gives a device's traffic in slices of 30 seconds, with its peaks and its rates
+now, for the graph on its page. 29cb640 is a commit of #42's branch from before it was rewritten,
+and #42 merged as 8d23958, with the run's sources and headers as the run had them, and the Makefile
+but for what [#40](https://github.com/horststaley/tailspin/pull/40), merged first, changed, as the
+section on why a connection is relayed says; those functions read the same on `main`.
 [#51](https://github.com/horststaley/tailspin/pull/51) has since had the summary for screen readers
 and the graph's scale, which the run didn't cover, given through gettext; and
 [#55](https://github.com/horststaley/tailspin/pull/55) has reworded `traffic.h`'s comments on
@@ -1373,8 +1371,9 @@ fixed `traffic.h`'s wording, not the code. It lists the 19 as Aristotle states t
   samples.
 - `ts_traffic_keep` keeps exactly the devices among those listed, in order, with their samples;
   `ts_traffic_read_status` samples each peer, then each of Mullvad's exit nodes but the one in use,
-  sets the latest read's time, and forgets devices only while `tailscaled` runs with this device's
-  details, keeping exactly those it lists; and `ts_traffic_new` gives an empty history or `NULL`.
+  raises the latest read's time to `now`, when it's in range, and forgets devices only while
+  `tailscaled` runs with this device's details, keeping exactly those it lists; and `ts_traffic_new`
+  gives an empty history or `NULL`.
 - `ts_traffic_get_hour` fills the hour with exactly what the run's model, `hourModel`, computes, in
   the code's own `double` arithmetic: at most `TS_TRAFFIC_SLICES` slices from the hour's start to
   the latest read, each covered for no more than its length, with no negative traffic; peaks at
@@ -1436,8 +1435,8 @@ proved:
 `ts_prefs_uses_auto_exit_node` and `ts_is_auto_exit_node`, of `prefs.c` and `suggest.c`, which the
 run didn't have, and the comment doesn't say what it took of them. Its summary after the list stops
 partway; it links to the run's project on Aristotle's site, and lists the run's files as
-`netrules.c` and `netrules.h`, which #43 changed, with `prefs.h`,
-`prefix.h`, `suggest.h`, `status.h`, `format.h` and `taildrop.h` as context.
+`netrules.c` and `netrules.h`, which #43 changed, with `prefs.h`, `prefix.h`, `suggest.h`,
+`status.h`, `format.h` and `taildrop.h` as context.
 
 ## Sharing a port
 
@@ -1470,12 +1469,12 @@ lists its files as `serve.c`, `serve.h` and `status.h`, which #44 changed, with 
 
 The
 [comment that reports #46's run](https://github.com/horststaley/tailspin/pull/46#issuecomment-7155962755)
-says all eight properties asked for are proved, of the code as submitted, built with
-`-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, for calls that return. Its rows on what
-the functions give set allocation failures aside, as the request asked, and take `qsort` to sort by
-its comparator and lengths of at most 2^60 bytes; the out-of-memory clause covers what happens when
-an allocation fails. It lists 84 of the 102 rows, all proved, and links to the run's page for the
-other 18:
+says all eight properties asked for are proved, of #46's code at that commit, with no
+counterexamples, built with `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, for calls
+that return. Its rows on what the functions give set allocation failures aside, as the request
+asked, and take `qsort` to sort by its comparator and lengths of at most 2^60 bytes; the
+out-of-memory clause covers what happens when an allocation fails. It lists 84 of the 102 rows, all
+proved, and links to the run's page for the other 18:
 
 - Memory safety of `ts_shares_parse`, `ts_serve_share_port` and `ts_serve_stop_share`, for any `len`
   bytes in `json`: they read only `json[0, len)`, `*out` is NULL unless the result is
@@ -1674,17 +1673,19 @@ gives one of its six messages; that `ts_ssh_host` gives nothing for a device tha
 Tailscale SSH, else its DNS name exactly when MagicDNS and Tailscale DNS are on and the name is
 valid, else its first IPv4 address, else its first IPv6 one, else nothing; that `ts_ssh_command`
 gives nothing unless the terminal's and `ssh`'s paths are absolute, the user name is taken and the
-host is a valid name or address, and otherwise the terminal's path, its option, if any, `ssh`'s
-path, `-l`, the user, `--` and the host, none of the four given starting with a hyphen; that
-`ts_ssh_command_free` frees it all; that `ts_terminals_missing` gives nothing or the message that
-names every terminal; and the contracts of the static helpers and of the `strbuf.c` functions they
-call. Two were left: `ts_terminal_find`, for one case of the callback that looks for a program, and
-that `ts_terminals_missing` gives nothing only when memory runs out. The comment says Aristotle
-asked twice whether narrower forms of those would do, and got no answer. It lists the run's files as
-`ssh.c`, `ssh.h` and `status.h`, which #49 changed, with `prefs.h`, `prefix.h`, `format.h`,
-`taildrop.h`, `strbuf.h`, `strbuf.c` and the Makefile as context. #49 merged from that commit, as
-3e01334, after [#48](https://github.com/horststaley/tailspin/pull/48), whose rules link the unit
-test with allocators that can fail, which the run's Makefile didn't have.
+host is a valid name or address, and that a command it gives is the terminal's path, its option, if
+any, `ssh`'s path, `-l`, the user, `--` and the host, none of the four given starting with a hyphen;
+that `ts_ssh_command_free` frees it all; that `ts_terminals_missing` gives nothing or the message
+that names every terminal; and the contracts of the static helpers and of the `strbuf.c` functions
+they call. Its rows give an address as a text `inet_pton` takes for its family, and the comment
+doesn't say what the run took of `inet_pton`. Two were left: `ts_terminal_find`, for one case of the
+callback that looks for a program, and that `ts_terminals_missing` gives nothing only when memory
+runs out. The comment says Aristotle asked twice whether narrower forms of those would do, and got
+no answer. It lists the run's files as `ssh.c`, `ssh.h` and `status.h`, which #49 changed, with
+`prefs.h`, `prefix.h`, `format.h`, `taildrop.h`, `strbuf.h`, `strbuf.c` and the Makefile as context.
+#49 merged from that commit, as 3e01334, after
+[#48](https://github.com/horststaley/tailspin/pull/48), whose rules link the unit test with
+allocators that can fail, which the run's Makefile didn't have.
 
 Since then, [#51](https://github.com/horststaley/tailspin/pull/51) has had `ts_ssh_user_problem`'s
 messages translated, and `ts_terminals_missing` make its text from a translation with `snprintf`;
@@ -1693,7 +1694,7 @@ static `shell_plain` and `append_shell_word`. `ts_ssh_host`, `ts_terminal_find`,
 `ts_ssh_command_free` and the static `dns_name_ok`, `address_ok` and `host_ok` read as #49 merged
 them; #49's rows on `ts_ssh_user_problem` and `ts_terminals_missing` are of the code before, and
 #53's run, below, proved `ts_ssh_user_problem` again, but no run has checked `ts_terminals_missing`
-as it is. Of the run's context, [#50](https://github.com/horststaley/tailspin/pull/50) has given
+as it is. Of the run's other files, [#50](https://github.com/horststaley/tailspin/pull/50) has given
 `status.h` a function, which `ssh.c` doesn't call, #51 has given `format.h` a function and a macro,
 and [#55](https://github.com/horststaley/tailspin/pull/55) a comment, and the Makefile has changed,
 but not its rules that compile the core. #53's run, at 331e747, a run for CDT-66, had `ssh.c` as #53
@@ -1749,12 +1750,13 @@ lists its files as `drive.c` and `drive.h`, which #50 changed, with `json.h`, `j
 number after a taken name's base itself, with the new static `write_number`, rather than have
 `snprintf` write the whole name. The
 [comment that reports #55's run](https://github.com/horststaley/tailspin/pull/55#issuecomment-7246209051)
-states nothing of `snprintf` for `drive.c`, which no longer calls it, and states the allocation
-clauses in two parts: with an allocator that never fails, the name is always made and every valid,
-well-shaped list is read; with allocators that may fail, everything else holds. A string too long
-for `json.c` to copy, over (`SIZE_MAX` - 1) / 3 bytes, counts with the copies that failed for want
-of memory, as the rows put it. It lists these rows of `drive.c`, all proved, and two more, that
-`json.c` and `strbuf.c` meet the contracts of the functions `drive.c` calls:
+has rows of `drive.c` that say nothing of `snprintf`, which `drive.c` no longer calls, and that
+state their results with memory allowed to run out: with an allocator that never fails, the name is
+always made; the list is read exactly when it's valid and memory doesn't run out; and the rest holds
+whether or not memory runs out. A string too long for `json.c` to copy, over (`SIZE_MAX` - 1) / 3
+bytes, counts with the copies that failed for want of memory, as the rows put it. It lists these
+rows of `drive.c`, all proved, and two more, that `json.c` and `strbuf.c` meet the contracts of the
+functions `drive.c` calls:
 
 - No undefined behaviour, and no leak, whether or not memory runs out, in each of the sixteen
   functions: `is_space`, `name_char`, `lower` and `unreserved`, for any `char`; `share_clear`,
