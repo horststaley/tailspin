@@ -1604,17 +1604,19 @@ and the Makefile.
 Since then, [#50](https://github.com/horststaley/tailspin/pull/50) has had `tells_of` read
 `DriveShares`, the folders this device shares through Taildrive, `ts_notify_reads` call for reading
 them again, and `ts_notify_spaced` let that read wait, as it lets one of devices, with the new
-`TS_NOTIFY_DRIVE` and `TS_READ_DRIVE` in `ipnbus.h`, which `TS_READ_ALL` now holds too; and
-[#55](https://github.com/horststaley/tailspin/pull/55) has had `string_of`, which copies a message's
-`ErrMessage` and `SuggestedExitNode`, no longer read a copy that failed for want of memory as "",
-but fail the message's read, telling a string that holds U+0000, which still reads as "", with
-`ts_json_string_holds_nul` first. #47's rows on those four are of the code before, and so are its
-rows 9 and 10, of `ts_notify_parse`, whose own code reads the same, as they state what `string_of`
-gave then. The reader and the other functions read the same on `main`. Of the run's context,
-[#49](https://github.com/horststaley/tailspin/pull/49) and #50 have given `status.h` fields and a
-function, none of which `ipnbus.c` reads, and [#51](https://github.com/horststaley/tailspin/pull/51)
-has given `format.h` a function and a macro, which it doesn't use, and #55 a comment. The Makefile
-has changed since, but not its rules that compile the core.
+`TS_NOTIFY_DRIVE` and `TS_READ_DRIVE` in `ipnbus.h`, which `TS_READ_ALL` now holds too, rewording
+`ipnbus.h`'s comments on what the stream tells, on `ts_notify_reads` and on `ts_notify_spaced` to
+match; and [#55](https://github.com/horststaley/tailspin/pull/55) has had `string_of`, which copies
+a message's `ErrMessage` and `SuggestedExitNode`, no longer read a copy that failed for want of
+memory as "", but fail the message's read, telling a string that holds U+0000, which still reads as
+"", with `ts_json_string_holds_nul` first. #47's rows on those four are of the code before, and so
+are its rows 9 and 10, of `ts_notify_parse`, whose own code reads the same, as they state what
+`string_of` gave then. The reader and the other functions read the same on `main`. Of the run's
+context, [#49](https://github.com/horststaley/tailspin/pull/49) and #50 have given `status.h` fields
+and a function, none of which `ipnbus.c` reads, and
+[#51](https://github.com/horststaley/tailspin/pull/51) has given `format.h` a function and a macro,
+which it doesn't use, and #55 a comment. The Makefile has changed since, but not its rules that
+compile the core.
 
 ## Fields when memory runs out
 
@@ -1640,11 +1642,11 @@ fail, the eleven have no undefined behaviour, the rows on `ts_services_parse`, `
 and `parse_scores` for a text of at most 2^62 bytes, and nine of them leak nothing; each of the
 three fields, the services and the DERP map gives what it read when it returns true, which it does
 only when no allocation failed, and on false it leaves nothing: `NULL`, none or `TS_TIME_NONE`. A
-copy counts as failed, too, when, as the rows put it, the document's text is longer than (`SIZE_MAX`
-- 1) / 3 bytes. The regions come ordered by ID, and the services by label, ignoring ASCII case, then
-by label exactly, then by name, `qsort` being taken to sort as C11 has it. The run's other rows are
-the contracts of the functions these call, in `fields.c`, `services.c` and `derpmap.c`, and in
-`json.c`, `format.c` and `sidebar.c`.
+copy counts as failed, too, when, as the rows put it, the document's text is longer than
+(`SIZE_MAX` - 1) / 3 bytes. The regions come ordered by ID, and the services by label, ignoring
+ASCII case, then by label exactly, then by name, `qsort` being taken to sort as C11 has it. The
+run's other rows are the contracts of the functions these call, in `fields.c`, `services.c` and
+`derpmap.c`, and in `json.c`, `format.c` and `sidebar.c`.
 
 The two refuted are the clause of the request's first property that when a call returns false,
 nothing it allocated remains, for `parse_node` and for `parse_region`; a program the run wrote shows
