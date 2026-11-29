@@ -1169,11 +1169,12 @@ of bytes, a rate and the time since an event as people read them, with `ts_forma
 static `finish`, `format_bytes` and `plural_count`, at 6f5c3db in
 [#55](https://github.com/horststaley/tailspin/pull/55), a run for CDT-75: 10 of its 28 properties,
 all proved. `format.c`'s other functions, `ts_time_parse_rfc3339` and the static `parse_digits`,
-`is_leap_year`, `days_in_month` and `days_from_civil`, weren't part of it; #48's run, in the section
-on fields when memory runs out, has rows on their contracts. The other 18 are of `src/core/drive.c`,
-and of the functions of `json.c` and `strbuf.c` it calls, in the section on Taildrive's shares. #55
-merged from that commit, as 6ffab7d, and `format.c` and `format.h` read the same on `main`, as do
-the run's other files, but for comments in the Makefile, which
+`is_leap_year`, `days_in_month` and `days_from_civil`, weren't part of it;
+[#48](https://github.com/horststaley/tailspin/pull/48)'s run, in the section on fields when memory
+runs out, has rows on their contracts. The other 18 are of `src/core/drive.c`, and of the functions
+of `json.c` and `strbuf.c` it calls, in the section on Taildrive's shares. #55 merged from that
+commit, as 6ffab7d, and `format.c` and `format.h` read the same on `main`, as do the run's other
+files, but for comments in the Makefile, which
 [#56](https://github.com/horststaley/tailspin/pull/56) has changed.
 
 Two runs before it had these functions as they were then.
@@ -1337,13 +1338,15 @@ All of `src/core/traffic.c`'s functions that sample a device's counters and give
 the hour, `ts_traffic_new`, `ts_traffic_sample`, `ts_traffic_keep`, `ts_traffic_read_status`,
 `ts_traffic_get_hour`, `ts_traffic_slice_has_rate` and `ts_traffic_slice_rate`, with the static
 functions they call, at 29cb640 in [#42](https://github.com/horststaley/tailspin/pull/42), a run for
-CDT-59: 19 of 19 properties proved, none refuted or unresolved; `ts_traffic_free` wasn't part of it.
-`traffic.c` keeps an hour of each device's byte counters, as the window samples them at each read,
-in memory alone, and gives a device's traffic in slices of 30 seconds, with its peaks and its rates
-now, for the graph on its page. 29cb640 is a commit of #42's branch from before it was rewritten,
-and #42 merged as 8d23958, with the run's sources and headers as the run had them, and the Makefile
-but for what [#40](https://github.com/horststaley/tailspin/pull/40), merged first, changed, as the
-section on why a connection is relayed says; those functions read the same on `main`.
+CDT-59: 19 of 19 properties proved, none refuted or unresolved; `traffic.c`'s other functions,
+`ts_traffic_free`, `ts_traffic_scale`, `ts_traffic_format_scale` and `ts_traffic_describe`, with the
+static `whole_bytes` and `span_text`, weren't part of it. `traffic.c` keeps an hour of each device's
+byte counters, as the window samples them at each read, in memory alone, and gives a device's
+traffic in slices of 30 seconds, with its peaks and its rates now, for the graph on its page.
+29cb640 is a commit of #42's branch from before it was rewritten, and #42 merged as 8d23958, with
+the run's sources and headers as the run had them, and the Makefile but for what
+[#40](https://github.com/horststaley/tailspin/pull/40), merged first, changed, as the section on why
+a connection is relayed says; those functions read the same on `main`.
 [#51](https://github.com/horststaley/tailspin/pull/51) has since had the summary for screen readers
 and the graph's scale, which the run didn't cover, given through gettext; and
 [#55](https://github.com/horststaley/tailspin/pull/55) has reworded `traffic.h`'s comments on
