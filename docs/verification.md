@@ -1079,9 +1079,9 @@ first letter a capital through a new `capitalize`, a letter past ASCII too; and
 `command-line.c`. [#53](https://github.com/horststaley/tailspin/pull/53) has changed
 `shows_notifications` and `notify_failure`: in a Flatpak, as `ts_flatpak_sandboxed` in
 `src/ui/flatpak.c` says, they ask the desktop's notification portal instead of the server. The run's
-properties are of the six as the run had them; no run has checked them as they are since. Of the
-run's other files, #21, [#43](https://github.com/horststaley/tailspin/pull/43) and #51 have changed
-`actions.h`, #51 to declare `ts_action_failure_reason`;
+properties are of the six as the run had them; #57's run, at the section's end, has checked them as
+they are. Of the run's other files, #21, [#43](https://github.com/horststaley/tailspin/pull/43) and
+#51 have changed `actions.h`, #51 to declare `ts_action_failure_reason`;
 [#18](https://github.com/horststaley/tailspin/pull/18) and #51 `accounts.h`, #51 to translate its
 labels; and [#44](https://github.com/horststaley/tailspin/pull/44) and
 [#45](https://github.com/horststaley/tailspin/pull/45) `localapi.h`; #53 has changed only
@@ -1112,6 +1112,54 @@ and that `body_markup` escapes those three, and only those, so that its output t
 input. Its summary after the list stops partway; it links to the run's project on Aristotle's site,
 and lists the run's files as `command-line.c`, `command-line.h` and the Makefile, which #25 changed,
 with `actions.h`, `accounts.h` and `localapi.h` as context.
+
+#57's run, at 8c8b311, a run for CDT-75, had the six functions as #53 left them, as they read on
+`main`. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/57#issuecomment-7261970591)
+counts 70 of 70 properties proved: 6 of them its own, of the six functions; the other 64 are those
+the search provider's run on that commit had, its 22 and #56's 42, which the comment lists as that
+run's comment does, the run continuing that project, though its files include none of their
+sources. It says the five properties asked for are proved of all six functions, of the code as
+submitted, for calls that return, translated with `_POSIX_C_SOURCE=200809L` and
+`_FILE_OFFSET_BITS=64` against GLib 2.84.4's headers, and that they rest on assumptions it lists,
+which what it shows of its summary doesn't give whole. One of them, it says, is that
+`ts_notifier_body_markup` escapes text correctly: the run didn't prove its code, so the escaped body
+`notify_failure` sends with markup depends on it. Its rows state their conditions, among them an
+action in range, an error whose message is valid UTF-8, and a user name, as `g_get_user_name` gives
+it, that is valid UTF-8 too. Its six rows, all proved:
+
+- `capitalize`: no undefined behaviour, and nothing left allocated; the text as it was when it's
+  empty or not valid UTF-8, an embedded NUL counting as not valid, else its first character
+  replaced by its title case, in UTF-8, longer or shorter, and the rest as it was.
+- `failure_text`: no undefined behaviour, and nothing allocated; the translation of its own sentence
+  for a Tailspin that didn't answer in time and for one that quit before saying how the action went,
+  else the error's message.
+- `hint`: no undefined behaviour, and nothing left allocated but its result; NULL but for the two
+  errors that have advice, else the translated advice, the operator's with the command
+  `ts_operator_command` gives in it; valid UTF-8 when the user name is.
+- `shows_notifications`: no undefined behaviour, and nothing left allocated; exactly one call, in a
+  Flatpak `Get` of the portal's `version` property, else the server's `GetCapabilities`; true
+  exactly when it was answered, and markup off in a Flatpak, else exactly when the capabilities hold
+  "body-markup".
+- `notify_failure`: no undefined behaviour, and nothing left allocated; exactly one call, in a
+  Flatpak the portal's `AddNotification` with the ID `FAILURE_ID` and a notification of a title and
+  a body alone, else the server's `Notify` with "Tailspin", `replaces_id` 0, no icon, the summary,
+  the body, no actions, the hint `desktop-entry` alone and the expire timeout -1. The title and the
+  summary are `ts_action_get_failure`'s; the body is the reason `ts_action_failure_reason` gives of
+  `failure_text`'s, its first character given its title case unless it starts with "tailscaled",
+  then, when `hint` gives advice, a line break and the advice, escaped with
+  `ts_notifier_body_markup` exactly when markup is on.
+- `ts_command_line_notify_failure`, under `notify_failure`'s conditions: no undefined behaviour, and
+  nothing left allocated; `shows_notifications`' one call, then at most `notify_failure`'s, only
+  when the first was answered, the body escaped exactly when the server reads markup, which it never
+  does in a Flatpak.
+
+Its summary after the list stops partway through what it says of `failure_text`; it links to the
+run's project on Aristotle's site, and lists the run's files as `command-line.c`, `command-line.h`,
+`notifier.c`, `notifier.h`, `flatpak.c`, `flatpak.h`, `actions.h`, `accounts.h` and `client.h` from
+`src/ui`, none of which #57 changed, with `derpmap.h`, `drive.h`, `format.h`, `localapi.h`,
+`netcheck.h`, `ping.h`, `policy.h`, `prefix.h`, `prefs.h`, `profiles.h`, `serve.h`, `services.h`,
+`status.h`, `suggest.h` and `taildrop.h` from `src/core`, and the Makefile, as context.
 
 ## The tray's icon
 
@@ -1871,6 +1919,64 @@ functions `drive.c` calls:
 
 Its summary after the list stops partway, as the section on sizes, rates and times says, which gives
 the run's files.
+
+## GNOME's search
+
+All sixteen functions of `src/ui/search-provider.c`, Tailspin's search provider for GNOME Shell, at
+8c8b311 in [#57](https://github.com/horststaley/tailspin/pull/57), a run for CDT-75: 22 of its 64
+properties, all proved. The other 42 are #56's, those of the sections on sizes, rates and times, on
+the event stream, on opening a terminal over SSH and on Taildrive's shares, which the comment lists
+as #56's comment states them, the run continuing that project, though this run's files include none
+of their sources. [#52](https://github.com/horststaley/tailspin/pull/52) added the provider, which
+GNOME's search asks over D-Bus for the tailnet's devices and services that match what's typed, and
+which shows the page of the one chosen; no run had verified it. #57 changes only this note, so the
+provider reads at that commit as it does on `main`.
+
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/57#issuecomment-7257955263)
+says the sixteen functions and the seven properties asked for are proved of the code as written,
+with no bugs found, for calls that return, and that the code was translated with
+`_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64` against GLib 2.84.4's headers. What it shows of
+its summary doesn't say what else the run assumed of GLib, GDBus and gettext; its rows state their
+own conditions, among them that GDBus calls `on_method_call` only for the five methods, with
+arguments of their declared types, and that the strings `add_result` and `long_enough` read, and the
+terms `answer` and `search` take, are valid UTF-8. It lists these rows, all proved:
+
+- No undefined behaviour, and no leak, in each of the sixteen functions, under the conditions its
+  row states: `result_free`, `address_to_copy`, `add_result`, `long_enough`, `lists_devices`,
+  `find`, `own_state`, `answer`, `on_read`, `search`, `meta`, `metas`, `activate`, `on_method_call`,
+  `ts_search_provider_new` and `ts_search_provider_free`, each with the result its row states.
+- Every call is answered exactly once, over any sequence of calls in a provider's life: the two
+  searches at once, or once the provider's read of `tailscaled`'s state ends, or with an error if
+  the provider is freed first; the other three at once.
+- `hold` and `release` balance: the holds not yet released are exactly the searches waiting, and
+  once `ts_search_provider_free` returns, every hold has been released.
+- Nothing is called back after `ts_search_provider_free` returns: it unregisters the object, cancels
+  the read, answers and releases the searches waiting and frees the provider, and an `on_read` for
+  the cancelled read touches nothing of it.
+- The results: none for terms that, joined by spaces, have fewer than 2 characters that aren't
+  spaces; otherwise, for a snapshot that worked, read while `tailscaled` runs, with this device's
+  details, the sidebar's rows in its search order, the pinned first, but for the Automatic choice,
+  Mullvad's, Web Sharing and File Sharing, and for devices offline unless they're shown, each whose
+  search text matches the folded query, as `device:ID`, "" for this device, or `service:NAME`, each
+  followed, when it has an address, by a `copy:` result whose clipboard text is its first IPv4
+  address, else its first; at most one result for each ID; and none for any other state.
+- `GetResultMetas` gives the metas of the IDs asked, in the order asked, leaving out those no search
+  since the last first search found; `ActivateResult` shows the device or the service an ID names,
+  and nothing for any other ID, a `copy:` one among them; and `LaunchSearch` calls the `search`
+  callback with the terms joined by spaces.
+- Without a window: a first search reads `tailscaled`'s state, as does one that narrows the last
+  while no read runs and the last read lists no devices; and the searches that come while a read
+  runs wait for it, and are answered in the order they came, with what it read, or with what the
+  window shows if one opened meanwhile.
+
+Its summary after the list stops partway through what it says of the sixteen functions; it links to
+the run's project on Aristotle's site, and lists the run's files as `search-provider.c`,
+`search-provider.h`, `client.h`, `search.h` and `settings.h` from `src/ui`, and `sidebar.h`,
+`suggest.h`, `pins.h`, `services.h`, `status.h`, `ipnbus.h`, `localapi.h`, `http.h`, `prefs.h`,
+`prefix.h` and `format.h` from `src/core`, none of which #57 changed, with `taildrop.h`,
+`derpmap.h`, `drive.h`, `netcheck.h`, `netrules.h`, `ping.h`, `policy.h`, `profiles.h`, `serve.h`,
+`search.c` and the Makefile as context.
 
 ## A Flatpak's lent paths
 
