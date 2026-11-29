@@ -758,16 +758,18 @@ has had gettext translate, changing nothing else of them, and no run has checked
 [#15](https://github.com/horststaley/tailspin/pull/15),
 [#19](https://github.com/horststaley/tailspin/pull/19) and
 [#52](https://github.com/horststaley/tailspin/pull/52) have changed other parts of `search.c` and
-`search.h`, #15 and #19 of `client.h`, and #23, #21,
+`search.h`, #52 having `search.h` include `sidebar.h`, and with it `pins.h`, which the run didn't
+have, #15 and #19 of `client.h`, and #23, #21,
 [#28](https://github.com/horststaley/tailspin/pull/28),
 [#44](https://github.com/horststaley/tailspin/pull/44),
 [#45](https://github.com/horststaley/tailspin/pull/45) and
-[#50](https://github.com/horststaley/tailspin/pull/50) of `client.h` too; #19 gave `status.h`'s
-`ts_peer`, which these functions read, another field,
-[#27](https://github.com/horststaley/tailspin/pull/27) added a function to `status.h`, and #28 gave
-its `ts_status`, which they read too, another field and added a function; #44 has given it this
-device's capabilities, [#49](https://github.com/horststaley/tailspin/pull/49) it and `ts_peer` a
-field each, and #50 `status.h` a function, none of which they read; #19, #21, #18, #27 and
+[#50](https://github.com/horststaley/tailspin/pull/50) of `client.h` too, #44 and #50 having it
+include `serve.h` and `drive.h`, which the run didn't have either; #19 gave `status.h`'s `ts_peer`,
+which these functions read, another field, [#27](https://github.com/horststaley/tailspin/pull/27)
+added a function to `status.h`, and #28 gave its `ts_status`, which they read too, another field and
+added a function; #44 has given it this device's capabilities,
+[#49](https://github.com/horststaley/tailspin/pull/49) it and `ts_peer` a field each, and #50
+`status.h` a function, none of which they read; #19, #21, #18, #27 and
 [#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`; #44 has given
 `localapi.h`'s response a field and added a function, and #45 another, which they don't call;
 [#41](https://github.com/horststaley/tailspin/pull/41) has given `netcheck.h`'s report and options a
@@ -891,7 +893,9 @@ run's headers, #51 has also declared `ts_action_failure_reason` in `actions.h`, 
 with `ts_client_fetch_some_async` and added `ts_snapshot_keep_unread`, the three giving the snapshot
 fields, none of which these functions call or read, and #44 and #45 `localapi.h` a function each,
 #44 its response a field too, likewise; [#52](https://github.com/horststaley/tailspin/pull/52) has
-given `search.h` functions; #44 has given `status.h`'s `ts_status` this device's capabilities,
+given `search.h` two functions and a macro, and had it include `sidebar.h`, and with it `pins.h`;
+#44 and #50 have had `client.h` include `serve.h` and `drive.h`, none of the four headers the run
+had; #44 has given `status.h`'s `ts_status` this device's capabilities,
 [#49](https://github.com/horststaley/tailspin/pull/49) it and `ts_peer` a field each, and #50
 `status.h` a function, none of which they read; #43, #44, #49 and #50 have added the five items to
 `policy.h` that the policy's section says, none of them an action's; #51 and
@@ -1024,9 +1028,10 @@ to `policy.h` that the policy's section says; #44 and #50 have given `sidebar.h`
 the sharing pages' rows, which `ts_sidebar_build` writes none of; #51 has translated `accounts.h`'s
 labels, and #51 and [#55](https://github.com/horststaley/tailspin/pull/55) have changed `format.h`;
 and [#56](https://github.com/horststaley/tailspin/pull/56) has changed a comment in `netcheck.h`.
-The rest are as they were, and the Makefile, which the run didn't have, builds `exit-node-menu.c` as
-it did then, but for what [#37](https://github.com/horststaley/tailspin/pull/37) has changed, which
-the HTTP section says. The
+#44 and #50 have also had `client.h` include `serve.h` and `drive.h`, which the run didn't have. The
+rest are as they were, and the Makefile, which the run didn't have, builds `exit-node-menu.c` as it
+did then, but for what [#37](https://github.com/horststaley/tailspin/pull/37) has changed, which the
+HTTP section says. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/22#issuecomment-7062962021)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's run, and says properties 1 to 3 are
 verified for `exit-node-menu.c` and `exit-node-menu.h` as submitted, with GLib 2.84's headers and no
@@ -1712,7 +1717,8 @@ static `shell_plain` and `append_shell_word`. `ts_ssh_host`, `ts_terminal_find`,
 `ts_ssh_command_free` and the static `dns_name_ok`, `address_ok` and `host_ok` read as #49 merged
 them; #49's rows on `ts_ssh_user_problem` and `ts_terminals_missing` are of the code before, and
 #53's run, below, proved `ts_ssh_user_problem` again, but no run has checked `ts_terminals_missing`
-as it is. Of the run's other files, [#50](https://github.com/horststaley/tailspin/pull/50) has given
+as it is. Of the run's other files, #53 has declared `ts_ssh_command_text` in `ssh.h`, with its
+comment, the rest of it as it was; [#50](https://github.com/horststaley/tailspin/pull/50) has given
 `status.h` a function, which `ssh.c` doesn't call, #51 has given `format.h` a function and a macro,
 and [#55](https://github.com/horststaley/tailspin/pull/55) a comment, and the Makefile has changed,
 but not its rules that compile the core. #53's run, at 331e747, a run for CDT-66, had `ssh.c` as #53
@@ -1786,14 +1792,16 @@ functions `drive.c` calls:
   `size_t`; `ts_drive_name_for_folder`, for a folder's name of any length, longer than `INT_MAX`
   bytes too; and `checked_json`, `ts_drive_share_body`, `ts_drive_rename_body` and
   `ts_drive_folder_uri`.
-- `ts_drive_shares_parse` reads `tailscaled`'s list strictly, as #50's run stated it for separate
-  buffers: true exactly for one JSON value, its strings valid UTF-8 and its nesting at most
-  `TS_JSON_MAX_DEPTH`, that is `null`, or an array of objects whose first `"name"` is a non-empty
-  string and whose first `"path"` and `"who"`, where present, are strings, none holding U+0000,
-  memory not running out; then the shares, in order, as copies of those strings, "" for a missing
-  one; and on false, `*out` empty.
-- `ts_drive_name_normalize` gives the name as `tailscaled` keeps it, as #50's run stated it for
-  separate buffers.
+- `ts_drive_shares_parse` reads `tailscaled`'s list strictly, for separate buffers: true exactly for
+  one JSON value, its strings valid UTF-8 and its nesting at most `TS_JSON_MAX_DEPTH`, that is
+  `null`, or an array of objects whose first `"name"` is a non-empty string and whose first `"path"`
+  and `"who"`, where present, are strings, none holding U+0000, memory not running out; then one
+  share for each element, as copies of those strings, "" for a missing `"path"` or `"who"`; and on
+  false, `*out` empty.
+- `ts_drive_name_normalize`, for separate buffers, tells a name of nothing but white space as empty;
+  takes one that, trimmed of white space at both ends and with `A` to `Z` lowered, is letters,
+  digits, `_`, `(`, `)` and spaces alone, and gives it so, a name it then takes again as it is; and
+  refuses any other as invalid, giving "" for those two.
 - `ts_drive_name_for_folder` gives the folder's name with `A` to `Z` lowered, each run of bytes
   other than letters, digits, `_`, `(`, `)` and spaces as one underscore, and the spaces at its ends
   trimmed, or "folder" when no letter or digit is left; and when a share has that name, the name and
@@ -1815,26 +1823,26 @@ the run's files.
 
 `ts_flatpak_host_path` in `src/ui/flatpak.c`, with the static `lent` and GLib's inline `g_strdup`,
 at 331e747 in [#53](https://github.com/horststaley/tailspin/pull/53), a run for CDT-66: 8 of its 26
-properties, all proved, the other 18 being of `ssh.c` and `strbuf.c`, in the section on SSH;
-`flatpak.c`'s other functions, `ts_flatpak_sandboxed`, `ts_flatpak_display_name` and
-`ts_flatpak_unreachable_hint`, weren't part of it. In a Flatpak, the desktop's document portal lends
-Tailspin a folder the user chooses to share through Taildrive at a path of its own, which
+properties, all proved, the other 18 being of `ssh.c` and `strbuf.c`, in the section on opening a
+terminal over SSH; `flatpak.c`'s other functions, `ts_flatpak_sandboxed`, `ts_flatpak_display_name`
+and `ts_flatpak_unreachable_hint`, weren't part of it. In a Flatpak, the desktop's document portal
+lends Tailspin a folder the user chooses to share through Taildrive at a path of its own, which
 `tailscaled`, outside the sandbox, can't read; `ts_flatpak_host_path` gives the folder's path on the
 host, which the portal keeps in the lent folder's `user.document-portal.host-path` attribute, and
 any other path as it is. #53 merged from that commit, as 47d6d3f, and `flatpak.c` and `flatpak.h`
 read the same on `main`.
 
-The comment that reports the run, which the section on SSH links to, says the six properties asked
-for of `ts_flatpak_host_path` are proved, for any path, for an `error` that is NULL or points to
-NULL, and for any results of `getxattr` the run's assumptions allow, which its summary, cut short,
-doesn't give. Of GLib, its rows check the inline `g_strdup` as GLib's header compiles it into
-`flatpak.c`, whichever way its tests of constants go, and take a path as lent exactly when it starts
-with `g_get_user_runtime_dir()` and `/doc/`; they don't say what the run takes of GLib's other
-functions. The six: no undefined behaviour, the attribute's buffer read and written only within what
-it allocated, and nothing left allocated but its result or its error; a path that isn't lent copied,
-without a `getxattr` call; for a lent one, a result that starts with `/`, holds no NUL, and is what
-the last read gave, without its trailing NULs; on failure, NULL, with an error that says the
-attribute isn't supported when `getxattr` left `ENODATA` or `ENOTSUP`, the error `getxattr` gave
-otherwise, and invalid data for an attribute that's empty without its trailing NULs, doesn't start
-with `/` or holds a NUL before them; no read after a size of 0; and never both a result and an
-error.
+The comment that reports the run, which the section on opening a terminal over SSH links to, says
+the six properties asked for of `ts_flatpak_host_path` are proved, for any path, for an `error` that
+is NULL or points to NULL, and for any results of `getxattr` the run's assumptions allow, which its
+summary, cut short, doesn't give. Of GLib, its rows check the inline `g_strdup` as GLib's header
+compiles it into `flatpak.c`, whichever way its tests of constants go, and take a path as lent
+exactly when it starts with `g_get_user_runtime_dir()` and `/doc/`; they don't say what the run
+takes of GLib's other functions. The six: no undefined behaviour, the attribute's buffer read and
+written only within what it allocated, and nothing left allocated but its result or its error; a
+path that isn't lent copied, without a `getxattr` call; for a lent one, a result that starts with
+`/`, holds no NUL, and is what the last read gave, without its trailing NULs; on failure, NULL, with
+an error that says the attribute isn't supported when `getxattr` left `ENODATA` or `ENOTSUP`, the
+error `getxattr` gave otherwise, and invalid data for an attribute that's empty without its trailing
+NULs, doesn't start with `/` or holds a NUL before them; no read after a size of 0; and never both a
+result and an error.
