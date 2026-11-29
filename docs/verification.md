@@ -1079,9 +1079,10 @@ first letter a capital through a new `capitalize`, a letter past ASCII too; and
 `command-line.c`. [#53](https://github.com/horststaley/tailspin/pull/53) has changed
 `shows_notifications` and `notify_failure`: in a Flatpak, as `ts_flatpak_sandboxed` in
 `src/ui/flatpak.c` says, they ask the desktop's notification portal instead of the server. The run's
-properties are of the six as the run had them; #57's run, at the section's end, has checked them as
-they are. Of the run's other files, #21, [#43](https://github.com/horststaley/tailspin/pull/43) and
-#51 have changed `actions.h`, #51 to declare `ts_action_failure_reason`;
+properties are of the six as the run had them; #57's run, at the section's end, has checked five of
+them as they are, with `capitalize`, and takes `ts_notifier_body_markup` as given. Of the run's
+other files, #21, [#43](https://github.com/horststaley/tailspin/pull/43) and #51 have changed
+`actions.h`, #51 to declare `ts_action_failure_reason`;
 [#18](https://github.com/horststaley/tailspin/pull/18) and #51 `accounts.h`, #51 to translate its
 labels; and [#44](https://github.com/horststaley/tailspin/pull/44) and
 [#45](https://github.com/horststaley/tailspin/pull/45) `localapi.h`; #53 has changed only
@@ -1113,10 +1114,9 @@ input. Its summary after the list stops partway; it links to the run's project o
 and lists the run's files as `command-line.c`, `command-line.h` and the Makefile, which #25 changed,
 with `actions.h`, `accounts.h` and `localapi.h` as context.
 
-#57's run, at 8c8b311, a run for CDT-75, had the six functions as #53 left them, as they read on
-`main`. The
+#57's run, at 8c8b311, a run for CDT-75, had those five and `capitalize` as #53 left them, as they read on `main`. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/57#issuecomment-7261970591)
-counts 70 of 70 properties proved: 6 of them its own, of the six functions; the other 64 are those
+counts 70 of 70 properties proved: 6 of them its own, one of each of those six functions; the other 64 are those
 the search provider's run on that commit had, its 22 and #56's 42, which the comment lists as that
 run's comment does, the run continuing that project, though its files include none of their
 sources. It says the five properties asked for are proved of all six functions, of the code as
