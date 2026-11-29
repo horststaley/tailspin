@@ -755,7 +755,8 @@ has had gettext translate, changing nothing else of them, and no run has checked
 `ts_action_failure_reason`, and [#56](https://github.com/horststaley/tailspin/pull/56) of
 `actions.c`; [#18](https://github.com/horststaley/tailspin/pull/18) added a function to
 `accounts.h`, whose labels #51 has had translated. Of the run's context,
-[#15](https://github.com/horststaley/tailspin/pull/15), #19 and
+[#15](https://github.com/horststaley/tailspin/pull/15),
+[#19](https://github.com/horststaley/tailspin/pull/19) and
 [#52](https://github.com/horststaley/tailspin/pull/52) have changed other parts of `search.c` and
 `search.h`, #15 and #19 of `client.h`, and #23, #21,
 [#28](https://github.com/horststaley/tailspin/pull/28),
@@ -1361,14 +1362,15 @@ the core. The
 says the five properties asked for are proved of the code as submitted, built with the Makefile's
 settings, `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64 -DTS_VERSION="0.1.0" -Isrc`,
 for calls that return, each contract keeping an invariant: the devices sorted by their IDs, each
-device's sample times increasing and in range, its counters 0 or more, at most 4096 samples, and the
-latest read's time. And it says one case of running out of memory didn't match `traffic.h`'s
-wording, though its explanation is past where its text stops. The row on `ts_traffic_sample` says
-that the latest read's time becomes the later of it and `now`, and that when memory runs out the
-result is false with no other change, but for a device new to the history, which may stay in it
-without samples; [#55](https://github.com/horststaley/tailspin/pull/55)'s description, and the code,
-say that the call makes `now` the latest read's time, when it's later, before it looks for room. #55
-fixed `traffic.h`'s wording, not the code. It lists the 19 as Aristotle states them, all proved:
+device's sample times increasing and in range, its counters 0 or more, at most 4096 samples, no more
+samples than room for them, and the latest read's time. And it says one case of running out of
+memory didn't match `traffic.h`'s wording, though its explanation is past where its text stops. The
+row on `ts_traffic_sample` says that the latest read's time becomes the later of it and `now`, and
+that when memory runs out the result is false with no other change, but for a device new to the
+history, which may stay in it without samples;
+[#55](https://github.com/horststaley/tailspin/pull/55)'s description, and the code, say that the
+call makes `now` the latest read's time, when it's later, before it looks for room. #55 fixed
+`traffic.h`'s wording, not the code. It lists the 19 as Aristotle states them, all proved:
 
 - `ts_traffic_sample`, for any time and counters, `INT64_MIN` and `INT64_MAX` among them: a time out
   of range changes nothing; otherwise the latest read's time becomes the later of it and `now`; a
@@ -1422,10 +1424,10 @@ without claiming termination or freedom from leaks. It lists the 12 as Aristotle
 proved:
 
 - `ts_network_key` has no undefined behaviour for any kind, length and ID, reading the ID only
-  within its length and writing only its 199-character key; it refuses, with "", no ID, an empty
-  one, a kind out of range, and an ID longer than 32 bytes for Wi-Fi or 64 for a wired connection;
-  and otherwise writes "wifi:" or "wired:", then the ID, each byte from 0x20 to 0x7E but `%` as
-  itself and the others as `%` and two hex digits.
+  within its length and writing only within the key's 199 bytes; it refuses, with "", no ID, an
+  empty one, a kind out of range, and an ID longer than 32 bytes for Wi-Fi or 64 for a wired
+  connection; and otherwise writes "wifi:" or "wired:", then the ID, each byte from 0x20 to 0x7E but
+  `%` as itself and the others as `%` and two hex digits.
 - `ts_network_key_parse` has no undefined behaviour for any key, reading it only to its NUL; it
   takes exactly a key of either kind whose rest decodes to 1 byte or more, and no more than the
   kind's limit, writing only what it read, and nothing when it refuses one. A key written is read
@@ -1481,10 +1483,12 @@ The
 [comment that reports #46's run](https://github.com/horststaley/tailspin/pull/46#issuecomment-7155962755)
 says all eight properties asked for are proved, of #46's code at that commit, with no
 counterexamples, built with `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`, for calls
-that return. Its rows on what the functions give set allocation failures aside, as the request
-asked, and take `qsort` to sort by its comparator and lengths of at most 2^60 bytes; the
-out-of-memory clause covers what happens when an allocation fails. It lists 84 of the 102 rows, all
-proved, and links to the run's page for the other 18:
+that return. Its rows 3a to 3d, on `ts_serve_share_port`, set allocation failures aside, as the
+request asked, and take `qsort` to sort by its comparator, lengths of at most 2^60 bytes, and a host
+that's NULL or of ASCII letters, digits, `-` and `.`, of at most 2^60 characters, 3b a
+MagicDNS-style one; rows 4a to 4c, on `ts_serve_stop_share`, refer to conditions the comment doesn't
+show, and the out-of-memory clause covers what happens when an allocation fails. It lists 84 of the
+102 rows, all proved, and links to the run's page for the other 18:
 
 - Memory safety of `ts_shares_parse`, `ts_serve_share_port` and `ts_serve_stop_share`, for any `len`
   bytes in `json`: they read only `json[0, len)`, `*out` is NULL unless the result is
@@ -1567,8 +1571,9 @@ head's limit of 64 KiB: 0.89 s for one of 65,500 bytes fed a byte at a time, tho
 sends its head, a few hundred bytes, in one write. The run proved the reader memory safe for any
 bytes, cut in any way, with any callback; its head's, message's and refusal's bounds, the lines it
 gives, its results, which stay once reached, the framing's rules and what closing gives; that how
-the bytes are cut changes nothing, where no allocation fails, and that a read that runs out of
-memory has given messages that begin the full list; and the other functions' contracts. The
+the bytes are cut changes nothing, where every callback returns true and no allocation fails, and
+that a read that runs out of memory has given messages that begin the full list; and the other
+functions' contracts. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/45#issuecomment-7165060371)
 lists its files as `ipnbus.c`, `ipnbus.h` and the Makefile, which #45 changed, with `http.h`,
 `http.c`, `strbuf.h`, `strbuf.c`, `json.h`, `json.c`, `status.h`, `format.h`, `prefs.h`, `prefix.h`
@@ -1631,14 +1636,15 @@ says it verified the code as submitted, unchanged, built with
 `-std=c11 -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on x86-64 Linux, for calls that return;
 and its row on `ts_json_parse` takes `ts_json_tokenize` to meet its contract, as CDT-73's thread's
 comment, below, repeats; none of the run's rows proves that contract. Whether or not allocations
-fail, the eleven have no undefined behaviour, and nine of them leak nothing; each of the three
-fields, the services and the DERP map gives what it read when it returns true, which it does only
-when no allocation failed, and on false it leaves nothing: `NULL`, none or `TS_TIME_NONE`. A copy
-counts as failed, too, when, as the rows put it, the document's text is longer than (`SIZE_MAX` - 1)
-/ 3 bytes. The regions come ordered by ID, and the services by label, ignoring ASCII case, then by
-label exactly, then by name, `qsort` being taken to sort as C11 has it. The run's other rows are the
-contracts of the functions these call, in `fields.c`, `services.c` and `derpmap.c`, and in `json.c`,
-`format.c` and `sidebar.c`.
+fail, the eleven have no undefined behaviour, the rows on `ts_services_parse`, `ts_derp_map_parse`
+and `parse_scores` for a text of at most 2^62 bytes, and nine of them leak nothing; each of the
+three fields, the services and the DERP map gives what it read when it returns true, which it does
+only when no allocation failed, and on false it leaves nothing: `NULL`, none or `TS_TIME_NONE`. A
+copy counts as failed, too, when, as the rows put it, the document's text is longer than (`SIZE_MAX`
+- 1) / 3 bytes. The regions come ordered by ID, and the services by label, ignoring ASCII case, then
+by label exactly, then by name, `qsort` being taken to sort as C11 has it. The run's other rows are
+the contracts of the functions these call, in `fields.c`, `services.c` and `derpmap.c`, and in
+`json.c`, `format.c` and `sidebar.c`.
 
 The two refuted are the clause of the request's first property that when a call returns false,
 nothing it allocated remains, for `parse_node` and for `parse_region`; a program the run wrote shows
