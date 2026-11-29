@@ -491,8 +491,9 @@ with its comment, for the README's pictures, and
 comments; [#39](https://github.com/horststaley/tailspin/pull/39) to
 [#41](https://github.com/horststaley/tailspin/pull/41) changed rules that build tests, as the
 section on the network check's parsers says; and those of the PRs since,
-[#43](https://github.com/horststaley/tailspin/pull/43) to #56, that have changed the Makefile
-haven't changed the rules that compile the core. The
+[#43](https://github.com/horststaley/tailspin/pull/43) to
+[#56](https://github.com/horststaley/tailspin/pull/56), that have changed the Makefile haven't
+changed the rules that compile the core. The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/31#issuecomment-7074579228)
 labels it COMPLETE_WITH_ERRORS, "Review Suggested", as for #23's and #22's runs. It says properties
 1 to 3 are proved for `ts_prefix_contains` and `ts_prefixes_cover`, for the code as submitted at
@@ -764,14 +765,15 @@ has had gettext translate, changing nothing else of them, and no run has checked
 `ts_peer`, which these functions read, another field,
 [#27](https://github.com/horststaley/tailspin/pull/27) added a function to `status.h`, and #28 gave
 its `ts_status`, which they read too, another field and added a function; #44 has given it this
-device's capabilities, #49 it and `ts_peer` a field each, and #50 `status.h` a function, none of
-which they read; #19, #21, #18, #27 and [#31](https://github.com/horststaley/tailspin/pull/31) have
-changed `prefs.h`; #44 has given `localapi.h`'s response a field and added a function, and #45
-another, which they don't call; [#41](https://github.com/horststaley/tailspin/pull/41) has given
-`netcheck.h`'s report and options a field each, which these functions don't read, and changed
-comments in it, as #56 has; and [#42](https://github.com/horststaley/tailspin/pull/42), merged as
-8d23958, has given `client.h` and `format.h` a function each, and the snapshot, `TsSnapshot`, a
-field, which these functions don't call or read; #51 has given `format.h` another, with a macro, and
+device's capabilities, [#49](https://github.com/horststaley/tailspin/pull/49) it and `ts_peer` a
+field each, and #50 `status.h` a function, none of which they read; #19, #21, #18, #27 and
+[#31](https://github.com/horststaley/tailspin/pull/31) have changed `prefs.h`; #44 has given
+`localapi.h`'s response a field and added a function, and #45 another, which they don't call;
+[#41](https://github.com/horststaley/tailspin/pull/41) has given `netcheck.h`'s report and options a
+field each, which these functions don't read, and changed comments in it, as #56 has; and
+[#42](https://github.com/horststaley/tailspin/pull/42), merged as 8d23958, has given `client.h` and
+`format.h` a function each, and the snapshot, `TsSnapshot`, a field, which these functions don't
+call or read; #51 has given `format.h` another, with a macro, and
 [#55](https://github.com/horststaley/tailspin/pull/55) a comment. The run's other headers are as
 they were, and the Makefile's rules that build `actions.c` have changed only as #13 and
 [#37](https://github.com/horststaley/tailspin/pull/37) changed them, which the HTTP section says.
@@ -886,9 +888,9 @@ run's headers, #51 has also declared `ts_action_failure_reason` in `actions.h`, 
 [#50](https://github.com/horststaley/tailspin/pull/50) have given `client.h` functions, and
 [#45](https://github.com/horststaley/tailspin/pull/45) has replaced `ts_client_fetch_keeping_async`
 with `ts_client_fetch_some_async` and added `ts_snapshot_keep_unread`, the three giving the snapshot
-fields, none of which these functions call or read, and #44 and #45 `localapi.h` a function
-each, #44 its response a field too, likewise; [#52](https://github.com/horststaley/tailspin/pull/52)
-has given `search.h` functions; #44 has given `status.h`'s `ts_status` this device's capabilities,
+fields, none of which these functions call or read, and #44 and #45 `localapi.h` a function each,
+#44 its response a field too, likewise; [#52](https://github.com/horststaley/tailspin/pull/52) has
+given `search.h` functions; #44 has given `status.h`'s `ts_status` this device's capabilities,
 [#49](https://github.com/horststaley/tailspin/pull/49) it and `ts_peer` a field each, and #50
 `status.h` a function, none of which they read; #43, #44, #49 and #50 have added the five items to
 `policy.h` that the policy's section says, none of them an action's; #51 and
@@ -1012,8 +1014,8 @@ call or read; [#44](https://github.com/horststaley/tailspin/pull/44) and
 [#50](https://github.com/horststaley/tailspin/pull/50) have given `client.h` functions, and
 [#45](https://github.com/horststaley/tailspin/pull/45) has replaced `ts_client_fetch_keeping_async`
 with `ts_client_fetch_some_async` and added `ts_snapshot_keep_unread`, the three giving the snapshot
-fields, none of which they call or read either, and #44 and #45 `localapi.h` a function each,
-#44 its response a field too; #44 has given `ts_status` this device's capabilities,
+fields, none of which they call or read either, and #44 and #45 `localapi.h` a function each, #44
+its response a field too; #44 has given `ts_status` this device's capabilities,
 [#49](https://github.com/horststaley/tailspin/pull/49) it and `ts_peer` a field each, and #50
 `status.h` a function, none of which they read;
 [#43](https://github.com/horststaley/tailspin/pull/43), #44, #49 and #50 have added the five items
@@ -1166,10 +1168,13 @@ the Makefile, which #32 changed, and no others.
 of bytes, a rate and the time since an event as people read them, with `ts_format_trim` and the
 static `finish`, `format_bytes` and `plural_count`, at 6f5c3db in
 [#55](https://github.com/horststaley/tailspin/pull/55), a run for CDT-75: 10 of its 28 properties,
-all proved. The other 18 are of `src/core/drive.c`, and of the functions of `json.c` and `strbuf.c`
-it calls, in the section on Taildrive's shares. #55 merged from that commit, as 6ffab7d, and
-`format.c` and `format.h` read the same on `main`, as do the run's other files, but for comments in
-the Makefile, which [#56](https://github.com/horststaley/tailspin/pull/56) has changed.
+all proved. `format.c`'s other functions, `ts_time_parse_rfc3339` and the static `parse_digits`,
+`is_leap_year`, `days_in_month` and `days_from_civil`, weren't part of it; #48's run, in the section
+on fields when memory runs out, has rows on their contracts. The other 18 are of `src/core/drive.c`,
+and of the functions of `json.c` and `strbuf.c` it calls, in the section on Taildrive's shares. #55
+merged from that commit, as 6ffab7d, and `format.c` and `format.h` read the same on `main`, as do
+the run's other files, but for comments in the Makefile, which
+[#56](https://github.com/horststaley/tailspin/pull/56) has changed.
 
 Two runs before it had these functions as they were then.
 [#39](https://github.com/horststaley/tailspin/pull/39)'s, at 4ceb07d, a run for CDT-71, had
@@ -1184,13 +1189,15 @@ Makefile, which #39 changed. [#51](https://github.com/horststaley/tailspin/pull/
 three functions give their text through gettext, and cut it at a character's edge with the new
 `ts_format_trim`, so that a translation cut short stays UTF-8; its run, at bfcc3c0, a commit of
 #51's branch from before it was rewritten, a run for CDT-69, had `format.c` as #51 merged it, as
-21b7e7b: 8 of 11 properties proved, 3 unresolved, none refuted. The unresolved three were the same
-property for each of the three functions: that there's no undefined behaviour, and that `buf` ends
-up holding a NUL-terminated string that ends with no incomplete UTF-8 sequence. The run proved it
-only for translations shorter than 2^30 bytes, a limit the comment says the request hadn't approved,
-and what its text shows doesn't say why. #55's description gives the cause it fixed: the code took
-`snprintf`'s result for granted, and C lets `snprintf` fail for a text longer than `INT_MAX` bytes,
-leaving the buffer as it may, without its NUL. The
+21b7e7b: 8 of 11 properties proved, 3 unresolved, none refuted, labelled COMPLETE_WITH_ERRORS,
+"Review Suggested". The unresolved three were the same property for each of the three functions:
+that there's no undefined behaviour, and that `buf` ends up holding a NUL-terminated string that
+ends with no incomplete UTF-8 sequence. The run proved it only taking each gettext result to be its
+msgid, or a valid UTF-8 translation with the same printf conversion specifications, shorter than
+2^30 bytes, a limit the comment says the request hadn't approved, and what its text shows doesn't
+say why. #55's description gives the cause it fixed: the code took `snprintf`'s result for granted,
+and C lets `snprintf` fail for a text longer than `INT_MAX` bytes, leaving the buffer as it may,
+without its NUL. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/51#issuecomment-7209454361)
 lists its files as `format.c`, `format.h`, `i18n.h` and the Makefile, which #51 changed.
 
@@ -1623,12 +1630,12 @@ and its row on `ts_json_parse` takes `ts_json_tokenize` to meet its contract, as
 comment, below, repeats; none of the run's rows proves that contract. Whether or not allocations
 fail, the eleven have no undefined behaviour, and nine of them leak nothing; each of the three
 fields, the services and the DERP map gives what it read when it returns true, which it does only
-when no allocation failed, and on false it leaves nothing: `NULL`, none or `TS_TIME_NONE`. A
-string's copy counts as failed, too, when it's longer than (`SIZE_MAX` - 1) / 3 bytes, which
-`json.c` refuses. The regions come ordered by ID, and the services by label, ignoring ASCII case,
-then by label exactly, then by name, `qsort` being taken to sort as C11 has it. The run's other rows
-are the contracts of the functions these call, in `fields.c`, `services.c` and `derpmap.c`, and in
-`json.c`, `format.c` and `sidebar.c`.
+when no allocation failed, and on false it leaves nothing: `NULL`, none or `TS_TIME_NONE`. A copy
+counts as failed, too, when, as the rows put it, the document's text is longer than (`SIZE_MAX` - 1)
+/ 3 bytes. The regions come ordered by ID, and the services by label, ignoring ASCII case, then by
+label exactly, then by name, `qsort` being taken to sort as C11 has it. The run's other rows are the
+contracts of the functions these call, in `fields.c`, `services.c` and `derpmap.c`, and in `json.c`,
+`format.c` and `sidebar.c`.
 
 The two refuted are the clause of the request's first property that when a call returns false,
 nothing it allocated remains, for `parse_node` and for `parse_region`; a program the run wrote shows
