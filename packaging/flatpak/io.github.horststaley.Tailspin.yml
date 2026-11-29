@@ -34,8 +34,8 @@ modules:
       - make -j"$FLATPAK_BUILDER_N_JOBS" PREFIX="$FLATPAK_DEST"
       - make install PREFIX="$FLATPAK_DEST"
     sources:
-      # NOT YET FILLED: v0.1.0 isn't tagged yet, so its tarball has no sha256 to pin. Once it's
+      # NOT YET FILLED: v0.2.0 isn't tagged yet, so its tarball has no sha256 to pin. Once it's
       # tagged, packaging/README.md says how to put the tarball's here, in this placeholder's place.
       - type: archive
-        url: https://github.com/horststaley/tailspin/archive/refs/tags/v0.1.0.tar.gz
+        url: https://github.com/horststaley/tailspin/archive/refs/tags/v0.2.0.tar.gz
         sha256: NOT-YET-FILLED
