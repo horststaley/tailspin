@@ -1615,8 +1615,9 @@ a message's `ErrMessage` and `SuggestedExitNode`, no longer read a copy that fai
 memory as "", but fail the message's read, telling a string that holds U+0000, which still reads as
 "", with `ts_json_string_holds_nul` first. #47's rows on those four are of the code before, and so
 are its rows 9 and 10, of `ts_notify_parse`, whose own code reads the same, as they state what
-`string_of` gave then; #56's run, below, proved both as they are. The reader and the other functions
-read the same on `main`. Of the run's context,
+`string_of` gave then. #56's run, below, proved `string_of`, `tells_of` and `ts_notify_parse` as
+they are; no run has checked `ts_notify_reads` and `ts_notify_spaced` as #50 left them. The reader
+and the other functions read the same on `main`. Of the run's context,
 [#49](https://github.com/horststaley/tailspin/pull/49) and #50 have given `status.h` fields and a
 function, none of which `ipnbus.c` reads, and [#51](https://github.com/horststaley/tailspin/pull/51)
 has given `format.h` a function and a macro, which it doesn't use, and #55 a comment. The Makefile
@@ -1628,12 +1629,12 @@ The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/56#issuecomment-7248925380)
 counts 42 of 42 properties proved: the run continued the Aristotle project of #55's, and besides its
 own 14 rows the comment lists #55's 28, those of the sections on sizes, rates and times and on
-Taildrive's shares, as #55's comment states them. Of its 14, ten are of `ipnbus.c`, the other four
-of `ssh.c` and `strbuf.c`, in the section on opening a terminal over SSH. It says the four
-properties asked for are proved, of the code as submitted, for calls that return, and that the
-request's answers during the run settled two conditions: that `json` doesn't overlap `*out`, which
-is the caller's to keep, and that the message is shorter than `PTRDIFF_MAX` bytes. Its rows of
-`ipnbus.c`:
+Taildrive's shares, as #55's comment states them, though this run's files include neither `format.c`
+nor `drive.c`. Of its 14, ten are of `ipnbus.c`, the other four of `ssh.c` and `strbuf.c`, in the
+section on opening a terminal over SSH. It says the four properties asked for are proved, of the
+code as submitted, for calls that return, and that the request's answers during the run settled two
+conditions: that `json` doesn't overlap `*out`, which is the caller's to keep, and that the message
+is shorter than `PTRDIFF_MAX` bytes. Its rows of `ipnbus.c`:
 
 - `string_of`, for a value `ts_notify_parse` found in a message `ts_json_tokenize` took: no
   undefined behaviour; NULL only when an allocation fails, `ts_json_parse`'s, `ts_json_get_string`'s
@@ -1642,9 +1643,11 @@ is the caller's to keep, and that the message is shorter than `PTRDIFF_MAX` byte
 - `ts_notify_parse`, as #47's properties 9 and 10 with the new copies: no undefined behaviour and no
   leak; false only when an allocation fails while copying a non-null top-level `ErrMessage` or
   `SuggestedExitNode`, `ts_json_get_string`'s refusal of a raw length over (`SIZE_MAX` - 1) / 3
-  bytes counted as one, and `*out` then cleared; on true, `tells` and `state` as #47's run had them,
-  and `error` and `suggested` the decoded string of their key's last non-null value, "" for one that
-  isn't a string or holds U+0000, never "" for a copy that failed, and NULL without one.
+  bytes counted as one, and `*out` then cleared; on true, `tells` the bits `tells_of` gives the
+  top-level keys whose values aren't null, or `TS_NOTIFY_UNREAD` alone for no message or one that
+  isn't a JSON object `ts_json_tokenize` takes, `state` the last non-null `State` as `state_of` maps
+  it, and `error` and `suggested` the decoded string of their key's last non-null value, "" for one
+  that isn't a string or holds U+0000, never "" for a copy that failed, and NULL without one.
 - `ts_notify_clear` frees both strings and leaves the cleared state; and the static `is_space`,
   `skip_space`, `skip_string`, `skip_value`, `key_is`, `state_of` and `tells_of` meet their
   contracts.
@@ -1839,8 +1842,8 @@ functions `drive.c` calls:
   any bytes, fewer than `PTRDIFF_MAX` of them, `*out` not overlapping them;
   `ts_drive_name_normalize`, for a text shorter than `PTRDIFF_MAX`, `out` not overlapping it;
   `write_number`, which writes " (N)" and its NUL in the 28 bytes `NUMBER_ROOM` gives it, for any
-  `size_t`; `ts_drive_name_for_folder`, for a folder's name of any length, longer than `INT_MAX`
-  bytes too; and `checked_json`, `ts_drive_share_body`, `ts_drive_rename_body` and
+  `size_t`; `ts_drive_name_for_folder`, for a folder's name shorter than `PTRDIFF_MAX` bytes, longer
+  than `INT_MAX` bytes too; and `checked_json`, `ts_drive_share_body`, `ts_drive_rename_body` and
   `ts_drive_folder_uri`, the last three for strings shorter than `PTRDIFF_MAX`.
 - `ts_drive_shares_parse` reads `tailscaled`'s list strictly, for separate buffers: true exactly for
   one JSON value, its strings valid UTF-8 and its nesting at most `TS_JSON_MAX_DEPTH`, that is
