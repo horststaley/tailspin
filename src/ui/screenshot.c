@@ -3107,21 +3107,21 @@ static gboolean sidebar_follows(TsWindow *window)
     return use != NULL && gtk_widget_is_sensitive(use) == (state == TS_ITEM_SHOWN);
 }
 
-/* Whether a sidebar row is a group's heading, whose first child is its title, where other rows
- * have an icon (see the window's group_row_new). */
+/* Whether a sidebar row is a group's heading, by its style class (see the window's
+ * group_row_new). */
 static gboolean is_group_heading(GtkListBoxRow *row)
 {
-    return GTK_IS_LABEL(gtk_widget_get_first_child(gtk_list_box_row_get_child(row)));
+    return gtk_widget_has_css_class(GTK_WIDGET(row), "group-heading");
 }
 
-/* The heading above a sidebar row, its section's, or the title of a group's heading row itself, or
- * NULL for none. */
+/* The heading above a sidebar row, its section's, or the whole title of a group's heading row
+ * itself, which its tooltip gives, or NULL for none. */
 static const char *row_heading(GtkListBoxRow *row)
 {
     GtkWidget *header = gtk_list_box_row_get_header(row);
 
     if (is_group_heading(row))
-        return row_name(row);
+        return gtk_widget_get_tooltip_text(GTK_WIDGET(row));
     return GTK_IS_LABEL(header) ? gtk_label_get_text(GTK_LABEL(header)) : NULL;
 }
 
@@ -3207,7 +3207,7 @@ static GtkListBoxRow *find_heading(GtkListBox *sidebar, const char *title)
     GtkListBoxRow *row;
 
     for (int i = 0; (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL; i++) {
-        if (is_group_heading(row) && g_strcmp0(row_name(row), title) == 0)
+        if (is_group_heading(row) && g_strcmp0(row_heading(row), title) == 0)
             return row;
     }
     return NULL;
@@ -3291,7 +3291,7 @@ static gboolean person_found(TsWindow *window, const char *name)
         if (!gtk_widget_get_child_visible(GTK_WIDGET(row)))
             continue;
         if (is_group_heading(row)) {
-            if (!g_str_has_prefix(shown, name))
+            if (g_strcmp0(shown, name) != 0)
                 return FALSE;
             continue;
         }

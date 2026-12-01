@@ -321,8 +321,8 @@ keeps its pin while the tailnet has it. While a search has a word in it, the pin
 services it finds come first, under Pinned, above the sections, in the order they were pinned,
 and the others it finds follow in their sections and groups.
 
-A group's heading is the person's name, as `tailscaled`'s status gives it, with their login name in
-brackets when another person goes by the same name; Tagged Devices for the devices with ACL tags,
+A group's heading is the person's name, as `tailscaled`'s status gives it, with their login name under
+it when another person goes by the same name; Tagged Devices for the devices with ACL tags,
 whoever's user owns them; or Unknown Owner for devices whose owner the status doesn't name, which
 come last. A group collapses, or expands again, with a click on its heading, or Enter or Space on
 it, but while a search has a word in it, which shows each group's devices it finds; the heading

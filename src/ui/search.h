@@ -44,9 +44,15 @@ const char *ts_search_device_icon(const ts_peer *peer, gboolean is_self);
  * nodes the status lists apart, or a peer. */
 const ts_peer *ts_search_row_device(const ts_status *status, const ts_sidebar_entry *row);
 
-/* The heading of a group of the sidebar's devices, as ts_sidebar_groups wrote it for status: a
- * person's name, and their login name in brackets when another person goes by the same name; Tagged
- * Devices; or Unknown Owner. Newly allocated. */
+/* The name a group of the sidebar's devices goes by, as ts_sidebar_groups wrote it for status: a
+ * person's name, Tagged Devices, or Unknown Owner. Newly allocated. */
+char *ts_search_group_name(const ts_status *status, const ts_group *group);
+
+/* The login name that tells a person's group apart from another person's going by the same name,
+ * or NULL for none. */
+const char *ts_search_group_login(const ts_status *status, const ts_group *group);
+
+/* A group's whole title: its name, and its login name in brackets, if any. Newly allocated. */
 char *ts_search_group_title(const ts_status *status, const ts_group *group);
 
 #endif

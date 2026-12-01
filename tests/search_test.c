@@ -219,15 +219,17 @@ static void test_group_title(void)
     ts_status status;
     static const struct {
         ts_group group;
-        const char *want;
+        const char *name, *login, *want;
     } cases[] = {
-        {{TS_GROUP_PERSON, 0, false}, "Sam Lee"},
-        {{TS_GROUP_PERSON, 0, true}, "Sam Lee (sam@example.com)"},
-        {{TS_GROUP_PERSON, 1, true}, "jo@example.com"}, /* named by login name alone */
-        {{TS_GROUP_PERSON, 2, true}, "Lee"},                /* no login name to tell apart by */
-        {{TS_GROUP_TAGGED, 3, false}, "Tagged Devices"},
-        {{TS_GROUP_UNKNOWN, 3, false}, "Unknown Owner"},
-        {{TS_GROUP_PERSON, 4, false}, "Unknown Owner"},     /* not a device of the status */
+        {{TS_GROUP_PERSON, 0, false}, "Sam Lee", NULL, "Sam Lee"},
+        {{TS_GROUP_PERSON, 0, true}, "Sam Lee", "sam@example.com", "Sam Lee (sam@example.com)"},
+        /* Named by login name alone, or with no login name to tell apart by. */
+        {{TS_GROUP_PERSON, 1, true}, "jo@example.com", NULL, "jo@example.com"},
+        {{TS_GROUP_PERSON, 2, true}, "Lee", NULL, "Lee"},
+        {{TS_GROUP_TAGGED, 3, false}, "Tagged Devices", NULL, "Tagged Devices"},
+        {{TS_GROUP_UNKNOWN, 3, false}, "Unknown Owner", NULL, "Unknown Owner"},
+        /* Not a device of the status. */
+        {{TS_GROUP_PERSON, 4, true}, "Unknown Owner", NULL, "Unknown Owner"},
     };
 
     memset(peers, 0, sizeof peers);
@@ -243,10 +245,15 @@ static void test_group_title(void)
     status.peers = peers;
     status.n_peers = 4;
     for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        char *name = ts_search_group_name(&status, &cases[i].group);
         char *title = ts_search_group_title(&status, &cases[i].group);
+        const char *login = ts_search_group_login(&status, &cases[i].group);
 
+        CHECK_STR(name, cases[i].name);
+        CHECK(cases[i].login == NULL ? login == NULL : g_strcmp0(login, cases[i].login) == 0);
         CHECK_STR(title, cases[i].want);
         g_free(title);
+        g_free(name);
     }
 }
 

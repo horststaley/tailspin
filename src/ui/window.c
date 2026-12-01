@@ -1850,8 +1850,10 @@ static char *collapse_key(const ts_status *status, const ts_group *group)
     return g_strdup_printf("%" G_GINT64_FORMAT, status->peers[group->peer].user_id);
 }
 
-/* A group's heading: its title, how many of its devices are online, and an arrow, which shows
- * whether it's collapsed. Activating it collapses the group, or expands it. */
+/* A group's heading: its name, over the login name that tells a person apart from another going by
+ * the same name, if any, how many of its devices are online, and an arrow, which shows whether
+ * it's collapsed. Activating it collapses the group, or expands it. Its tooltip, and the
+ * group-heading style class, name it whole. */
 static GtkListBoxRow *group_row_new(const char *key)
 {
     GtkWidget *row = gtk_list_box_row_new();
@@ -1860,22 +1862,33 @@ static GtkListBoxRow *group_row_new(const char *key)
 
     data->group = g_strdup(key);
     data->heading = TRUE;
+    data->names = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     data->label = gtk_label_new(NULL);
+    data->note = gtk_label_new(NULL);
     data->count = gtk_label_new(NULL);
     data->arrow = gtk_image_new_from_icon_name("pan-down-symbolic");
     gtk_label_set_xalign(GTK_LABEL(data->label), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(data->label), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_hexpand(data->label, TRUE);
+    gtk_label_set_xalign(GTK_LABEL(data->note), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(data->note), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_visible(data->note, FALSE);
+    gtk_widget_set_hexpand(data->names, TRUE);
+    gtk_widget_set_valign(data->names, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(data->label, "heading");
     gtk_widget_add_css_class(data->label, "dim-label");
+    gtk_widget_add_css_class(data->note, "caption");
+    gtk_widget_add_css_class(data->note, "dim-label");
     gtk_widget_add_css_class(data->count, "caption");
     gtk_widget_add_css_class(data->count, "dim-label");
     gtk_widget_add_css_class(data->arrow, "dim-label");
-    gtk_box_append(GTK_BOX(box), data->label);
+    gtk_box_append(GTK_BOX(data->names), data->label);
+    gtk_box_append(GTK_BOX(data->names), data->note);
+    gtk_box_append(GTK_BOX(box), data->names);
     gtk_box_append(GTK_BOX(box), data->count);
     gtk_box_append(GTK_BOX(box), data->arrow);
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     gtk_list_box_row_set_selectable(GTK_LIST_BOX_ROW(row), FALSE);
+    gtk_widget_add_css_class(row, "group-heading");
     gtk_widget_set_margin_top(row, 6);
     g_object_set_data_full(G_OBJECT(row), "sidebar-row", data, sidebar_row_free);
     return GTK_LIST_BOX_ROW(row);
@@ -1892,11 +1905,15 @@ static void show_collapsed(GtkListBoxRow *row, gboolean collapsed)
     gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED, !collapsed, -1);
 }
 
-/* Fills a group's heading: its title, and how many of its total devices are online, which screen
- * readers hear after the title. */
-static void group_row_fill(GtkListBoxRow *row, const char *title, guint online, guint total)
+/* Fills a group's heading, as ts_sidebar_groups wrote the group for status: its name, its login
+ * name if any, and how many of its total devices are online, which screen readers hear after its
+ * whole title. */
+static void group_row_fill(GtkListBoxRow *row, const ts_status *status, const ts_group *group,
+                           guint online, guint total)
 {
     SidebarRow *data = sidebar_row_data(row);
+    char *shown = ts_search_group_name(status, group), *title = ts_search_group_title(status, group);
+    const char *login = ts_search_group_login(status, group);
     /* Translators: how many of a person's devices are online, as "2 of 5 online". */
     char *count = g_strdup_printf(ngettext("%u of %u online", "%u of %u online", total), online,
                                   total);
@@ -1904,10 +1921,15 @@ static void group_row_fill(GtkListBoxRow *row, const char *title, guint online, 
      * online. */
     char *name = g_strdup_printf(_("%s, %s"), title, count);
 
-    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), title) != 0)
-        gtk_label_set_text(GTK_LABEL(data->label), title);
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), shown) != 0)
+        gtk_label_set_text(GTK_LABEL(data->label), shown);
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->note)), login != NULL ? login : "") != 0)
+        gtk_label_set_text(GTK_LABEL(data->note), login != NULL ? login : "");
+    gtk_widget_set_visible(data->note, login != NULL);
     if (strcmp(gtk_label_get_text(GTK_LABEL(data->count)), count) != 0)
         gtk_label_set_text(GTK_LABEL(data->count), count);
+    if (g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), title) != 0)
+        gtk_widget_set_tooltip_text(GTK_WIDGET(row), title);
     if (g_strcmp0(g_object_get_data(G_OBJECT(row), "name"), name) != 0) {
         gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
         g_object_set_data_full(G_OBJECT(row), "name", name, g_free);
@@ -1915,6 +1937,8 @@ static void group_row_fill(GtkListBoxRow *row, const char *title, guint online, 
         g_free(name);
     }
     g_free(count);
+    g_free(title);
+    g_free(shown);
 }
 
 /* Marks a row pinned or not, and says so in its tooltip, which otherwise says what it is. */
@@ -2635,7 +2659,7 @@ static void update_sidebar(TsWindow *self)
     for (size_t g = 0; g < n_groups; g++) {
         size_t first = SIZE_MAX, searched = SIZE_MAX;
         guint online = 0, total = 0;
-        char *title, *collapse;
+        char *collapse;
         gboolean added = FALSE, now_collapsed;
         SidebarRow *data;
 
@@ -2672,9 +2696,7 @@ static void update_sidebar(TsWindow *self)
             show_collapsed(row, now_collapsed);
             refilter = TRUE;
         }
-        title = ts_search_group_title(status, &groups[g]);
-        group_row_fill(row, title, online, total);
-        g_free(title);
+        group_row_fill(row, status, &groups[g], online, total);
         if (added) /* the list box filters a row as it is added */
             gtk_list_box_append(self->sidebar, GTK_WIDGET(row));
         g_hash_table_add(groups_seen, data->group);
