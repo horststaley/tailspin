@@ -1327,8 +1327,17 @@ static void test_people(const fake_daemon *fake)
     CHECK(n - first == sizeof rows_by_person / sizeof rows_by_person[0]);
     for (size_t i = first; i < n && n - first == sizeof rows_by_person / sizeof rows_by_person[0];
          i++) {
-        CHECK_STR(s.peers[rows[i].peer].name, rows_by_person[i - first]);
-        CHECK(row_groups[i] < n_groups && (i == first || row_groups[i - 1] <= row_groups[i]));
+        const ts_peer *device = &s.peers[rows[i].peer];
+        const ts_group *group = row_groups[i] < n_groups ? &groups[row_groups[i]] : NULL;
+
+        CHECK_STR(device->name, rows_by_person[i - first]);
+        CHECK(group != NULL && (i == first || row_groups[i - 1] <= row_groups[i]));
+        /* In its own group: the tagged devices', or its owner's, of the two Chris Morgans too. */
+        if (group != NULL)
+            CHECK(group->kind == TS_GROUP_TAGGED
+                      ? device->tagged
+                      : !device->tagged && s.peers[group->peer].user_id == device->user_id &&
+                            strcmp(s.peers[group->peer].owner, device->owner) == 0);
     }
     ts_status_clear(&s);
 }

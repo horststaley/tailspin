@@ -129,7 +129,9 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap);
  * that each group lists its devices online first, then those offline, each
  * the pinned first, then by name. A row in no group, or in one groups
  * doesn't list, comes after them. Writes each row's group's place in groups
- * to row_groups[i], unless it's NULL, or TS_SIDEBAR_NO_GROUP for none.
+ * to row_groups[i], unless it's NULL, or TS_SIDEBAR_NO_GROUP for none. With
+ * row_groups NULL, each comparison looks the rows' groups up again, which a
+ * large tailnet makes slow: pass row_groups for one.
  */
 void ts_sidebar_group_rows(const ts_status *status, const ts_group *groups, size_t n_groups,
                            ts_sidebar_entry *rows, size_t n, size_t *row_groups);
