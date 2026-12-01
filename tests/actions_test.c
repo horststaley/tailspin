@@ -1361,11 +1361,11 @@ static void check_screenshot_reaches_folder(const Command *cmd)
 
 /*
  * The screenshot mode, which the tests' build alone has, runs against the fake alone, which it
- * knows by its marker: it refuses a stand-in that answers as tailscaled does, and as tailscaled
- * did before 1.34, and an address nothing listens at, with each of its options that change
- * tailscaled's state, or try changes the window must refuse, making no folder and asking for
- * nothing but the marker; and it takes the fake, and the same stand-in once it answers as the
- * fake does.
+ * knows by its marker: it refuses a stand-in that answers as tailscaled does, as tailscaled did
+ * before 1.34, and with the marker but 404, and an address nothing listens at, with each of its
+ * options that change tailscaled's state, or try changes the window must refuse, making no folder
+ * and asking for nothing but the marker; and it takes the fake, and the same stand-in once it
+ * answers as the fake does.
  */
 static void check_screenshots_fake_alone(const fake_daemon *fake, const Command *cmd)
 {
@@ -1380,7 +1380,7 @@ static void check_screenshots_fake_alone(const fake_daemon *fake, const Command 
     static const struct {
         int status;
         const char *answer;
-    } answers[] = {{404, TAILSCALED_NOT_FOUND}, {200, TAILSCALED_PAGE}};
+    } answers[] = {{404, TAILSCALED_NOT_FOUND}, {200, TAILSCALED_PAGE}, {404, FAKE_MARKER}};
     char *dir = g_dir_make_tmp("tailspin-actions-XXXXXX", NULL);
     char *folder = g_build_filename(dir != NULL ? dir : ".", "shots", NULL);
     Command at = *cmd;
