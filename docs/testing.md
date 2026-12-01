@@ -124,11 +124,11 @@ desktop's notification portal, `tests/portal.c`, the body as text, or, without t
 stderr alone, never through the notification server. It checks that the screenshot mode of
 `build/test/tailspin` runs against the fake alone, which it knows by its answer at `/fake/marker`,
 as no `tailscaled` answers: it must refuse a stand-in that answers there as `tailscaled` does, with
-its own page, and an address nothing listens at, with `--screenshot` alone and with each option
-that changes `tailscaled`'s state or tries changes the window must refuse, making no folder and
-asking for nothing but the marker; and take the fake, and the same stand-in once it answers as the
-fake does, then fail only as its folder can't be made. On that bus, it also checks that an
-application runs on till the fake has
+404, and as it did before 1.34, with its own page, and an address nothing listens at, with
+`--screenshot` alone and with each option that changes `tailscaled`'s state or tries changes the
+window must refuse, making no folder and asking for nothing but the marker; and take the fake, and
+the same stand-in once it answers as the fake does, then fail only as its folder can't be made. On
+that bus, it also checks that an application runs on till the fake has
 answered the actions it was asked for, though its last window closes meanwhile; and that
 `build/test/tailspin`, started as D-Bus starts it for the desktop's search, takes the default
 socket's name, which D-Bus started it for, though `TAILSPIN_SOCKET` names the fake's, ending as it

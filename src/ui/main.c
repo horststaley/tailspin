@@ -74,12 +74,16 @@ static TsCommandLineService *command_line_service; /* while it answers the comma
  */
 static int run_action(GVariantDict *options)
 {
-    static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
+    static const char *const alone[] = {"hidden", "mini-window",
+#ifdef TS_TEST_SCREENSHOTS
+                                        "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
                                         "screenshot-connection", "screenshot-policy",
                                         "screenshot-control-server", "screenshot-sharing",
                                         "screenshot-file-sharing", "screenshot-file-sharing-change",
-                                        "screenshot-height"};
+                                        "screenshot-height",
+#endif
+    };
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;

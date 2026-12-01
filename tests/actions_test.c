@@ -1268,14 +1268,17 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
  * first, as no tailscaled answers so: see src/ui/main.c. */
 #define FAKE_MARKER_PATH "/fake/marker"
 #define FAKE_MARKER "Tailspin's fake tailscaled\n"
-/* What tailscaled answers there, as a request outside its LocalAPI: its own page. */
+/* What tailscaled answers there, as at any path outside its LocalAPI but "/": from 1.34 on, 404, as
+ * Go's http.NotFound says it; before, 200 and its own page. */
+#define TAILSCALED_NOT_FOUND "404 page not found\n"
 #define TAILSCALED_PAGE                                                                          \
-    "<html><title>Tailscale</title><body><h1>Tailscale</h1>This is the local Tailscale daemon.\n"
+    "<html><title>Tailscale</title><body><h1>Tailscale</h1>This is the local Tailscale daemon."
 
-/* A stand-in for tailscaled on 127.0.0.1, which answers each request with 200 and answer. */
+/* A stand-in for tailscaled on 127.0.0.1, which answers each request with status and answer. */
 typedef struct {
     GSocketService *service;
     char *socket; /* its address, as --socket takes it */
+    int status;
     const char *answer;
     guint markers; /* the requests for the fake's marker it had */
     guint others;  /* and the others */
@@ -1303,8 +1306,9 @@ static gboolean on_stand_in_incoming(GSocketService *service, GSocketConnection 
         line = g_data_input_stream_read_line(in, NULL, NULL, NULL);
     }
     g_free(line);
-    reply = g_strdup_printf("HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
-                            strlen(s->answer), s->answer);
+    reply = g_strdup_printf("HTTP/1.1 %d %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                            s->status, s->status == 200 ? "OK" : "Not Found", strlen(s->answer),
+                            s->answer);
     g_output_stream_write_all(g_io_stream_get_output_stream(G_IO_STREAM(connection)), reply,
                               strlen(reply), NULL, NULL, NULL);
     g_io_stream_close(G_IO_STREAM(connection), NULL, NULL);
@@ -1313,14 +1317,15 @@ static gboolean on_stand_in_incoming(GSocketService *service, GSocketConnection 
     return TRUE;
 }
 
-static void stand_in_start(StandIn *s, const char *answer)
+static void stand_in_start(StandIn *s)
 {
     GInetAddress *loopback = g_inet_address_new_loopback(G_SOCKET_FAMILY_IPV4);
     GSocketAddress *address = g_inet_socket_address_new(loopback, 0);
     GSocketAddress *bound = NULL;
 
     s->service = g_socket_service_new();
-    s->answer = answer;
+    s->status = 404;
+    s->answer = TAILSCALED_NOT_FOUND;
     s->markers = s->others = 0;
     CHECK(g_socket_listener_add_address(G_SOCKET_LISTENER(s->service), address,
                                         G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, NULL, &bound,
@@ -1356,10 +1361,11 @@ static void check_screenshot_reaches_folder(const Command *cmd)
 
 /*
  * The screenshot mode, which the tests' build alone has, runs against the fake alone, which it
- * knows by its marker: it refuses a stand-in that answers as tailscaled does, and an address
- * nothing listens at, with each of its options that change tailscaled's state, or try changes the
- * window must refuse, making no folder and asking for nothing but the marker; and it takes the
- * fake, and the same stand-in once it answers as the fake does.
+ * knows by its marker: it refuses a stand-in that answers as tailscaled does, and as tailscaled
+ * did before 1.34, and an address nothing listens at, with each of its options that change
+ * tailscaled's state, or try changes the window must refuse, making no folder and asking for
+ * nothing but the marker; and it takes the fake, and the same stand-in once it answers as the
+ * fake does.
  */
 static void check_screenshots_fake_alone(const fake_daemon *fake, const Command *cmd)
 {
@@ -1371,20 +1377,33 @@ static void check_screenshots_fake_alone(const fake_daemon *fake, const Command 
         {"--screenshot-policy=policy", NULL},
         {"--screenshot-sharing=sharing", NULL},
     };
-    ts_localapi_addr closed = closed_address();
-    char *nowhere = g_strdup_printf("tcp:%s:%s", closed.host, closed.port);
+    static const struct {
+        int status;
+        const char *answer;
+    } answers[] = {{404, TAILSCALED_NOT_FOUND}, {200, TAILSCALED_PAGE}};
     char *dir = g_dir_make_tmp("tailspin-actions-XXXXXX", NULL);
     char *folder = g_build_filename(dir != NULL ? dir : ".", "shots", NULL);
     Command at = *cmd;
+    ts_localapi_addr closed;
     StandIn tailscaled;
+    char *nowhere;
 
     CHECK(dir != NULL);
     scenario(fake, "{}");
-    stand_in_start(&tailscaled, TAILSCALED_PAGE);
-    for (int i = 0; i < 2; i++) {
+    /* Listening first, so that it can't be given the port closed_address gives back. */
+    stand_in_start(&tailscaled);
+    closed = closed_address();
+    nowhere = g_strdup_printf("tcp:%s:%s", closed.host, closed.port);
+    for (size_t i = 0; i <= G_N_ELEMENTS(answers); i++) {
         char *said;
 
-        at.socket = i == 0 ? tailscaled.socket : nowhere;
+        if (i < G_N_ELEMENTS(answers)) {
+            tailscaled.status = answers[i].status;
+            tailscaled.answer = answers[i].answer;
+            at.socket = tailscaled.socket;
+        } else {
+            at.socket = nowhere;
+        }
         said = g_strdup_printf("tailspin: --screenshot runs against the tests' fake tailscaled "
                                "alone, which isn't at %s\n",
                                at.socket);
@@ -1396,7 +1415,9 @@ static void check_screenshots_fake_alone(const fake_daemon *fake, const Command 
         }
         g_free(said);
     }
-    CHECK(tailscaled.markers == G_N_ELEMENTS(options) && tailscaled.others == 0);
+    CHECK(tailscaled.markers == G_N_ELEMENTS(answers) * G_N_ELEMENTS(options) &&
+          tailscaled.others == 0);
+    tailscaled.status = 200;
     tailscaled.answer = FAKE_MARKER;
     at.socket = tailscaled.socket;
     check_screenshot_reaches_folder(&at);
