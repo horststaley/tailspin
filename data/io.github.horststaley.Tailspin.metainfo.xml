@@ -23,7 +23,7 @@
       <li>See the Tailscale Services this device can reach, with their addresses and ports</li>
       <li>Pin devices, exit nodes and services to the top of their lists</li>
       <li>Ping a device to see how each reply came, directly or through a relay, and check this device's network</li>
-      <li>See the traffic with each other device over the last hour, and why a connection to one is relayed, with what to try</li>
+      <li>See another device's traffic over the last hour, and why a connection to it is relayed, with what to try</li>
       <li>Log in to a device over Tailscale SSH, in a terminal Tailspin opens, or, in a Flatpak, with the command it copies</li>
       <li>Send files and folders with Taildrop</li>
       <li>Share a web server on this device with the tailnet or the internet, through Tailscale Serve and Funnel</li>
