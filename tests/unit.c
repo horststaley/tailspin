@@ -3430,6 +3430,19 @@ static ts_peer owned_device(char *name, char *owner, char *owner_name, int64_t u
     return p;
 }
 
+/* Whether n rows are the same, field by field: their padding, which rows copied by assignment may
+ * not keep, aside. */
+static bool same_rows(const ts_sidebar_entry *a, const ts_sidebar_entry *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (a[i].section != b[i].section || a[i].peer != b[i].peer ||
+            a[i].service != b[i].service || a[i].pin != b[i].pin || a[i].node != b[i].node ||
+            a[i].recommended != b[i].recommended)
+            return false;
+    }
+    return true;
+}
+
 /* The devices' rows as the sidebar lists them by person, "0:laptop 0:pixel 1:router", each after
  * its group's place, "-" for none; the others left out. */
 static const char *grouped_names(const ts_status *s, const ts_sidebar_entry *rows,
@@ -3499,7 +3512,7 @@ static void test_sidebar_groups_fixture(void)
     CHECK_STR(grouped_names(&s, rows, row_groups, n),
               "0:laptop 0:pixel 1:home-router "
               "2:Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80");
-    CHECK(memcmp(rows, built, 4 * sizeof *rows) == 0);
+    CHECK(same_rows(rows, built, 4));
     for (size_t i = 0; i < 4; i++)
         CHECK(row_groups[i] == TS_SIDEBAR_NO_GROUP);
     CHECK(rows[4].section == TS_SECTION_ONLINE && rows[5].section == TS_SECTION_OFFLINE);
@@ -3580,7 +3593,7 @@ static void test_sidebar_groups(void)
     n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 24);
     memcpy(before, rows, sizeof rows);
     ts_sidebar_group_rows(&s, groups, 0, rows, n, row_groups);
-    CHECK(memcmp(rows, before, n * sizeof *rows) == 0);
+    CHECK(same_rows(rows, before, n));
     for (size_t i = 0; i < n; i++)
         CHECK(row_groups[i] == TS_SIDEBAR_NO_GROUP);
     n_groups = ts_sidebar_groups(&s, groups, n_peers);
@@ -3588,9 +3601,9 @@ static void test_sidebar_groups(void)
     memcpy(before, rows, sizeof rows);
     ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 24);
     ts_sidebar_group_rows(&s, groups, n_groups, rows, n, row_groups);
-    CHECK(memcmp(rows, before, n * sizeof *rows) == 0);
+    CHECK(same_rows(rows, before, n));
     ts_sidebar_group_rows(&s, groups, n_groups, rows, 0, row_groups);
-    CHECK(memcmp(rows, before, n * sizeof *rows) == 0);
+    CHECK(same_rows(rows, before, n));
 
     /* No group leads when this device is tagged, its owner isn't named, or isn't this person; nor
      * without this device. */

@@ -1320,8 +1320,10 @@ static void test_people(const fake_daemon *fake)
     }
     n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 40);
     ts_sidebar_group_rows(&s, groups, n_groups, rows, n, row_groups);
-    while (first < n && rows[first].section != TS_SECTION_ONLINE)
+    while (first < n && rows[first].section != TS_SECTION_ONLINE) {
+        CHECK(row_groups[first] == TS_SIDEBAR_NO_GROUP); /* this device's, the exit nodes'... */
         first++;
+    }
     CHECK(n - first == sizeof rows_by_person / sizeof rows_by_person[0]);
     for (size_t i = first; i < n && n - first == sizeof rows_by_person / sizeof rows_by_person[0];
          i++) {
