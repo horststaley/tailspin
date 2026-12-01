@@ -10,8 +10,9 @@
 #   make check-install
 #                     installs into build/install-test, as a package's build does, lists what
 #                     it installed, validates the desktop file and the metainfo, with
-#                     desktop-file-validate and appstreamcli, runs tailspin --version, and
-#                     checks that make uninstall removes it all
+#                     desktop-file-validate and appstreamcli, runs tailspin --version, checks
+#                     that tailspin hasn't the screenshot mode, and that make uninstall removes
+#                     it all
 #   make check        builds everything and runs the tests against a fake tailscaled
 #   make pot          makes po/tailspin.pot again, the template of the translations, from the
 #                     files po/POTFILES lists
@@ -25,7 +26,7 @@
 #                     SCREENSHOTS=FOLDER, against the fake tailscaled; it needs an X display,
 #                     such as Xvfb's, where its window can take the focus. Like the actions'
 #                     test, it runs build/test/tailspin, which reads the administrator's policy
-#                     from build/test/policy.ini, not /etc
+#                     from build/test/policy.ini, not /etc, and alone has the screenshot mode
 #   make readme-images
 #                     saves the pictures README.md shows in docs/images, in the light style and
 #                     the dark one, against the fake tailscaled, with build/test/tailspin too;
@@ -88,7 +89,9 @@ CAIRO_LIBS = $(shell $(PKG_CONFIG) --libs cairo) -lm
 
 CORE_SRC := $(wildcard src/core/*.c)
 UI_SRC := $(wildcard src/ui/*.c)
-APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) $(UI_SRC:src/%.c=$(BUILD)/app/%.o)
+# The screenshot mode is the tests' build's alone (see $(BUILD)/test/tailspin).
+APP_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/app/%.o) \
+	$(filter-out $(BUILD)/app/ui/screenshot.o,$(UI_SRC:src/%.c=$(BUILD)/app/%.o))
 TEST_CORE_OBJ := $(CORE_SRC:src/%.c=$(BUILD)/test/%.o)
 FAKE := tests/fake_tailscaled.py
 # The tests' Tailspin, and the tests, read the administrator's policy here, never under /etc.
@@ -269,6 +272,12 @@ check-install: tailspin
 	test "$$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' \
 		"$(INSTALL_TEST)$(DATADIR)/metainfo/$(APP_ID).metainfo.xml" | head -n 1)" = "$(VERSION)"
 	test "$$("$(INSTALL_TEST)$(BINDIR)/tailspin" --version)" = "Tailspin $(VERSION)"
+	for help in --help --help-all; do \
+		said="$$("$(INSTALL_TEST)$(BINDIR)/tailspin" $$help)" || exit 1; \
+		case "$$said" in (*--screenshot*) echo "tailspin $$help lists --screenshot." >&2; exit 1;; esac; \
+	done
+	test "$$(LC_ALL=C "$(INSTALL_TEST)$(BINDIR)/tailspin" --screenshot "$(INSTALL_TEST)/shots" 2>&1)" = \
+		"Unknown option --screenshot"
 	$(MAKE) --no-print-directory uninstall DESTDIR="$(INSTALL_TEST)"
 	@left="$$(cd "$(INSTALL_TEST)" && find . ! -type d)"; \
 	if [ -n "$$left" ]; then echo "make uninstall left:" $$left >&2; exit 1; fi
@@ -298,7 +307,9 @@ check-flatpak:
 # TEST_LOCALEDIR, and its window, while shown, takes itself for active or not as
 # TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs for notifications, and tells a
 # watched device's change once it has lasted 4 seconds, not a minute; and it takes itself to run
-# in a Flatpak's sandbox, or not, as TAILSPIN_TEST_FLATPAK says, 1 or not.
+# in a Flatpak's sandbox, or not, as TAILSPIN_TEST_FLATPAK says, 1 or not. It alone has the
+# screenshot mode, --screenshot and its options, which make screenshots and make readme-images run
+# against the fake tailscaled, and which refuses any other.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -318,8 +329,18 @@ $(BUILD)/test-app/ui/flatpak.o: src/ui/flatpak.c
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_FLATPAK_DEFINE) $(CPPFLAGS) $(CFLAGS) -c \
 		-o $@ $<
 
+$(BUILD)/test-app/ui/main.o: src/ui/main.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_SCREENSHOTS $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/test-app/ui/screenshot.o: src/ui/screenshot.c
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
 TEST_APP_OBJ := $(BUILD)/test-app/ui/policy-file.o $(BUILD)/test-app/ui/window.o \
-	$(BUILD)/test-app/ui/translations.o $(BUILD)/test-app/ui/flatpak.o
+	$(BUILD)/test-app/ui/translations.o $(BUILD)/test-app/ui/flatpak.o \
+	$(BUILD)/test-app/ui/main.o $(BUILD)/test-app/ui/screenshot.o
+$(TEST_APP_OBJ): $(VERSION_STAMP)
 $(BUILD)/test/tailspin: $(filter-out $(TEST_APP_OBJ:$(BUILD)/test-app/%=$(BUILD)/app/%),$(APP_OBJ)) \
 		$(TEST_APP_OBJ)
 	@mkdir -p $(@D)
@@ -525,11 +546,14 @@ $(BUILD)/test/networkmanager: tests/networkmanager_main.c tests/networkmanager.c
 # check builds the test against a real tailscaled too, and the window test's stand-ins for the
 # desktop's notification server and NetworkManager, but only check-daemon and check-window use them.
 # Every source, read without being built, and without _FORTIFY_SOURCE: an implicit declaration
-# the app's optimized build would let through is refused, in CI's check too.
+# the app's optimized build would let through is refused, in CI's check too; main.c twice, as the
+# tests' build has it too.
 declarations:
 	@for f in $(CORE_SRC) $(UI_SRC); do \
 		$(CC) $(STD) $(WARNINGS) $(GTK_CFLAGS) -U_FORTIFY_SOURCE -fsyntax-only $$f || exit 1; \
 	done
+	@$(CC) $(STD) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_SCREENSHOTS -U_FORTIFY_SOURCE -fsyntax-only \
+		src/ui/main.c
 
 check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/test/integration \
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \

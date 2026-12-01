@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-30 18:00-0800\n"
+"POT-Creation-Date: 2026-11-30 21:03-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1455,96 +1455,7 @@ msgstr ""
 
 #: src/ui/main.c
 #, c-format
-msgid "tailspin: --mini-window doesn't go with --screenshot\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
 msgid "tailspin: --mini-window doesn't go with files to send\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid "tailspin: --screenshot-switch goes with --screenshot\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid "tailspin: --screenshot-ping goes with --screenshot\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-policy goes with --screenshot, and takes a name for "
-"the pages\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-control-server goes with --screenshot, not with --"
-"screenshot-policy, and takes a name for its page\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-connection goes with --screenshot and --screenshot-"
-"netcheck, not with --screenshot-policy or --screenshot-control-server, and "
-"takes a name for its page\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-sharing goes with --screenshot, not with --screenshot-"
-"policy, --screenshot-control-server or --screenshot-connection, and takes a "
-"name for its pages\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-file-sharing goes with --screenshot, not with --"
-"screenshot-policy, --screenshot-control-server, --screenshot-connection or --"
-"screenshot-sharing, and takes a name for its page\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-file-sharing-change goes with --screenshot-file-"
-"sharing\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot-height goes with --screenshot, and takes the window's "
-"height in pixels\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid "tailspin: --screenshot-netcheck goes with --screenshot\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid "tailspin: --screenshot-netcheck takes three ports, as 5351,1900,80\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid ""
-"tailspin: --screenshot needs --socket, the address of the tailscaled to "
-"show\n"
-msgstr ""
-
-#: src/ui/main.c
-#, c-format
-msgid "tailspin: can't make the folder \"%s\": %s\n"
 msgstr ""
 
 #: src/ui/main.c
@@ -1561,95 +1472,6 @@ msgstr ""
 
 #: src/ui/main.c
 msgid "ADDRESS"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --socket, save the pages the window shows, in English, as PNG files in "
-"FOLDER, then quit; it only reads tailscaled's state"
-msgstr ""
-
-#: src/ui/main.c
-msgid "FOLDER"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot, also switch tailscaled to another saved account, as the "
-"menu does, and save that page; tailscaled stays on that account. For tests "
-"against a fake tailscaled"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot, also ping the last device listed online from its page, "
-"with the page's Ping button, and save that page with the replies"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot, also check the network and save that page, asking "
-"127.0.0.1 on these ports, a test's, in place of the router's NAT-PMP and "
-"PCP, UPnP and the DERP servers' HTTP"
-msgstr ""
-
-#: src/ui/main.c
-msgid "PXP,UPNP,HTTP"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot and --screenshot-netcheck, while connected, save instead "
-"one page, as NAME: the last device listed online's, once its Connection's "
-"Check has checked the connection"
-msgstr ""
-
-#: src/ui/main.c
-msgid "NAME"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot, save instead the pages that show what the administrator's "
-"policy and tailscaled's lock or hide, as NAME and NAME-..., and check that "
-"the window refuses what Tailspin's policy locks or hides"
-msgstr ""
-
-#. Translators: %s is a web address.
-#: src/ui/main.c
-#, c-format
-msgid ""
-"With --screenshot, while logged out, change the control server to %s as "
-"Change… does, and save instead that page, as NAME; tailscaled stays on that "
-"server. For tests against a fake tailscaled"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot, save instead the Web Sharing page, as NAME, and while it "
-"can share, its Share a Port dialog sharing port 3000 with the internet, as "
-"NAME-share-port"
-msgstr ""
-
-#: src/ui/main.c
-msgid "With --screenshot, save instead the File Sharing page, as NAME"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot-file-sharing, save instead its first share's Rename "
-"dialog, as NAME, then rename that share, share the root folder and stop the "
-"second share, and save the page, as NAME-changed. For tests against a fake "
-"tailscaled"
-msgstr ""
-
-#: src/ui/main.c
-msgid ""
-"With --screenshot, make the window this many pixels high, rather than 1100"
-msgstr ""
-
-#: src/ui/main.c
-msgid "PIXELS"
 msgstr ""
 
 #: src/ui/main.c

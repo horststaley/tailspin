@@ -121,7 +121,14 @@ done alone, hands `--mini-window` over too, and runs the desktop file's actions;
 administrator's policy, it checks each action it locks or hides is refused, asking `tailscaled`
 nothing, each way; and, as in a Flatpak, that `--notify` says why through a stand-in for the
 desktop's notification portal, `tests/portal.c`, the body as text, or, without the portal, on
-stderr alone, never through the notification server. On that bus, it also checks that an application runs on till the fake has
+stderr alone, never through the notification server. It checks that the screenshot mode of
+`build/test/tailspin` runs against the fake alone, which it knows by its answer at `/fake/marker`,
+as no `tailscaled` answers: it must refuse a stand-in that answers there as `tailscaled` does, with
+404, as it did before 1.34, with its own page, and with the marker but 404, and an address nothing
+listens at, with `--screenshot` alone and with each option that changes `tailscaled`'s state or
+tries changes the window must refuse, making no folder and asking for nothing but the marker; and
+take the fake, and the same stand-in once it answers as the fake does, then fail only as its folder
+can't be made. On that bus, it also checks that an application runs on till the fake has
 answered the actions it was asked for, though its last window closes meanwhile; and that
 `build/test/tailspin`, started as D-Bus starts it for the desktop's search, takes the default
 socket's name, which D-Bus started it for, though `TAILSPIN_SOCKET` names the fake's, ending as it
@@ -167,7 +174,9 @@ that each call holds the application till it's answered, and that a provider fre
 waits answers it with an error; and that choosing a result shows its page, Copy Address none, and
 the provider's own icon searches in Tailspin. It skips without `dbus-daemon` too.
 `build/test/tailspin` is Tailspin built to read the administrator's policy
-from `build/test/policy.ini`, not `/etc`, which the tests never touch; the policy's own test reads
+from `build/test/policy.ini`, not `/etc`, which the tests never touch, and with the screenshot
+mode, `--screenshot` and its options, which `make screenshots` and `make readme-images` run, and
+which `make` builds `./tailspin` without; the policy's own test reads
 missing, unreadable and malformed policies among valid ones in a folder of its own. It reads its
 translations from `build/test/locale`, not where `make install` puts them, and there the
 translations' test puts its own, from `tests/xx.po`, of a language that's none: it checks that
@@ -271,9 +280,12 @@ accounts meanwhile. Run as in a Flatpak, as `TAILSPIN_TEST_FLATPAK=1` has the te
 itself to be, it saves that device's page alone, its Copy Command pressed in Open Terminal's place,
 and checks that it opens no terminal, that the clipboard holds `ssh -l USER -- HOST`, and that the
 device keeps the user typed. It checks that each other device's page offers SSH just while
-`tailscaled` lists the device's host keys. `--screenshot` needs `--socket`, so that it never saves
-your own tailnet's pages by mistake. With `--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that
-page, asking 127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
+`tailscaled` lists the device's host keys. `--screenshot` needs `--socket`, and runs against the
+fake alone, so that it never saves your own tailnet's pages, nor changes your `tailscaled`, as some
+of its options do: it first asks `ADDRESS` for `/fake/marker`, where the fake answers as no
+`tailscaled` does, and refuses any other answer, asking nothing more and saving nothing. With
+`--screenshot-netcheck=PXP,UPNP,HTTP`, it also checks the network and saves that page, asking
+127.0.0.1 on those ports, where the fake answers, in place of the router's NAT-PMP and
 PCP, its UPnP and the DERP servers' plain HTTP. With `--screenshot-ping`, it also presses the Ping
 button on the page of the last device listed online, and saves that page with the replies. With
 `--screenshot-connection=NAME`, which needs `--screenshot-netcheck`, connected, it saves instead one
@@ -281,10 +293,10 @@ page, named `NAME`: the last device listed online's, once its Connection group's
 its connection, the network check's probes going where `--screenshot-netcheck`'s do.
 Connected, the tests run it again with `--screenshot-switch`, which also switches `tailscaled` to
 another saved account, as the main menu does, saves that page, and leaves `tailscaled` on that
-account: don't use it on your own. With `--screenshot-control-server=NAME`, logged out, it saves
+account. With `--screenshot-control-server=NAME`, logged out, it saves
 instead one page, named `NAME`, once it changed the control server to
 `https://headscale.example.com` through Change…'s dialog, as you would, which leaves `tailscaled`
-on that server unless a login came meanwhile: don't use it on your own either. With
+on that server unless a login came meanwhile. With
 `--screenshot-sharing=NAME`, connected, it saves instead the Web Sharing page, named `NAME`, and,
 while this device can share, Share a Port's dialog, named `NAME-share-port`, with port 3000 typed
 and the internet chosen, checking the page shows what `tailscaled` shares, or why it can't share,
@@ -295,8 +307,8 @@ them, and why other devices' folders can't be opened, if they can't. With
 `--screenshot-file-sharing-change` too, while this device can share folders and shares two, it saves
 instead the first share's Rename dialog, named `NAME`, then renames that share with it to "old
 backups", shares the root folder and stops the second share, through the window, and saves the page
-once it shows them, named `NAME-changed`: that changes `tailscaled`'s shares, so don't use it on
-your own. With `--screenshot-policy=NAME`, it saves instead the pages that show what the policies
+once it shows them, named `NAME-changed`, which changes `tailscaled`'s shares. With
+`--screenshot-policy=NAME`, it saves instead the pages that show what the policies
 lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
 hides, and a connect or disconnect as one of this device's settings. With
 `--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds
@@ -414,7 +426,9 @@ nothing, and the metainfo with `appstreamcli validate --no-net --strict`; it che
 desktop file runs `tailspin` and names Tailspin's icon, as installed, that the search provider's
 file names the desktop file, that the D-Bus service file names Tailspin's ID and runs `tailspin` as
 installed, that the metainfo's newest release is `VERSION`, and that the installed
-`tailspin --version` prints it; then it runs `make uninstall`, which must remove all of it.
+`tailspin --version` prints it, that its `--help` and `--help-all` list no `--screenshot` option,
+and that it refuses `--screenshot` as an option it doesn't know, as it's built without the
+screenshot mode; then it runs `make uninstall`, which must remove all of it.
 
 ```sh
 make pot

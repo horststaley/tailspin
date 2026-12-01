@@ -13,7 +13,9 @@
 #include "ui/command-line.h"
 #include "ui/mini-window.h"
 #include "ui/notifier.h"
+#ifdef TS_TEST_SCREENSHOTS
 #include "ui/screenshot.h"
+#endif
 #include "ui/search-provider.h"
 #include "ui/settings.h"
 #include "ui/translations.h"
@@ -24,6 +26,11 @@
 #define SEARCH_SERVICE_MS 10000
 /* The platform data's key with which a Tailspin started again with --hidden says so. */
 #define HIDDEN_KEY "tailspin-hidden"
+#ifdef TS_TEST_SCREENSHOTS
+/* What tests/fake_tailscaled.py answers at FAKE_MARKER_PATH, as no tailscaled does. */
+#define FAKE_MARKER_PATH "/fake/marker"
+#define FAKE_MARKER "Tailspin's fake tailscaled\n"
+#endif
 
 /* Tailspin's application: the desktop's search provider goes on D-Bus with it, before it takes its
  * name, so that the provider is there for the first call to the name, which D-Bus may have started
@@ -39,7 +46,9 @@ struct _TsApplication {
 G_DEFINE_FINAL_TYPE(TsApplication, ts_application, ADW_TYPE_APPLICATION)
 
 static ts_localapi_addr daemon_addr;
+/* The screenshot mode, --screenshot and its options, which the tests' build alone has. */
 static char *screenshot_folder; /* --screenshot, or NULL */
+#ifdef TS_TEST_SCREENSHOTS
 static gboolean screenshot_switch; /* --screenshot-switch */
 static gboolean screenshot_ping;   /* --screenshot-ping */
 static char *screenshot_netcheck;  /* --screenshot-netcheck, or NULL */
@@ -51,6 +60,7 @@ static char *screenshot_file_sharing; /* --screenshot-file-sharing, or NULL */
 static gboolean screenshot_file_sharing_change; /* --screenshot-file-sharing-change */
 static int screenshot_height;      /* --screenshot-height, or 0 */
 static ts_netcheck_options netcheck_options;
+#endif
 static gboolean start_hidden;      /* --hidden */
 static gboolean activate_hidden;   /* the start of another Tailspin, handed over, asks for it too */
 static int screenshot_status = EXIT_SUCCESS;
@@ -64,12 +74,16 @@ static TsCommandLineService *command_line_service; /* while it answers the comma
  */
 static int run_action(GVariantDict *options)
 {
-    static const char *const alone[] = {"hidden", "mini-window", "screenshot", "screenshot-switch",
+    static const char *const alone[] = {"hidden", "mini-window",
+#ifdef TS_TEST_SCREENSHOTS
+                                        "screenshot", "screenshot-switch",
                                         "screenshot-ping", "screenshot-netcheck",
                                         "screenshot-connection", "screenshot-policy",
                                         "screenshot-control-server", "screenshot-sharing",
                                         "screenshot-file-sharing", "screenshot-file-sharing-change",
-                                        "screenshot-height"};
+                                        "screenshot-height",
+#endif
+    };
     gboolean found, notify;
     GError *error = NULL;
     ts_action action;
@@ -146,6 +160,25 @@ static int open_files(GApplication *app, char **paths)
     return EXIT_SUCCESS;
 }
 
+#ifdef TS_TEST_SCREENSHOTS
+/*
+ * Whether the fake tailscaled listens at addr, answering with its marker: the
+ * screenshot mode runs against it alone, as some of its options change
+ * tailscaled's state, or try changes the window must refuse.
+ */
+static gboolean is_fake(const ts_localapi_addr *addr)
+{
+    ts_localapi_response resp;
+    gboolean fake = ts_localapi_request(addr, "GET", FAKE_MARKER_PATH, NULL, 0,
+                                        TS_LOCALAPI_TIMEOUT_MS, 4096, &resp) == TS_LOCALAPI_OK &&
+                    resp.status == 200 && resp.body_len == strlen(FAKE_MARKER) &&
+                    memcmp(resp.body, FAKE_MARKER, resp.body_len) == 0;
+
+    ts_localapi_response_free(&resp);
+    return fake;
+}
+#endif
+
 static gint on_handle_local_options(GApplication *app, GVariantDict *options, gpointer data)
 {
     const char *spec = NULL;
@@ -170,43 +203,45 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     status = run_action(options);
     if (status >= 0)
         return status;
-    g_variant_dict_lookup(options, "screenshot-switch", "b", &screenshot_switch);
     g_variant_dict_lookup(options, "hidden", "b", &start_hidden);
     mini_window = g_variant_dict_contains(options, "mini-window");
     if (mini_window && start_hidden) {
         g_printerr(_("tailspin: --mini-window doesn't go with --hidden\n"));
         return EXIT_FAILURE;
     }
-    if (mini_window && g_variant_dict_contains(options, "screenshot")) {
-        g_printerr(_("tailspin: --mini-window doesn't go with --screenshot\n"));
-        return EXIT_FAILURE;
-    }
     if (mini_window && g_variant_dict_contains(options, G_OPTION_REMAINING)) {
         g_printerr(_("tailspin: --mini-window doesn't go with files to send\n"));
         return EXIT_FAILURE;
     }
+#ifdef TS_TEST_SCREENSHOTS
+    /* Untranslated, as the tests' build alone has the screenshot mode. */
+    if (mini_window && g_variant_dict_contains(options, "screenshot")) {
+        g_printerr("tailspin: --mini-window doesn't go with --screenshot\n");
+        return EXIT_FAILURE;
+    }
+    g_variant_dict_lookup(options, "screenshot-switch", "b", &screenshot_switch);
     if (screenshot_switch && !g_variant_dict_contains(options, "screenshot")) {
-        g_printerr(_("tailspin: --screenshot-switch goes with --screenshot\n"));
+        g_printerr("tailspin: --screenshot-switch goes with --screenshot\n");
         return EXIT_FAILURE;
     }
     g_variant_dict_lookup(options, "screenshot-ping", "b", &screenshot_ping);
     if (screenshot_ping && !g_variant_dict_contains(options, "screenshot")) {
-        g_printerr(_("tailspin: --screenshot-ping goes with --screenshot\n"));
+        g_printerr("tailspin: --screenshot-ping goes with --screenshot\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-policy", "s", &screenshot_policy) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_policy[0] == '\0' ||
          strchr(screenshot_policy, '/') != NULL)) {
-        g_printerr(_("tailspin: --screenshot-policy goes with --screenshot, and takes a name for "
-                     "the pages\n"));
+        g_printerr("tailspin: --screenshot-policy goes with --screenshot, and takes a name for "
+                   "the pages\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-control-server", "s",
                               &screenshot_control_server) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_policy != NULL ||
          screenshot_control_server[0] == '\0' || strchr(screenshot_control_server, '/') != NULL)) {
-        g_printerr(_("tailspin: --screenshot-control-server goes with --screenshot, not with "
-                     "--screenshot-policy, and takes a name for its page\n"));
+        g_printerr("tailspin: --screenshot-control-server goes with --screenshot, not with "
+                   "--screenshot-policy, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
     /* Its network check's probes go where --screenshot-netcheck's do, never to this machine's router. */
@@ -215,18 +250,18 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
          !g_variant_dict_contains(options, "screenshot-netcheck") || screenshot_policy != NULL ||
          screenshot_control_server != NULL || screenshot_connection[0] == '\0' ||
          strchr(screenshot_connection, '/') != NULL)) {
-        g_printerr(_("tailspin: --screenshot-connection goes with --screenshot and "
-                     "--screenshot-netcheck, not with --screenshot-policy or "
-                     "--screenshot-control-server, and takes a name for its page\n"));
+        g_printerr("tailspin: --screenshot-connection goes with --screenshot and "
+                   "--screenshot-netcheck, not with --screenshot-policy or "
+                   "--screenshot-control-server, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-sharing", "s", &screenshot_sharing) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_policy != NULL ||
          screenshot_control_server != NULL || screenshot_connection != NULL ||
          screenshot_sharing[0] == '\0' || strchr(screenshot_sharing, '/') != NULL)) {
-        g_printerr(_("tailspin: --screenshot-sharing goes with --screenshot, not with "
-                     "--screenshot-policy, --screenshot-control-server or --screenshot-connection, "
-                     "and takes a name for its pages\n"));
+        g_printerr("tailspin: --screenshot-sharing goes with --screenshot, not with "
+                   "--screenshot-policy, --screenshot-control-server or --screenshot-connection, "
+                   "and takes a name for its pages\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-file-sharing", "s", &screenshot_file_sharing) &&
@@ -234,22 +269,22 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
          screenshot_control_server != NULL || screenshot_connection != NULL ||
          screenshot_sharing != NULL || screenshot_file_sharing[0] == '\0' ||
          strchr(screenshot_file_sharing, '/') != NULL)) {
-        g_printerr(_("tailspin: --screenshot-file-sharing goes with --screenshot, not with "
-                     "--screenshot-policy, --screenshot-control-server, --screenshot-connection "
-                     "or --screenshot-sharing, and takes a name for its page\n"));
+        g_printerr("tailspin: --screenshot-file-sharing goes with --screenshot, not with "
+                   "--screenshot-policy, --screenshot-control-server, --screenshot-connection "
+                   "or --screenshot-sharing, and takes a name for its page\n");
         return EXIT_FAILURE;
     }
     g_variant_dict_lookup(options, "screenshot-file-sharing-change", "b",
                           &screenshot_file_sharing_change);
     if (screenshot_file_sharing_change && screenshot_file_sharing == NULL) {
-        g_printerr(_("tailspin: --screenshot-file-sharing-change goes with "
-                     "--screenshot-file-sharing\n"));
+        g_printerr("tailspin: --screenshot-file-sharing-change goes with "
+                   "--screenshot-file-sharing\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-height", "i", &screenshot_height) &&
         (!g_variant_dict_contains(options, "screenshot") || screenshot_height <= 0)) {
-        g_printerr(_("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
-                     "height in pixels\n"));
+        g_printerr("tailspin: --screenshot-height goes with --screenshot, and takes the window's "
+                   "height in pixels\n");
         return EXIT_FAILURE;
     }
     if (g_variant_dict_lookup(options, "screenshot-netcheck", "s", &screenshot_netcheck)) {
@@ -257,12 +292,12 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
         char end;
 
         if (!g_variant_dict_contains(options, "screenshot")) {
-            g_printerr(_("tailspin: --screenshot-netcheck goes with --screenshot\n"));
+            g_printerr("tailspin: --screenshot-netcheck goes with --screenshot\n");
             return EXIT_FAILURE;
         }
         if (sscanf(screenshot_netcheck, "%u,%u,%u%c", &pxp, &upnp, &http, &end) != 3 || pxp == 0 ||
             pxp > 65535 || upnp == 0 || upnp > 65535 || http == 0 || http > 65535) {
-            g_printerr(_("tailspin: --screenshot-netcheck takes three ports, as 5351,1900,80\n"));
+            g_printerr("tailspin: --screenshot-netcheck takes three ports, as 5351,1900,80\n");
             return EXIT_FAILURE;
         }
         /* The router and its multicast group are a test's, on this machine. */
@@ -274,16 +309,23 @@ static gint on_handle_local_options(GApplication *app, GVariantDict *options, gp
     if (g_variant_dict_lookup(options, "screenshot", "^ay", &screenshot_folder)) {
         /* So that it never saves the pages of this computer's tailnet by mistake. */
         if (!socket_given || spec[0] == '\0') {
-            g_printerr(_("tailspin: --screenshot needs --socket, the address of the tailscaled "
-                         "to show\n"));
+            g_printerr("tailspin: --screenshot needs --socket, the address of the tailscaled "
+                       "to show\n");
+            return EXIT_FAILURE;
+        }
+        /* Nor changes its tailscaled, as some of the options do, or try to. */
+        if (!is_fake(&daemon_addr)) {
+            g_printerr("tailspin: --screenshot runs against the tests' fake tailscaled alone, "
+                       "which isn't at %s\n", spec);
             return EXIT_FAILURE;
         }
         if (g_mkdir_with_parents(screenshot_folder, 0777) != 0) {
-            g_printerr(_("tailspin: can't make the folder \"%s\": %s\n"), screenshot_folder,
+            g_printerr("tailspin: can't make the folder \"%s\": %s\n", screenshot_folder,
                        g_strerror(errno));
             return EXIT_FAILURE;
         }
     }
+#endif
     if (screenshot_folder != NULL) {
         /* Not handed over to a Tailspin already running, which wouldn't save the pictures. */
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
@@ -358,6 +400,7 @@ static TsWindow *show_window(GApplication *app, Show how)
         return created;
     }
     created = ts_window_new(ADW_APPLICATION(app), &daemon_addr, get_settings(), actions);
+#ifdef TS_TEST_SCREENSHOTS
     if (screenshot_folder != NULL) {
         /* No tray icon: the pictures are the window's alone. */
         ts_screenshot_start(created, screenshot_folder, screenshot_switch,
@@ -368,6 +411,7 @@ static TsWindow *show_window(GApplication *app, Show how)
         ts_window_present(created);
         return created;
     }
+#endif
     /* One the desktop's search started is the user's now: it ends with its last window. */
     g_application_set_inactivity_timeout(app, 0);
     ts_window_follow_networks(created);
@@ -624,9 +668,9 @@ int main(int argc, char **argv)
          N_("[FILE…]")},
         G_OPTION_ENTRY_NULL,
     };
-    /* GApplication translates its options' text as it shows it, but not its summary; the two with
-     * a value in them are translated as they're formatted here. */
-    char *socket_help, *control_server_help;
+    /* GApplication translates its options' text as it shows it, but not its summary; the one with a
+     * value in it is translated as it's formatted here. */
+    char *socket_help;
     AdwApplication *app;
     int status;
 
@@ -640,77 +684,80 @@ int main(int argc, char **argv)
                                   TS_LOCALAPI_DEFAULT_SOCKET);
     g_application_add_main_option(G_APPLICATION(app), "socket", 's', G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING, socket_help, N_("ADDRESS"));
+#ifdef TS_TEST_SCREENSHOTS
+    /* Untranslated, as the tests' build alone has the screenshot mode. */
     g_application_add_main_option(G_APPLICATION(app), "screenshot", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_FILENAME,
-                                  N_("With --socket, save the pages the window shows, in English, "
-                                     "as PNG files in FOLDER, then quit; it only reads "
-                                     "tailscaled's state"),
-                                  N_("FOLDER"));
+                                  "With --socket, the tests' fake tailscaled's address, as it runs "
+                                  "against no other, save the pages the window shows, in English, "
+                                  "as PNG files in FOLDER, then quit; it only reads tailscaled's "
+                                  "state",
+                                  "FOLDER");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-switch", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
-                                  N_("With --screenshot, also switch tailscaled to another saved "
-                                     "account, as the menu does, and save that page; tailscaled "
-                                     "stays on that account. For tests against a fake tailscaled"),
+                                  "With --screenshot, also switch tailscaled to another saved "
+                                  "account, as the menu does, and save that page; tailscaled "
+                                  "stays on that account. For tests against a fake tailscaled",
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-ping", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
-                                  N_("With --screenshot, also ping the last device listed online "
-                                     "from its page, with the page's Ping button, and save that "
-                                     "page with the replies"),
+                                  "With --screenshot, also ping the last device listed online "
+                                  "from its page, with the page's Ping button, and save that "
+                                  "page with the replies",
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-netcheck", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
-                                  N_("With --screenshot, also check the network and save that page, "
-                                     "asking 127.0.0.1 on these ports, a test's, in place of the "
-                                     "router's NAT-PMP and PCP, UPnP and the DERP servers' HTTP"),
-                                  N_("PXP,UPNP,HTTP"));
+                                  "With --screenshot, also check the network and save that page, "
+                                  "asking 127.0.0.1 on these ports, a test's, in place of the "
+                                  "router's NAT-PMP and PCP, UPnP and the DERP servers' HTTP",
+                                  "PXP,UPNP,HTTP");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-connection", 0,
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
-                                  N_("With --screenshot and --screenshot-netcheck, while connected, "
-                                     "save instead one page, as NAME: the last device listed "
-                                     "online's, once its Connection's Check has checked the "
-                                     "connection"),
-                                  N_("NAME"));
+                                  "With --screenshot and --screenshot-netcheck, while connected, "
+                                  "save instead one page, as NAME: the last device listed "
+                                  "online's, once its Connection's Check has checked the "
+                                  "connection",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-policy", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
-                                  N_("With --screenshot, save instead the pages that show what the "
-                                     "administrator's policy and tailscaled's lock or hide, as NAME "
-                                     "and NAME-..., and check that the window refuses what "
-                                     "Tailspin's policy locks or hides"),
-                                  N_("NAME"));
-    /* Translators: %s is a web address. */
-    control_server_help = g_strdup_printf(_("With --screenshot, while logged out, change the "
-                                            "control server to %s as Change… does, and save "
-                                            "instead that page, as NAME; tailscaled stays on that "
-                                            "server. For tests against a fake tailscaled"),
-                                          CHANGED_CONTROL_URL);
+                                  "With --screenshot, save instead the pages that show what the "
+                                  "administrator's policy and tailscaled's lock or hide, as NAME "
+                                  "and NAME-..., and check that the window refuses what "
+                                  "Tailspin's policy locks or hides",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-control-server", 0,
-                                  G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING, control_server_help,
-                                  N_("NAME"));
+                                  G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
+                                  "With --screenshot, while logged out, change the control server "
+                                  "to " CHANGED_CONTROL_URL " as Change… does, and save instead "
+                                  "that page, as NAME; tailscaled stays on that server. For tests "
+                                  "against a fake tailscaled",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-sharing", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
-                                  N_("With --screenshot, save instead the Web Sharing page, as "
-                                     "NAME, and while it can share, its Share a Port dialog "
-                                     "sharing port 3000 with the internet, as NAME-share-port"),
-                                  N_("NAME"));
+                                  "With --screenshot, save instead the Web Sharing page, as "
+                                  "NAME, and while it can share, its Share a Port dialog filled "
+                                  "in to share port 3000 with the internet, but not sent, as "
+                                  "NAME-share-port",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing", 0,
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
-                                  N_("With --screenshot, save instead the File Sharing page, as "
-                                     "NAME"),
-                                  N_("NAME"));
+                                  "With --screenshot, save instead the File Sharing page, as "
+                                  "NAME",
+                                  "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-file-sharing-change", 0,
                                   G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
-                                  N_("With --screenshot-file-sharing, save instead its first "
-                                     "share's Rename dialog, as NAME, then rename that share, "
-                                     "share the root folder and stop the second share, and save "
-                                     "the page, as NAME-changed. For tests against a fake "
-                                     "tailscaled"),
+                                  "With --screenshot-file-sharing, save instead its first "
+                                  "share's Rename dialog, as NAME, then rename that share, "
+                                  "share the root folder and stop the second share, and save "
+                                  "the page, as NAME-changed. For tests against a fake "
+                                  "tailscaled",
                                   NULL);
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,
-                                  N_("With --screenshot, make the window this many pixels high, "
-                                     "rather than 1100"),
-                                  N_("PIXELS"));
+                                  "With --screenshot, make the window this many pixels high, "
+                                  "rather than 1100",
+                                  "PIXELS");
+#endif
     g_application_add_main_option(G_APPLICATION(app), "hidden", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_NONE,
                                   N_("Start with the window hidden, as the desktop's tray shows "
@@ -745,15 +792,16 @@ int main(int argc, char **argv)
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
     g_free(socket_help);
-    g_free(control_server_help);
     g_clear_object(&actions);
     ts_settings_free(settings);
     g_free(screenshot_folder);
+#ifdef TS_TEST_SCREENSHOTS
     g_free(screenshot_netcheck);
     g_free(screenshot_connection);
     g_free(screenshot_policy);
     g_free(screenshot_control_server);
     g_free(screenshot_sharing);
     g_free(screenshot_file_sharing);
+#endif
     return status != EXIT_SUCCESS ? status : screenshot_status;
 }
