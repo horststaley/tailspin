@@ -183,8 +183,10 @@ CI's Flatpak job does that, and more, in Flathub's image for GNOME 51's apps, wh
 
 The release's manifest builds `v$(VERSION)`'s tarball, now v0.2.0's, at
 `https://github.com/horststaley/tailspin/archive/refs/tags/v0.2.0.tar.gz`. Until that tag is made,
-and the repository is public, which Flathub's build needs too, its `sha256` is the placeholder
-`NOT-YET-FILLED`, which no download matches. Once both are:
+its `sha256` is the placeholder `NOT-YET-FILLED`, which no download matches. Once it is, steps 1
+and 2 fill it in, the tarball downloading only signed in to GitHub while the repository is private,
+as [the AUR's steps](#at-each-release) say; steps 3 and 4 wait for the repository to be public
+too, which Flathub's build needs:
 
 1. Download the tarball from that URL, as Flathub's build will, and take its SHA-256:
 
