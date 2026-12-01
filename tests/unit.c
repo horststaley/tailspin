@@ -3573,6 +3573,8 @@ static void test_sidebar_groups(void)
               "-:router -:sam-lee-1 -:sam-lee-2 -:zed-phone");
     CHECK(ts_sidebar_groups(&s, groups, 1) == 1 && groups[0].peer == 1);
     CHECK(ts_sidebar_groups(&s, NULL, 0) == 0);
+    /* Sam Lee's name is shared still, with a group left out. */
+    CHECK(ts_sidebar_groups(&s, groups, 4) == 4 && groups[3].peer == 2 && groups[3].same_name);
 
     /* Without groups, nothing moves; without row_groups, the same order as with. */
     n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 24);

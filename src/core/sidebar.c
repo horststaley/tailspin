@@ -240,6 +240,23 @@ static size_t group_search(const ts_status *status, const ts_group *groups, size
     return lo;
 }
 
+/* Whether a person's group other than peer's has peer's name, ignoring ASCII case: the group of a
+ * device the sidebar groups, listed or not. */
+static bool name_shared(const ts_status *status, const ts_peer *peer)
+{
+    for (size_t i = 0; i < status->n_peers; i++) {
+        const ts_peer *other = &status->peers[i];
+        group_class class = class_of(status, other);
+
+        if (ts_sidebar_section(other) != TS_SECTION_EXIT_NODES &&
+            (class == GROUP_OWN || class == GROUP_PEOPLE) &&
+            ts_compare_ignoring_case(ts_person_name(other), ts_person_name(peer)) == 0 &&
+            compare_groups(status, other, peer) != 0)
+            return true;
+    }
+    return false;
+}
+
 size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
 {
     size_t n = 0;
@@ -265,14 +282,9 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
                                 i, false};
         n++;
     }
-    for (size_t g = 0; g < n; g++) {
-        const char *name = ts_person_name(&status->peers[groups[g].peer]);
-
-        for (size_t h = 0; h < n && groups[g].kind == TS_GROUP_PERSON && !groups[g].same_name; h++)
-            groups[g].same_name =
-                h != g && groups[h].kind == TS_GROUP_PERSON &&
-                ts_compare_ignoring_case(name, ts_person_name(&status->peers[groups[h].peer])) == 0;
-    }
+    for (size_t g = 0; g < n; g++)
+        groups[g].same_name = groups[g].kind == TS_GROUP_PERSON &&
+                              name_shared(status, &status->peers[groups[g].peer]);
     return n;
 }
 

@@ -95,7 +95,8 @@ typedef enum {
 typedef struct {
     ts_group_kind kind;
     size_t peer; /* its first device in status->peers, whose owner fields name a person's group */
-    bool same_name; /* a person's group whose name another person's has too, ignoring ASCII case */
+    /* A person's group whose name another person's group has too, ignoring ASCII case. */
+    bool same_name;
 } ts_group;
 
 /* ts_sidebar_group_rows's place for a row in no group. */
@@ -116,7 +117,8 @@ const char *ts_person_name(const ts_peer *peer);
  * named; then the other people by name ignoring ASCII case, then its bytes,
  * login name and user ID; then the tagged devices, then the unknown group.
  * A group is listed only with a device in it. groups must have room for
- * status->n_peers groups; with less, they're the first cap of them.
+ * status->n_peers groups; with less, they're the first cap of them, each as
+ * it would be in the whole list.
  */
 size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap);
 
