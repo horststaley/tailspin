@@ -3605,6 +3605,29 @@ static void test_sidebar_groups(void)
     ts_sidebar_group_rows(&s, groups, n_groups, rows, 0, row_groups);
     CHECK(same_rows(rows, before, n));
 
+    /* Entries of groups stand for a group by their kind, a person's by their device's names and
+     * user ID, whatever that device is: the tagged devices', though its device is a person's; Sam
+     * Lee's, though its device is tagged; none, of no kind or of no device; the unknown group. */
+    {
+        const ts_group any[] = {
+            {TS_GROUP_TAGGED, 1, false}, {TS_GROUP_PERSON, 7, false},
+            {(ts_group_kind)7, 0, false}, {TS_GROUP_UNKNOWN, 99, false},
+            {TS_GROUP_UNKNOWN, 5, false},
+        };
+        ts_group none_listed;
+
+        n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 24);
+        ts_sidebar_group_rows(&s, any, sizeof any / sizeof any[0], rows, n, row_groups);
+        CHECK_STR(grouped_names(&s, rows, row_groups, n),
+                  "0:ci 0:router 1:sam-lee-1 4:anon -:alpha -:emile -:login-only -:my-desktop "
+                  "-:my-laptop -:sam-lee-2 -:zed-phone -:my-phone");
+        none_listed = (ts_group){TS_GROUP_PERSON, n_peers, false};
+        n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 24);
+        memcpy(before, rows, sizeof rows);
+        ts_sidebar_group_rows(&s, &none_listed, 1, rows, n, row_groups);
+        CHECK(same_rows(rows, before, n));
+    }
+
     /* No group leads when this device is tagged, its owner isn't named, or isn't this person; nor
      * without this device. */
     s.self.tagged = true;

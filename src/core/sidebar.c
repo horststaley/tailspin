@@ -214,16 +214,8 @@ static int compare_groups(const ts_status *status, const ts_peer *a, const ts_pe
     return c;
 }
 
-/* Orders a group listed against a device's, as compare_groups does: 0 for the device's own. One
- * whose device isn't in the status counts as after it. */
-static int compare_to_group(const ts_status *status, const ts_group *group, const ts_peer *peer)
-{
-    if (group->peer >= status->n_peers)
-        return 1;
-    return compare_groups(status, &status->peers[group->peer], peer);
-}
-
-/* Where peer's group is, or would go, among n groups in order: the first not before it. */
+/* Where peer's group is, or would go, among the n groups ts_sidebar_groups has listed so far, in
+ * order: the first not before it. */
 static size_t group_search(const ts_status *status, const ts_group *groups, size_t n,
                            const ts_peer *peer)
 {
@@ -232,7 +224,7 @@ static size_t group_search(const ts_status *status, const ts_group *groups, size
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
 
-        if (compare_to_group(status, &groups[mid], peer) < 0)
+        if (compare_groups(status, &status->peers[groups[mid].peer], peer) < 0)
             lo = mid + 1;
         else
             hi = mid;
@@ -270,7 +262,8 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
             continue;
         at = group_search(status, groups, n, peer);
         /* Listed by an earlier device; or after the cap groups listed, which only get earlier. */
-        if ((at < n && compare_to_group(status, &groups[at], peer) == 0) || at >= cap)
+        if ((at < n && compare_groups(status, &status->peers[groups[at].peer], peer) == 0) ||
+            at >= cap)
             continue;
         if (n == cap)
             n--; /* the last makes way */
@@ -288,53 +281,55 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
     return n;
 }
 
-/* The place in groups of a row's group, or TS_SIDEBAR_NO_GROUP for a row in none, or in one they
- * don't list. */
-static size_t row_group(const ts_status *status, const ts_group *groups, size_t n_groups,
-                        const ts_sidebar_entry *row)
+/* Whether a row is a device's in the group an entry of groups stands for: the tagged devices', the
+ * unknown group, or the person's its device's name, login name and user ID name. An entry whose
+ * device isn't in the status, or of another kind, stands for none. */
+static bool row_in_group(const ts_status *status, const ts_group *group,
+                         const ts_sidebar_entry *row)
 {
     const ts_peer *peer;
-    size_t at;
 
     if ((row->section != TS_SECTION_ONLINE && row->section != TS_SECTION_OFFLINE) ||
-        row->peer >= status->n_peers)
-        return TS_SIDEBAR_NO_GROUP;
+        row->peer >= status->n_peers || group->peer >= status->n_peers)
+        return false;
     peer = &status->peers[row->peer];
-    at = group_search(status, groups, n_groups, peer);
-    if (at < n_groups && compare_to_group(status, &groups[at], peer) == 0)
-        return at;
-    return TS_SIDEBAR_NO_GROUP;
+    switch (group->kind) {
+    case TS_GROUP_TAGGED:
+        return peer->tagged;
+    case TS_GROUP_UNKNOWN:
+        return !peer->tagged && !owner_named(peer);
+    case TS_GROUP_PERSON:
+        return !peer->tagged && owner_named(peer) &&
+               same_person(&status->peers[group->peer], peer);
+    default:
+        return false;
+    }
 }
 
 void ts_sidebar_group_rows(const ts_status *status, const ts_group *groups, size_t n_groups,
                            ts_sidebar_entry *rows, size_t n, size_t *row_groups)
 {
-    size_t start = 0;
+    size_t placed = 0;
 
-    while (start < n && rows[start].section != TS_SECTION_ONLINE &&
-           rows[start].section != TS_SECTION_OFFLINE)
-        start++;
+    while (placed < n && rows[placed].section != TS_SECTION_ONLINE &&
+           rows[placed].section != TS_SECTION_OFFLINE)
+        placed++;
     for (size_t i = 0; row_groups != NULL && i < n; i++)
-        row_groups[i] =
-            i < start ? TS_SIDEBAR_NO_GROUP : row_group(status, groups, n_groups, &rows[i]);
-    /* Stably: each row goes after those before it whose group's place is no later. */
-    for (size_t i = start + 1; i < n; i++) {
-        ts_sidebar_entry row = rows[i];
-        size_t place =
-            row_groups != NULL ? row_groups[i] : row_group(status, groups, n_groups, &row);
-        size_t j = i;
+        row_groups[i] = TS_SIDEBAR_NO_GROUP;
+    /* Group by group, each one's rows, in their order, after those placed before: a stable sort by
+     * the place of each row's group, the first that's its own, the rows in none left last. */
+    for (size_t g = 0; g < n_groups && placed < n; g++) {
+        for (size_t i = placed; i < n; i++) {
+            ts_sidebar_entry row = rows[i];
 
-        while (j > start &&
-               (row_groups != NULL ? row_groups[j - 1]
-                                   : row_group(status, groups, n_groups, &rows[j - 1])) > place) {
-            rows[j] = rows[j - 1];
+            if (!row_in_group(status, &groups[g], &row))
+                continue;
+            memmove(&rows[placed + 1], &rows[placed], (i - placed) * sizeof *rows);
+            rows[placed] = row;
             if (row_groups != NULL)
-                row_groups[j] = row_groups[j - 1];
-            j--;
+                row_groups[placed] = g;
+            placed++;
         }
-        rows[j] = row;
-        if (row_groups != NULL)
-            row_groups[j] = place;
     }
 }
 
