@@ -238,12 +238,14 @@ static bool name_shared(const ts_status *status, const ts_peer *peer)
 {
     for (size_t i = 0; i < status->n_peers; i++) {
         const ts_peer *other = &status->peers[i];
-        group_class class = class_of(status, other);
+        group_class class;
 
-        if (ts_sidebar_section(other) != TS_SECTION_EXIT_NODES &&
-            (class == GROUP_OWN || class == GROUP_PEOPLE) &&
-            ts_compare_ignoring_case(ts_person_name(other), ts_person_name(peer)) == 0 &&
-            compare_groups(status, other, peer) != 0)
+        /* The names first, which most devices' tell apart in a byte or two. */
+        if (ts_compare_ignoring_case(ts_person_name(other), ts_person_name(peer)) != 0 ||
+            ts_sidebar_section(other) == TS_SECTION_EXIT_NODES)
+            continue;
+        class = class_of(status, other);
+        if ((class == GROUP_OWN || class == GROUP_PEOPLE) && compare_groups(status, other, peer) != 0)
             return true;
     }
     return false;
