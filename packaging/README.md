@@ -41,13 +41,13 @@ and warning failing but one: that `tailscale` may not be needed, as namcap can't
    `makepkg --printsrcinfo >.SRCINFO`, or, without Arch Linux, by changing its `pkgver`, `pkgrel`,
    `source` and `sha256sums` lines as the PKGBUILD's changed. CI fails while `pkgver` and `VERSION`
    differ, or `.SRCINFO` and the PKGBUILD.
-2. Once the release's tag, `v` and the version, as in `v0.1.0`, is pushed, GitHub serves its
+2. Once the release's tag, `v` and the version, as in `v0.2.0`, is pushed, GitHub serves its
    tarball, the PKGBUILD's `source`. Download it beside the PKGBUILD, under the name `makepkg` gives
    it, so that `makepkg` takes it rather than download it again, and print its SHA-256, which the
    `&&` keeps from printing after a download that failed, with `v` set to the release's version:
 
    ```sh
-   v=0.1.0
+   v=0.2.0
    curl -fsSLo "tailspin-gtk-$v.tar.gz" "https://github.com/horststaley/tailspin/archive/refs/tags/v$v.tar.gz" && sha256sum "tailspin-gtk-$v.tar.gz"
    ```
 
@@ -84,7 +84,7 @@ git -c init.defaultBranch=master clone ssh://aur@aur.archlinux.org/tailspin-gtk.
 cp packaging/aur/tailspin-gtk/PKGBUILD packaging/aur/tailspin-gtk/.SRCINFO LICENSE ../tailspin-gtk/
 cd ../tailspin-gtk
 git add PKGBUILD .SRCINFO LICENSE
-git commit -m 'tailspin-gtk 0.1.0'
+git commit -m 'tailspin-gtk 0.2.0'
 git push
 ```
 
@@ -181,17 +181,17 @@ CI's Flatpak job does that, and more, in Flathub's image for GNOME 51's apps, wh
 
 ### At tagging time
 
-The release's manifest builds `v$(VERSION)`'s tarball, now v0.1.0's, at
-`https://github.com/horststaley/tailspin/archive/refs/tags/v0.1.0.tar.gz`. Until that tag is made,
+The release's manifest builds `v$(VERSION)`'s tarball, now v0.2.0's, at
+`https://github.com/horststaley/tailspin/archive/refs/tags/v0.2.0.tar.gz`. Until that tag is made,
 and the repository is public, which Flathub's build needs too, its `sha256` is the placeholder
 `NOT-YET-FILLED`, which no download matches. Once both are:
 
 1. Download the tarball from that URL, as Flathub's build will, and take its SHA-256:
 
    ```sh
-   curl --fail --location --output tailspin-0.1.0.tar.gz \
-       https://github.com/horststaley/tailspin/archive/refs/tags/v0.1.0.tar.gz
-   sha256sum tailspin-0.1.0.tar.gz
+   curl --fail --location --output tailspin-0.2.0.tar.gz \
+       https://github.com/horststaley/tailspin/archive/refs/tags/v0.2.0.tar.gz
+   sha256sum tailspin-0.2.0.tar.gz
    ```
 
 2. Put it in the manifest in the placeholder's place, and take out the comment above the source

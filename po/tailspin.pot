@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-28 07:48-0800\n"
+"POT-Creation-Date: 2026-11-30 18:00-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -59,6 +59,12 @@ msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid ""
+"Turn the exit node on as the computer joins a network you don't trust, and "
+"off as it joins one you trust"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
 "See the Tailscale Services this device can reach, with their addresses and "
 "ports"
 msgstr ""
@@ -74,7 +80,31 @@ msgid ""
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"See another device's traffic over the last hour, and why a connection to it "
+"is relayed, with what to try"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Log in to a device over Tailscale SSH, in a terminal Tailspin opens, or, in "
+"a Flatpak, with the command it copies"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid "Send files and folders with Taildrop"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Share a web server on this device with the tailnet or the internet, through "
+"Tailscale Serve and Funnel"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Share folders with the tailnet through Taildrive, and open the folders other "
+"devices share"
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
@@ -87,6 +117,16 @@ msgstr ""
 msgid ""
 "Hear when another app connects or disconnects this device, when it must log "
 "in again, and when files come"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Watch a device to hear when it comes online, goes offline or its connection "
+"changes"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid "Find the tailnet's devices and services from GNOME's search"
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
@@ -136,7 +176,9 @@ msgstr ""
 msgid ""
 "The first release: Tailspin's window and mini window, its tray icon and "
 "notifications, exit nodes, Tailscale Services, pins, pings, Taildrop and "
-"accounts, and an administrator's policy."
+"accounts, and an administrator's policy; with the exit node by network, "
+"other devices' traffic and why a connection is relayed, Tailscale SSH, Web "
+"Sharing, Taildrive, watched devices and GNOME's search."
 msgstr ""
 
 #. Translators: kilobytes, megabytes and so on, a thousand times more each, as in "1.5 kB".
