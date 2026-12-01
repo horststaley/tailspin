@@ -85,6 +85,53 @@ void ts_sidebar_search_order(const ts_sidebar_entry *rows, size_t n, size_t *pla
 /* Compares two strings ignoring ASCII case, as the sidebar orders names. */
 int ts_compare_ignoring_case(const char *a, const char *b);
 
+/* What a group of the sidebar's devices gathers: see ts_sidebar_groups. */
+typedef enum {
+    TS_GROUP_PERSON,  /* a person's devices */
+    TS_GROUP_TAGGED,  /* the tagged devices, whoever's user owns them */
+    TS_GROUP_UNKNOWN, /* the devices whose owner the status doesn't name */
+} ts_group_kind;
+
+typedef struct {
+    ts_group_kind kind;
+    size_t peer; /* its first device in status->peers, whose owner fields name a person's group */
+    bool same_name; /* a person's group whose name another person's has too, ignoring ASCII case */
+} ts_group;
+
+/* ts_sidebar_group_rows's place for a row in no group. */
+#define TS_SIDEBAR_NO_GROUP SIZE_MAX
+
+/* The name a person's group goes by: the display name of the device's owner, else their login
+ * name. */
+const char *ts_person_name(const ts_peer *peer);
+
+/*
+ * Writes the groups the sidebar lists its devices in, in the order it lists
+ * them, and returns how many it wrote. The devices grouped are the peers
+ * listed outside the exit nodes (ts_sidebar_section): tagged ones in the
+ * tagged devices' group; else those whose owner the status names neither by
+ * display name nor by login name in the unknown group; else each in a
+ * person's, one for each name (ts_person_name), login name and user ID. The
+ * person who owns this device leads, unless it's tagged or its owner isn't
+ * named; then the other people by name ignoring ASCII case, then its bytes,
+ * login name and user ID; then the tagged devices, then the unknown group.
+ * A group is listed only with a device in it. groups must have room for
+ * status->n_peers groups; with less, they're the first cap of them.
+ */
+size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap);
+
+/*
+ * Sorts the devices' rows ts_sidebar_build wrote for status, from the first
+ * of section TS_SECTION_ONLINE or TS_SECTION_OFFLINE on, by their groups'
+ * places in groups, as ts_sidebar_groups wrote them for status: stably, so
+ * that each group lists its devices online first, then those offline, each
+ * the pinned first, then by name. A row in no group, or in one groups
+ * doesn't list, comes after them. Writes each row's group's place in groups
+ * to row_groups[i], unless it's NULL, or TS_SIDEBAR_NO_GROUP for none.
+ */
+void ts_sidebar_group_rows(const ts_status *status, const ts_group *groups, size_t n_groups,
+                           ts_sidebar_entry *rows, size_t n, size_t *row_groups);
+
 const char *ts_section_title(ts_section section);
 
 #endif

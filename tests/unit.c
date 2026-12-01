@@ -851,6 +851,8 @@ static void test_status_fixture(void)
     CHECK_STR(s.self.name, "workstation");
     CHECK_STR(s.self.dns_name, "workstation.example-tailnet.ts.net");
     CHECK_STR(s.self.owner, "alex@example.com");
+    CHECK_STR(s.self.owner_name, "Alex Example");
+    CHECK(!s.self.tagged);
     CHECK(s.self.n_ips == 2);
     if (s.self.n_ips == 2) {
         CHECK_STR(s.self.ips[0], "100.100.1.1");
@@ -862,6 +864,9 @@ static void test_status_fixture(void)
 
     p = peer(&s, "nLaptop2CNTRL");
     CHECK_STR(p->name, "laptop");
+    CHECK_STR(p->owner, "alex@example.com");
+    CHECK_STR(p->owner_name, "Alex Example");
+    CHECK(p->user_id == 1001 && !p->tagged);
     CHECK_STR(p->host_name, "Laptop");
     CHECK_STR(p->os, "macOS");
     CHECK_STR(p->cur_addr, "198.51.100.7:41641");
@@ -881,6 +886,8 @@ static void test_status_fixture(void)
 
     p = peer(&s, "nRouter5CNTRL");
     CHECK_STR(p->owner, "tagged-devices");
+    CHECK_STR(p->owner_name, "Tagged Devices");
+    CHECK(p->tagged);
     /* Its subnets, then the addresses of the services it hosts, which the control server routes
      * to it as it does subnets. */
     CHECK(p->n_routes == 8);
@@ -897,7 +904,10 @@ static void test_status_fixture(void)
     p = peer(&s, "nCafe7CNTRL");
     CHECK_STR(p->name, "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80");
     CHECK_STR(p->dns_name, "");
+    /* Its user isn't in the status's User map. */
     CHECK_STR(p->owner, "");
+    CHECK_STR(p->owner_name, "");
+    CHECK(p->user_id == 1003 && !p->tagged);
 
     CHECK(ts_status_find_peer(&s, "nSharee8CNTRL") == NULL);
     CHECK(ts_status_find_peer(&s, "nMullvad9CNTRL") == NULL);
@@ -1059,6 +1069,72 @@ static void test_status_variants(void)
     CHECK(ts_backend_state_from_string("NoState") == TS_BACKEND_NO_STATE);
     CHECK(ts_backend_state_from_string("running") == TS_BACKEND_UNKNOWN);
     CHECK(ts_backend_state_from_string("") == TS_BACKEND_UNKNOWN);
+}
+
+/* Each node's owner by login and display name, as the User map has them for its UserID, "" where it
+ * has neither; and whether it's tagged: by its Tags, any of them, or by its owner being the control
+ * server's tagged-devices user, by that very name. */
+static void test_status_owners(void)
+{
+    const char *json =
+        "{\"Self\":{\"ID\":\"n1\",\"UserID\":5,\"Tags\":[\"tag:server\"]},\"Peer\":{"
+        "\"a\":{\"ID\":\"a\",\"UserID\":1},"
+        "\"b\":{\"ID\":\"b\",\"UserID\":2},"
+        "\"c\":{\"ID\":\"c\",\"UserID\":3,\"Tags\":[]},"
+        "\"d\":{\"ID\":\"d\",\"UserID\":4,\"Tags\":\"tag:web\"},"
+        "\"e\":{\"ID\":\"e\",\"UserID\":1,\"Tags\":[7]},"
+        "\"f\":{\"ID\":\"f\",\"UserID\":6},"
+        "\"g\":{\"ID\":\"g\",\"UserID\":7,\"Tags\":null},"
+        "\"h\":{\"ID\":\"h\"},"
+        "\"i\":{\"ID\":\"i\",\"UserID\":99999999999999999,"
+        "\"DNSName\":\"se-sto-wg-001.mullvad.ts.net.\",\"ExitNodeOption\":true}},"
+        "\"User\":{"
+        "\"1\":{\"ID\":1,\"LoginName\":\"sam@example.com\",\"DisplayName\":\"Sam Rivera\"},"
+        "\"2\":{\"ID\":2,\"LoginName\":\"tagged-devices\",\"DisplayName\":\"Tagged Devices\"},"
+        "\"3\":{\"ID\":3,\"LoginName\":\"Tagged-Devices\",\"DisplayName\":7},"
+        "\"4\":{\"ID\":4,\"LoginName\":\"jo@example.com\",\"DisplayName\":\"Jo\\u0000\"},"
+        "\"5\":{\"ID\":5,\"LoginName\":\"admin@example.com\",\"DisplayName\":\"\"},"
+        "\"7\":{\"ID\":7,\"DisplayName\":\"No Login\"},"
+        "\"99999999999999999\":{\"LoginName\":\"m@example.com\",\"DisplayName\":\"M\"}}}";
+    static const struct {
+        const char *id, *owner, *owner_name;
+        bool tagged;
+    } want[] = {
+        {"a", "sam@example.com", "Sam Rivera", false},
+        {"b", "tagged-devices", "Tagged Devices", true},
+        {"c", "Tagged-Devices", "", false},  /* no tag, and not the tagged-devices user */
+        {"d", "jo@example.com", "", false},  /* Tags isn't a list; U+0000 in the name */
+        {"e", "sam@example.com", "Sam Rivera", true}, /* tagged, but owned by a person */
+        {"f", "", "", false},                /* a user the map doesn't have */
+        {"g", "", "No Login", false},
+        {"h", "", "", false},                /* no UserID */
+    };
+    ts_status s;
+
+    CHECK(ts_status_parse(json, strlen(json), &s));
+    CHECK(s.have_self && s.self.tagged && s.self.user_id == 5);
+    CHECK_STR(s.self.owner, "admin@example.com");
+    CHECK_STR(s.self.owner_name, "");
+    CHECK(s.n_peers == 8);
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++) {
+        const ts_peer *p = ts_status_find_peer(&s, want[i].id);
+
+        CHECK(p != NULL);
+        if (p == NULL)
+            continue;
+        CHECK_STR(p->owner, want[i].owner);
+        CHECK_STR(p->owner_name, want[i].owner_name);
+        CHECK(p->tagged == want[i].tagged);
+    }
+    /* One of Mullvad's exit nodes, listed apart, by a user ID past 32 bits. */
+    CHECK(s.n_mullvad == 1);
+    if (s.n_mullvad == 1) {
+        CHECK_STR(s.mullvad[0].owner, "m@example.com");
+        CHECK_STR(s.mullvad[0].owner_name, "M");
+        CHECK(!s.mullvad[0].tagged);
+    }
+    ts_status_clear(&s);
+    CHECK(s.peers == NULL && s.self.owner_name == NULL);
 }
 
 /* The About window's line for tailscaled: its version and state as it names them, what it leaves
@@ -3337,6 +3413,313 @@ static void test_sidebar_recommended_pins(void)
     ts_sidebar_search_order(rows, n, searched);
     CHECK(laptop < n && searched[laptop] == 0 && searched[2] == 1 && searched[3] == 2);
     ts_status_clear(&s);
+}
+
+/* A device for the groups' tests: online, neither tagged nor an exit node, its stable ID its name. */
+static ts_peer owned_device(char *name, char *owner, char *owner_name, int64_t user_id)
+{
+    ts_peer p;
+
+    memset(&p, 0, sizeof p);
+    p.id = name;
+    p.name = name;
+    p.owner = owner;
+    p.owner_name = owner_name;
+    p.user_id = user_id;
+    p.online = true;
+    return p;
+}
+
+/* The devices' rows as the sidebar lists them by person, "0:laptop 0:pixel 1:router", each after
+ * its group's place, "-" for none; the others left out. */
+static const char *grouped_names(const ts_status *s, const ts_sidebar_entry *rows,
+                                 const size_t *row_groups, size_t n)
+{
+    static char text[2048];
+    size_t len = 0;
+
+    text[0] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        char place[24] = "-";
+        int written;
+
+        if (rows[i].section != TS_SECTION_ONLINE && rows[i].section != TS_SECTION_OFFLINE)
+            continue;
+        if (row_groups[i] != TS_SIDEBAR_NO_GROUP)
+            snprintf(place, sizeof place, "%zu", row_groups[i]);
+        written = snprintf(text + len, sizeof text - len, "%s%s:%s", len > 0 ? " " : "", place,
+                           rows[i].peer < s->n_peers ? s->peers[rows[i].peer].name : "?");
+        if (written < 0 || (size_t)written >= sizeof text - len)
+            return "(too long)";
+        len += (size_t)written;
+    }
+    return text;
+}
+
+/* The rows of status, as ts_sidebar_build writes them, then grouped by person with up to cap of
+ * ts_sidebar_groups's groups: their names as grouped_names gives them. */
+static const char *grouped(const ts_status *s, const ts_pins *pins, size_t cap)
+{
+    ts_group groups[64];
+    ts_sidebar_entry rows[64];
+    size_t row_groups[64], n, n_groups;
+
+    n_groups = ts_sidebar_groups(s, groups, cap);
+    n = ts_sidebar_build(s, NULL, pins, NULL, false, rows, 64);
+    ts_sidebar_group_rows(s, groups, n_groups, rows, n, row_groups);
+    return grouped_names(s, rows, row_groups, n);
+}
+
+/* The fixture's tailnet by person: this device's owner's laptop, online, and phone, offline, then
+ * the tagged home router, then the Café's device, whose owner the User map doesn't have. The exit
+ * nodes, this device and Mullvad's row stay where they are, in no group. */
+static void test_sidebar_groups_fixture(void)
+{
+    ts_status s;
+    ts_group groups[8];
+    ts_sidebar_entry rows[12], built[12];
+    size_t row_groups[12], n, n_groups;
+
+    load_status(&s);
+    n_groups = ts_sidebar_groups(&s, groups, s.n_peers);
+    CHECK(n_groups == 3);
+    if (n_groups == 3) {
+        CHECK(groups[0].kind == TS_GROUP_PERSON && !groups[0].same_name);
+        CHECK_STR(s.peers[groups[0].peer].id, "nLaptop2CNTRL");
+        CHECK_STR(ts_person_name(&s.peers[groups[0].peer]), "Alex Example");
+        CHECK(groups[1].kind == TS_GROUP_TAGGED && !groups[1].same_name);
+        CHECK_STR(s.peers[groups[1].peer].id, "nRouter5CNTRL");
+        CHECK(groups[2].kind == TS_GROUP_UNKNOWN && !groups[2].same_name);
+        CHECK_STR(s.peers[groups[2].peer].id, "nCafe7CNTRL");
+    }
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 12);
+    CHECK(n == 8);
+    memcpy(built, rows, sizeof rows);
+    ts_sidebar_group_rows(&s, groups, n_groups, rows, n, row_groups);
+    CHECK_STR(grouped_names(&s, rows, row_groups, n),
+              "0:laptop 0:pixel 1:home-router "
+              "2:Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80");
+    CHECK(memcmp(rows, built, 4 * sizeof *rows) == 0);
+    for (size_t i = 0; i < 4; i++)
+        CHECK(row_groups[i] == TS_SIDEBAR_NO_GROUP);
+    CHECK(rows[4].section == TS_SECTION_ONLINE && rows[5].section == TS_SECTION_OFFLINE);
+    ts_status_clear(&s);
+}
+
+/* People's groups: this device's owner's first, then the others by name ignoring ASCII case, then
+ * by its bytes, an accented capital after Z; a person named by login name alone; two people with one
+ * name told apart; tagged devices together, one with tags owned by a person among them; the
+ * unknown owner's last; a person whose only device is an exit node in none. Within a group, those
+ * online first, the pinned first, then those offline. */
+static void test_sidebar_groups(void)
+{
+    static const char *const pinned[] = {"my-laptop"};
+    ts_peer peers[] = {
+        owned_device("zed-phone", "zed@example.com", "Zed", 30),
+        owned_device("my-laptop", "me@example.com", "Me Myself", 10),
+        owned_device("sam-lee-1", "sam@example.com", "Sam Lee", 20),
+        owned_device("sam-lee-2", "slee@example.org", "sam lee", 21),
+        owned_device("router", "tagged-devices", "Tagged Devices", 2),
+        owned_device("anon", "", "", 0),
+        owned_device("exit", "kim@example.com", "Kim", 40),
+        owned_device("ci", "sam@example.com", "Sam Lee", 20),
+        owned_device("login-only", "lo@example.com", "", 50),
+        owned_device("emile", "emile@example.com", "\xc3\x89mile", 60),
+        owned_device("my-phone", "me@example.com", "Me Myself", 10),
+        owned_device("alpha", "al@example.com", "al", 70),
+        owned_device("my-desktop", "me@example.com", "Me Myself", 10),
+    };
+    const size_t n_peers = sizeof peers / sizeof peers[0];
+    ts_pins pins = {pinned, 1};
+    ts_status s;
+    ts_group groups[16];
+    ts_sidebar_entry rows[24], before[24];
+    size_t row_groups[24], n, n_groups;
+
+    peers[4].tagged = true;
+    peers[6].exit_node_option = true;
+    peers[7].tagged = true;
+    peers[10].online = false;
+    memset(&s, 0, sizeof s);
+    s.peers = peers;
+    s.n_peers = n_peers;
+    s.have_self = true;
+    s.self = owned_device("me", "me@example.com", "Me Myself", 10);
+
+    n_groups = ts_sidebar_groups(&s, groups, n_peers);
+    CHECK(n_groups == 9);
+    if (n_groups == 9) {
+        static const size_t first[] = {1, 11, 8, 2, 3, 0, 9, 4, 5};
+        static const ts_group_kind kinds[] = {
+            TS_GROUP_PERSON, TS_GROUP_PERSON, TS_GROUP_PERSON, TS_GROUP_PERSON, TS_GROUP_PERSON,
+            TS_GROUP_PERSON, TS_GROUP_PERSON, TS_GROUP_TAGGED, TS_GROUP_UNKNOWN,
+        };
+
+        for (size_t g = 0; g < n_groups; g++) {
+            CHECK(groups[g].peer == first[g] && groups[g].kind == kinds[g]);
+            CHECK(groups[g].same_name == (g == 3 || g == 4));
+        }
+        CHECK_STR(ts_person_name(&peers[groups[2].peer]), "lo@example.com");
+    }
+    CHECK_STR(grouped(&s, &pins, n_peers),
+              "0:my-laptop 0:my-desktop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router 8:anon");
+
+    /* Cut short, the first groups, the others' devices after them in the order they were in. */
+    CHECK(ts_sidebar_groups(&s, groups, 3) == 3);
+    CHECK(groups[0].peer == 1 && groups[1].peer == 11 && groups[2].peer == 8);
+    CHECK_STR(grouped(&s, NULL, 3),
+              "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only -:anon -:ci -:emile "
+              "-:router -:sam-lee-1 -:sam-lee-2 -:zed-phone");
+    CHECK(ts_sidebar_groups(&s, groups, 1) == 1 && groups[0].peer == 1);
+    CHECK(ts_sidebar_groups(&s, NULL, 0) == 0);
+
+    /* Without groups, nothing moves; without row_groups, the same order as with. */
+    n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 24);
+    memcpy(before, rows, sizeof rows);
+    ts_sidebar_group_rows(&s, groups, 0, rows, n, row_groups);
+    CHECK(memcmp(rows, before, n * sizeof *rows) == 0);
+    for (size_t i = 0; i < n; i++)
+        CHECK(row_groups[i] == TS_SIDEBAR_NO_GROUP);
+    n_groups = ts_sidebar_groups(&s, groups, n_peers);
+    ts_sidebar_group_rows(&s, groups, n_groups, rows, n, NULL);
+    memcpy(before, rows, sizeof rows);
+    ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 24);
+    ts_sidebar_group_rows(&s, groups, n_groups, rows, n, row_groups);
+    CHECK(memcmp(rows, before, n * sizeof *rows) == 0);
+    ts_sidebar_group_rows(&s, groups, n_groups, rows, 0, row_groups);
+    CHECK(memcmp(rows, before, n * sizeof *rows) == 0);
+
+    /* No group leads when this device is tagged, its owner isn't named, or isn't this person; nor
+     * without this device. */
+    s.self.tagged = true;
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:alpha 1:login-only 2:my-desktop 2:my-laptop 2:my-phone 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router 8:anon");
+    s.self = owned_device("me", "", "", 10);
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:alpha 1:login-only 2:my-desktop 2:my-laptop 2:my-phone 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router 8:anon");
+    s.self = owned_device("me", "me@example.com", "Another Name", 10);
+    CHECK_STR(ts_person_name(&s.self), "Another Name");
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:alpha 1:login-only 2:my-desktop 2:my-laptop 2:my-phone 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router 8:anon");
+    s.self = owned_device("me", "me@example.com", "Me Myself", 10);
+    s.have_self = false;
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:alpha 1:login-only 2:my-desktop 2:my-laptop 2:my-phone 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router 8:anon");
+    s.have_self = true;
+
+    /* One stable ID listed twice: in one group, which names the first. */
+    peers[5] = owned_device("zed-phone", "zed@example.com", "Zed", 30);
+    n_groups = ts_sidebar_groups(&s, groups, n_peers);
+    CHECK(n_groups == 8 && groups[5].peer == 0);
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 5:zed-phone 6:emile 7:ci 7:router");
+
+    /* Only exit nodes, or no devices: no groups. */
+    for (size_t i = 0; i < n_peers; i++)
+        peers[i].exit_node = true;
+    CHECK(ts_sidebar_groups(&s, groups, n_peers) == 0);
+    s.n_peers = 0;
+    CHECK(ts_sidebar_groups(&s, groups, 16) == 0);
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 24);
+    ts_sidebar_group_rows(&s, groups, 0, rows, n, row_groups);
+    CHECK(n == 1 && row_groups[0] == TS_SIDEBAR_NO_GROUP);
+}
+
+/* The owner's tailnet: 40 people, one with 10 devices, the others 2 to 5, and 86 tagged devices,
+ * listed in no order: each person's devices together, this device's owner's first, then the
+ * others by name, then the tagged ones; each group naming its first device. */
+static void test_sidebar_groups_scale(void)
+{
+    enum { PEOPLE = 40, TAGGED = 86, SELF = 7, MAX = 10 * PEOPLE + TAGGED };
+    char logins[PEOPLE][24], names[PEOPLE][24], hosts[MAX][24];
+    ts_peer *peers = calloc(MAX, sizeof *peers);
+    ts_sidebar_entry *rows = calloc(MAX + TS_SIDEBAR_EXTRA_ROWS, sizeof *rows);
+    size_t *row_groups = calloc(MAX + TS_SIDEBAR_EXTRA_ROWS, sizeof *row_groups);
+    ts_group *groups = calloc(MAX, sizeof *groups);
+    size_t n_peers = 0, n, n_groups, k = 0;
+    ts_status s;
+
+    if (peers == NULL || rows == NULL || row_groups == NULL || groups == NULL)
+        exit(2);
+    for (size_t p = 0; p < PEOPLE; p++) {
+        snprintf(logins[p], sizeof logins[p], "p%02zu@example.com", p);
+        snprintf(names[p], sizeof names[p], "Person %02zu", (p * 7) % PEOPLE);
+    }
+    /* Round by round, so that each person's devices are spread through the status's order. */
+    for (size_t round = 0; round < 10; round++) {
+        for (size_t p = 0; p < PEOPLE; p++) {
+            if (round >= (p == 3 ? 10 : 2 + p % 4))
+                continue;
+            snprintf(hosts[n_peers], sizeof hosts[n_peers], "h%03zu", (n_peers * 37) % MAX);
+            peers[n_peers] = owned_device(hosts[n_peers], logins[p], names[p], (int64_t)(100 + p));
+            peers[n_peers].online = n_peers % 3 != 0;
+            n_peers++;
+            if (k < TAGGED) {
+                snprintf(hosts[n_peers], sizeof hosts[n_peers], "t%03zu", k);
+                peers[n_peers] = owned_device(hosts[n_peers], "tagged-devices", "Tagged Devices", 2);
+                peers[n_peers].tagged = true;
+                peers[n_peers].online = k % 2 == 0;
+                n_peers++;
+                k++;
+            }
+        }
+    }
+    CHECK(k == TAGGED);
+    memset(&s, 0, sizeof s);
+    s.peers = peers;
+    s.n_peers = n_peers;
+    s.have_self = true;
+    s.self = owned_device("self", logins[SELF], names[SELF], 100 + SELF);
+
+    n_groups = ts_sidebar_groups(&s, groups, n_peers);
+    CHECK(n_groups == PEOPLE + 1);
+    for (size_t g = 0; g < n_groups && n_groups == PEOPLE + 1; g++) {
+        const ts_peer *first = &peers[groups[g].peer];
+
+        CHECK(groups[g].kind == (g < PEOPLE ? TS_GROUP_PERSON : TS_GROUP_TAGGED));
+        CHECK(!groups[g].same_name);
+        /* Its first device in the status's order. */
+        for (size_t i = 0; i < groups[g].peer; i++)
+            CHECK(g == PEOPLE ? !peers[i].tagged : strcmp(peers[i].owner, first->owner) != 0);
+        if (g == 0)
+            CHECK_STR(first->owner, logins[SELF]);
+        else if (g > 1 && g < PEOPLE)
+            CHECK(ts_compare_ignoring_case(ts_person_name(&peers[groups[g - 1].peer]),
+                                           ts_person_name(first)) < 0);
+    }
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, MAX + TS_SIDEBAR_EXTRA_ROWS);
+    CHECK(n == n_peers + 1);
+    ts_sidebar_group_rows(&s, groups, n_groups, rows, n, row_groups);
+    CHECK(n > 0 && rows[0].peer == TS_SIDEBAR_SELF && row_groups[0] == TS_SIDEBAR_NO_GROUP);
+    for (size_t i = 1; i < n && n_groups == PEOPLE + 1; i++) {
+        const ts_peer *peer = &peers[rows[i].peer];
+        const ts_peer *named = row_groups[i] < n_groups ? &peers[groups[row_groups[i]].peer] : NULL;
+
+        CHECK(named != NULL && (peer->tagged ? named->tagged : named == peer || (!named->tagged &&
+                                                    strcmp(named->owner, peer->owner) == 0)));
+        if (i == 1)
+            continue;
+        /* Each group's together, in order; in each, those online first, then by name. */
+        CHECK(row_groups[i - 1] <= row_groups[i]);
+        if (row_groups[i - 1] == row_groups[i]) {
+            const ts_peer *before = &peers[rows[i - 1].peer];
+
+            CHECK(before->online >= peer->online);
+            CHECK(before->online != peer->online ||
+                  ts_compare_ignoring_case(before->name, peer->name) < 0);
+        }
+    }
+    CHECK(row_groups[n - 1] == PEOPLE);
+    free(groups);
+    free(row_groups);
+    free(rows);
+    free(peers);
 }
 
 /* A device as a read shows it: online or not, and the way traffic to it goes while it's active. */
@@ -9154,6 +9537,7 @@ int main(int argc, char **argv)
     test_connection();
     test_route_approval();
     test_status_variants();
+    test_status_owners();
     test_prefs();
     test_suggestion();
     test_suggestion_due();
@@ -9178,6 +9562,9 @@ int main(int argc, char **argv)
     test_sidebar_services();
     test_sidebar_pins();
     test_sidebar_recommended_pins();
+    test_sidebar_groups_fixture();
+    test_sidebar_groups();
+    test_sidebar_groups_scale();
     test_pins();
     test_peer_path();
     test_watch_listed();
