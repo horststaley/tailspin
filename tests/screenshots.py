@@ -40,7 +40,10 @@ tailscaled is too old for Taildrive, and where the policy lets it share but not
 open other devices' folders; with --screenshot-file-sharing-change too, a
 share's Rename dialog, then the page once the window renamed that share with
 it, shared the root folder and stopped another share, which it checks the fake
-shows; logged out, and the dialog that changes the control server; holding a
+shows; with several people's devices and more tagged ones, and
+--screenshot-groups, the devices by the person who owns each, two groups
+collapsed through their headings, and a search for a person's name; logged
+out, and the dialog that changes the control server; holding a
 login whose key expired; needs login. Then, with --screenshot-policy, the pages
 that show what the administrator's policy locks, hides, or locks all of as it's
 malformed, and what tailscaled's own policy sets, the mini window's, the login
@@ -269,6 +272,9 @@ NO_DRIVE_ACCESS = [("POST", "/fake/scenario", json.dumps({"drive_access": False,
 # first share renamed "old backups", as "Old Backups" typed in its Rename dialog, the root folder
 # shared, as "folder", and the second share stopped.
 DRIVE_CHANGE = [("POST", "/fake/scenario", json.dumps({"drive": DRIVE}))]
+# Connected, with several people's devices and more tagged ones, as the fake's PEOPLE has them: the
+# tailnet by person, as --screenshot-groups shows it.
+PEOPLE = [("POST", "/fake/scenario", json.dumps({"traffic": 61, "work_operator": False, "people": True}))]
 DRIVE_PATH = "/localapi/v0/drive/shares"
 RENAME_SHARE = ("POST", DRIVE_PATH, '["backups","old backups"]')
 SHARE_ROOT = ("PUT", DRIVE_PATH, '{"name":"folder","path":"/"}')
@@ -426,6 +432,9 @@ STATES = [
     (DRIVE_CHANGE, ["--screenshot-file-sharing=file-sharing-change", "--screenshot-file-sharing-change"],
      ["file-sharing-change", "file-sharing-change-changed"],
      {RENAME_SHARE[:2], SHARE_ROOT[:2], STOP_SHARE[:2]}, None, shares_changed),
+    # The devices by person, two groups collapsed through their headings, and a search for a
+    # person's name.
+    (PEOPLE, ["--screenshot-groups=groups"], ["groups", "groups-search"], set()),
     (LOGGED_OUT, [], ["logged-out", "control-server"], set()),
     (KEY_EXPIRED, [], ["login-expired"], set()),
     # Changing the control server through Change…'s dialog, typing the address and pressing Use

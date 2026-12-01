@@ -373,9 +373,8 @@ const char *ts_section_title(ts_section section)
     case TS_SECTION_SERVICES:
         return _("Services");
     case TS_SECTION_ONLINE:
-        return _("Online Devices");
     case TS_SECTION_OFFLINE:
     default:
-        return _("Offline Devices");
+        return NULL;
     }
 }

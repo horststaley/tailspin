@@ -3062,8 +3062,8 @@ static void test_sidebar(void)
     CHECK_STR(ts_section_title(TS_SECTION_SELF), "This Device");
     CHECK_STR(ts_section_title(TS_SECTION_EXIT_NODES), "Exit Nodes");
     CHECK_STR(ts_section_title(TS_SECTION_SERVICES), "Services");
-    CHECK_STR(ts_section_title(TS_SECTION_ONLINE), "Online Devices");
-    CHECK_STR(ts_section_title(TS_SECTION_OFFLINE), "Offline Devices");
+    CHECK(ts_section_title(TS_SECTION_ONLINE) == NULL);
+    CHECK(ts_section_title(TS_SECTION_OFFLINE) == NULL);
 }
 
 /* The Automatic choice leads the exit nodes, then the one recommended: a peer's own row, or a row of

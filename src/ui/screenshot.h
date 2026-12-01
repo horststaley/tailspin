@@ -47,7 +47,14 @@
  * tailscaled refuses, then, through the window, renames that share with the
  * dialog, shares the root folder and stops the second share, which changes
  * tailscaled's shares, and saves the page once it shows them, named
- * file_sharing and "-changed". With height, the window is that many
+ * file_sharing and "-changed". With groups, while connected, it saves instead
+ * the window with its devices by the person who owns each, the sidebar
+ * scrolled to the groups, the tagged devices' group and the other person's
+ * group with the most devices collapsed through their headings, as a click
+ * does, so named, checking their devices' rows hide, and their headings say
+ * so; then a search for the second group's person, named groups and
+ * "-search", checking it finds that person's devices alone, under their
+ * groups' headings. With height, the window is that many
  * pixels high; with 0, it's 1100. With connection, which needs netcheck, while
  * connected, it saves instead one page, so named: the last device listed
  * online's, once its Connection's Check has checked the connection, the
@@ -56,7 +63,7 @@
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
                          const char *policy, const char *control_server, const char *sharing,
-                         const char *file_sharing, gboolean file_sharing_change, int height,
-                         int *status);
+                         const char *file_sharing, gboolean file_sharing_change,
+                         const char *groups, int height, int *status);
 
 #endif

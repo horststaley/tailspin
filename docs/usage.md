@@ -14,9 +14,14 @@ Tailspin is not made by or affiliated with Tailscale.
   notifications. It reads every few seconds what `tailscaled` doesn't tell of as it changes, such
   as each device's connection and traffic, and devices that change all the time no more often than
   that; with an older `tailscaled`, all of its state.
-- Lists this device and the other devices of the tailnet, grouped into exit nodes, online
-  devices and offline devices. A search finds devices by name, host name, DNS name or
-  Tailscale address, and the Offline Devices section can be hidden.
+- Lists this device and the other devices of the tailnet: the exit nodes, then the others by the
+  person who owns each, as `tailscaled`'s status names them, this device's owner first, then the
+  other people by name, then the tagged devices. Each group lists its devices online first, then
+  those offline, their names dimmed. A search finds devices by name, host name, DNS name,
+  Tailscale address or their owner's name, and the devices offline can be hidden.
+- Collapses a group with a click on its heading, or Enter or Space on it, and expands it again the
+  same way; the heading says how many of its devices are online. Each account keeps its own
+  groups collapsed. A search finds a collapsed group's devices all the same.
 - Shows each device's DNS name and Tailscale addresses, with buttons to copy them. For the
   other devices it also shows their operating system, owner, connection, traffic, when they
   were last seen, and the subnet routes they serve; for this device, the subnet routes it
@@ -54,7 +59,8 @@ Tailspin is not made by or affiliated with Tailscale.
   renames a share and stops one; and opens the folders other devices share with this one in the
   desktop's file manager, through GVfs. It says why it can't, when the tailnet's policy doesn't let
   this device share folders, or open other devices'.
-- Pins devices, exit nodes and services to the top of their sections of the list, in the order
+- Pins devices, exit nodes and services to the top of their sections, or groups, of the list, in the
+  order
   they were pinned, but for Automatic and the recommended exit node, which stay first among the
   exit nodes, with the pin button at the top of their pages. Each account keeps its own
   pins. A search still finds every device and service, and lists the pinned ones it finds first,
@@ -89,8 +95,8 @@ Tailspin is not made by or affiliated with Tailscale.
   seconds apart Tailspin reads what `tailscaled` doesn't tell of as it changes, and devices that
   change all the time, or all of its state while it can't tell, whether changes are told in
   notifications, and saving received files as they come; and, on its Networks page, which networks
-  you trust, and the exit node for those you don't. Tailspin remembers whether the Offline Devices
-  section is hidden.
+  you trust, and the exit node for those you don't. Tailspin remembers whether the devices
+  offline are hidden.
 - Tells, in the desktop's notifications, while no Tailspin window is active: when another app, or
   `tailscaled` itself, connects or disconnects this device; when it needs to log in to its tailnet
   again, as when its key expires; when a network's mark turns the exit node on or off, or fails
@@ -280,7 +286,9 @@ written as `%XX`, one in both lists untrusted, and `UntrustedExitNode`, the stab
 node untrusted networks turn on, or `auto:any`, for Automatic, as unless set; in a `Pins ACCOUNT`
 group for each account, `Pinned`, a list of the pinned devices' stable IDs and services' names, in
 the order pinned; in a `Watch ACCOUNT` group for each account, `Watched`, a list of the stable IDs
-of the devices watched, in the order watched; and in an `SSH ACCOUNT` group for each account, a
+of the devices watched, in the order watched; in a `Groups ACCOUNT` group for each account,
+`Collapsed`, a list of the sidebar's groups collapsed, each a person's user ID, `tagged` or
+`unknown`, in the order collapsed; and in an `SSH ACCOUNT` group for each account, a
 key for each device given a user name, its stable ID, with `[`, `]`, `=`, `#`, `%`, spaces, control
 characters and characters past ASCII written as `%XX`, set to the user `ssh` logs in to it as, which
 goes, without a word, as the device leaves the tailnet.
@@ -289,7 +297,8 @@ then, for a control server other than Tailscale's, the server's URL without a sl
 each after a space, with `[`, `]`, `%`, control characters and characters past ASCII written as
 `%XX`. It reads the file as it starts, and a value it can't read, as a user name `ssh` wouldn't
 take, is as if unset. Each change reads the file again and writes that setting alone, a pin or a
-device watched, its account's list, a device's SSH user, its key, or a network's mark, the
+device watched or a group collapsed, its account's list, a device's SSH user, its key, or a
+network's mark, the
 networks' lists, with that one change, so two Tailspins, or your own edits to the file, don't undo
 each other's; a file that's a symbolic link, as dotfiles kept elsewhere are, stays one, and its
 target is written, keeping its mode. A change that can't be written, as to a file Tailspin can't
@@ -297,8 +306,9 @@ read, which it leaves as it is, doesn't happen, and a message says why; Show Off
 shows or hides them, and Mini Window still shows the mini window, till Tailspin ends.
 
 The pin button, at the top of another device's page or a service's, pins it to the top of its
-section of the list, Exit Nodes, Services, Online Devices or Offline Devices, with a pin beside its
-name: the pinned ones come first, in the order they were pinned, then the others as before; among
+section of the list, Exit Nodes or Services, or of its group's devices online or offline, with a pin
+beside its name: the pinned ones come first, in the order they were pinned, then the others as
+before; among
 the exit nodes, Automatic and the one `tailscaled` recommends stay above them, a pinned one that's
 recommended among them.
 Pressed again, it unpins it. A device keeps its pin by its stable ID, so renaming it keeps it, and
@@ -309,16 +319,26 @@ after `tailscaled`'s state is lost. A pinned device that leaves the tailnet, or 
 written; one of Mullvad's exit nodes, which the list shows only while it's in use or recommended,
 keeps its pin while the tailnet has it. While a search has a word in it, the pinned devices and
 services it finds come first, under Pinned, above the sections, in the order they were pinned,
-and the others it finds follow in their sections.
+and the others it finds follow in their sections and groups.
+
+A group's heading is the person's name, as `tailscaled`'s status gives it, with their login name in
+brackets when another person goes by the same name; Tagged Devices for the devices with ACL tags,
+whoever's user owns them; or Unknown Owner for devices whose owner the status doesn't name, which
+come last. A group collapses, or expands again, with a click on its heading, or Enter or Space on
+it, but while a search has a word in it, which shows each group's devices it finds; the heading
+says how many of the group's devices are online, collapsed or not. Each account keeps the groups
+collapsed, by the person's user ID, or `tagged` or `unknown`, and a group stays collapsed while its
+person has no device in the tailnet, should one come back.
 
 GNOME's Activities search finds the devices and services the list shows as the list's search finds
-them, by name, host name, DNS name or Tailscale address, and a service by its port too, each word
+them, by name, host name, DNS name, Tailscale address or owner's name, and a service by its port
+too, each word
 anywhere, case aside and however its characters are composed, an é as one character or as an e and
 its accent, from the second character typed, as one would find nearly every device, their addresses
 starting alike, with `fd7a:115c:a1e0` and `100`. Without its accent, a letter matches only as the
 last one of a word typed: `cafe` finds Café, but `resume` doesn't find Résumé. It lists the pinned
-first, then the others in the list's order, the devices offline only while the Offline Devices
-section shows, and nothing while the list doesn't show the devices, as while disconnected; nor
+first, then the others in the list's order, by person too, the devices offline only while the
+list shows them, and nothing while the list doesn't show the devices, as while disconnected; nor
 Automatic, Mullvad's page, Web Sharing or File Sharing, which lead to no device or service. Each
 comes with its Tailscale addresses, and a Copy Address under it, which copies its first IPv4
 address, or else its first: GNOME Shell copies it itself, without opening Tailspin. Choosing a

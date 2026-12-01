@@ -1,5 +1,6 @@
 #include "ui/search.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 /* Words are split at ASCII spaces; folding turns most others, such as no-break
@@ -25,6 +26,7 @@ char *ts_search_text(const ts_peer *peer)
     g_string_append_printf(text, "%s\n%s\n%s", peer->name, peer->host_name, peer->dns_name);
     for (size_t i = 0; i < peer->n_ips; i++)
         g_string_append_printf(text, "\n%s", peer->ips[i]);
+    g_string_append_printf(text, "\n%s\n%s", peer->owner_name, peer->owner);
     folded = ts_search_fold(text->str);
     g_string_free(text, TRUE);
     return folded;
@@ -69,6 +71,21 @@ const ts_peer *ts_search_row_device(const ts_status *status, const ts_sidebar_en
     if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
         return &status->mullvad[row->node];
     return &status->peers[row->peer];
+}
+
+char *ts_search_group_title(const ts_status *status, const ts_group *group)
+{
+    const ts_peer *peer = group->peer < status->n_peers ? &status->peers[group->peer] : NULL;
+
+    if (group->kind == TS_GROUP_TAGGED)
+        return g_strdup(_("Tagged Devices"));
+    if (group->kind != TS_GROUP_PERSON || peer == NULL)
+        return g_strdup(_("Unknown Owner"));
+    if (group->same_name && peer->owner[0] != '\0' && strcmp(ts_person_name(peer), peer->owner) != 0)
+        /* Translators: a person's name, then their login name, which tells them apart from another
+         * person going by the same name. */
+        return g_strdup_printf(_("%s (%s)"), ts_person_name(peer), peer->owner);
+    return g_strdup(ts_person_name(peer));
 }
 
 gboolean ts_search_matches(const char *text, const char *query)

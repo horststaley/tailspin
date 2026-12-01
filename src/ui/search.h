@@ -17,8 +17,9 @@
  */
 char *ts_search_fold(const char *text);
 
-/* What a search finds a device by, folded: its name, host name, DNS name and
- * Tailscale addresses, one to a line. */
+/* What a search finds a device by, folded: its name, host name, DNS name,
+ * Tailscale addresses, and its owner's display name and login name, one to a
+ * line. */
 char *ts_search_text(const ts_peer *peer);
 
 /* What a search finds a service by, folded: what people call it, its name,
@@ -42,5 +43,10 @@ const char *ts_search_device_icon(const ts_peer *peer, gboolean is_self);
 /* The device a device's row shows, as ts_sidebar_build wrote it: this device, one of Mullvad's exit
  * nodes the status lists apart, or a peer. */
 const ts_peer *ts_search_row_device(const ts_status *status, const ts_sidebar_entry *row);
+
+/* The heading of a group of the sidebar's devices, as ts_sidebar_groups wrote it for status: a
+ * person's name, and their login name in brackets when another person goes by the same name; Tagged
+ * Devices; or Unknown Owner. Newly allocated. */
+char *ts_search_group_title(const ts_status *status, const ts_group *group);
 
 #endif

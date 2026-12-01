@@ -103,6 +103,20 @@ gboolean ts_settings_drop_watched(TsSettings *settings, const char *account, TsP
                                   gconstpointer data);
 
 /*
+ * The sidebar's groups collapsed on an account, kept as its pins are, apart
+ * from them: each by its key (a person's user ID, "tagged" for the tagged
+ * devices, "unknown" for those whose owner isn't named), in the order
+ * collapsed, NULL-terminated, empty for none. A group that leaves the
+ * tailnet stays collapsed, should it come back.
+ */
+const char *const *ts_settings_get_collapsed(TsSettings *settings, const char *account);
+
+/* Collapses the group with this key on the account, or expands it, and writes the settings, as
+ * ts_settings_set_pinned does for a pin. */
+gboolean ts_settings_set_collapsed(TsSettings *settings, const char *account, const char *group,
+                                   gboolean collapsed, GError **error);
+
+/*
  * The user ssh logs in to the device id as, on an account, as kept for it, or NULL for none: kept
  * as pins are, each account's apart, in a group of its own, by the device's stable ID. One the file
  * holds that ssh wouldn't take (ts_ssh_user_problem), as written by hand, counts as none.

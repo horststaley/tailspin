@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-11-30 21:03-0800\n"
+"POT-Creation-Date: 2026-12-01 17:24-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -425,14 +425,6 @@ msgstr ""
 
 #: src/core/sidebar.c
 msgid "Services"
-msgstr ""
-
-#: src/core/sidebar.c
-msgid "Online Devices"
-msgstr ""
-
-#: src/core/sidebar.c
-msgid "Offline Devices"
 msgstr ""
 
 #: src/core/ssh.c
@@ -1083,8 +1075,11 @@ msgstr ""
 
 #. Translators: a menu item, an exit node's name, then a note, as "home-server (offline)".
 #. Translators: a DERP region's name, then its code, as "Frankfurt (fra)".
+#. Translators: a person's name, then their login name, which tells them apart from another
+#. * person going by the same name.
 #. Translators: this device's name, then its address.
-#: src/ui/exit-node-menu.c src/ui/peer-page.c src/ui/tray-status.c
+#: src/ui/exit-node-menu.c src/ui/peer-page.c src/ui/search.c
+#: src/ui/tray-status.c
 #, c-format
 msgid "%s (%s)"
 msgstr ""
@@ -1977,7 +1972,9 @@ msgid "Found"
 msgstr ""
 
 #. Translators: a DERP region's name, then its latency, as "Frankfurt, 12.3 ms".
-#: src/ui/peer-page.c
+#. Translators: a group's heading for screen readers: its title, then how many of its devices are
+#. * online.
+#: src/ui/peer-page.c src/ui/window.c
 #, c-format
 msgid "%s, %s"
 msgstr ""
@@ -2594,6 +2591,14 @@ msgstr ""
 #. Translators: a result of GNOME's search, under a device's, which copies its address.
 #: src/ui/search-provider.c
 msgid "Copy Address"
+msgstr ""
+
+#: src/ui/search.c
+msgid "Tagged Devices"
+msgstr ""
+
+#: src/ui/search.c
+msgid "Unknown Owner"
 msgstr ""
 
 #: src/ui/service-page.c src/ui/window.c
@@ -3308,6 +3313,14 @@ msgid ""
 "The folders this device shares with the tailnet, and other devices' folders"
 msgstr ""
 
+#. Translators: how many of a person's devices are online, as "2 of 5 online".
+#: src/ui/window.c
+#, c-format
+msgid "%u of %u online"
+msgid_plural "%u of %u online"
+msgstr[0] ""
+msgstr[1] ""
+
 #. Translators: a row's tooltip, as "Online, pinned".
 #: src/ui/window.c
 #, c-format
@@ -3336,6 +3349,14 @@ msgstr ""
 
 #: src/ui/window.c
 msgid "Offers an exit node, offline"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't collapse it"
+msgstr ""
+
+#: src/ui/window.c
+msgid "Couldn't expand it"
 msgstr ""
 
 #: src/ui/window.c

@@ -156,6 +156,17 @@
       <p><b>File Sharing.</b> Share folders on this device with your tailnet through Taildrive: add one, rename it, or stop sharing it; open the folders other devices share with this one in your file manager.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/people-dark.png">
+        <img src="docs/images/people-light.png" width="380" alt="The tailnet's devices by the person who owns each, two of the groups collapsed">
+      </picture>
+      <p><b>By person.</b> The tailnet's devices by the person who owns each, yours first, then the tagged devices; collapse a group to keep a long list short, and find a person's devices by their name.</p>
+    </td>
+    <td width="50%" valign="top">
+    </td>
+  </tr>
 </table>
 
 ## Why Tailspin

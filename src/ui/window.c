@@ -221,6 +221,7 @@ struct _TsWindow {
     GtkListBoxRow *file_sharing_row;
     gboolean file_sharing_shown; /* the content shows the File Sharing page, not selected_id's */
     GHashTable *service_rows;   /* service name to sidebar row */
+    GHashTable *group_rows;     /* a group's key (see group_key) to its heading's row */
     char *service_shown; /* the service whose page the content shows, not selected_id's, or NULL */
 };
 
@@ -1635,6 +1636,19 @@ typedef struct {
     GtkWidget *pin;   /* marks a pinned row */
     GtkWidget *check; /* marks the exit node in use, or the Automatic choice */
     char *search_text; /* what a search finds it by: see ts_search_text, ts_search_service_text */
+    /* A device's row in a group of the devices, or a group's heading: the group's key (see
+     * group_key); else NULL. */
+    char *group;
+    /* A group's heading, which collapses the group and expands it again: what the settings keep it
+     * collapsed by (see collapse_key), whether it is, how many of its rows the filter would show
+     * but for that, and the arrow that shows which and the count of its devices online. */
+    gboolean heading;
+    char *collapse;
+    gboolean collapsed;
+    guint shown;
+    gboolean showing; /* the filter shows it: some of the rows counted in shown */
+    GtkWidget *arrow;
+    GtkWidget *count;
 } SidebarRow;
 
 static void sidebar_row_free(gpointer data)
@@ -1644,6 +1658,8 @@ static void sidebar_row_free(gpointer data)
     g_free(row->id);
     g_free(row->service);
     g_free(row->search_text);
+    g_free(row->group);
+    g_free(row->collapse);
     g_free(row);
 }
 
@@ -1809,6 +1825,98 @@ static GtkListBoxRow *service_row_new(const char *name)
     return row;
 }
 
+/* A group's key, which tells it from the others in the window: a person's name, login name and user
+ * ID, or the tagged devices', or the unknown group's. Newly allocated. */
+static char *group_key(const ts_status *status, const ts_group *group)
+{
+    const ts_peer *peer = &status->peers[group->peer];
+
+    if (group->kind == TS_GROUP_TAGGED)
+        return g_strdup("tagged");
+    if (group->kind == TS_GROUP_UNKNOWN)
+        return g_strdup("unknown");
+    return g_strdup_printf("person %" G_GINT64_FORMAT "\n%s\n%s", peer->user_id, peer->owner,
+                           ts_person_name(peer));
+}
+
+/* What the settings keep a group collapsed by: a person's user ID, "tagged" or "unknown" (see
+ * ts_settings_get_collapsed). Newly allocated. */
+static char *collapse_key(const ts_status *status, const ts_group *group)
+{
+    if (group->kind == TS_GROUP_TAGGED)
+        return g_strdup("tagged");
+    if (group->kind == TS_GROUP_UNKNOWN)
+        return g_strdup("unknown");
+    return g_strdup_printf("%" G_GINT64_FORMAT, status->peers[group->peer].user_id);
+}
+
+/* A group's heading: its title, how many of its devices are online, and an arrow, which shows
+ * whether it's collapsed. Activating it collapses the group, or expands it. */
+static GtkListBoxRow *group_row_new(const char *key)
+{
+    GtkWidget *row = gtk_list_box_row_new();
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    SidebarRow *data = g_new0(SidebarRow, 1);
+
+    data->group = g_strdup(key);
+    data->heading = TRUE;
+    data->label = gtk_label_new(NULL);
+    data->count = gtk_label_new(NULL);
+    data->arrow = gtk_image_new_from_icon_name("pan-down-symbolic");
+    gtk_label_set_xalign(GTK_LABEL(data->label), 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(data->label), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(data->label, TRUE);
+    gtk_widget_add_css_class(data->label, "heading");
+    gtk_widget_add_css_class(data->label, "dim-label");
+    gtk_widget_add_css_class(data->count, "caption");
+    gtk_widget_add_css_class(data->count, "dim-label");
+    gtk_widget_add_css_class(data->arrow, "dim-label");
+    gtk_box_append(GTK_BOX(box), data->label);
+    gtk_box_append(GTK_BOX(box), data->count);
+    gtk_box_append(GTK_BOX(box), data->arrow);
+    gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+    gtk_list_box_row_set_selectable(GTK_LIST_BOX_ROW(row), FALSE);
+    gtk_widget_set_margin_top(row, 6);
+    g_object_set_data_full(G_OBJECT(row), "sidebar-row", data, sidebar_row_free);
+    return GTK_LIST_BOX_ROW(row);
+}
+
+/* Shows a group's heading as collapsed or not, its arrow too, and says so to screen readers. */
+static void show_collapsed(GtkListBoxRow *row, gboolean collapsed)
+{
+    SidebarRow *data = sidebar_row_data(row);
+
+    data->collapsed = collapsed;
+    gtk_image_set_from_icon_name(GTK_IMAGE(data->arrow),
+                                 collapsed ? "pan-end-symbolic" : "pan-down-symbolic");
+    gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED, !collapsed, -1);
+}
+
+/* Fills a group's heading: its title, and how many of its total devices are online, which screen
+ * readers hear after the title. */
+static void group_row_fill(GtkListBoxRow *row, const char *title, guint online, guint total)
+{
+    SidebarRow *data = sidebar_row_data(row);
+    /* Translators: how many of a person's devices are online, as "2 of 5 online". */
+    char *count = g_strdup_printf(ngettext("%u of %u online", "%u of %u online", total), online,
+                                  total);
+    /* Translators: a group's heading for screen readers: its title, then how many of its devices are
+     * online. */
+    char *name = g_strdup_printf(_("%s, %s"), title, count);
+
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), title) != 0)
+        gtk_label_set_text(GTK_LABEL(data->label), title);
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->count)), count) != 0)
+        gtk_label_set_text(GTK_LABEL(data->count), count);
+    if (g_strcmp0(g_object_get_data(G_OBJECT(row), "name"), name) != 0) {
+        gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+        g_object_set_data_full(G_OBJECT(row), "name", name, g_free);
+    } else {
+        g_free(name);
+    }
+    g_free(count);
+}
+
 /* Marks a row pinned or not, and says so in its tooltip, which otherwise says what it is. */
 static void set_pinned(GtkListBoxRow *row, gboolean pinned, const char *tooltip)
 {
@@ -1869,10 +1977,32 @@ static gboolean sidebar_row_fill(GtkListBoxRow *row, const ts_peer *peer, gboole
             name_use_button(data, peer->name);
     }
     gtk_widget_set_visible(data->check, !is_self && peer->exit_node);
+    /* Online or not, read at a glance among a group's devices. */
+    if (!is_self && ts_sidebar_section(peer) == TS_SECTION_OFFLINE)
+        gtk_widget_add_css_class(data->label, "dim-label");
+    else
+        gtk_widget_remove_css_class(data->label, "dim-label");
     set_pinned(row, pinned, tooltip);
     g_free(data->search_text);
     data->search_text = search_text;
     return search_changed;
+}
+
+/* Whether a row's group is collapsed, which leaves its devices out but while searching. */
+static gboolean in_collapsed_group(const TsWindow *self, const SidebarRow *r)
+{
+    GtkListBoxRow *heading = r->group != NULL ? g_hash_table_lookup(self->group_rows, r->group)
+                                              : NULL;
+
+    return heading != NULL && sidebar_row_data(heading)->collapsed;
+}
+
+/* Whether the filter shows a row, but for its group being collapsed. */
+static gboolean row_matches(const TsWindow *self, const SidebarRow *r)
+{
+    if (!self->show_offline && r->section == TS_SECTION_OFFLINE)
+        return FALSE;
+    return ts_search_matches(r->search_text, self->query);
 }
 
 static gboolean filter_sidebar_row(GtkListBoxRow *row, gpointer data)
@@ -1880,9 +2010,49 @@ static gboolean filter_sidebar_row(GtkListBoxRow *row, gpointer data)
     TsWindow *self = data;
     const SidebarRow *r = sidebar_row_data(row);
 
-    if (!self->show_offline && r->section == TS_SECTION_OFFLINE)
+    if (r->heading)
+        return r->showing;
+    if (!self->searching && in_collapsed_group(self, r))
         return FALSE;
-    return ts_search_matches(r->search_text, self->query);
+    return row_matches(self, r);
+}
+
+/*
+ * Counts, for each group's heading, the rows of its devices the filter would
+ * show but for the group being collapsed, and those a search lists under
+ * Pinned aside, so that a heading shows while its group would show any: a
+ * collapsed group's too. Returns whether a heading's count went from none to
+ * some, or back, which the filter must then see.
+ */
+static gboolean count_group_rows(TsWindow *self)
+{
+    GHashTableIter iter;
+    gpointer value;
+    gboolean changed = FALSE;
+
+    g_hash_table_iter_init(&iter, self->group_rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        sidebar_row_data(value)->shown = 0;
+    g_hash_table_iter_init(&iter, self->rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        const SidebarRow *r = sidebar_row_data(value);
+        GtkListBoxRow *heading = r->group != NULL ? g_hash_table_lookup(self->group_rows, r->group)
+                                                  : NULL;
+
+        if (heading != NULL && row_matches(self, r) &&
+            !(self->searching && r->search_section == TS_SECTION_PINNED))
+            sidebar_row_data(heading)->shown++;
+    }
+    g_hash_table_iter_init(&iter, self->group_rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value)) {
+        SidebarRow *heading = sidebar_row_data(value);
+
+        if (heading->showing != (heading->shown > 0)) {
+            heading->showing = heading->shown > 0;
+            changed = TRUE;
+        }
+    }
+    return changed;
 }
 
 /* The section a row shows in: the Pinned one for a pinned row while searching. */
@@ -1909,7 +2079,9 @@ static void section_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer d
     const char *title = ts_section_title(section);
     GtkWidget *label;
 
-    if (before != NULL && shown_section(data, before) == section) {
+    /* A group's devices go under its heading, a row of its own, but in a search's Pinned group. */
+    if (title == NULL || sidebar_row_data(row)->heading ||
+        (before != NULL && shown_section(data, before) == section)) {
         gtk_list_box_row_set_header(row, NULL);
         return;
     }
@@ -1946,6 +2118,21 @@ static void sync_row(GtkListBoxRow *row)
     }
 }
 
+/* A group's heading collapses and expands the group while the filter shows it, but while searching,
+ * which shows each group's devices it finds, its arrow hidden, and without an account to keep that
+ * for; it's never selected. */
+static void sync_heading(const TsWindow *self, GtkListBoxRow *row)
+{
+    gboolean active = gtk_widget_get_child_visible(GTK_WIDGET(row)) && !self->searching &&
+                      self->pins_account != NULL;
+
+    if (gtk_list_box_row_get_activatable(row) != active) {
+        gtk_list_box_row_set_activatable(row, active);
+        gtk_widget_set_focusable(GTK_WIDGET(row), active);
+    }
+    gtk_widget_set_visible(sidebar_row_data(row)->arrow, !self->searching);
+}
+
 static void sync_rows(TsWindow *self)
 {
     GtkListBoxRow *row = self->sharing_shown        ? self->sharing_row
@@ -1979,6 +2166,9 @@ static void sync_rows(TsWindow *self)
         sync_row(self->sharing_row);
     if (self->file_sharing_row != NULL)
         sync_row(self->file_sharing_row);
+    g_hash_table_iter_init(&iter, self->group_rows);
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        sync_heading(self, value);
     if (row != NULL && selected != row)
         gtk_list_box_select_row(self->sidebar, row);
     self->updating = was_updating;
@@ -2303,10 +2493,17 @@ static void update_sidebar(TsWindow *self)
     size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
     size_t *search_places = g_new(size_t, cap);
+    size_t *row_groups = g_new(size_t, cap);
+    ts_group *groups = g_new(ts_group, MAX(status->n_peers, 1));
+    char **group_keys;
     ts_pins pins = ts_window_get_pins(self);
-    size_t n;
+    const char *const *collapsed =
+        self->pins_account != NULL ? ts_settings_get_collapsed(self->settings, self->pins_account)
+                                   : NULL;
+    size_t n, n_groups;
     GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
     GHashTable *services_seen = g_hash_table_new(g_str_hash, g_str_equal);
+    GHashTable *groups_seen = g_hash_table_new(g_str_hash, g_str_equal);
     gboolean reorder = FALSE, refilter = FALSE, mullvad_listed = FALSE, automatic_listed = FALSE,
              sharing_listed = FALSE, file_sharing_listed = FALSE;
     size_t under_self = 1; /* where the next row under this device's goes */
@@ -2334,7 +2531,13 @@ static void update_sidebar(TsWindow *self)
                                                    TS_PINS_NONE, 0, false};
         n++;
     }
+    /* The devices by the person who owns each. */
+    n_groups = ts_sidebar_groups(status, groups, status->n_peers);
+    ts_sidebar_group_rows(status, groups, n_groups, entries, n, row_groups);
     ts_sidebar_search_order(entries, n, search_places);
+    group_keys = g_new0(char *, n_groups + 1);
+    for (size_t g = 0; g < n_groups; g++)
+        group_keys[g] = group_key(status, &groups[g]);
     self->updating = TRUE;
     for (size_t i = 0; i < n; i++) {
         gboolean is_self = entries[i].peer == TS_SIDEBAR_SELF;
@@ -2397,16 +2600,23 @@ static void update_sidebar(TsWindow *self)
             }
         }
         data = sidebar_row_data(row);
-        if (added || data->position != i || data->section != entries[i].section ||
-            data->search_position != search_places[i] ||
+        /* Odd places: a group's heading goes at the even one before its first row's. */
+        if (added || data->position != 2 * i + 1 || data->section != entries[i].section ||
+            data->search_position != 2 * search_places[i] + 1 ||
             data->search_section != (pinned ? TS_SECTION_PINNED : entries[i].section))
             reorder = TRUE;
         if (!added && data->section != entries[i].section)
             refilter = TRUE;
-        data->position = i;
+        data->position = 2 * i + 1;
         data->section = entries[i].section;
-        data->search_position = search_places[i];
+        data->search_position = 2 * search_places[i] + 1;
         data->search_section = pinned ? TS_SECTION_PINNED : entries[i].section;
+        if (g_strcmp0(data->group, row_groups[i] < n_groups ? group_keys[row_groups[i]] : NULL) !=
+            0) {
+            g_free(data->group);
+            data->group = row_groups[i] < n_groups ? g_strdup(group_keys[row_groups[i]]) : NULL;
+            refilter = TRUE;
+        }
         if (peer != NULL &&
             sidebar_row_fill(row, peer, is_self, pinned, entries[i].recommended) && !added)
             refilter = TRUE;
@@ -2421,6 +2631,61 @@ static void update_sidebar(TsWindow *self)
             g_hash_table_add(seen, data->id);
         if (service != NULL)
             g_hash_table_add(services_seen, data->service);
+    }
+    for (size_t g = 0; g < n_groups; g++) {
+        size_t first = SIZE_MAX, searched = SIZE_MAX;
+        guint online = 0, total = 0;
+        char *title, *collapse;
+        gboolean added = FALSE, now_collapsed;
+        SidebarRow *data;
+
+        /* Its place before its first row, and in a search, before its first row not pinned. */
+        for (size_t i = 0; i < n; i++) {
+            if (row_groups[i] != g)
+                continue;
+            first = MIN(first, i);
+            if (entries[i].pin == TS_PINS_NONE)
+                searched = MIN(searched, search_places[i]);
+            total++;
+            online += entries[i].section == TS_SECTION_ONLINE;
+        }
+        if (first == SIZE_MAX)
+            continue;
+        row = g_hash_table_lookup(self->group_rows, group_keys[g]);
+        if (row == NULL) {
+            row = group_row_new(group_keys[g]);
+            g_hash_table_insert(self->group_rows, g_strdup(group_keys[g]), row);
+            added = TRUE;
+        }
+        data = sidebar_row_data(row);
+        if (added || data->position != 2 * first ||
+            data->search_position != (searched != SIZE_MAX ? 2 * searched : SIZE_MAX))
+            reorder = TRUE;
+        data->position = 2 * first;
+        data->search_position = searched != SIZE_MAX ? 2 * searched : SIZE_MAX;
+        data->section = data->search_section = TS_SECTION_ONLINE;
+        collapse = collapse_key(status, &groups[g]);
+        g_free(data->collapse);
+        data->collapse = collapse;
+        now_collapsed = collapsed != NULL && g_strv_contains(collapsed, collapse);
+        if (added || data->collapsed != now_collapsed) {
+            show_collapsed(row, now_collapsed);
+            refilter = TRUE;
+        }
+        title = ts_search_group_title(status, &groups[g]);
+        group_row_fill(row, title, online, total);
+        g_free(title);
+        if (added) /* the list box filters a row as it is added */
+            gtk_list_box_append(self->sidebar, GTK_WIDGET(row));
+        g_hash_table_add(groups_seen, data->group);
+    }
+    g_hash_table_iter_init(&iter, self->group_rows);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        if (!g_hash_table_contains(groups_seen, key)) {
+            gtk_list_box_remove(self->sidebar, GTK_WIDGET(value));
+            g_hash_table_iter_remove(&iter);
+            reorder = TRUE;
+        }
     }
     g_hash_table_iter_init(&iter, self->rows);
     while (g_hash_table_iter_next(&iter, &key, &value)) {
@@ -2489,6 +2754,8 @@ static void update_sidebar(TsWindow *self)
         g_free(self->selected_id);
         self->selected_id = g_strdup("");
     }
+    if (count_group_rows(self))
+        refilter = TRUE;
     if (reorder) {
         gtk_list_box_invalidate_sort(self->sidebar);
         gtk_list_box_invalidate_headers(self->sidebar);
@@ -2502,8 +2769,12 @@ static void update_sidebar(TsWindow *self)
     }
     sync_rows(self);
     self->updating = FALSE;
+    g_hash_table_unref(groups_seen);
     g_hash_table_unref(services_seen);
     g_hash_table_unref(seen);
+    g_strfreev(group_keys);
+    g_free(groups);
+    g_free(row_groups);
     g_free(search_places);
     g_free(entries);
 }
@@ -2530,13 +2801,35 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer data)
     update_content(self);
 }
 
+/* Collapses a group, or expands it, and keeps that for the account; but not while searching, nor
+ * without the account, nor, saying why, if it can't be kept. */
+static void collapse_group(TsWindow *self, GtkListBoxRow *row, gboolean collapsed)
+{
+    SidebarRow *data = sidebar_row_data(row);
+    GError *error = NULL;
+
+    if (self->searching || self->pins_account == NULL)
+        return;
+    if (!ts_settings_set_collapsed(self->settings, self->pins_account, data->collapse, collapsed,
+                                   &error)) {
+        toast_error(self, collapsed ? _("Couldn't collapse it") : _("Couldn't expand it"), error);
+        return;
+    }
+    show_collapsed(row, collapsed);
+    gtk_list_box_invalidate_filter(self->sidebar);
+    sync_rows(self);
+}
+
 static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data)
 {
     TsWindow *self = data;
+    const SidebarRow *r = sidebar_row_data(row);
 
     (void)box;
-    (void)row;
-    adw_navigation_split_view_set_show_content(self->split, TRUE);
+    if (r->heading)
+        collapse_group(self, row, !r->collapsed);
+    else
+        adw_navigation_split_view_set_show_content(self->split, TRUE);
 }
 
 void ts_window_show_peer(TsWindow *self, const char *id)
@@ -3667,6 +3960,7 @@ static void show_offline(TsWindow *self, gboolean shown)
     gtk_label_set_text(GTK_LABEL(self->placeholder),
                        shown ? _("No matching devices or services")
                              : _("No matching devices or services. Offline devices are hidden."));
+    count_group_rows(self);
     gtk_list_box_invalidate_filter(self->sidebar);
     sync_rows(self);
 }
@@ -4983,6 +5277,7 @@ static void on_search_changed(GtkSearchEntry *entry, gpointer data)
         self->searching = !self->searching;
         gtk_list_box_invalidate_sort(self->sidebar); /* and the headers */
     }
+    count_group_rows(self);
     gtk_list_box_invalidate_filter(self->sidebar);
     sync_rows(self);
 }
@@ -5206,6 +5501,7 @@ static void ts_window_finalize(GObject *object)
     g_clear_object(&self->tray_menu);
     g_clear_pointer(&self->rows, g_hash_table_unref);
     g_clear_pointer(&self->service_rows, g_hash_table_unref);
+    g_clear_pointer(&self->group_rows, g_hash_table_unref);
     G_OBJECT_CLASS(ts_window_parent_class)->finalize(object);
 }
 
@@ -5272,6 +5568,7 @@ static void ts_window_init(TsWindow *self)
     self->show_offline = TRUE;
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    self->group_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->files_told = g_ptr_array_new_with_free_func(g_free);
     self->watcher = ts_watcher_new();
     self->traffic = ts_traffic_new();

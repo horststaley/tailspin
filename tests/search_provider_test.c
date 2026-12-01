@@ -357,12 +357,19 @@ static void test_found(const Shell *shell, Window *w, const fake_daemon *fake)
     CHECK_FOUND(shell, "metrics.example-tailnet.ts.net", " service:svc:metrics");
     CHECK_FOUND(shell, "100.100.20.3", " service:svc:nas");
     CHECK_FOUND(shell, "udp:8125", " service:svc:metrics");
-    /* In the sidebar's order: this device, the exit nodes, the services, the devices online by
-     * name, then those offline. */
+    /* In the sidebar's order: this device, the exit nodes, the services, then the devices by
+     * person, this device's owner's first, each person's online first, then the tagged devices. */
     CHECK_FOUND(shell, "example-tailnet",
                 " device: device:nBackup4CNTRL device:nExit3CNTRL service:svc:intranet"
-                " service:svc:metrics service:svc:nas service:svc:wiki device:nRouter5CNTRL"
+                " service:svc:metrics service:svc:nas service:svc:wiki device:nLaptop2CNTRL"
+                " device:nPhone6CNTRL device:nRouter5CNTRL");
+    /* A person's devices by the person's name, or login name; the tagged devices by their owner's. */
+    CHECK_FOUND(shell, "alex",
+                " device: device:nBackup4CNTRL device:nExit3CNTRL device:nLaptop2CNTRL"
+                " device:nPhone6CNTRL");
+    CHECK_FOUND(shell, "Example alex@", " device: device:nBackup4CNTRL device:nExit3CNTRL"
                 " device:nLaptop2CNTRL device:nPhone6CNTRL");
+    CHECK_FOUND(shell, "tagged devices", " device:nRouter5CNTRL");
     CHECK_FOUND(shell, "100.100.2", " service:svc:intranet service:svc:metrics service:svc:nas"
                                     " service:svc:wiki device:nLaptop2CNTRL");
     /* The exit node tailscaled recommends, one of Mullvad's the status lists apart, which the
@@ -522,10 +529,12 @@ static void test_offline_and_pins(const Shell *shell, Window *w)
     w->state.pins.n = G_N_ELEMENTS(pinned);
     CHECK_FOUND(shell, "100.100.2", " device:nLaptop2CNTRL service:svc:wiki service:svc:intranet"
                                     " service:svc:metrics service:svc:nas");
+    /* The pinned first, then the others, the phone in its owner's group before the tagged
+     * router. */
     CHECK_FOUND(shell, "example-tailnet",
                 " device:nLaptop2CNTRL service:svc:wiki device:nBackup4CNTRL device:"
                 " device:nExit3CNTRL service:svc:intranet service:svc:metrics service:svc:nas"
-                " device:nRouter5CNTRL device:nPhone6CNTRL");
+                " device:nPhone6CNTRL device:nRouter5CNTRL");
     w->state.pins.pinned = NULL;
     w->state.pins.n = 0;
 }
@@ -547,10 +556,12 @@ static void test_twice(const Shell *shell, Window *w)
         }
     }
     CHECK(phone != SIZE_MAX);
+    /* By person: this device's owner's laptop, the tagged router, then the Café's device, whose
+     * owner the status doesn't name. */
     CHECK_FOUND(shell, "100.100", " device: device:nMullvad13CNTRL device:nBackup4CNTRL"
                                   " device:nExit3CNTRL service:svc:intranet service:svc:metrics"
-                                  " service:svc:nas service:svc:wiki device:nCafe7CNTRL"
-                                  " device:nRouter5CNTRL device:nLaptop2CNTRL");
+                                  " service:svc:nas service:svc:wiki device:nLaptop2CNTRL"
+                                  " device:nRouter5CNTRL device:nCafe7CNTRL");
     if (phone != SIZE_MAX) {
         free(status->peers[phone].id);
         status->peers[phone].id = id;

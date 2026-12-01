@@ -44,16 +44,23 @@ static void test_text(void)
     peer.dns_name = "laptop.example.ts.net";
     peer.ips = ips;
     peer.n_ips = 2;
+    peer.owner = "alex.r@example.com";
+    peer.owner_name = "Alex Ren\xc3\xa9";
     text = ts_search_text(&peer);
     CHECK_STR(text, "laptop\nalex\xe2\x80\x99s laptop\nlaptop.example.ts.net\n100.64.0.1\n"
-                    "fd7a:115c:a1e0::1");
+                    "fd7a:115c:a1e0::1\nalex rene\xcc\x81\nalex.r@example.com");
+    /* By the person's name, as the sidebar's search finds a person's devices. */
+    CHECK(ts_search_matches(text, "rene\xcc\x81"));
+    CHECK(ts_search_matches(text, "alex.r"));
     g_free(text);
 
     peer.host_name = "";
     peer.dns_name = "";
     peer.n_ips = 0;
+    peer.owner = "";
+    peer.owner_name = "";
     text = ts_search_text(&peer);
-    CHECK_STR(text, "laptop\n\n");
+    CHECK_STR(text, "laptop\n\n\n\n");
     g_free(text);
 }
 
@@ -150,7 +157,7 @@ static void test_pinned_first(void)
     for (size_t i = 0; i < 6; i++) {
         peers[i].name = (char *)names[i];
         peers[i].id = (char *)ids[i];
-        peers[i].host_name = peers[i].dns_name = "";
+        peers[i].host_name = peers[i].dns_name = peers[i].owner = peers[i].owner_name = "";
         peers[i].online = i < 4; /* web-d, pinned, and web-e are offline */
     }
     status.peers = peers;
@@ -204,6 +211,45 @@ static void test_device_icon(void)
     CHECK_STR(ts_search_device_icon(&peer, TRUE), "computer-symbolic");
 }
 
+/* A group's heading: the person's name, with the login name where another person goes by the same
+ * name and it tells them apart; Tagged Devices; Unknown Owner. */
+static void test_group_title(void)
+{
+    ts_peer peers[4];
+    ts_status status;
+    static const struct {
+        ts_group group;
+        const char *want;
+    } cases[] = {
+        {{TS_GROUP_PERSON, 0, false}, "Sam Lee"},
+        {{TS_GROUP_PERSON, 0, true}, "Sam Lee (sam@example.com)"},
+        {{TS_GROUP_PERSON, 1, true}, "jo@example.com"}, /* named by login name alone */
+        {{TS_GROUP_PERSON, 2, true}, "Lee"},                /* no login name to tell apart by */
+        {{TS_GROUP_TAGGED, 3, false}, "Tagged Devices"},
+        {{TS_GROUP_UNKNOWN, 3, false}, "Unknown Owner"},
+        {{TS_GROUP_PERSON, 4, false}, "Unknown Owner"},     /* not a device of the status */
+    };
+
+    memset(peers, 0, sizeof peers);
+    memset(&status, 0, sizeof status);
+    peers[0].owner = "sam@example.com";
+    peers[0].owner_name = "Sam Lee";
+    peers[1].owner = "jo@example.com";
+    peers[1].owner_name = "";
+    peers[2].owner = "";
+    peers[2].owner_name = "Lee";
+    peers[3].owner = "tagged-devices";
+    peers[3].owner_name = "Tagged Devices";
+    status.peers = peers;
+    status.n_peers = 4;
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        char *title = ts_search_group_title(&status, &cases[i].group);
+
+        CHECK_STR(title, cases[i].want);
+        g_free(title);
+    }
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0); /* keep stdout in step with stderr in logs */
@@ -214,5 +260,6 @@ int main(void)
     test_pinned_first();
     test_has_words();
     test_device_icon();
+    test_group_title();
     return check_report("search");
 }
