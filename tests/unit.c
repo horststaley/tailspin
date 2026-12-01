@@ -3626,6 +3626,31 @@ static void test_sidebar_groups(void)
         memcpy(before, rows, sizeof rows);
         ts_sidebar_group_rows(&s, &none_listed, 1, rows, n, row_groups);
         CHECK(same_rows(rows, before, n));
+        /* An exit node is in no group, though its row says it's a device online, and an entry
+         * stands for its owner. */
+        none_listed = (ts_group){TS_GROUP_PERSON, 6, false};
+        rows[0] = (ts_sidebar_entry){TS_SECTION_ONLINE, 6, 0, TS_PINS_NONE, 0, false};
+        ts_sidebar_group_rows(&s, &none_listed, 1, rows, 1, row_groups);
+        CHECK(rows[0].peer == 6 && row_groups[0] == TS_SIDEBAR_NO_GROUP);
+    }
+
+    /* A tagged device whose owner the status names neither way is the tagged devices', not the
+     * unknown group's. */
+    {
+        ts_peer few[] = {owned_device("tagged-anon", "", "", 0), owned_device("anon", "", "", 0)};
+        ts_status two;
+        const ts_group unknown = {TS_GROUP_UNKNOWN, 1, false};
+
+        few[0].tagged = true;
+        memset(&two, 0, sizeof two);
+        two.peers = few;
+        two.n_peers = 2;
+        CHECK(ts_sidebar_groups(&two, groups, 2) == 2);
+        CHECK(groups[0].kind == TS_GROUP_TAGGED && groups[0].peer == 0);
+        CHECK(groups[1].kind == TS_GROUP_UNKNOWN && groups[1].peer == 1);
+        n = ts_sidebar_build(&two, NULL, NULL, NULL, false, rows, 24);
+        ts_sidebar_group_rows(&two, &unknown, 1, rows, n, row_groups);
+        CHECK_STR(grouped_names(&two, rows, row_groups, n), "0:anon -:tagged-anon");
     }
 
     /* No group leads when this device is tagged, its owner isn't named, or isn't this person; nor

@@ -285,7 +285,8 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
 
 /* Whether a row is a device's in the group an entry of groups stands for: the tagged devices', the
  * unknown group, or the person's its device's name, login name and user ID name. An entry whose
- * device isn't in the status, or of another kind, stands for none. */
+ * device isn't in the status, or of another kind, stands for none; an exit node is in none, as
+ * ts_sidebar_groups has it, whatever its row's section. */
 static bool row_in_group(const ts_status *status, const ts_group *group,
                          const ts_sidebar_entry *row)
 {
@@ -295,6 +296,8 @@ static bool row_in_group(const ts_status *status, const ts_group *group,
         row->peer >= status->n_peers || group->peer >= status->n_peers)
         return false;
     peer = &status->peers[row->peer];
+    if (ts_sidebar_section(peer) == TS_SECTION_EXIT_NODES)
+        return false;
     switch (group->kind) {
     case TS_GROUP_TAGGED:
         return peer->tagged;
