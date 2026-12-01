@@ -3,7 +3,8 @@
  * application while they run; on D-Bus, on a bus of the test's own, as
  * GApplication offers them and as the command line hands them over, with the
  * test standing in for the Tailspin running; from Tailspin's command line,
- * alone or handed over; and from the desktop file.
+ * alone or handed over; and from the desktop file; and that Tailspin's
+ * screenshot mode runs against the fake alone.
  * Run as `actions PYTHON FAKE_SCRIPT DBUS_CONFIG TAILSPIN DESKTOP_FILE`.
  */
 #include <arpa/inet.h>
@@ -1263,6 +1264,155 @@ static void check_command_line_alone(const fake_daemon *fake, const Command *cmd
     CHECK_ACCOUNT(fake, "c3d4");
 }
 
+/* Where the fake answers with its marker, which the screenshot mode of the tests' build asks for
+ * first, as no tailscaled answers so: see src/ui/main.c. */
+#define FAKE_MARKER_PATH "/fake/marker"
+#define FAKE_MARKER "Tailspin's fake tailscaled\n"
+/* What tailscaled answers there, as a request outside its LocalAPI: its own page. */
+#define TAILSCALED_PAGE                                                                          \
+    "<html><title>Tailscale</title><body><h1>Tailscale</h1>This is the local Tailscale daemon.\n"
+
+/* A stand-in for tailscaled on 127.0.0.1, which answers each request with 200 and answer. */
+typedef struct {
+    GSocketService *service;
+    char *socket; /* its address, as --socket takes it */
+    const char *answer;
+    guint markers; /* the requests for the fake's marker it had */
+    guint others;  /* and the others */
+} StandIn;
+
+static gboolean on_stand_in_incoming(GSocketService *service, GSocketConnection *connection,
+                                     GObject *source, gpointer data)
+{
+    StandIn *s = data;
+    GDataInputStream *in =
+        g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(connection)));
+    char *line, *reply;
+
+    (void)service;
+    (void)source;
+    g_socket_set_timeout(g_socket_connection_get_socket(connection), 10);
+    g_data_input_stream_set_newline_type(in, G_DATA_STREAM_NEWLINE_TYPE_CR_LF);
+    line = g_data_input_stream_read_line(in, NULL, NULL, NULL);
+    if (g_strcmp0(line, "GET " FAKE_MARKER_PATH " HTTP/1.1") == 0)
+        s->markers++;
+    else
+        s->others++;
+    while (line != NULL && line[0] != '\0') { /* the rest of the request's head */
+        g_free(line);
+        line = g_data_input_stream_read_line(in, NULL, NULL, NULL);
+    }
+    g_free(line);
+    reply = g_strdup_printf("HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                            strlen(s->answer), s->answer);
+    g_output_stream_write_all(g_io_stream_get_output_stream(G_IO_STREAM(connection)), reply,
+                              strlen(reply), NULL, NULL, NULL);
+    g_io_stream_close(G_IO_STREAM(connection), NULL, NULL);
+    g_free(reply);
+    g_object_unref(in);
+    return TRUE;
+}
+
+static void stand_in_start(StandIn *s, const char *answer)
+{
+    GInetAddress *loopback = g_inet_address_new_loopback(G_SOCKET_FAMILY_IPV4);
+    GSocketAddress *address = g_inet_socket_address_new(loopback, 0);
+    GSocketAddress *bound = NULL;
+
+    s->service = g_socket_service_new();
+    s->answer = answer;
+    s->markers = s->others = 0;
+    CHECK(g_socket_listener_add_address(G_SOCKET_LISTENER(s->service), address,
+                                        G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, NULL, &bound,
+                                        NULL));
+    s->socket = g_strdup_printf(
+        "tcp:127.0.0.1:%u",
+        bound != NULL ? g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(bound)) : 0);
+    g_signal_connect(s->service, "incoming", G_CALLBACK(on_stand_in_incoming), s);
+    g_clear_object(&bound);
+    g_object_unref(address);
+    g_object_unref(loopback);
+}
+
+static void stand_in_stop(StandIn *s)
+{
+    g_socket_service_stop(s->service);
+    g_socket_listener_close(G_SOCKET_LISTENER(s->service));
+    g_object_unref(s->service);
+    g_free(s->socket);
+}
+
+/* Runs a screenshot run, as cmd has it, that gets past the check of the fake: it fails, as its
+ * folder can't be made, before it needs a display. */
+static void check_screenshot_reaches_folder(const Command *cmd)
+{
+    char *err = NULL;
+
+    CHECK(run_tailspin(cmd, (const char *const[]){"--screenshot", "/dev/null/shots", NULL}, NULL,
+                       NULL, &err) == 1);
+    CHECK(g_str_has_prefix(err, "tailspin: can't make the folder \"/dev/null/shots\": "));
+    g_free(err);
+}
+
+/*
+ * The screenshot mode, which the tests' build alone has, runs against the fake alone, which it
+ * knows by its marker: it refuses a stand-in that answers as tailscaled does, and an address
+ * nothing listens at, with each of its options that change tailscaled's state, or try changes the
+ * window must refuse, making no folder and asking for nothing but the marker; and it takes the
+ * fake, and the same stand-in once it answers as the fake does.
+ */
+static void check_screenshots_fake_alone(const fake_daemon *fake, const Command *cmd)
+{
+    static const char *const options[][2] = {
+        {NULL, NULL},
+        {"--screenshot-switch", NULL},
+        {"--screenshot-control-server=changed", NULL},
+        {"--screenshot-file-sharing=shares", "--screenshot-file-sharing-change"},
+        {"--screenshot-policy=policy", NULL},
+        {"--screenshot-sharing=sharing", NULL},
+    };
+    ts_localapi_addr closed = closed_address();
+    char *nowhere = g_strdup_printf("tcp:%s:%s", closed.host, closed.port);
+    char *dir = g_dir_make_tmp("tailspin-actions-XXXXXX", NULL);
+    char *folder = g_build_filename(dir != NULL ? dir : ".", "shots", NULL);
+    Command at = *cmd;
+    StandIn tailscaled;
+
+    CHECK(dir != NULL);
+    scenario(fake, "{}");
+    stand_in_start(&tailscaled, TAILSCALED_PAGE);
+    for (int i = 0; i < 2; i++) {
+        char *said;
+
+        at.socket = i == 0 ? tailscaled.socket : nowhere;
+        said = g_strdup_printf("tailspin: --screenshot runs against the tests' fake tailscaled "
+                               "alone, which isn't at %s\n",
+                               at.socket);
+        for (size_t j = 0; j < G_N_ELEMENTS(options); j++) {
+            const char *const args[] = {"--screenshot", folder, options[j][0], options[j][1], NULL};
+
+            check_tailspin_fails(&at, args, said);
+            CHECK(!g_file_test(folder, G_FILE_TEST_EXISTS));
+        }
+        g_free(said);
+    }
+    CHECK(tailscaled.markers == G_N_ELEMENTS(options) && tailscaled.others == 0);
+    tailscaled.answer = FAKE_MARKER;
+    at.socket = tailscaled.socket;
+    check_screenshot_reaches_folder(&at);
+    check_screenshot_reaches_folder(cmd);
+    /* The marker is one of the fake's controls, not a LocalAPI request. */
+    CHECK(count_requests(fake, "GET", NULL) == 0 && count_requests(fake, NULL, NULL) == 0);
+    stand_in_stop(&tailscaled);
+    if (dir != NULL) {
+        g_rmdir(folder); /* made only if a check above failed */
+        g_rmdir(dir);
+    }
+    g_free(dir);
+    g_free(folder);
+    g_free(nowhere);
+}
+
 static void test_command_line(const fake_daemon *fake, const char *tailspin)
 {
     ts_localapi_addr nowhere = closed_address();
@@ -1310,6 +1460,7 @@ static void test_command_line(const fake_daemon *fake, const char *tailspin)
           strstr(out, "--switch-account=ACCOUNT") != NULL && strstr(out, "--notify") != NULL &&
           strstr(out, "--mini-window") != NULL);
     g_free(out);
+    check_screenshots_fake_alone(fake, &cmd);
     g_free(cmd.socket);
     g_free(cmd.bus);
 }

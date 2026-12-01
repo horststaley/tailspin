@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- **Command line:** `tailspin` no longer has the `--screenshot` options, which `--help` listed though they were for Tailspin's own tests: only the tests' build has them, and runs them against the tests' fake `tailscaled` alone.
+
 ## 0.2.0 - 2026-11-30
 
 The first release of Tailspin, an unofficial app for the Tailscale daemon on the Linux desktop,

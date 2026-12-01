@@ -5,9 +5,10 @@ It never talks to a real tailscaled. It serves a made-up tailnet from
 tests/fixtures on the address given with --listen, follows the edits it is
 sent, answers pings for its peers, streams its event bus to each watch as its
 state changes, as the tailscaled of its version does, and offers test-only
-controls under /fake/. It prints "LISTENING <addr>"
-once it listens, or "UNAVAILABLE <reason>" if it can't, and exits when its
-standard input closes.
+controls under /fake/, a marker among them, by which the tests' Tailspin knows
+it from a real tailscaled before it saves its pages. It prints
+"LISTENING <addr>" once it listens, or "UNAVAILABLE <reason>" if it can't, and
+exits when its standard input closes.
 """
 
 import argparse
@@ -2565,6 +2566,10 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "GET" and url.path == "/fake/requests":
             with d.lock:
                 self.send_json(200, d.requests)
+        elif method == "GET" and url.path == "/fake/marker":
+            # The tests' Tailspin runs its screenshot mode against the fake alone, which it knows
+            # by this answer, as no tailscaled gives it.
+            self.send_text(200, "Tailspin's fake tailscaled\n")
         elif method == "GET" and url.path == "/fake/sent":
             with d.lock:
                 sent = [
