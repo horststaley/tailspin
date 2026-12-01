@@ -1,44 +1,10 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- **Watched devices:** Watch This Device, on another device's page, has the desktop's
-  notifications tell when it comes online or goes offline, and when its connection changes between
-  direct, a peer relay and DERP, once the change has lasted a minute, so that one undone sooner
-  isn't told; with only the tray icon shown too. Each account keeps its own devices watched, in
-  `~/.config/tailspin/settings.ini`.
-- **Traffic:** another device's page graphs the traffic received from it and sent to it over the last hour, sampled as Tailspin reads `tailscaled`'s state, with how fast each goes now and a summary that screen readers read. A counter that drops, as when `tailscaled` restarted or the device reconnected, and a read long after the last, as after the computer slept, start a new run of samples rather than going backwards or spreading over the sleep, and nothing of it is written to disk.
-- **Why relayed:** check the connection to another device from its page: whether it's direct or relayed, and through which DERP region or peer relay; and when it's relayed, the likely reason, from this device's network check, UDP blocked, a hard NAT or no port mapping on the router, with what to try, such as allowing outgoing UDP or turning on UPnP or NAT-PMP, or that it can't tell.
-- **Exit node by network:** Preferences' new Networks page marks the Wi-Fi networks and wired connections NetworkManager has as trusted or untrusted, and chooses the exit node for untrusted ones, Automatic unless you choose another. As the computer joins an untrusted network, Tailspin turns that exit node on, and as it joins a trusted one, turns the exit node off, while it runs, with only its icon in the tray too; an exit node you choose meanwhile stays till the network changes. It says what it did in the window and in a notification. An administrator's policy can lock or hide the marks with `TrustedNetworks`, and its locks on exit nodes hold.
-- **Web Sharing:** the Web Sharing page, under this device in the list, shares a web server that runs on this device with the tailnet, over HTTPS at its name, through Tailscale Serve, or with the internet, through Funnel; it lists what this device shares, what the `tailscale` command shared too, each with its link to copy, and stops sharing each. It says why it can't share: HTTPS certificates off for the tailnet, Funnel not allowed by its policy, or a user who isn't Tailscale's operator. An administrator's policy can lock or hide it with `Serve`, and sharing with the internet with `Funnel`.
-- **SSH:** the page of another device that runs Tailscale SSH opens a terminal logged in to it with `ssh`, at its MagicDNS name, or its address where this device can't look the name up, as the user you choose, kept for each device in `~/.config/tailspin/settings.ini`; in the terminal `xdg-terminal-exec` opens, else the first of a few common ones Tailspin finds, saying so when it finds none. An administrator's policy can lock or hide it with `SSH`.
-- **File Sharing:** the File Sharing page, under Web Sharing in the list, shares folders on this device with the tailnet through Taildrive, with `tailscaled` 1.64 or newer: Add Folder… shares one, named after it, and each share can be renamed or stopped; Open in Files opens the folders other devices share with this one in the file manager, through GVfs and Taildrive's address. It says why it can't, when the tailnet's policy doesn't give this device the `drive:share` or `drive:access` attribute, which Taildrive needs besides the grants that let other devices in. An administrator's policy can lock or hide it with `Taildrive`.
-- **GNOME's search:** the Activities search finds the tailnet's devices and services as Tailspin's own search does, by name, host name, DNS name or address, from the second character typed, each with its addresses; choosing one opens its page in Tailspin, and Copy Address, under it, copies its IPv4 address. While Tailspin isn't running, the search starts it in the background, with no window, and it quits 10 seconds after the search's last question, unless its window is opened from the search, by choosing a device, a service or Tailspin's own icon. `make install` installs its search provider and the D-Bus service file that starts it, which GNOME Shell finds under the system's data folders, not `~/.local/share`.
-- **Flatpak:** `packaging/flatpak` has a manifest for Flathub, which builds a release on GNOME's runtime, and one for the checkout, which CI builds, lints as Flathub does, and runs in the sandbox against the fake `tailscaled`. In a Flatpak, notifications go through the desktop's portal, the tray icon registers by its connection's own name, Taildrive shares the folder chosen by its own path and opens other devices' through the file manager, SSH's Open Terminal is Copy Command, which copies `ssh`'s command to paste in a terminal, and an administrator's policy isn't enforced, its user able to change the sandbox's permissions; [Tailspin in a Flatpak](docs/flatpak.md) says what else differs there, and what can't work.
-- **Translations:** the window, the mini window, the tray menu, the notifications, the command line, GNOME's search results, the desktop file and the metainfo can be translated with gettext, from the files in `po`, which `make install` installs as the system's locale reads them; [Translating Tailspin](docs/TRANSLATING.md) says how. No translation comes with it yet.
-- **AUR package:** `packaging/aur` holds the recipes for the AUR's `tailspin-gtk`, which builds a release from its tarball, and `tailspin-gtk-git`, which builds `main`, each installing what `make install` does, under `/usr`; they're named `tailspin-gtk`, as Arch's own `tailspin` is a log file highlighter, none of whose files they share. CI builds and tests both in Arch Linux's container. Neither is published yet.
-
-### Changed
-
-- **Live updates:** with `tailscaled` 1.34 or newer, or 1.44 or newer for a user who isn't root or its operator, the window, the mini window, the tray and the notifications follow its event stream, and show a change as it happens; Refresh Every now sets how often Tailspin reads what the stream doesn't carry, each device's connection and traffic and what this device shares, and how often it reads devices that change all the time, their first change after a quiet spell shown at once; it sets how often Tailspin reads everything only while the stream is down or `tailscaled` is older, as its subtitle says, with why.
-- **Notifications:** a file received gives its size as this device's page does, as in "18 B", not
-  "18 bytes".
-- **Network check:** port mapping shows as unknown, not as none found, when no router was asked, as when this device's gateway isn't a private address, as a home router's is; and Address Varies by Destination shows as unknown, not no, when servers of fewer than two regions answered over IPv4, as their answers may then all be one server's.
-
-### Fixed
-
-- **Running out of memory:** when memory runs out as Tailspin reads `tailscaled`'s status, preferences, accounts, services, recommended exit node or DERP map, the read now fails, as one of an answer that can't be read does, rather than take a value it couldn't copy for empty or missing, which could leave a device out of the list, show a time as Never, or take `tailscaled`'s version for unknown, so that Web Sharing said HTTPS certificates were off for a `tailscaled` older than 1.48. Where Tailspin can't tell which it was, its message says that `tailscaled`'s answer, its accounts or its DERP servers couldn't be read, or memory ran out: as the window reads `tailscaled`'s state, a ping, a network check, a folder's share, a file's save or deletion, a change of control server, and an account switch.
-
-### Known limits
-
-- Web Sharing needs `tailscaled` 1.34 or newer. Before 1.50, `tailscaled` can't tell Tailspin that another app changed what's shared since Tailspin read it, so a share made at the same moment as Tailspin's change may be lost.
-
-## 0.1.0 - 2026-11-23
+## 0.2.0 - 2026-11-30
 
 The first release of Tailspin, an unofficial app for the Tailscale daemon on the Linux desktop,
 written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated with Tailscale.
+Version 0.1.0 was prepared but never released.
 
 ### What it does
 
@@ -49,13 +15,19 @@ written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated wi
 - **Exit nodes:** choose one, or have Tailscale choose it itself with Automatic; the one it
   recommends sits right under Automatic, a click from use.
 - **Mullvad:** Mullvad's exit nodes by country and city: turn a city on to use one of its servers.
+- **Exit node by network:** Preferences' Networks page marks the Wi-Fi networks and wired connections NetworkManager has as trusted or untrusted, and chooses the exit node for untrusted ones, Automatic unless you choose another. As the computer joins an untrusted network, Tailspin turns that exit node on, and as it joins a trusted one, turns the exit node off, while it runs, with only its icon in the tray too; an exit node you choose meanwhile stays till the network changes. It says what it did in the window and in a notification. An administrator's policy can lock or hide the marks with `TrustedNetworks`, and its locks on exit nodes hold.
 - **Services:** the Tailscale Services this device can reach, with their addresses, their ports and
   the device that hosts them.
 - **Pins:** pin devices, exit nodes and services to the top of their lists, for each account.
 - **Ping and network check:** ping a device to see how each reply came, directly or through a
   relay, and how fast; check this device's network as `tailscale netcheck` does.
+- **Why relayed:** check the connection to another device from its page: whether it's direct or relayed, and through which DERP region or peer relay; and when it's relayed, the likely reason, from this device's network check, UDP blocked, a hard NAT or no port mapping on the router, with what to try, such as allowing outgoing UDP or turning on UPnP or NAT-PMP, or that it can't tell.
+- **Traffic:** another device's page graphs the traffic received from it and sent to it over the last hour, sampled as Tailspin reads `tailscaled`'s state, with how fast each goes now and a summary that screen readers read. A counter that drops, as when `tailscaled` restarted or the device reconnected, and a read long after the last, as after the computer slept, start a new run of samples rather than going backwards or spreading over the sleep, and nothing of it is written to disk.
+- **SSH:** the page of another device that runs Tailscale SSH opens a terminal logged in to it with `ssh`, at its MagicDNS name, or its address where this device can't look the name up, as the user you choose, kept for each device in `~/.config/tailspin/settings.ini`; in the terminal `xdg-terminal-exec` opens, else the first of a few common ones Tailspin finds, saying so when it finds none. An administrator's policy can lock or hide it with `SSH`.
 - **Send Files:** send files and folders with Taildrop, from a device's page, by dropping them on
   it, or from the command line; save the files that come by hand, or as they come.
+- **Web Sharing:** the Web Sharing page, under this device in the list, shares a web server that runs on this device with the tailnet, over HTTPS at its name, through Tailscale Serve, or with the internet, through Funnel; it lists what this device shares, what the `tailscale` command shared too, each with its link to copy, and stops sharing each. It says why it can't share: HTTPS certificates off for the tailnet, Funnel not allowed by its policy, or a user who isn't Tailscale's operator. An administrator's policy can lock or hide it with `Serve`, and sharing with the internet with `Funnel`.
+- **File Sharing:** the File Sharing page, under Web Sharing in the list, shares folders on this device with the tailnet through Taildrive, with `tailscaled` 1.64 or newer: Add Folder… shares one, named after it, and each share can be renamed or stopped; Open in Files opens the folders other devices share with this one in the file manager, through GVfs and Taildrive's address. It says why it can't, when the tailnet's policy doesn't give this device the `drive:share` or `drive:access` attribute, which Taildrive needs besides the grants that let other devices in. An administrator's policy can lock or hide it with `Taildrive`.
 - **Accounts:** switch between your Tailscale accounts from the main menu, the mini window or the
   tray; while logged out, change the control server, such as to a Headscale server.
 - **This device's settings:** run as an exit node, offer subnet routes, and turn local network
@@ -64,15 +36,25 @@ written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated wi
   node; its menu connects, turns the exit node on or off, and copies this device's address.
 - **Notifications:** hear when another app connects or disconnects this device, when it must log
   in again, and when files come.
+- **Watched devices:** Watch This Device, on another device's page, has the desktop's
+  notifications tell when it comes online or goes offline, and when its connection changes between
+  direct, a peer relay and DERP, once the change has lasted a minute, so that one undone sooner
+  isn't told; with only the tray icon shown too. Each account keeps its own devices watched, in
+  `~/.config/tailspin/settings.ini`.
+- **Live updates:** with `tailscaled` 1.34 or newer, or 1.44 or newer for a user who isn't root or its operator, the window, the mini window, the tray and the notifications follow its event stream, and show a change as it happens; Refresh Every, in Preferences, sets how often Tailspin reads what the stream doesn't carry, each device's connection and traffic and what this device shares, and how often it reads devices that change all the time, their first change after a quiet spell shown at once; it sets how often Tailspin reads everything only while the stream is down or `tailscaled` is older, as its subtitle says, with why.
+- **GNOME's search:** the Activities search finds the tailnet's devices and services as Tailspin's own search does, by name, host name, DNS name or address, from the second character typed, each with its addresses; choosing one opens its page in Tailspin, and Copy Address, under it, copies its IPv4 address. While Tailspin isn't running, the search starts it in the background, with no window, and it quits 10 seconds after the search's last question, unless its window is opened from the search, by choosing a device, a service or Tailspin's own icon. `make install` installs its search provider and the D-Bus service file that starts it, which GNOME Shell finds under the system's data folders, not `~/.local/share`.
 - **Admin policy:** a computer's administrator can lock or hide exit nodes, accounts, Taildrop and
   this device's settings for every user; Tailspin shows what `tailscaled`'s own system policy sets.
 - **Scripting:** connect, disconnect, choose an exit node or switch accounts through D-Bus and the
   command line, and connect, disconnect or turn the exit node back on from the launcher's menu.
 - **About:** Tailspin's version, which `tailspin --version` prints too, and troubleshooting text to
   copy into a bug report.
+- **Translations:** the window, the mini window, the tray menu, the notifications, the command line, GNOME's search results, the desktop file and the metainfo can be translated with gettext, from the files in `po`, which `make install` installs as the system's locale reads them; [Translating Tailspin](docs/TRANSLATING.md) says how. No translation comes with it yet.
 - **Install:** `make install` installs Tailspin, its desktop file, its icons and its AppStream
   metainfo under `PREFIX`, `/usr/local` unless set, and below `DESTDIR`, for packages;
   `make uninstall` removes them.
+- **Flatpak:** `packaging/flatpak` has a manifest for Flathub, which builds a release on GNOME's runtime, and one for the checkout, which CI builds, lints as Flathub does, and runs in the sandbox against the fake `tailscaled`. In a Flatpak, notifications go through the desktop's portal, the tray icon registers by its connection's own name, Taildrive shares the folder chosen by its own path and opens other devices' through the file manager, SSH's Open Terminal is Copy Command, which copies `ssh`'s command to paste in a terminal, and an administrator's policy isn't enforced, its user able to change the sandbox's permissions; [Tailspin in a Flatpak](docs/flatpak.md) says what else differs there, and what can't work.
+- **AUR package:** `packaging/aur` holds the recipes for the AUR's `tailspin-gtk`, which builds a release from its tarball, and `tailspin-gtk-git`, which builds `main`, each installing what `make install` does, under `/usr`; they're named `tailspin-gtk`, as Arch's own `tailspin` is a log file highlighter, none of whose files they share. CI builds and tests both in Arch Linux's container. Neither is published yet.
 
 ### Known limits
 
@@ -89,11 +71,14 @@ written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated wi
   need root or Tailscale's operator: `sudo tailscale set --operator=$USER` makes your user the
   operator, and needs running again after logging out, as `tailscaled` then resets its settings.
 - Some parts need a newer `tailscaled`: Use Exit Node, to turn back on the exit node it turned off,
-  1.64; the recommended exit node, 1.66; Automatic, 1.86; and Tailscale Services, 1.98.
+  1.64; File Sharing, 1.64 too; the recommended exit node, 1.66; Automatic, 1.86; and Tailscale
+  Services, 1.98.
+- Web Sharing needs `tailscaled` 1.34 or newer. Before 1.50, `tailscaled` can't tell Tailspin that another app changed what's shared since Tailspin read it, so a share made at the same moment as Tailspin's change may be lost.
 - The tray icon is a StatusNotifierItem, which KDE's tray shows, and GNOME's only with the
   AppIndicator extension, which Ubuntu turns on.
 - On GNOME, clicking a notification brings Tailspin's window forward only once its desktop file is
   installed, as `make install` installs it.
-- Notifications come as Tailspin reads `tailscaled`'s state, every 5 seconds unless set otherwise,
-  so one may come a few seconds late.
+- With a `tailscaled` older than 1.34, or 1.44 for a user who isn't root or its operator, or while
+  its event stream is down, notifications come as Tailspin reads `tailscaled`'s state, every 5
+  seconds unless set otherwise, so one may come a few seconds late.
 - Tailspin is in English only.
