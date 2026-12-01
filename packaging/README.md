@@ -183,10 +183,10 @@ CI's Flatpak job does that, and more, in Flathub's image for GNOME 51's apps, wh
 
 The release's manifest builds `v$(VERSION)`'s tarball, now v0.2.0's, at
 `https://github.com/horststaley/tailspin/archive/refs/tags/v0.2.0.tar.gz`. Until that tag is made,
-its `sha256` is the placeholder `NOT-YET-FILLED`, which no download matches. Once it is, steps 1
-and 2 fill it in, the tarball downloading only signed in to GitHub while the repository is private,
-as [the AUR's steps](#at-each-release) say; steps 3 and 4 wait for the repository to be public
-too, which Flathub's build needs:
+its `sha256` is the placeholder `NOT-YET-FILLED`, which no download matches. Once the tag is made,
+steps 1 and 2 fill it in, the tarball downloading only signed in to GitHub while the repository is
+private, as [the AUR's steps](#at-each-release) say; steps 3 and 4 wait for the repository to be
+public too, which Flathub's build needs:
 
 1. Download the tarball from that URL, as Flathub's build will, and take its SHA-256:
 
@@ -223,8 +223,9 @@ too, which Flathub's build needs:
    mirrors no screenshots, still needs the other two.
 
 A new version changes the Makefile's `VERSION`, the metainfo's newest `<release>`, and this
-manifest's URL, with its `sha256` the placeholder again till the tag; `make check-flatpak`, and so
-CI, fails while the URL names another version than the Makefile's.
+manifest's URL, with its `sha256` the placeholder again till the tag, and a comment above the source
+that says it isn't filled; `make check-flatpak`, and so CI, fails while the URL names another
+version than the Makefile's.
 
 ### Submitting it to Flathub
 
