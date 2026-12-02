@@ -2145,21 +2145,22 @@ static void sync_row(GtkListBoxRow *row)
 }
 
 /* A group's heading takes the keyboard's focus while the filter shows it, as the list's other rows
- * do, and collapses and expands the group then, but while searching, which shows each group's
- * devices it finds, its arrow hidden, and without an account to keep that for; it's never
- * selected. Screen readers hear it expanded or collapsed only while it can be. */
+ * do, but is never selected. It collapses and expands the group then, and shows its arrow, but
+ * while searching, which shows each group's devices it finds, and without an account to keep that
+ * for. Screen readers hear it expanded or collapsed only while it can be. */
 static void sync_heading(const TsWindow *self, GtkListBoxRow *row)
 {
     SidebarRow *data = sidebar_row_data(row);
     gboolean shown = gtk_widget_get_child_visible(GTK_WIDGET(row));
-    gboolean active = shown && !self->searching && self->pins_account != NULL;
+    gboolean can = !self->searching && self->pins_account != NULL;
+    gboolean active = shown && can;
     int said = active ? !data->collapsed : -1;
 
     if (gtk_widget_get_focusable(GTK_WIDGET(row)) != shown)
         gtk_widget_set_focusable(GTK_WIDGET(row), shown);
     if (gtk_list_box_row_get_activatable(row) != active)
         gtk_list_box_row_set_activatable(row, active);
-    gtk_widget_set_visible(data->arrow, !self->searching);
+    gtk_widget_set_visible(data->arrow, can);
     if (data->said != said) {
         if (said < 0)
             gtk_accessible_reset_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED);

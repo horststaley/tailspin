@@ -55,8 +55,9 @@
  * checking their devices' rows hide, show again as they're expanded, and hide
  * again, and their headings say so, to screen readers too; then a search for
  * the collapsed person's name, named groups and "-search", checking it finds
- * that person's devices alone, under their groups' headings, which can't be
- * collapsed while searching, and that Enter shows the first device it found.
+ * all that person's devices, and theirs alone, each under its group's
+ * heading, that the headings can't be collapsed while searching, and that
+ * Enter shows the first device it found.
  * With height, the window is that many pixels high; with 0, it's 1100. With
  * connection, which needs netcheck, while
  * connected, it saves instead one page, so named: the last device listed

@@ -322,9 +322,10 @@ second, whose first device it shows, the one with the most devices collapsed thr
 as a click does, named `NAME`, checking their devices' rows hide, show again as they're expanded,
 and hide again, and the headings say so, to screen readers too, which hear each heading's title as
 its name and its count as its description; then a search for the collapsed person's name, named
-`NAME-search`, checking it finds that person's devices alone, under their groups' headings, which
-take the keyboard's focus but can't be collapsed or expanded while searching, nor say they are, and
-that Enter in the search entry shows the first device it found. With `--screenshot-policy=NAME`,
+`NAME-search`, checking it finds all that person's devices, and theirs alone, each under its
+group's heading, that the headings take the keyboard's focus but can't be collapsed or expanded
+while searching, nor say they are, and that Enter in the search entry shows the first device it
+found. With `--screenshot-policy=NAME`,
 it saves instead the pages that show what the policies
 lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
 hides, and a connect or disconnect as one of this device's settings. With

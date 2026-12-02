@@ -3324,25 +3324,38 @@ static gboolean scroll_to_groups(TsWindow *window)
     return FALSE;
 }
 
-/* Whether the search shows the devices of the people with this name alone, under their groups'
- * headings, each heading starting with the name, and one at least. */
+/*
+ * Whether the search shows all the devices of the people with this name, and
+ * theirs alone, each in its group under that group's heading, or in its
+ * section, each heading shown naming the person, and one heading at least.
+ * The run pins none, which a search would list first, under Pinned.
+ */
 static gboolean person_found(TsWindow *window, const char *name)
 {
     const ts_status *status = &ts_window_get_snapshot(window)->status;
     GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
     GtkListBoxRow *row;
-    guint devices = 0;
+    const char *heading = NULL;
+    guint devices = 0, theirs = 0, headings = 0;
 
+    for (size_t j = 0; j < status->n_peers; j++) {
+        if (strcmp(ts_person_name(&status->peers[j]), name) == 0)
+            theirs++;
+    }
     for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
          i++) {
         const char *shown = row_name(row);
         const ts_peer *peer = NULL;
+        char *under;
+        gboolean placed;
 
         if (!gtk_widget_get_child_visible(GTK_WIDGET(row)))
             continue;
         if (is_group_heading(row)) {
             if (g_strcmp0(shown, name) != 0)
                 return FALSE;
+            heading = row_heading(row);
+            headings++;
             continue;
         }
         for (size_t j = 0; j < status->n_peers && peer == NULL; j++) {
@@ -3351,17 +3364,23 @@ static gboolean person_found(TsWindow *window, const char *name)
         }
         if (peer == NULL || strcmp(ts_person_name(peer), name) != 0)
             return FALSE;
+        under = device_heading(status, peer);
+        placed = ts_section_title(ts_sidebar_section(peer)) != NULL ||
+                 g_strcmp0(under, heading) == 0;
+        g_free(under);
+        if (!placed)
+            return FALSE;
         devices++;
     }
-    return devices > 0;
+    return headings > 0 && devices == theirs;
 }
 
 /*
- * Whether, while a search shows them, the groups' headings take the keyboard's
- * focus but can't be activated, say nothing to screen readers of being
- * expanded or collapsed, and show no arrow; and whether Enter in the search
- * entry then selects the first row shown that can be selected, a device or a
- * service, never a heading.
+ * Whether, while a search shows them, one at least, the groups' headings take
+ * the keyboard's focus but can't be activated, say nothing to screen readers
+ * of being expanded or collapsed, and show no arrow; and whether Enter in the
+ * search entry then selects the first row shown that can be selected, a device
+ * or a service, never a heading.
  */
 static gboolean search_headings_follow(TsWindow *window)
 {
@@ -3369,6 +3388,7 @@ static gboolean search_headings_follow(TsWindow *window)
     GtkWidget *bar = find_of_type(GTK_WIDGET(window), GTK_TYPE_SEARCH_BAR);
     GtkWidget *entry = bar != NULL ? find_of_type(bar, GTK_TYPE_SEARCH_ENTRY) : NULL;
     GtkListBoxRow *row, *first = NULL;
+    guint headings = 0;
 
     if (sidebar == NULL || entry == NULL)
         return FALSE;
@@ -3387,7 +3407,10 @@ static gboolean search_headings_follow(TsWindow *window)
             gtk_test_accessible_has_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED) ||
             !GTK_IS_IMAGE(arrow) || gtk_widget_get_visible(arrow))
             return FALSE;
+        headings++;
     }
+    if (headings == 0)
+        return FALSE;
     g_signal_emit_by_name(entry, "activate"); /* as Enter does */
     return first != NULL && gtk_list_box_get_selected_row(sidebar) == first;
 }
@@ -3638,8 +3661,8 @@ static void show_next(Screenshots *s)
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
     if (page->person != NULL && !person_found(s->window, page->person)) {
-        fail(s, "the search for a person's name doesn't find that person's devices alone, under "
-                "their groups' headings");
+        fail(s, "the search for a person's name doesn't find all that person's devices, and "
+                "theirs alone, each under its group's heading");
         return;
     }
     if (page->person != NULL && !search_headings_follow(s->window)) {
