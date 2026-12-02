@@ -95,6 +95,7 @@ static void peer_clear(ts_peer *p)
     free(p->dns_name);
     free(p->os);
     free(p->owner);
+    free(p->owner_name);
     free(p->cur_addr);
     free(p->relay);
     free(p->peer_relay);
@@ -108,23 +109,26 @@ static void peer_clear(ts_peer *p)
     memset(p, 0, sizeof *p);
 }
 
-/* The login name of user `id` in the status's User map, or "". */
-static char *owner_login(const ts_json_doc *doc, size_t users, int64_t id)
+/* User id's entry in the status's User map, or TS_JSON_NONE. */
+static size_t user_entry(const ts_json_doc *doc, size_t users, int64_t id)
 {
     char key[24];
-    char *login = NULL;
+    int len = snprintf(key, sizeof key, "%" PRId64, id);
 
-    snprintf(key, sizeof key, "%" PRId64, id);
-    if (!ts_field_string(doc, ts_json_object_get(doc, users, key), "LoginName", &login))
-        return NULL;
-    return login;
+    if (len < 0 || (size_t)len >= sizeof key)
+        return TS_JSON_NONE;
+    return ts_json_object_get(doc, users, key);
 }
+
+/* The control server's user for tagged nodes, as Tailscale's names it. */
+#define TAGGED_DEVICES "tagged-devices"
 
 static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer *p)
 {
     size_t location = ts_json_object_get(doc, obj, "Location");
     size_t host_keys = ts_json_object_get(doc, obj, "sshHostKeys");
-    size_t dns_len;
+    size_t tags = ts_json_object_get(doc, obj, "Tags");
+    size_t user, dns_len;
 
     memset(p, 0, sizeof *p);
     if (!ts_field_string(doc, obj, "ID", &p->id) ||
@@ -154,10 +158,15 @@ static bool parse_peer(const ts_json_doc *doc, size_t obj, size_t users, ts_peer
         p->name = strndup(p->dns_name, strcspn(p->dns_name, "."));
     else
         p->name = strdup(p->host_name[0] != '\0' ? p->host_name : p->id);
-    p->user_id = ts_field_int64(doc, obj, "UserID");
-    p->owner = owner_login(doc, users, p->user_id);
-    if (p->name == NULL || p->owner == NULL)
+    if (p->name == NULL)
         goto fail;
+    p->user_id = ts_field_int64(doc, obj, "UserID");
+    user = user_entry(doc, users, p->user_id);
+    if (!ts_field_string(doc, user, "LoginName", &p->owner) ||
+        !ts_field_string(doc, user, "DisplayName", &p->owner_name))
+        goto fail;
+    p->tagged = (ts_json_type_at(doc, tags) == TS_JSON_ARRAY && ts_json_count(doc, tags) > 0) ||
+                strcmp(p->owner, TAGGED_DEVICES) == 0;
 
     p->rx_bytes = ts_field_int64(doc, obj, "RxBytes");
     p->tx_bytes = ts_field_int64(doc, obj, "TxBytes");

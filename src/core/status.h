@@ -40,6 +40,7 @@ typedef struct {
     char *dns_name;  /* MagicDNS name without the trailing dot */
     char *os;
     char *owner;     /* login name of the node's user, or "" */
+    char *owner_name; /* display name of the node's user, or "" */
     int64_t user_id; /* the node's user, as the control server numbers its users; 0 if unknown */
     char *cur_addr;  /* the direct endpoint in use, or "" */
     char *relay;     /* its home DERP region, or "" */
@@ -59,6 +60,9 @@ typedef struct {
     bool active;
     bool exit_node;        /* this node is the exit node in use */
     bool exit_node_option; /* this node offers to be an exit node */
+    /* It's tagged: its Tags list has one at least, or its user is the control server's
+     * tagged-devices, as Tailscale's gives tagged nodes; Headscale gives them their creator's. */
+    bool tagged;
     /* It runs Tailscale SSH: tailscaled lists SSH host keys for it (sshHostKeys), which a node
      * gives the control server only while it runs Tailscale SSH, as tailcfg's TailscaleSSHEnabled
      * has it. */

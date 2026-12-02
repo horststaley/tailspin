@@ -381,6 +381,71 @@ def synthetic_peer(i):
     }
 
 
+# Several people's devices, and more tagged ones, which the "people" scenario adds to the fixture's
+# tailnet, as a tailnet of a few people has them: the people, by user ID, as the status's User map
+# lists them, two of them going by one display name, the Café's owner, whom the fixture's map
+# leaves out, among them; then each device, by its stable ID, host name, operating system, owner's
+# user ID, whether it's online, and its ACL tags, those of the fixture's tagged-devices user among
+# them.
+PEOPLE = {
+    1003: ("robin@example.com", "Robin Park"),
+    1006: ("sam@example.com", "Sam Rivera"),
+    1007: ("jordan@example.com", "Jordan Lee"),
+    1008: ("chris@example.com", "Chris Morgan"),
+    1009: ("cmorgan@example.org", "Chris Morgan"),
+}
+PEOPLE_DEVICES = [
+    ("nSamMac20CNTRL", "sams-macbook", "macOS", 1006, True, None),
+    ("nSamPhone21CNTRL", "sams-iphone", "iOS", 1006, False, None),
+    ("nJordanPC22CNTRL", "jordan-desktop", "windows", 1007, True, None),
+    ("nJordanPhone23CNTRL", "jordan-pixel", "android", 1007, True, None),
+    ("nJordanTab24CNTRL", "jordan-tablet", "android", 1007, False, None),
+    ("nChris25CNTRL", "chris-laptop", "linux", 1008, True, None),
+    ("nMorgan26CNTRL", "morgan-laptop", "macOS", 1009, False, None),
+    ("nCI27CNTRL", "ci-runner", "linux", 1002, True, ["tag:ci"]),
+    ("nPrinter28CNTRL", "office-printer", "linux", 1002, False, ["tag:printer"]),
+    ("nStorage29CNTRL", "storage", "linux", 1002, True, ["tag:server", "tag:backup"]),
+]
+
+
+def person_peer(i, device):
+    """One of PEOPLE_DEVICES as the status lists a peer, the i-th, with addresses of its own."""
+    stable_id, host, os_name, user_id, online, tags = device
+    ip = "100.100.30.%d" % (i + 1)
+    peer = {
+        "ID": stable_id,
+        "PublicKey": "nodekey:" + hashlib.sha256(stable_id.encode("utf-8")).hexdigest(),
+        "HostName": host,
+        "DNSName": host + ".example-tailnet.ts.net.",
+        "OS": os_name,
+        "UserID": user_id,
+        "TailscaleIPs": [ip, "fd7a:115c:a1e0::1e:%x" % (i + 1)],
+        "AllowedIPs": [ip + "/32", "fd7a:115c:a1e0::1e:%x/128" % (i + 1)],
+        "Addrs": None,
+        "CurAddr": "",
+        "Relay": "fra",
+        "RxBytes": 0,
+        "TxBytes": 0,
+        "Created": "2025-02-01T00:00:00Z",
+        "LastWrite": "0001-01-01T00:00:00Z",
+        "LastSeen": "0001-01-01T00:00:00Z" if online else "2026-11-14T08:00:00Z",
+        "LastHandshake": "0001-01-01T00:00:00Z",
+        "Online": online,
+        "ExitNode": False,
+        "ExitNodeOption": False,
+        "Active": False,
+        "PeerAPIURL": ["http://%s:41112" % ip] if online else None,
+        "TaildropTarget": 0,
+        "NoFileSharingReason": "",
+        "InNetworkMap": True,
+        "InMagicSock": False,
+        "InEngine": False,
+    }
+    if tags:
+        peer["Tags"] = list(tags)
+    return peer
+
+
 def made_up_minute(minute):
     """A device's made-up traffic over a minute of an hour, 0 to 59, in bytes received from it and
     sent to it: a few kB a second the whole hour, a download from it, a video call, then files
@@ -1070,6 +1135,16 @@ class Daemon:
         peers = self.status["Peer"]
         for i in range(int(options.get("extra_peers", 0))):
             peers["nodekey:synthetic%d" % i] = synthetic_peer(i)
+        # Several people's devices and more tagged ones (see PEOPLE), with the people in the
+        # status's User map.
+        if options.get("people", False):
+            for i, device in enumerate(PEOPLE_DEVICES):
+                peer = person_peer(i, device)
+                peers[peer["PublicKey"]] = peer
+            for user_id, (login, name) in PEOPLE.items():
+                self.status["User"][str(user_id)] = {
+                    "ID": user_id, "LoginName": login, "DisplayName": name, "ProfilePicURL": "", "Roles": [],
+                }
         if self.suggestable is not None:
             for peer in peers.values():
                 if peer["ID"] in self.suggestable:

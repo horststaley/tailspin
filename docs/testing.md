@@ -56,9 +56,12 @@ server sends it, whole, a byte at a time and cut at every point, refused, malfor
 with a message too long to keep, what isn't HTTP refused as soon as that shows, each first part of
 an answer getting the result it gets fed whole, and a head of up to 64 KiB parsed at most three
 times however it comes, and what each of its messages tells, of the search, of the
-accounts' menu labels and the commands the dialogs give, of the mini window's menu of exit nodes,
-and of the devices watched, followed from read to read, and what their notifications say, and when
-a change awaited will have lasted, and of SSH: which devices run Tailscale SSH, as the status lists
+sidebar's devices grouped by the person who owns each, as the status names them, two
+people going by one name, tagged devices and an owner it doesn't name among them, for a
+tailnet of 40 people and 86 tagged devices too, of the accounts' menu labels and the
+commands the dialogs give, of the mini window's menu of exit nodes, and of the devices
+watched, followed from read to read, and what their notifications say, and when a change
+awaited will have lasted, and of SSH: which devices run Tailscale SSH, as the status lists
 their host keys, where `ssh` goes, the device's MagicDNS name or else its address, names and
 addresses that could pass for one of `ssh`'s options or make a command passed over, the user names
 `ssh` takes, and the command line each terminal is given, each argument its own, and refused where
@@ -71,10 +74,12 @@ core, its GLib client (built three times: the second time saving files as on a f
 `O_TMPFILE` or hard links, the third as on one that can't refuse a rename's replacing a file
 either), the window's Taildrop, with a stand-in for the window, and a device page's pings, as its
 Ping and Stop buttons start and stop them, and its connection checks, as its Check and Stop do,
-against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which lists the SSH host
-keys of the devices that run Tailscale SSH, as `tailscaled`'s status does, and has a device start or
-stop running it as the tests ask, and keeps what this device shares as `tailscaled` keeps its serve
-configuration, for each account: it shows it with its ETag, and takes a change from root and the
+against `tests/fake_tailscaled.py`, a fake of `tailscaled`'s local API, which serves
+several people's devices and tagged ones as a test asks, their owners in its status's
+User map, lists the SSH host keys of the devices that run Tailscale SSH, as
+`tailscaled`'s status does, and has a device start or stop running it as the tests
+ask, and keeps what this device shares as `tailscaled` keeps its serve configuration,
+for each account: it shows it with its ETag, and takes a change from root and the
 operator alone, refusing one sent with an ETag no longer its own, as `tailscaled` 1.50 and newer do,
 and one that serves a file or folder, or a Unix socket, unless the client is root. It keeps the
 folders this device shares through Taildrive as `tailscaled` 1.64 and newer keep them, in each

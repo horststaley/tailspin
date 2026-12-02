@@ -155,6 +155,189 @@ size_t ts_sidebar_build(const ts_status *status, const ts_services *services, co
     return n;
 }
 
+const char *ts_person_name(const ts_peer *peer)
+{
+    return peer->owner_name[0] != '\0' ? peer->owner_name : peer->owner;
+}
+
+/* Where a device's group comes among the groups: this device's owner's first, then the other
+ * people's, the tagged devices' and the unknown group. */
+typedef enum {
+    GROUP_OWN,
+    GROUP_PEOPLE,
+    GROUP_TAGGED,
+    GROUP_UNKNOWN,
+} group_class;
+
+/* Whether the status names a node's owner, by display name or login name. */
+static bool owner_named(const ts_peer *node)
+{
+    return node->owner[0] != '\0' || node->owner_name[0] != '\0';
+}
+
+/* Whether two nodes have the same person's name, login name and user ID. */
+static bool same_person(const ts_peer *a, const ts_peer *b)
+{
+    return strcmp(ts_person_name(a), ts_person_name(b)) == 0 && strcmp(a->owner, b->owner) == 0 &&
+           a->user_id == b->user_id;
+}
+
+static group_class class_of(const ts_status *status, const ts_peer *peer)
+{
+    if (peer->tagged)
+        return GROUP_TAGGED;
+    if (!owner_named(peer))
+        return GROUP_UNKNOWN;
+    if (status->have_self && !status->self.tagged && owner_named(&status->self) &&
+        same_person(peer, &status->self))
+        return GROUP_OWN;
+    return GROUP_PEOPLE;
+}
+
+/* Orders two devices by their groups, as ts_sidebar_groups lists them: 0 for the same group. */
+static int compare_groups(const ts_status *status, const ts_peer *a, const ts_peer *b)
+{
+    group_class x = class_of(status, a), y = class_of(status, b);
+    int c;
+
+    if (x != y)
+        return x < y ? -1 : 1;
+    if (x == GROUP_TAGGED || x == GROUP_UNKNOWN)
+        return 0;
+    c = ts_compare_ignoring_case(ts_person_name(a), ts_person_name(b));
+    if (c == 0)
+        c = strcmp(ts_person_name(a), ts_person_name(b));
+    if (c == 0)
+        c = strcmp(a->owner, b->owner);
+    if (c == 0 && a->user_id != b->user_id)
+        c = a->user_id < b->user_id ? -1 : 1;
+    return c;
+}
+
+/* Where peer's group is, or would go, among the n groups ts_sidebar_groups has listed so far, in
+ * order: the first not before it. */
+static size_t group_search(const ts_status *status, const ts_group *groups, size_t n,
+                           const ts_peer *peer)
+{
+    size_t lo = 0, hi = n;
+
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+
+        if (compare_groups(status, &status->peers[groups[mid].peer], peer) < 0)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+/* Whether a person's group other than peer's has peer's name, ignoring ASCII case: the group of a
+ * device the sidebar groups, listed or not. */
+static bool name_shared(const ts_status *status, const ts_peer *peer)
+{
+    for (size_t i = 0; i < status->n_peers; i++) {
+        const ts_peer *other = &status->peers[i];
+        group_class class;
+
+        /* The names first, which most devices' tell apart in a byte or two. */
+        if (ts_compare_ignoring_case(ts_person_name(other), ts_person_name(peer)) != 0 ||
+            ts_sidebar_section(other) == TS_SECTION_EXIT_NODES)
+            continue;
+        class = class_of(status, other);
+        if ((class == GROUP_OWN || class == GROUP_PEOPLE) && compare_groups(status, other, peer) != 0)
+            return true;
+    }
+    return false;
+}
+
+size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
+{
+    size_t n = 0;
+
+    for (size_t i = 0; i < status->n_peers; i++) {
+        const ts_peer *peer = &status->peers[i];
+        size_t at;
+        group_class class;
+
+        if (ts_sidebar_section(peer) == TS_SECTION_EXIT_NODES)
+            continue;
+        at = group_search(status, groups, n, peer);
+        /* Listed by an earlier device; or after the cap groups listed, which only get earlier. */
+        if ((at < n && compare_groups(status, &status->peers[groups[at].peer], peer) == 0) ||
+            at >= cap)
+            continue;
+        if (n == cap)
+            n--; /* the last makes way */
+        memmove(&groups[at + 1], &groups[at], (n - at) * sizeof *groups);
+        class = class_of(status, peer);
+        groups[at] = (ts_group){class == GROUP_TAGGED    ? TS_GROUP_TAGGED
+                                : class == GROUP_UNKNOWN ? TS_GROUP_UNKNOWN
+                                                         : TS_GROUP_PERSON,
+                                i, false};
+        n++;
+    }
+    for (size_t g = 0; g < n; g++)
+        groups[g].same_name = groups[g].kind == TS_GROUP_PERSON &&
+                              name_shared(status, &status->peers[groups[g].peer]);
+    return n;
+}
+
+/* Whether a row is a device's in the group an entry of groups stands for: the tagged devices', the
+ * unknown group, or the person's its device's name, login name and user ID name. An entry whose
+ * device isn't in the status, or of another kind, stands for none; an exit node is in none, as
+ * ts_sidebar_groups has it, whatever its row's section. */
+static bool row_in_group(const ts_status *status, const ts_group *group,
+                         const ts_sidebar_entry *row)
+{
+    const ts_peer *peer;
+
+    if ((row->section != TS_SECTION_ONLINE && row->section != TS_SECTION_OFFLINE) ||
+        row->peer >= status->n_peers || group->peer >= status->n_peers)
+        return false;
+    peer = &status->peers[row->peer];
+    if (ts_sidebar_section(peer) == TS_SECTION_EXIT_NODES)
+        return false;
+    switch (group->kind) {
+    case TS_GROUP_TAGGED:
+        return peer->tagged;
+    case TS_GROUP_UNKNOWN:
+        return !peer->tagged && !owner_named(peer);
+    case TS_GROUP_PERSON:
+        return !peer->tagged && owner_named(peer) &&
+               same_person(&status->peers[group->peer], peer);
+    default:
+        return false;
+    }
+}
+
+void ts_sidebar_group_rows(const ts_status *status, const ts_group *groups, size_t n_groups,
+                           ts_sidebar_entry *rows, size_t n, size_t *row_groups)
+{
+    size_t placed = 0;
+
+    while (placed < n && rows[placed].section != TS_SECTION_ONLINE &&
+           rows[placed].section != TS_SECTION_OFFLINE)
+        placed++;
+    for (size_t i = 0; row_groups != NULL && i < n; i++)
+        row_groups[i] = TS_SIDEBAR_NO_GROUP;
+    /* Group by group, each one's rows, in their order, after those placed before: a stable sort by
+     * the place of each row's group, the first that's its own, the rows in none left last. */
+    for (size_t g = 0; g < n_groups && placed < n; g++) {
+        for (size_t i = placed; i < n; i++) {
+            ts_sidebar_entry row = rows[i];
+
+            if (!row_in_group(status, &groups[g], &row))
+                continue;
+            memmove(&rows[placed + 1], &rows[placed], (i - placed) * sizeof *rows);
+            rows[placed] = row;
+            if (row_groups != NULL)
+                row_groups[placed] = g;
+            placed++;
+        }
+    }
+}
+
 void ts_sidebar_search_order(const ts_sidebar_entry *rows, size_t n, size_t *places)
 {
     size_t pinned = 0, others;

@@ -1277,6 +1277,71 @@ static void test_big_tailnet(const fake_daemon *fake)
     ts_status_clear(&s);
 }
 
+/* A tailnet of several people, two of them going by one name, with tagged devices, as the fake
+ * serves it: its devices by person, as the status's User map names them, this device's owner's
+ * first, then the others by name, then the tagged ones; the exit nodes in none. */
+static void test_people(const fake_daemon *fake)
+{
+    static const struct {
+        ts_group_kind kind;
+        const char *name, *login;
+        bool same_name;
+    } want[] = {
+        {TS_GROUP_PERSON, "Alex Example", "alex@example.com", false},
+        {TS_GROUP_PERSON, "Chris Morgan", "chris@example.com", true},
+        {TS_GROUP_PERSON, "Chris Morgan", "cmorgan@example.org", true},
+        {TS_GROUP_PERSON, "Jordan Lee", "jordan@example.com", false},
+        {TS_GROUP_PERSON, "Robin Park", "robin@example.com", false},
+        {TS_GROUP_PERSON, "Sam Rivera", "sam@example.com", false},
+        {TS_GROUP_TAGGED, "Tagged Devices", "tagged-devices", false},
+    };
+    static const char *const rows_by_person[] = {
+        "laptop", "pixel", "chris-laptop", "morgan-laptop", "jordan-desktop", "jordan-pixel",
+        "jordan-tablet", "Caf\xc3\xa9\xe2\x80\x99s <b>&amp; \"quoted\" \xe4\xb8\xad \xf0\x9f\x98\x80",
+        "sams-macbook", "sams-iphone", "ci-runner", "home-router", "storage", "office-printer",
+    };
+    const size_t n_want = sizeof want / sizeof want[0];
+    ts_status s;
+    ts_group groups[32];
+    ts_sidebar_entry rows[40];
+    size_t row_groups[40], n, n_groups, first = 0;
+
+    scenario(fake, "{\"people\":true}");
+    CHECK(fetch_status(fake, &s));
+    CHECK(s.n_peers == 16);
+    n_groups = ts_sidebar_groups(&s, groups, 32);
+    CHECK(n_groups == n_want);
+    for (size_t g = 0; g < n_groups && n_groups == n_want; g++) {
+        const ts_peer *peer = &s.peers[groups[g].peer];
+
+        CHECK(groups[g].kind == want[g].kind && groups[g].same_name == want[g].same_name);
+        CHECK_STR(ts_person_name(peer), want[g].name);
+        CHECK_STR(peer->owner, want[g].login);
+    }
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 40);
+    ts_sidebar_group_rows(&s, groups, n_groups, rows, n, row_groups);
+    while (first < n && rows[first].section != TS_SECTION_ONLINE) {
+        CHECK(row_groups[first] == TS_SIDEBAR_NO_GROUP); /* this device's, the exit nodes'... */
+        first++;
+    }
+    CHECK(n - first == sizeof rows_by_person / sizeof rows_by_person[0]);
+    for (size_t i = first; i < n && n - first == sizeof rows_by_person / sizeof rows_by_person[0];
+         i++) {
+        const ts_peer *device = &s.peers[rows[i].peer];
+        const ts_group *group = row_groups[i] < n_groups ? &groups[row_groups[i]] : NULL;
+
+        CHECK_STR(device->name, rows_by_person[i - first]);
+        CHECK(group != NULL && (i == first || row_groups[i - 1] <= row_groups[i]));
+        /* In its own group: the tagged devices', or its owner's, of the two Chris Morgans too. */
+        if (group != NULL)
+            CHECK(group->kind == TS_GROUP_TAGGED
+                      ? device->tagged
+                      : !device->tagged && s.peers[group->peer].user_id == device->user_id &&
+                            strcmp(s.peers[group->peer].owner, device->owner) == 0);
+    }
+    ts_status_clear(&s);
+}
+
 /* GETs the services; the response's HTTP status, or 0 when none came, with the services parsed
  * from a 2xx answer into *out, else none, and the answer's text in body, if not NULL. */
 static int fetch_services(const fake_daemon *fake, ts_services *out, char *body, size_t size)
@@ -3320,6 +3385,7 @@ int main(int argc, char **argv)
     test_profiles(&fake);
     test_failures(&fake);
     test_big_tailnet(&fake);
+    test_people(&fake);
     test_services(&fake);
     test_taildrop_targets(&fake);
     test_ssh_devices(&fake);
