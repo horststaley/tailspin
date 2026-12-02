@@ -408,10 +408,10 @@ void ts_window_set_refresh_seconds(TsWindow *self, guint seconds);
  * in *why, if why isn't NULL, why it's down, for people, or NULL before it was first tried. */
 gboolean ts_window_is_live(TsWindow *self, const char **why);
 
-/* Shows a peer's page, and selects its row unless the search or the hidden
- * offline devices leave it out of the sidebar; while the window has no read of
- * tailscaled's state, as before its first, the next read that works shows it,
- * if it lists the device. */
+/* Shows a peer's page, and selects its row unless the search, the hidden
+ * offline devices or its collapsed group leave it out of the sidebar; while
+ * the window has no read of tailscaled's state, as before its first, the next
+ * read that works shows it, if it lists the device. */
 void ts_window_show_peer(TsWindow *self, const char *id);
 
 /* Shows the page of Mullvad's exit nodes, while the status lists any, and

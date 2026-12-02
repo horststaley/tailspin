@@ -53,7 +53,7 @@ gboolean ts_settings_set_notifications(TsSettings *settings, gboolean shown, GEr
 guint ts_settings_get_refresh_seconds(TsSettings *settings);
 gboolean ts_settings_set_refresh_seconds(TsSettings *settings, guint seconds, GError **error);
 
-/* Whether the sidebar shows its Offline Devices section. */
+/* Whether the sidebar shows the devices offline. */
 gboolean ts_settings_get_show_offline(TsSettings *settings);
 gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GError **error);
 
@@ -101,6 +101,20 @@ gboolean ts_settings_set_watched(TsSettings *settings, const char *account, cons
  * ts_settings_drop_pins unpins them. */
 gboolean ts_settings_drop_watched(TsSettings *settings, const char *account, TsPinListed listed,
                                   gconstpointer data);
+
+/*
+ * The sidebar's groups collapsed on an account, kept as its pins are, apart
+ * from them: each by its key (a person's user ID, "tagged" for the tagged
+ * devices, "unknown" for those whose owner isn't named), in the order
+ * collapsed, NULL-terminated, empty for none. A group that leaves the
+ * tailnet stays collapsed, should it come back.
+ */
+const char *const *ts_settings_get_collapsed(TsSettings *settings, const char *account);
+
+/* Collapses the group with this key on the account, or expands it, and writes the settings, as
+ * ts_settings_set_pinned does for a pin. */
+gboolean ts_settings_set_collapsed(TsSettings *settings, const char *account, const char *group,
+                                   gboolean collapsed, GError **error);
 
 /*
  * The user ssh logs in to the device id as, on an account, as kept for it, or NULL for none: kept

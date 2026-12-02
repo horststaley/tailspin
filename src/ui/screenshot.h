@@ -15,7 +15,9 @@
  * read sampled as a minute after the read before, so that each device's page
  * graphs an hour of the traffic the fake tailscaled makes up between reads;
  * and it saves the page of the last device listed online, scrolled to its
- * traffic, which its graph must tell screen readers. *status becomes
+ * traffic, which its graph must tell screen readers; listed means, here and
+ * below, as the list had the devices before it grouped them by person, by
+ * name. *status becomes
  * EXIT_SUCCESS only if every page was saved. It only reads tailscaled's state,
  * but for switch_account and control_server: with switch_account and another
  * account saved, it also switches tailscaled to it, as the menu does, and
@@ -47,7 +49,18 @@
  * tailscaled refuses, then, through the window, renames that share with the
  * dialog, shares the root folder and stops the second share, which changes
  * tailscaled's shares, and saves the page once it shows them, named
- * file_sharing and "-changed". With height, the window is that many
+ * file_sharing and "-changed". With groups, while connected, it saves instead
+ * the window with its devices by the person who owns each, the sidebar
+ * scrolled to the groups, showing the device at the top of the second group,
+ * with the tagged devices' group and, of the people's groups after the
+ * second, the one with the most devices collapsed through their headings, as
+ * a click does, so named, checking their devices' rows hide, show again as
+ * they're expanded, and hide again, and their headings say so, to screen
+ * readers too; then a search for the collapsed person's name, named groups
+ * and "-search", checking it finds all that person's devices, and theirs
+ * alone, each under its group's heading, that the headings can't be collapsed
+ * while searching, and that Enter shows the first device it found. With
+ * height, the window is that many
  * pixels high; with 0, it's 1100. With connection, which needs netcheck, while
  * connected, it saves instead one page, so named: the last device listed
  * online's, once its Connection's Check has checked the connection, the
@@ -56,7 +69,7 @@
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
                          const char *policy, const char *control_server, const char *sharing,
-                         const char *file_sharing, gboolean file_sharing_change, int height,
-                         int *status);
+                         const char *file_sharing, gboolean file_sharing_change,
+                         const char *groups, int height, int *status);
 
 #endif

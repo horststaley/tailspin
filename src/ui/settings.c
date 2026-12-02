@@ -31,6 +31,7 @@ typedef struct {
 
 static const AccountList pins_list = {"Pins ", "Pinned"};
 static const AccountList watched_list = {"Watch ", "Watched"};
+static const AccountList collapsed_list = {"Groups ", "Collapsed"};
 /* Each account's SSH users are a group of their own too, a key for each device (see ssh_key). */
 static const AccountList ssh_users_list = {"SSH ", NULL};
 
@@ -41,7 +42,8 @@ struct _TsSettings {
     guint refresh_seconds;
     gboolean show_offline;
     gboolean notifications;
-    GHashTable *lists; /* group name to its account's pins, or devices watched, NULL-terminated */
+    /* group name to its account's pins, devices watched or groups collapsed, NULL-terminated */
+    GHashTable *lists;
     GHashTable *ssh_users; /* an SSH group's name, '\n' and a device's key (ssh_key), to its user */
     gboolean mini_window;
     char **trusted;   /* the networks marked trusted, by key: see ts_settings_get_networks */
@@ -135,15 +137,16 @@ static char **read_pins(GKeyFile *keys, const char *group, const char *key)
     return (char **)g_ptr_array_free(pins, FALSE);
 }
 
-/* Every account's pins, and devices watched, as the file holds them. */
+/* Every account's pins, devices watched and groups collapsed, as the file holds them. */
 static void read_all_pins(TsSettings *settings, GKeyFile *keys)
 {
     char **groups = g_key_file_get_groups(keys, NULL);
 
     for (char **group = groups; *group != NULL; group++) {
-        const AccountList *list = g_str_has_prefix(*group, pins_list.prefix)      ? &pins_list
-                                  : g_str_has_prefix(*group, watched_list.prefix) ? &watched_list
-                                                                                  : NULL;
+        const AccountList *list = g_str_has_prefix(*group, pins_list.prefix)        ? &pins_list
+                                  : g_str_has_prefix(*group, watched_list.prefix)   ? &watched_list
+                                  : g_str_has_prefix(*group, collapsed_list.prefix) ? &collapsed_list
+                                                                                    : NULL;
 
         if (list != NULL)
             g_hash_table_replace(settings->lists, g_strdup(*group),
@@ -586,8 +589,13 @@ const char *const *ts_settings_get_watched(TsSettings *settings, const char *acc
     return account_list(settings, &watched_list, account);
 }
 
-/* A change to an account's pins, or devices watched: one pinned or unpinned, watched or not, or
- * those no longer listed dropped. */
+const char *const *ts_settings_get_collapsed(TsSettings *settings, const char *account)
+{
+    return account_list(settings, &collapsed_list, account);
+}
+
+/* A change to an account's pins, devices watched or groups collapsed: one pinned or unpinned,
+ * watched or not, collapsed or not, or those no longer listed dropped. */
 typedef struct {
     const char *group;
     const char *key; /* of the list in the group */
@@ -670,6 +678,15 @@ gboolean ts_settings_set_watched(TsSettings *settings, const char *account, cons
 
     g_return_val_if_fail(id != NULL && id[0] != '\0', FALSE);
     return change_account_pins(settings, &watched_list, account, &edit, error);
+}
+
+gboolean ts_settings_set_collapsed(TsSettings *settings, const char *account, const char *group,
+                                   gboolean collapsed, GError **error)
+{
+    PinEdit edit = {.id = group, .pinned = collapsed};
+
+    g_return_val_if_fail(group != NULL && group[0] != '\0', FALSE);
+    return change_account_pins(settings, &collapsed_list, account, &edit, error);
 }
 
 /* Drops quietly from an account's list those listed says are gone: see ts_settings_drop_pins. */

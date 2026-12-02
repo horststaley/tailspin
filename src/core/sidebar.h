@@ -136,6 +136,8 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap);
 void ts_sidebar_group_rows(const ts_status *status, const ts_group *groups, size_t n_groups,
                            ts_sidebar_entry *rows, size_t n, size_t *row_groups);
 
+/* A section's heading in the sidebar; NULL for the devices online and offline, which their groups'
+ * headings stand over instead (see ts_sidebar_groups). */
 const char *ts_section_title(ts_section section);
 
 #endif

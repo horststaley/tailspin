@@ -243,11 +243,13 @@ as the internet is chosen; the File Sharing page alone where the tailnet's polic
 neither share folders nor open other devices', from a `tailscaled` before 1.64, and where the policy
 lets it share but not open other devices' folders; a share's Rename dialog, then the File Sharing
 page once the window renamed that share with it, shared a folder and stopped another share, which
-the test checks are the changes it sent, and that the fake shows; then, with an administrator's
-policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
-which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
-hides, the login page, the Web Sharing page and the File Sharing page among them; and with one that
-locks Run as Exit Node alone, while this device
+the test checks are the changes it sent, and that the fake shows; with several people's devices
+and more tagged ones, the devices by the person who owns each, the tagged devices' group and one
+person's with the most devices collapsed through their headings, and a search for a person's name;
+then, with an administrator's policy that locks what they show, but the exit node, one that hides
+it all, one that's malformed, which locks it all, and with `tailscaled`'s own policy, the pages that
+show what each locks or hides, the login page, the Web Sharing page and the File Sharing page among
+them; and with one that locks Run as Exit Node alone, while this device
 offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
 `128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
 `tailscaled`'s state is read, as Tailspin does when it was open last. Connected, it reads
@@ -273,7 +275,8 @@ keyboard's focus, as under Xvfb, with no other window holding it, but no tray. I
 `build/test/tailspin --socket ADDRESS --screenshot FOLDER`, which saves the pages the window can
 show in `FOLDER`, then quits; it shows them in English, whatever the locale, as it finds and checks
 them by their English text; it only reads `tailscaled`'s state, and keeps Tailspin's own settings
-in memory, where it pins the exit node and the device online listed last, with their pages' pin
+in memory, where it pins the exit node and the device online listed last, the devices online
+taken by name, as before the list grouped them by person, with their pages' pin
 buttons, and watches the device online listed first, with its page's Watch switch. It opens no
 terminal: Open Terminal, which it presses on the page of the first device online that runs
 Tailscale SSH, hands it the command line it would run, as if the first terminal Tailspin looks for
@@ -313,6 +316,17 @@ them, and why other devices' folders can't be opened, if they can't. With
 instead the first share's Rename dialog, named `NAME`, then renames that share with it to "old
 backups", shares the root folder and stops the second share, through the window, and saves the page
 once it shows them, named `NAME-changed`, which changes `tailscaled`'s shares. With
+`--screenshot-groups=NAME`, connected, it saves instead the window with its devices by person, the
+sidebar scrolled to the groups, showing the device at the top of the second group, with the tagged
+devices' group and, of the people's groups after the second, the one with the most devices
+collapsed through their headings, as a click does, named `NAME`, checking their devices' rows
+hide, show again as they're expanded, and hide again, and the headings say so, to screen readers
+too, which hear each heading's title as its name and its count as its description; then a search
+for the collapsed person's name, named
+`NAME-search`, checking it finds all that person's devices, and theirs alone, each under its
+group's heading, that the headings take the keyboard's focus but can't be collapsed or expanded
+while searching, nor say they are, and that Enter in the search entry shows the first device it
+found. With
 `--screenshot-policy=NAME`, it saves instead the pages that show what the policies
 lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
 hides, and a connect or disconnect as one of this device's settings. With

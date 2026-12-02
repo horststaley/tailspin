@@ -19,6 +19,7 @@
 #include "ui/peer-page.h"
 #include "ui/preferences.h"
 #include "ui/rename-share.h"
+#include "ui/search.h"
 #include "ui/share-port.h"
 #include "ui/sharing-page.h"
 #include "ui/tray-icon.h"
@@ -95,6 +96,9 @@ typedef struct {
     gboolean change_control_server; /* then types the address, and presses Use This Server */
     gboolean about;             /* checks the About window's troubleshooting text: about_follows */
     gboolean traffic;           /* scrolls the device's page to its traffic: traffic_follows */
+    char *collapse[2]; /* the groups to collapse through their headings, by their titles, or NULL:
+                        * groups_follow */
+    char *person;      /* the person a search finds the devices of, by name: person_found */
 } Page;
 
 typedef struct {
@@ -109,6 +113,8 @@ typedef struct {
     char *sharing;           /* the Web Sharing pages alone, named after this: see ts_screenshot_start */
     char *file_sharing;      /* the File Sharing page alone, so named: see ts_screenshot_start */
     gboolean file_sharing_change; /* changes its shares then: see ts_screenshot_start */
+    char *groups;            /* the devices by person alone, so named: see ts_screenshot_start */
+    gboolean groups_scrolled; /* the sidebar scrolled to its groups, once a frame laid them out */
     GPtrArray *names;        /* the pages' names made for them */
     char *pinged_peer;       /* the device pinged, whose ping goes once its page closes, or NULL */
     char *watched_peer;      /* the device watched, whose notification the notifications show */
@@ -252,7 +258,9 @@ static void finish(Screenshots *s, gboolean saved_all)
         for (size_t j = 0; j < G_N_ELEMENTS(s->pages[i].pin); j++) {
             g_free(s->pages[i].pin[j]);
             g_free(s->pages[i].pinned_group[j]);
+            g_free(s->pages[i].collapse[j]);
         }
+        g_free(s->pages[i].person);
     }
     g_free(s->pinged_peer);
     g_free(s->watched_peer);
@@ -262,6 +270,7 @@ static void finish(Screenshots *s, gboolean saved_all)
     g_free(s->connection);
     g_free(s->sharing);
     g_free(s->file_sharing);
+    g_free(s->groups);
     g_ptr_array_unref(s->names);
     g_free(s->folder);
     /* From an idle, as the window may be in the middle of a fetch or a frame. */
@@ -2239,6 +2248,7 @@ static const char *refusals_fail(TsWindow *window)
 }
 
 static void show_next(Screenshots *s);
+static gboolean scroll_to_groups(TsWindow *window);
 
 /* The window has read tailscaled's state again since it tried what the policy locks: done. */
 static void on_refusals_read(TsWindow *window, gpointer data)
@@ -2264,6 +2274,18 @@ static void on_after_paint(GdkFrameClock *clock, gpointer data)
     if (s->frames_to_wait > 0 || !page_drawn(s)) {
         if (s->frames_to_wait > 0)
             s->frames_to_wait--;
+        s->shown_in_frame = frame;
+        gtk_widget_queue_draw(s->target);
+        return;
+    }
+    /* The groups' page, laid out now, scrolls to them, and is saved two frames on. */
+    if (s->pages[s->next].collapse[0] != NULL && !s->groups_scrolled) {
+        s->groups_scrolled = TRUE;
+        if (!scroll_to_groups(s->window)) {
+            fail(s, "the sidebar has no group's heading to scroll to");
+            return;
+        }
+        s->frames_to_wait = 2;
         s->shown_in_frame = frame;
         gtk_widget_queue_draw(s->target);
         return;
@@ -3085,16 +3107,48 @@ static gboolean sidebar_follows(TsWindow *window)
     return use != NULL && gtk_widget_is_sensitive(use) == (state == TS_ITEM_SHOWN);
 }
 
-/* The heading above a sidebar row, or NULL for none. */
+/* Whether a sidebar row is a group's heading, by its style class (see the window's
+ * group_row_new). */
+static gboolean is_group_heading(GtkListBoxRow *row)
+{
+    return gtk_widget_has_css_class(GTK_WIDGET(row), "group-heading");
+}
+
+/* The heading above a sidebar row, its section's, or the whole title of a group's heading row
+ * itself, which its tooltip gives, or NULL for none. */
 static const char *row_heading(GtkListBoxRow *row)
 {
     GtkWidget *header = gtk_list_box_row_get_header(row);
 
+    if (is_group_heading(row))
+        return gtk_widget_get_tooltip_text(GTK_WIDGET(row));
     return GTK_IS_LABEL(header) ? gtk_label_get_text(GTK_LABEL(header)) : NULL;
 }
 
-/* The name the sidebar's first row under this section's heading shows, but for the rows that stay
- * above the pinned ones (see above_pins); NULL if none. */
+/* The heading a device's row goes under: its section's, or, outside the exit nodes, its group's
+ * title. Newly allocated. */
+static char *device_heading(const ts_status *status, const ts_peer *peer)
+{
+    const char *section = ts_section_title(ts_sidebar_section(peer));
+    ts_group *groups;
+    ts_sidebar_entry row = {ts_sidebar_section(peer), (size_t)(peer - status->peers), 0,
+                            TS_PINS_NONE, 0, false};
+    size_t n_groups, place;
+    char *heading = NULL;
+
+    if (section != NULL)
+        return g_strdup(section);
+    groups = g_new(ts_group, MAX(status->n_peers, 1));
+    n_groups = ts_sidebar_groups(status, groups, status->n_peers);
+    ts_sidebar_group_rows(status, groups, n_groups, &row, 1, &place);
+    if (place < n_groups)
+        heading = ts_search_group_title(status, &groups[place]);
+    g_free(groups);
+    return heading;
+}
+
+/* The name the sidebar's first row under the heading with this title, a section's or a group's,
+ * shows, but for the rows that stay above the pinned ones (see above_pins); NULL if none. */
 static const char *first_pinned_in_sidebar(TsWindow *window, const char *section)
 {
     GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
@@ -3107,7 +3161,7 @@ static const char *first_pinned_in_sidebar(TsWindow *window, const char *section
 
         if (heading != NULL)
             in_section = strcmp(heading, section) == 0;
-        if (in_section && !above_pins(row))
+        if (in_section && !is_group_heading(row) && !above_pins(row))
             return row_name(row);
     }
     return NULL;
@@ -3115,7 +3169,7 @@ static const char *first_pinned_in_sidebar(TsWindow *window, const char *section
 
 /*
  * Whether the search shows these devices, in this order, under the Pinned heading, above the
- * others it found, under their sections' headings, which don't list them again.
+ * others it found, under their sections' or groups' headings, which don't list them again.
  */
 static gboolean pinned_group_shown(TsWindow *window, char *const *names, size_t n)
 {
@@ -3145,6 +3199,220 @@ static gboolean pinned_group_shown(TsWindow *window, char *const *names, size_t 
         shown++;
     }
     return shown > n;
+}
+
+/* The sidebar's row of the group's heading with this title, or NULL. */
+static GtkListBoxRow *find_heading(GtkListBox *sidebar, const char *title)
+{
+    GtkListBoxRow *row;
+
+    for (int i = 0; (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL; i++) {
+        if (is_group_heading(row) && g_strcmp0(row_heading(row), title) == 0)
+            return row;
+    }
+    return NULL;
+}
+
+/* How many rows the sidebar shows under a group's heading, up to the next heading. */
+static guint group_rows_shown(GtkListBox *sidebar, GtkListBoxRow *heading)
+{
+    GtkListBoxRow *row;
+    guint shown = 0;
+
+    for (int i = gtk_list_box_row_get_index(heading) + 1;
+         (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL && !is_group_heading(row); i++) {
+        if (gtk_widget_get_child_visible(GTK_WIDGET(row)))
+            shown++;
+    }
+    return shown;
+}
+
+/* Whether screen readers hear a group's heading by its whole title, as its tooltip gives it, and
+ * its count of devices online, as it shows it, as its description, rather than the title again. */
+static gboolean heading_named(GtkListBoxRow *heading)
+{
+    GtkWidget *arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(heading));
+    GtkWidget *count = arrow != NULL ? gtk_widget_get_prev_sibling(arrow) : NULL;
+    const char *title = gtk_widget_get_tooltip_text(GTK_WIDGET(heading));
+    char *wrong_name, *wrong_description;
+    gboolean named;
+
+    if (title == NULL || !GTK_IS_LABEL(count))
+        return FALSE;
+    wrong_name = gtk_test_accessible_check_property(GTK_ACCESSIBLE(heading),
+                                                    GTK_ACCESSIBLE_PROPERTY_LABEL, title);
+    wrong_description =
+        gtk_test_accessible_check_property(GTK_ACCESSIBLE(heading),
+                                           GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                           gtk_label_get_text(GTK_LABEL(count)));
+    named = wrong_name == NULL && wrong_description == NULL;
+    g_free(wrong_name);
+    g_free(wrong_description);
+    return named;
+}
+
+/* Activates a group's heading, as a click does, and checks that it still shows, and says it's now
+ * collapsed, or expanded, to screen readers too, with its arrow pointing on, or down. */
+static gboolean heading_toggles(GtkListBoxRow *heading, gboolean collapsed)
+{
+    GtkWidget *arrow;
+    char *wrong;
+    gboolean toggled;
+
+    gtk_widget_activate(GTK_WIDGET(heading));
+    arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(heading));
+    wrong = gtk_test_accessible_check_state(GTK_ACCESSIBLE(heading), GTK_ACCESSIBLE_STATE_EXPANDED,
+                                            !collapsed);
+    toggled = wrong == NULL && GTK_IS_IMAGE(arrow) &&
+              g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(arrow)),
+                        collapsed ? "pan-end-symbolic" : "pan-down-symbolic") == 0 &&
+              gtk_widget_get_child_visible(GTK_WIDGET(heading));
+    g_free(wrong);
+    return toggled;
+}
+
+/*
+ * Collapses the groups with these titles through their headings, as a click
+ * does, expands them, and collapses them again, and checks that their
+ * devices' rows hide, up to the next heading, then show again, as many as
+ * before, then hide; that each heading says whether it's collapsed, to screen
+ * readers too, with its arrow pointing on or down; and that screen readers
+ * hear it by its title, its count as its description.
+ */
+static gboolean groups_follow(TsWindow *window, char *const *titles)
+{
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+
+    for (size_t t = 0; sidebar != NULL && t < 2 && titles[t] != NULL; t++) {
+        GtkListBoxRow *heading = find_heading(sidebar, titles[t]);
+        guint shown;
+
+        if (heading == NULL || !gtk_list_box_row_get_activatable(heading) ||
+            !heading_named(heading))
+            return FALSE;
+        shown = group_rows_shown(sidebar, heading);
+        if (shown == 0 || !heading_toggles(heading, TRUE) ||
+            group_rows_shown(sidebar, heading) != 0 || !heading_toggles(heading, FALSE) ||
+            group_rows_shown(sidebar, heading) != shown || !heading_toggles(heading, TRUE) ||
+            group_rows_shown(sidebar, heading) != 0)
+            return FALSE;
+    }
+    return sidebar != NULL;
+}
+
+/* Scrolls the sidebar to its first group's heading, as far as it goes, once a frame laid it out. */
+static gboolean scroll_to_groups(TsWindow *window)
+{
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+    GtkWidget *scroller =
+        sidebar != NULL ? gtk_widget_get_ancestor(GTK_WIDGET(sidebar), GTK_TYPE_SCROLLED_WINDOW) : NULL;
+    GtkListBoxRow *row;
+    graphene_point_t at;
+
+    for (int i = 0; scroller != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
+         i++) {
+        if (!is_group_heading(row) || !gtk_widget_get_child_visible(GTK_WIDGET(row)))
+            continue;
+        if (!gtk_widget_compute_point(GTK_WIDGET(row), GTK_WIDGET(sidebar), &GRAPHENE_POINT_INIT(0, 0),
+                                      &at))
+            return FALSE;
+        /* Its margin above it too. */
+        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)),
+                                 MAX(at.y - (float)gtk_widget_get_margin_top(GTK_WIDGET(row)), 0.0f));
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/*
+ * Whether the search shows all the devices of the people with this name, and
+ * theirs alone, each in its group under that group's heading, or in its
+ * section, each heading shown naming the person, and one heading at least.
+ * The run pins none, which a search would list first, under Pinned.
+ */
+static gboolean person_found(TsWindow *window, const char *name)
+{
+    const ts_status *status = &ts_window_get_snapshot(window)->status;
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+    GtkListBoxRow *row;
+    const char *heading = NULL;
+    guint devices = 0, theirs = 0, headings = 0;
+
+    for (size_t j = 0; j < status->n_peers; j++) {
+        if (strcmp(ts_person_name(&status->peers[j]), name) == 0)
+            theirs++;
+    }
+    for (int i = 0; sidebar != NULL && (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL;
+         i++) {
+        const char *shown = row_name(row);
+        const ts_peer *peer = NULL;
+        char *under;
+        gboolean placed;
+
+        if (!gtk_widget_get_child_visible(GTK_WIDGET(row)))
+            continue;
+        if (is_group_heading(row)) {
+            if (g_strcmp0(shown, name) != 0)
+                return FALSE;
+            heading = row_heading(row);
+            headings++;
+            continue;
+        }
+        for (size_t j = 0; j < status->n_peers && peer == NULL; j++) {
+            if (g_strcmp0(status->peers[j].name, shown) == 0)
+                peer = &status->peers[j];
+        }
+        if (peer == NULL || strcmp(ts_person_name(peer), name) != 0)
+            return FALSE;
+        under = device_heading(status, peer);
+        placed = ts_section_title(ts_sidebar_section(peer)) != NULL ||
+                 g_strcmp0(under, heading) == 0;
+        g_free(under);
+        if (!placed)
+            return FALSE;
+        devices++;
+    }
+    return headings > 0 && devices == theirs;
+}
+
+/*
+ * Whether, while a search shows them, one at least, the groups' headings take
+ * the keyboard's focus but can't be activated, say nothing to screen readers
+ * of being expanded or collapsed, and show no arrow; and whether Enter in the
+ * search entry then selects the first row shown that can be selected, a device
+ * or a service, never a heading.
+ */
+static gboolean search_headings_follow(TsWindow *window)
+{
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+    GtkWidget *bar = find_of_type(GTK_WIDGET(window), GTK_TYPE_SEARCH_BAR);
+    GtkWidget *entry = bar != NULL ? find_of_type(bar, GTK_TYPE_SEARCH_ENTRY) : NULL;
+    GtkListBoxRow *row, *first = NULL;
+    guint headings = 0;
+
+    if (sidebar == NULL || entry == NULL)
+        return FALSE;
+    for (int i = 0; (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL; i++) {
+        GtkWidget *arrow;
+
+        if (!gtk_widget_get_child_visible(GTK_WIDGET(row)))
+            continue;
+        if (!is_group_heading(row)) {
+            if (first == NULL && gtk_list_box_row_get_selectable(row))
+                first = row;
+            continue;
+        }
+        arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(row));
+        if (!gtk_widget_get_focusable(GTK_WIDGET(row)) || gtk_list_box_row_get_activatable(row) ||
+            gtk_test_accessible_has_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED) ||
+            !GTK_IS_IMAGE(arrow) || gtk_widget_get_visible(arrow))
+            return FALSE;
+        headings++;
+    }
+    if (headings == 0)
+        return FALSE;
+    g_signal_emit_by_name(entry, "activate"); /* as Enter does */
+    return first != NULL && gtk_list_box_get_selected_row(sidebar) == first;
 }
 
 /* Pins a device as the user would: shows its page and presses its Pin button. */
@@ -3250,8 +3518,9 @@ static gboolean ssh_opens(Screenshots *s, const char *id)
     return ok;
 }
 
-/* Pins the page's devices, and checks that each is now first in its section of the sidebar, but for
- * the Automatic choice and the recommended exit node, which stay above it, unless it's that one. */
+/* Pins the page's devices, an exit node and a device online, and checks that each is now first in
+ * its section of the sidebar, or its group, but for the Automatic choice and the recommended exit
+ * node, which stay above it, unless it's that one. */
 static gboolean pin_devices(Screenshots *s, const Page *page)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
@@ -3260,6 +3529,8 @@ static gboolean pin_devices(Screenshots *s, const Page *page)
     for (size_t i = 0; i < G_N_ELEMENTS(page->pin) && page->pin[i] != NULL; i++) {
         const ts_peer *peer = ts_status_find_peer(&snapshot->status, page->pin[i]);
         const char *first;
+        char *heading;
+        gboolean listed;
 
         if (peer == NULL) {
             fail(s, "the device to pin isn't listed");
@@ -3267,9 +3538,13 @@ static gboolean pin_devices(Screenshots *s, const Page *page)
         }
         if (!press_pin(s, page->pin[i]))
             return FALSE;
-        first = first_pinned_in_sidebar(s->window, ts_section_title(ts_sidebar_section(peer)));
-        if (peer != recommended && g_strcmp0(first, peer->name) != 0) {
-            fail(s, "the sidebar doesn't list the device pinned first in its section");
+        /* Its section's, or its group's, first device: a pinned device online leads its group. */
+        heading = device_heading(&snapshot->status, peer);
+        first = heading != NULL ? first_pinned_in_sidebar(s->window, heading) : NULL;
+        listed = peer == recommended || g_strcmp0(first, peer->name) == 0;
+        g_free(heading);
+        if (!listed) {
+            fail(s, "the sidebar doesn't list the device pinned first in its section or group");
             return FALSE;
         }
     }
@@ -3378,8 +3653,24 @@ static void show_next(Screenshots *s)
             return;
         }
     }
+    if (page->collapse[0] != NULL && !groups_follow(s->window, page->collapse)) {
+        fail(s, "collapsing a group through its heading didn't hide its devices, or the heading "
+                "didn't say so");
+        return;
+    }
     if (page->search != NULL)
         ts_window_search(s->window, page->search);
+    if (page->person != NULL && !person_found(s->window, page->person)) {
+        fail(s, "the search for a person's name doesn't find all that person's devices, and "
+                "theirs alone, each under its group's heading");
+        return;
+    }
+    if (page->person != NULL && !search_headings_follow(s->window)) {
+        fail(s, "while searching, a group's heading can't take the keyboard's focus, can be "
+                "collapsed or expanded, or says it is, or Enter in the search entry doesn't show "
+                "the first device found");
+        return;
+    }
     if (page->pinned_group[0] != NULL &&
         !pinned_group_shown(s->window, page->pinned_group,
                             page->pinned_group[1] != NULL ? 2 : 1)) {
@@ -3499,7 +3790,8 @@ static void add_page(Screenshots *s, Page page)
     s->pages[s->n_pages++] = page;
 }
 
-/* The device listed first in a section of the sidebar, or NULL. */
+/* The device of a section listed first in rows, as ts_sidebar_build lists them, by name, the order
+ * the sidebar had before it grouped the devices by person, or NULL. */
 static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar_entry *rows,
                                        size_t n, ts_section section)
 {
@@ -3510,7 +3802,7 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
     return NULL;
 }
 
-/* The device listed last in a section of the sidebar, or NULL. */
+/* The device of a section listed last in rows, as first_in_section has them, or NULL. */
 static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_entry *rows,
                                       size_t n, ts_section section)
 {
@@ -3535,6 +3827,61 @@ static const ts_peer *first_with_ssh(const TsSnapshot *snapshot, const ts_sideba
             return &status->peers[rows[i].peer];
     }
     return NULL;
+}
+
+/*
+ * The pages of the devices by person: the window, showing the device at the
+ * top of the second group, with the tagged devices' group and, of the
+ * people's groups after the second, the one with the most devices, the first
+ * such, collapsed; then a search for that person's name, which finds their
+ * devices though their group is collapsed. None without two groups, the second
+ * a person's, and a person's after them.
+ */
+static void plan_groups(Screenshots *s, const ts_status *status)
+{
+    size_t cap = status->n_peers + TS_SIDEBAR_EXTRA_ROWS;
+    ts_group *groups = g_new(ts_group, MAX(status->n_peers, 1));
+    ts_sidebar_entry *rows = g_new(ts_sidebar_entry, cap);
+    size_t *row_groups = g_new(size_t, cap), *counts;
+    size_t n_groups = ts_sidebar_groups(status, groups, status->n_peers), n, most = SIZE_MAX;
+    const ts_peer *top = NULL; /* the second group's first row's device */
+    char *collapse[2] = {NULL, NULL};
+
+    n = ts_sidebar_build(status, NULL, NULL, NULL, FALSE, rows, cap);
+    ts_sidebar_group_rows(status, groups, n_groups, rows, n, row_groups);
+    counts = g_new0(size_t, n_groups + 1);
+    for (size_t i = 0; i < n; i++) {
+        if (row_groups[i] < n_groups)
+            counts[row_groups[i]]++;
+        if (row_groups[i] == 1 && top == NULL && rows[i].peer < status->n_peers)
+            top = &status->peers[rows[i].peer];
+    }
+    for (size_t g = 1; g < n_groups; g++) {
+        if (groups[g].kind == TS_GROUP_TAGGED)
+            collapse[1] = ts_search_group_title(status, &groups[g]);
+        else if (g > 1 && groups[g].kind == TS_GROUP_PERSON &&
+                 (most == SIZE_MAX || counts[g] > counts[most]))
+            most = g;
+    }
+    if (most != SIZE_MAX)
+        collapse[0] = ts_search_group_title(status, &groups[most]);
+    if (n_groups >= 2 && groups[1].kind == TS_GROUP_PERSON && top != NULL && collapse[0] != NULL) {
+        const char *person = ts_person_name(&status->peers[groups[most].peer]);
+        char *search = g_strconcat(s->groups, "-search", NULL);
+
+        g_ptr_array_add(s->names, search);
+        add_page(s, (Page){.name = s->groups,
+                           .peer_id = g_strdup(top->id),
+                           .collapse = {collapse[0], collapse[1]}});
+        add_page(s, (Page){.name = search, .search = g_strdup(person), .person = g_strdup(person)});
+    } else {
+        g_free(collapse[0]);
+        g_free(collapse[1]);
+    }
+    g_free(counts);
+    g_free(row_groups);
+    g_free(rows);
+    g_free(groups);
 }
 
 /* A page's name made from the policy run's: NAME and suffix. */
@@ -3668,7 +4015,10 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * while this device can share, Share a Port's dialog, sharing port 3000 with
  * the internet; asked for the File Sharing page alone, connected, it, or, to
  * change its shares, while this device can share folders and shares two, the
- * first share's Rename dialog, then the page once changed.
+ * first share's Rename dialog, then the page once changed; asked for the
+ * devices by person alone, connected, the pages plan_groups gives. Listed
+ * means, here, in the order first_in_section has the devices, by name, as the
+ * list had them before it grouped them by person.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
@@ -3731,6 +4081,10 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
                                .file_sharing = TRUE,
                                .change_shares = TRUE});
         }
+        return;
+    }
+    if (s->groups != NULL) {
+        plan_groups(s, status);
         return;
     }
     /* The Web Sharing page alone, with Share a Port's dialog while it can share, sharing with the
@@ -3952,8 +4306,8 @@ static void on_updated(TsWindow *window, gpointer data)
 void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_account,
                          const ts_netcheck_options *netcheck, gboolean ping, const char *connection,
                          const char *policy, const char *control_server, const char *sharing,
-                         const char *file_sharing, gboolean file_sharing_change, int height,
-                         int *status)
+                         const char *file_sharing, gboolean file_sharing_change,
+                         const char *groups, int height, int *status)
 {
     Screenshots *s = g_new0(Screenshots, 1);
     int width;
@@ -3972,6 +4326,7 @@ void ts_screenshot_start(TsWindow *window, const char *folder, gboolean switch_a
     s->sharing = g_strdup(sharing);
     s->file_sharing = g_strdup(file_sharing);
     s->file_sharing_change = file_sharing_change;
+    s->groups = g_strdup(groups);
     s->names = g_ptr_array_new_with_free_func(g_free);
     s->status = status;
     ts_window_set_traffic_clock(window, made_up_time, s);

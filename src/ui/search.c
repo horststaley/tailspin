@@ -1,5 +1,6 @@
 #include "ui/search.h"
 
+#include <glib/gi18n.h>
 #include <string.h>
 
 /* Words are split at ASCII spaces; folding turns most others, such as no-break
@@ -25,6 +26,7 @@ char *ts_search_text(const ts_peer *peer)
     g_string_append_printf(text, "%s\n%s\n%s", peer->name, peer->host_name, peer->dns_name);
     for (size_t i = 0; i < peer->n_ips; i++)
         g_string_append_printf(text, "\n%s", peer->ips[i]);
+    g_string_append_printf(text, "\n%s\n%s", peer->owner_name, peer->owner);
     folded = ts_search_fold(text->str);
     g_string_free(text, TRUE);
     return folded;
@@ -69,6 +71,48 @@ const ts_peer *ts_search_row_device(const ts_status *status, const ts_sidebar_en
     if (row->peer == TS_SIDEBAR_MULLVAD_NODE)
         return &status->mullvad[row->node];
     return &status->peers[row->peer];
+}
+
+/* A person's group's device, or NULL for another group. */
+static const ts_peer *group_person(const ts_status *status, const ts_group *group)
+{
+    return group->kind == TS_GROUP_PERSON && group->peer < status->n_peers
+               ? &status->peers[group->peer]
+               : NULL;
+}
+
+char *ts_search_group_name(const ts_status *status, const ts_group *group)
+{
+    const ts_peer *person = group_person(status, group);
+
+    if (group->kind == TS_GROUP_TAGGED)
+        return g_strdup(_("Tagged Devices"));
+    if (person == NULL)
+        return g_strdup(_("Unknown Owner"));
+    return g_strdup(ts_person_name(person));
+}
+
+const char *ts_search_group_login(const ts_status *status, const ts_group *group)
+{
+    const ts_peer *person = group_person(status, group);
+
+    if (person == NULL || !group->same_name || person->owner[0] == '\0' ||
+        strcmp(ts_person_name(person), person->owner) == 0)
+        return NULL;
+    return person->owner;
+}
+
+char *ts_search_group_title(const ts_status *status, const ts_group *group)
+{
+    char *name = ts_search_group_name(status, group), *title;
+    const char *login = ts_search_group_login(status, group);
+
+    if (login == NULL)
+        return name;
+    /* Translators: a person's name, then their login name, as another goes by the same name. */
+    title = g_strdup_printf(_("%s (%s)"), name, login);
+    g_free(name);
+    return title;
 }
 
 gboolean ts_search_matches(const char *text, const char *query)

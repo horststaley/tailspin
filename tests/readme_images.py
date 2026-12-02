@@ -34,6 +34,7 @@ PICTURES = [
     ("mullvad", "mullvad-in-use"),
     ("services", "services"),
     ("pins", "pinned"),
+    ("people", "groups"),
     ("ping", "ping"),
     ("traffic", "traffic"),
     ("send-files", "send-to"),
@@ -76,7 +77,8 @@ def tidied(setup):
 # As screenshots.py's STATES: with one of Mullvad's exit nodes in use; connected, with a ping, after
 # it, as each run saves all of its state's pages, and the README shows those with the tailnet's own
 # exit node in use; with the administrator's policy that locks what the pages show, but the exit
-# node; and a device's connection, relayed, as this device is behind a hard NAT.
+# node; the devices of several people by person; and a device's connection, relayed, as this device
+# is behind a hard NAT.
 STATES = [
     (tidied(screenshots.MULLVAD_IN_USE), [HEIGHT], ["mullvad-in-use"], set()),
     (
@@ -93,6 +95,7 @@ STATES = [
         set(),
         screenshots.POLICY_LOCKED,
     ),
+    (tidied(screenshots.PEOPLE), ["--screenshot-groups=groups", HEIGHT], ["groups"], set()),
     (
         tidied(screenshots.HARD_NAT),
         [screenshots.NETCHECK, "--screenshot-connection=connection", HEIGHT],

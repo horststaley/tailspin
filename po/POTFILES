@@ -39,6 +39,7 @@ src/ui/preferences.h
 src/ui/rename-share.c
 src/ui/rename-share.h
 src/ui/search-provider.c
+src/ui/search.c
 src/ui/service-page.c
 src/ui/settings.c
 src/ui/share-port.c

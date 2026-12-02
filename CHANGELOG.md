@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **Devices by person:** the list groups the tailnet's devices by the person who owns each, as
+  `tailscaled`'s status names them, in place of its Online Devices and Offline Devices: this
+  device's owner first, then the other people by name, with their login names where two go by
+  the same one, then the tagged devices, each group its devices online first, then those offline.
+  A click on a group's heading collapses it, and each account keeps its groups collapsed in
+  `~/.config/tailspin/settings.ini`. The list's search, and GNOME's, find a person's devices by
+  the person's name too.
+
 ### Removed
 
 - **Command line:** `tailspin` no longer has the `--screenshot` options, which `--help` listed though they were for Tailspin's own tests: only the tests' build has them, and runs them against the tests' fake `tailscaled` alone.

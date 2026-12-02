@@ -1336,8 +1336,9 @@ static gboolean file_has(const char *path, const char *text)
     return found;
 }
 
-/* The tray icon, the refresh interval, the Offline Devices section and the mini window: their
- * defaults, the file's values, and settings that couldn't be written leaving the file as it was. */
+/* The tray icon, the refresh interval, whether the sidebar shows the devices offline, and the mini
+ * window: their defaults, the file's values, and settings that couldn't be written leaving the file
+ * as it was. */
 static void test_general_settings(void)
 {
     char *dir = g_dir_make_tmp("tailspin-general-XXXXXX", NULL);
@@ -1816,6 +1817,66 @@ static void test_watched_settings(void)
     s = ts_settings_new(NULL);
     CHECK(ts_settings_set_watched(s, "1 a.example", "nA", TRUE, NULL));
     CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nA")) &&
+          pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    ts_settings_free(s);
+
+    CHECK(g_unlink(path) == 0 && g_rmdir(sub) == 0 && g_rmdir(dir) == 0);
+    g_free(dir);
+    g_free(sub);
+    g_free(path);
+}
+
+/* The sidebar's groups collapsed, in the settings file: by account, as pins are, apart from them
+ * and from the devices watched, in the order collapsed, kept across restarts and beside another
+ * Tailspin's, a group expanded taken out; and in memory alone. */
+static void test_collapsed_settings(void)
+{
+    static const char *const none[] = {NULL};
+    char *dir = g_dir_make_tmp("tailspin-collapsed-XXXXXX", NULL);
+    char *sub = dir != NULL ? g_build_filename(dir, "tailspin", NULL) : NULL;
+    char *path = dir != NULL ? g_build_filename(sub, "settings.ini", NULL) : NULL;
+    TsSettings *s, *other;
+
+    CHECK(dir != NULL);
+    if (dir == NULL)
+        return;
+
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_collapsed(s, "1 a.example"), none));
+    CHECK(ts_settings_set_collapsed(s, "1 a.example", "1006", TRUE, NULL) &&
+          ts_settings_set_collapsed(s, "1 a.example", "tagged", TRUE, NULL) &&
+          ts_settings_set_collapsed(s, "1 a.example", "1006", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_collapsed(s, "1 a.example"), PINS("1006", "tagged")));
+    CHECK(file_has(path, "[Groups 1 a.example]\nCollapsed=1006;tagged;\n"));
+    CHECK(ts_settings_set_collapsed(s, "1 a.example", "1006", FALSE, NULL) &&
+          ts_settings_set_collapsed(s, "1 a.example", "unknown", FALSE, NULL));
+    CHECK(pins_are(ts_settings_get_collapsed(s, "1 a.example"), PINS("tagged")) &&
+          file_has(path, "Collapsed=tagged;\n"));
+    /* Apart from the pins and the devices watched, and from another account's. */
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nC", TRUE, NULL) &&
+          ts_settings_set_watched(s, "1 a.example", "nD", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_collapsed(s, "1 a.example"), PINS("tagged")) &&
+          pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nC")) &&
+          pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nD")));
+    CHECK(ts_settings_set_collapsed(s, "2 a.example [x]", "unknown", TRUE, NULL));
+    CHECK(file_has(path, "[Groups 2 a.example %5Bx%5D]\nCollapsed=unknown;\n"));
+    ts_settings_free(s);
+
+    /* Kept across restarts; two Tailspins on one file keep each other's. */
+    s = ts_settings_new(path);
+    other = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_collapsed(s, "1 a.example"), PINS("tagged")) &&
+          pins_are(ts_settings_get_collapsed(s, "2 a.example [x]"), PINS("unknown")));
+    CHECK(ts_settings_set_collapsed(s, "1 a.example", "1007", TRUE, NULL));
+    CHECK(ts_settings_set_collapsed(other, "1 a.example", "1008", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_collapsed(other, "1 a.example"), PINS("tagged", "1007", "1008")));
+    ts_settings_free(other);
+    ts_settings_free(s);
+
+    /* In memory alone, as --screenshot keeps them. */
+    s = ts_settings_new(NULL);
+    CHECK(ts_settings_set_collapsed(s, "1 a.example", "tagged", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_collapsed(s, "1 a.example"), PINS("tagged")) &&
           pins_are(ts_settings_get_pins(s, "1 a.example"), none));
     ts_settings_free(s);
 
@@ -3117,6 +3178,7 @@ int main(int argc, char **argv)
     test_general_settings();
     test_pins_settings();
     test_watched_settings();
+    test_collapsed_settings();
     test_ssh_settings();
     test_network_settings();
     test_unreadable_status(&fake);

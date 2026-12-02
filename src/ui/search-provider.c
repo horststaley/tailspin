@@ -173,7 +173,8 @@ static GPtrArray *find(const TsSearchState *state, const char *query)
     const ts_services *services;
     const ts_peer *recommended;
     ts_sidebar_entry *entries;
-    size_t cap, n, *places, *order;
+    ts_group *groups;
+    size_t cap, n, n_groups, *places, *order, *row_groups;
     GHashTable *ids;
 
     if (!lists_devices(snapshot))
@@ -185,8 +186,13 @@ static GPtrArray *find(const TsSearchState *state, const char *query)
     entries = g_new(ts_sidebar_entry, cap);
     places = g_new(size_t, cap);
     order = g_new(size_t, cap);
+    row_groups = g_new(size_t, cap);
+    groups = g_new(ts_group, MAX(status->n_peers, 1));
     n = ts_sidebar_build(status, services, &state->pins,
                          recommended != NULL ? recommended->id : NULL, FALSE, entries, cap);
+    /* The devices by the person who owns each, as the sidebar lists them. */
+    n_groups = ts_sidebar_groups(status, groups, status->n_peers);
+    ts_sidebar_group_rows(status, groups, n_groups, entries, n, row_groups);
     ts_sidebar_search_order(entries, n, places);
     for (size_t i = 0; i < n; i++)
         order[i] = SIZE_MAX;
@@ -228,6 +234,8 @@ static GPtrArray *find(const TsSearchState *state, const char *query)
         g_free(text);
     }
     g_hash_table_unref(ids);
+    g_free(groups);
+    g_free(row_groups);
     g_free(order);
     g_free(places);
     g_free(entries);
