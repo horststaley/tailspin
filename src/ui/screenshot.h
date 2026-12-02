@@ -15,7 +15,9 @@
  * read sampled as a minute after the read before, so that each device's page
  * graphs an hour of the traffic the fake tailscaled makes up between reads;
  * and it saves the page of the last device listed online, scrolled to its
- * traffic, which its graph must tell screen readers. *status becomes
+ * traffic, which its graph must tell screen readers; listed means, here and
+ * below, as the list had the devices before it grouped them by person, by
+ * name. *status becomes
  * EXIT_SUCCESS only if every page was saved. It only reads tailscaled's state,
  * but for switch_account and control_server: with switch_account and another
  * account saved, it also switches tailscaled to it, as the menu does, and

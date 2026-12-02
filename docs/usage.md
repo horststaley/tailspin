@@ -59,8 +59,8 @@ Tailspin is not made by or affiliated with Tailscale.
   renames a share and stops one; and opens the folders other devices share with this one in the
   desktop's file manager, through GVfs. It says why it can't, when the tailnet's policy doesn't let
   this device share folders, or open other devices'.
-- Pins devices, exit nodes and services to the top of their sections, or groups, of the list, in the
-  order
+- Pins devices, exit nodes and services to the top of their sections of the list, or of their
+  group's devices online or offline, in the order
   they were pinned, but for Automatic and the recommended exit node, which stay first among the
   exit nodes, with the pin button at the top of their pages. Each account keeps its own
   pins. A search still finds every device and service, and lists the pinned ones it finds first,

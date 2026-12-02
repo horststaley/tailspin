@@ -4012,9 +4012,9 @@ static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpoi
         toast_error(self, _("Couldn't keep the setting"), error);
 }
 
-/* Pins the device or service shown to the top of its section, or its group, or unpins it. The
- * action's state also changes from elsewhere, such as over D-Bus, where GTK exports the window's
- * actions, and not only while it's enabled. */
+/* Pins the device or service shown to the top of its section, or of its group's devices online or
+ * offline, or unpins it. The action's state also changes from elsewhere, such as over D-Bus, where
+ * GTK exports the window's actions, and not only while it's enabled. */
 static void on_pin_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
     TsWindow *self = data;

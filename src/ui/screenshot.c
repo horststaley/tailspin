@@ -3518,9 +3518,9 @@ static gboolean ssh_opens(Screenshots *s, const char *id)
     return ok;
 }
 
-/* Pins the page's devices, and checks that each is now first in its section of the sidebar, or its
- * group, but for the Automatic choice and the recommended exit node, which stay above it, unless
- * it's that one. */
+/* Pins the page's devices, an exit node and a device online, and checks that each is now first in
+ * its section of the sidebar, or its group, but for the Automatic choice and the recommended exit
+ * node, which stay above it, unless it's that one. */
 static gboolean pin_devices(Screenshots *s, const Page *page)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
@@ -4013,7 +4013,10 @@ static void plan_policy_pages(Screenshots *s, const TsSnapshot *snapshot, const 
  * while this device can share, Share a Port's dialog, sharing port 3000 with
  * the internet; asked for the File Sharing page alone, connected, it, or, to
  * change its shares, while this device can share folders and shares two, the
- * first share's Rename dialog, then the page once changed.
+ * first share's Rename dialog, then the page once changed; asked for the
+ * devices by person alone, connected, the pages plan_groups gives. Listed
+ * means, here, in the order first_in_section has the devices, by name, as the
+ * list had them before it grouped them by person.
  */
 static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
 {
