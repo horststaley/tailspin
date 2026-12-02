@@ -3714,9 +3714,10 @@ static const ts_peer *first_with_ssh(const TsSnapshot *snapshot, const ts_sideba
 
 /*
  * The pages of the devices by person: the window, showing the first device of
- * the second group, with the tagged devices' group and the other person's
- * group with the most devices, the first such, collapsed; then a search for
- * the second group's person. None without two groups, the second a person's.
+ * the second group, with the tagged devices' group and, of the people's groups
+ * after the second, the one with the most devices, the first such, collapsed;
+ * then a search for the second group's person. None without two groups, the
+ * second a person's, and a person's after them.
  */
 static void plan_groups(Screenshots *s, const ts_status *status)
 {
@@ -3724,7 +3725,7 @@ static void plan_groups(Screenshots *s, const ts_status *status)
     ts_group *groups = g_new(ts_group, MAX(status->n_peers, 1));
     ts_sidebar_entry *rows = g_new(ts_sidebar_entry, cap);
     size_t *row_groups = g_new(size_t, cap), *counts;
-    size_t n_groups = ts_sidebar_groups(status, groups, status->n_peers), n, most = 0;
+    size_t n_groups = ts_sidebar_groups(status, groups, status->n_peers), n, most = SIZE_MAX;
     char *collapse[2] = {NULL, NULL};
 
     n = ts_sidebar_build(status, NULL, NULL, NULL, FALSE, rows, cap);
@@ -3737,10 +3738,11 @@ static void plan_groups(Screenshots *s, const ts_status *status)
     for (size_t g = 1; g < n_groups; g++) {
         if (groups[g].kind == TS_GROUP_TAGGED)
             collapse[1] = ts_search_group_title(status, &groups[g]);
-        else if (groups[g].kind == TS_GROUP_PERSON && counts[g] > counts[most])
+        else if (g > 1 && groups[g].kind == TS_GROUP_PERSON &&
+                 (most == SIZE_MAX || counts[g] > counts[most]))
             most = g;
     }
-    if (most > 0)
+    if (most != SIZE_MAX)
         collapse[0] = ts_search_group_title(status, &groups[most]);
     if (n_groups >= 2 && groups[1].kind == TS_GROUP_PERSON && collapse[0] != NULL) {
         const ts_peer *person = &status->peers[groups[1].peer];
@@ -3959,12 +3961,12 @@ static void plan_pages(Screenshots *s, const TsSnapshot *snapshot)
         }
         return;
     }
-    /* The Web Sharing page alone, with Share a Port's dialog while it can share, sharing with the
-     * internet. */
     if (s->groups != NULL) {
         plan_groups(s, status);
         return;
     }
+    /* The Web Sharing page alone, with Share a Port's dialog while it can share, sharing with the
+     * internet. */
     if (s->sharing != NULL) {
         add_page(s, (Page){.name = s->sharing, .sharing = TRUE});
         if (g_action_group_get_action_enabled(G_ACTION_GROUP(s->window), "share-port"))

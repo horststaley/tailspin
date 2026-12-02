@@ -193,7 +193,7 @@ struct _TsWindow {
     GtkWidget *search_entry;
     char *query;            /* the search entry's text, folded */
     gboolean searching;     /* the query has words: the pinned found show first, as Pinned */
-    gboolean show_offline;  /* the Offline Devices section is shown */
+    gboolean show_offline;  /* the devices offline are shown */
     GtkListBox *sidebar;
     GtkWidget *placeholder; /* says that no device or service matches the search */
     AdwNavigationPage *content;
@@ -1625,9 +1625,11 @@ typedef struct {
     char *id; /* "" for this device; NULL for the rows of Mullvad, Automatic and services */
     char *service; /* a service's row: the service's name; else NULL */
     ts_section section;
-    size_t position; /* in the order ts_sidebar_build gives */
+    /* Its place in the sidebar's order, by person (see update_sidebar), and in a search's (see
+     * ts_sidebar_search_order): odd, a group's heading taking the even place before its first row. */
+    size_t position;
     ts_section search_section; /* TS_SECTION_PINNED for a pinned row while searching, else section */
-    size_t search_position;    /* in the order a search shows: see ts_sidebar_search_order */
+    size_t search_position;
     GtkWidget *icon;
     GtkWidget *names; /* the label, and the note under it */
     GtkWidget *label;
@@ -1647,6 +1649,7 @@ typedef struct {
     gboolean collapsed;
     guint shown;
     gboolean showing; /* the filter shows it: some of the rows counted in shown */
+    int said; /* what screen readers were told: expanded (1), collapsed (0), neither (-1) */
     GtkWidget *arrow;
     GtkWidget *count;
 } SidebarRow;
@@ -1862,6 +1865,7 @@ static GtkListBoxRow *group_row_new(const char *key)
 
     data->group = g_strdup(key);
     data->heading = TRUE;
+    data->said = -1;
     data->names = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     data->label = gtk_label_new(NULL);
     data->note = gtk_label_new(NULL);
@@ -1894,7 +1898,8 @@ static GtkListBoxRow *group_row_new(const char *key)
     return GTK_LIST_BOX_ROW(row);
 }
 
-/* Shows a group's heading as collapsed or not, its arrow too, and says so to screen readers. */
+/* Shows a group's heading as collapsed or not, its arrow too; sync_heading says so to screen
+ * readers. */
 static void show_collapsed(GtkListBoxRow *row, gboolean collapsed)
 {
     SidebarRow *data = sidebar_row_data(row);
@@ -1902,7 +1907,6 @@ static void show_collapsed(GtkListBoxRow *row, gboolean collapsed)
     data->collapsed = collapsed;
     gtk_image_set_from_icon_name(GTK_IMAGE(data->arrow),
                                  collapsed ? "pan-end-symbolic" : "pan-down-symbolic");
-    gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED, !collapsed, -1);
 }
 
 /* Fills a group's heading, as ts_sidebar_groups wrote the group for status: its name, its login
@@ -2142,19 +2146,30 @@ static void sync_row(GtkListBoxRow *row)
     }
 }
 
-/* A group's heading collapses and expands the group while the filter shows it, but while searching,
- * which shows each group's devices it finds, its arrow hidden, and without an account to keep that
- * for; it's never selected. */
+/* A group's heading takes the keyboard's focus while the filter shows it, as the list's other rows
+ * do, and collapses and expands the group then, but while searching, which shows each group's
+ * devices it finds, its arrow hidden, and without an account to keep that for; it's never
+ * selected. Screen readers hear it expanded or collapsed only while it can be. */
 static void sync_heading(const TsWindow *self, GtkListBoxRow *row)
 {
-    gboolean active = gtk_widget_get_child_visible(GTK_WIDGET(row)) && !self->searching &&
-                      self->pins_account != NULL;
+    SidebarRow *data = sidebar_row_data(row);
+    gboolean shown = gtk_widget_get_child_visible(GTK_WIDGET(row));
+    gboolean active = shown && !self->searching && self->pins_account != NULL;
+    int said = active ? !data->collapsed : -1;
 
-    if (gtk_list_box_row_get_activatable(row) != active) {
+    if (gtk_widget_get_focusable(GTK_WIDGET(row)) != shown)
+        gtk_widget_set_focusable(GTK_WIDGET(row), shown);
+    if (gtk_list_box_row_get_activatable(row) != active)
         gtk_list_box_row_set_activatable(row, active);
-        gtk_widget_set_focusable(GTK_WIDGET(row), active);
+    gtk_widget_set_visible(data->arrow, !self->searching);
+    if (data->said != said) {
+        if (said < 0)
+            gtk_accessible_reset_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED);
+        else
+            gtk_accessible_update_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED,
+                                        (gboolean)said, -1);
+        data->said = said;
     }
-    gtk_widget_set_visible(sidebar_row_data(row)->arrow, !self->searching);
 }
 
 static void sync_rows(TsWindow *self)
@@ -3975,7 +3990,7 @@ static void toast_error(TsWindow *self, const char *what, GError *error)
     g_error_free(error);
 }
 
-/* Shows or hides the Offline Devices section. */
+/* Shows or hides the devices offline. */
 static void show_offline(TsWindow *self, gboolean shown)
 {
     self->show_offline = shown;
@@ -5336,7 +5351,9 @@ static void on_search_activate(GtkSearchEntry *entry, gpointer data)
 
     on_search_changed(entry, self); /* the entry reports a change after a pause in typing */
     for (int i = 0; (row = gtk_list_box_get_row_at_index(self->sidebar, i)) != NULL; i++) {
-        if (gtk_widget_get_child_visible(GTK_WIDGET(row))) { /* not filtered out */
+        /* Not filtered out, nor a group's heading, which can't be selected. */
+        if (gtk_widget_get_child_visible(GTK_WIDGET(row)) &&
+            gtk_list_box_row_get_selectable(row)) {
             gtk_list_box_select_row(self->sidebar, row);
             adw_navigation_split_view_set_show_content(self->split, TRUE);
             return;

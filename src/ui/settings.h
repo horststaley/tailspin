@@ -53,7 +53,7 @@ gboolean ts_settings_set_notifications(TsSettings *settings, gboolean shown, GEr
 guint ts_settings_get_refresh_seconds(TsSettings *settings);
 gboolean ts_settings_set_refresh_seconds(TsSettings *settings, guint seconds, GError **error);
 
-/* Whether the sidebar shows its Offline Devices section. */
+/* Whether the sidebar shows the devices offline. */
 gboolean ts_settings_get_show_offline(TsSettings *settings);
 gboolean ts_settings_set_show_offline(TsSettings *settings, gboolean shown, GError **error);
 

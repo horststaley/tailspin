@@ -244,13 +244,12 @@ neither share folders nor open other devices', from a `tailscaled` before 1.64, 
 lets it share but not open other devices' folders; a share's Rename dialog, then the File Sharing
 page once the window renamed that share with it, shared a folder and stopped another share, which
 the test checks are the changes it sent, and that the fake shows; with several people's devices
-and more tagged ones, the devices by the person who owns each, the tagged devices' group and the
-other person's with the most devices collapsed through their headings, and a search for a person's
-name; then, with an administrator's
-policy that locks what they show, but the exit node, one that hides it all, one that's malformed,
-which locks it all, and with `tailscaled`'s own policy, the pages that show what each locks or
-hides, the login page, the Web Sharing page and the File Sharing page among them; and with one that
-locks Run as Exit Node alone, while this device
+and more tagged ones, the devices by the person who owns each, the tagged devices' group and one
+person's with the most devices collapsed through their headings, and a search for a person's name;
+then, with an administrator's policy that locks what they show, but the exit node, one that hides
+it all, one that's malformed, which locks it all, and with `tailscaled`'s own policy, the pages that
+show what each locks or hides, the login page, the Web Sharing page and the File Sharing page among
+them; and with one that locks Run as Exit Node alone, while this device
 offers `0.0.0.0/1`, this device's page, and the dialog that offers a subnet route refusing
 `128.0.0.0/1`, which would make it an exit node all the same. It shows the mini window first, before
 `tailscaled`'s state is read, as Tailspin does when it was open last. Connected, it reads
@@ -318,8 +317,9 @@ instead the first share's Rename dialog, named `NAME`, then renames that share w
 backups", shares the root folder and stops the second share, through the window, and saves the page
 once it shows them, named `NAME-changed`, which changes `tailscaled`'s shares. With
 `--screenshot-groups=NAME`, connected, it saves instead the window with its devices by person, the
-sidebar scrolled to the groups, the tagged devices' group and the other person's group with the
-most devices collapsed through their headings, as a click does, named `NAME`, checking their
+sidebar scrolled to the groups, the tagged devices' group and, of the people's groups after the
+second, whose first device it shows, the one with the most devices collapsed through their headings,
+as a click does, named `NAME`, checking their
 devices' rows hide, and the headings say they're collapsed, to screen readers too; then a search
 for the second group's person, named `NAME-search`, checking it finds that person's devices alone,
 under their groups' headings. With `--screenshot-policy=NAME`, it saves instead the pages that

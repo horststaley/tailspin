@@ -49,9 +49,9 @@
  * tailscaled's shares, and saves the page once it shows them, named
  * file_sharing and "-changed". With groups, while connected, it saves instead
  * the window with its devices by the person who owns each, the sidebar
- * scrolled to the groups, the tagged devices' group and the other person's
- * group with the most devices collapsed through their headings, as a click
- * does, so named, checking their devices' rows hide, and their headings say
+ * scrolled to the groups, the tagged devices' group and, of the people's
+ * groups after the second, whose first device it shows, the one with the most
+ * devices collapsed through their headings, as a click does, so named, checking their devices' rows hide, and their headings say
  * so; then a search for the second group's person, named groups and
  * "-search", checking it finds that person's devices alone, under their
  * groups' headings. With height, the window is that many
