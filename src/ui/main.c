@@ -768,8 +768,8 @@ int main(int argc, char **argv)
     g_application_add_main_option(G_APPLICATION(app), "screenshot-groups", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_STRING,
                                   "With --screenshot, save instead the devices by person, two "
-                                  "groups collapsed, as NAME, and a search for the second "
-                                  "group's person, as NAME-search",
+                                  "groups collapsed, as NAME, and a search for the collapsed "
+                                  "person's name, as NAME-search",
                                   "NAME");
     g_application_add_main_option(G_APPLICATION(app), "screenshot-height", 0, G_OPTION_FLAG_NONE,
                                   G_OPTION_ARG_INT,

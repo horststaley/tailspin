@@ -319,11 +319,13 @@ once it shows them, named `NAME-changed`, which changes `tailscaled`'s shares. W
 `--screenshot-groups=NAME`, connected, it saves instead the window with its devices by person, the
 sidebar scrolled to the groups, the tagged devices' group and, of the people's groups after the
 second, whose first device it shows, the one with the most devices collapsed through their headings,
-as a click does, named `NAME`, checking their
-devices' rows hide, and the headings say they're collapsed, to screen readers too; then a search
-for the second group's person, named `NAME-search`, checking it finds that person's devices alone,
-under their groups' headings. With `--screenshot-policy=NAME`, it saves instead the pages that
-show what the policies
+as a click does, named `NAME`, checking their devices' rows hide, show again as they're expanded,
+and hide again, and the headings say so, to screen readers too, which hear each heading's title as
+its name and its count as its description; then a search for the collapsed person's name, named
+`NAME-search`, checking it finds that person's devices alone, under their groups' headings, which
+take the keyboard's focus but can't be collapsed or expanded while searching, nor say they are, and
+that Enter in the search entry shows the first device it found. With `--screenshot-policy=NAME`,
+it saves instead the pages that show what the policies
 lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
 hides, and a connect or disconnect as one of this device's settings. With
 `--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds

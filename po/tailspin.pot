@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-12-01 17:24-0800\n"
+"POT-Creation-Date: 2026-12-01 18:09-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1075,8 +1075,7 @@ msgstr ""
 
 #. Translators: a menu item, an exit node's name, then a note, as "home-server (offline)".
 #. Translators: a DERP region's name, then its code, as "Frankfurt (fra)".
-#. Translators: a person's name, then their login name, which tells them apart from another
-#. * person going by the same name.
+#. Translators: a person's name, then their login name, as another goes by the same name.
 #. Translators: this device's name, then its address.
 #: src/ui/exit-node-menu.c src/ui/peer-page.c src/ui/search.c
 #: src/ui/tray-status.c
@@ -1972,9 +1971,7 @@ msgid "Found"
 msgstr ""
 
 #. Translators: a DERP region's name, then its latency, as "Frankfurt, 12.3 ms".
-#. Translators: a group's heading for screen readers: its title, then how many of its devices are
-#. * online.
-#: src/ui/peer-page.c src/ui/window.c
+#: src/ui/peer-page.c
 #, c-format
 msgid "%s, %s"
 msgstr ""

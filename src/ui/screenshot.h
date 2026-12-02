@@ -51,11 +51,14 @@
  * the window with its devices by the person who owns each, the sidebar
  * scrolled to the groups, the tagged devices' group and, of the people's
  * groups after the second, whose first device it shows, the one with the most
- * devices collapsed through their headings, as a click does, so named, checking their devices' rows hide, and their headings say
- * so; then a search for the second group's person, named groups and
- * "-search", checking it finds that person's devices alone, under their
- * groups' headings. With height, the window is that many
- * pixels high; with 0, it's 1100. With connection, which needs netcheck, while
+ * devices collapsed through their headings, as a click does, so named,
+ * checking their devices' rows hide, show again as they're expanded, and hide
+ * again, and their headings say so, to screen readers too; then a search for
+ * the collapsed person's name, named groups and "-search", checking it finds
+ * that person's devices alone, under their groups' headings, which can't be
+ * collapsed while searching, and that Enter shows the first device it found.
+ * With height, the window is that many pixels high; with 0, it's 1100. With
+ * connection, which needs netcheck, while
  * connected, it saves instead one page, so named: the last device listed
  * online's, once its Connection's Check has checked the connection, the
  * network's probes going where netcheck's do.

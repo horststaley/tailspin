@@ -1336,8 +1336,9 @@ static gboolean file_has(const char *path, const char *text)
     return found;
 }
 
-/* The tray icon, the refresh interval, the Offline Devices section and the mini window: their
- * defaults, the file's values, and settings that couldn't be written leaving the file as it was. */
+/* The tray icon, the refresh interval, whether the sidebar shows the devices offline, and the mini
+ * window: their defaults, the file's values, and settings that couldn't be written leaving the file
+ * as it was. */
 static void test_general_settings(void)
 {
     char *dir = g_dir_make_tmp("tailspin-general-XXXXXX", NULL);

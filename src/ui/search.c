@@ -109,8 +109,7 @@ char *ts_search_group_title(const ts_status *status, const ts_group *group)
 
     if (login == NULL)
         return name;
-    /* Translators: a person's name, then their login name, which tells them apart from another
-     * person going by the same name. */
+    /* Translators: a person's name, then their login name, as another goes by the same name. */
     title = g_strdup_printf(_("%s (%s)"), name, login);
     g_free(name);
     return title;

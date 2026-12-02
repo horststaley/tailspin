@@ -3213,39 +3213,89 @@ static GtkListBoxRow *find_heading(GtkListBox *sidebar, const char *title)
     return NULL;
 }
 
+/* How many rows the sidebar shows under a group's heading, up to the next heading. */
+static guint group_rows_shown(GtkListBox *sidebar, GtkListBoxRow *heading)
+{
+    GtkListBoxRow *row;
+    guint shown = 0;
+
+    for (int i = gtk_list_box_row_get_index(heading) + 1;
+         (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL && !is_group_heading(row); i++) {
+        if (gtk_widget_get_child_visible(GTK_WIDGET(row)))
+            shown++;
+    }
+    return shown;
+}
+
+/* Whether screen readers hear a group's heading by its whole title, as its tooltip gives it, and
+ * its count of devices online, as it shows it, as its description, rather than the title again. */
+static gboolean heading_named(GtkListBoxRow *heading)
+{
+    GtkWidget *arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(heading));
+    GtkWidget *count = arrow != NULL ? gtk_widget_get_prev_sibling(arrow) : NULL;
+    const char *title = gtk_widget_get_tooltip_text(GTK_WIDGET(heading));
+    char *wrong_name, *wrong_description;
+    gboolean named;
+
+    if (title == NULL || !GTK_IS_LABEL(count))
+        return FALSE;
+    wrong_name = gtk_test_accessible_check_property(GTK_ACCESSIBLE(heading),
+                                                    GTK_ACCESSIBLE_PROPERTY_LABEL, title);
+    wrong_description =
+        gtk_test_accessible_check_property(GTK_ACCESSIBLE(heading),
+                                           GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                           gtk_label_get_text(GTK_LABEL(count)));
+    named = wrong_name == NULL && wrong_description == NULL;
+    g_free(wrong_name);
+    g_free(wrong_description);
+    return named;
+}
+
+/* Activates a group's heading, as a click does, and checks that it still shows, and says it's now
+ * collapsed, or expanded, to screen readers too, with its arrow pointing on, or down. */
+static gboolean heading_toggles(GtkListBoxRow *heading, gboolean collapsed)
+{
+    GtkWidget *arrow;
+    char *wrong;
+    gboolean toggled;
+
+    gtk_widget_activate(GTK_WIDGET(heading));
+    arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(heading));
+    wrong = gtk_test_accessible_check_state(GTK_ACCESSIBLE(heading), GTK_ACCESSIBLE_STATE_EXPANDED,
+                                            !collapsed);
+    toggled = wrong == NULL && GTK_IS_IMAGE(arrow) &&
+              g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(arrow)),
+                        collapsed ? "pan-end-symbolic" : "pan-down-symbolic") == 0 &&
+              gtk_widget_get_child_visible(GTK_WIDGET(heading));
+    g_free(wrong);
+    return toggled;
+}
+
 /*
  * Collapses the groups with these titles through their headings, as a click
- * does, and checks that their devices' rows hide, up to the next heading, and
- * that each heading says it's collapsed, to screen readers too, with its
- * arrow pointing on.
+ * does, expands them, and collapses them again, and checks that their
+ * devices' rows hide, up to the next heading, then show again, as many as
+ * before, then hide; that each heading says whether it's collapsed, to screen
+ * readers too, with its arrow pointing on or down; and that screen readers
+ * hear it by its title, its count as its description.
  */
 static gboolean groups_follow(TsWindow *window, char *const *titles)
 {
     GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
 
     for (size_t t = 0; sidebar != NULL && t < 2 && titles[t] != NULL; t++) {
-        GtkListBoxRow *heading = find_heading(sidebar, titles[t]), *row;
-        GtkWidget *arrow;
-        char *wrong;
+        GtkListBoxRow *heading = find_heading(sidebar, titles[t]);
+        guint shown;
 
-        if (heading == NULL || !gtk_list_box_row_get_activatable(heading))
+        if (heading == NULL || !gtk_list_box_row_get_activatable(heading) ||
+            !heading_named(heading))
             return FALSE;
-        gtk_widget_activate(GTK_WIDGET(heading));
-        arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(heading));
-        wrong = gtk_test_accessible_check_state(GTK_ACCESSIBLE(heading),
-                                                GTK_ACCESSIBLE_STATE_EXPANDED, FALSE);
-        if (wrong != NULL || !GTK_IS_IMAGE(arrow) ||
-            g_strcmp0(gtk_image_get_icon_name(GTK_IMAGE(arrow)), "pan-end-symbolic") != 0 ||
-            !gtk_widget_get_child_visible(GTK_WIDGET(heading))) {
-            g_free(wrong);
+        shown = group_rows_shown(sidebar, heading);
+        if (shown == 0 || !heading_toggles(heading, TRUE) ||
+            group_rows_shown(sidebar, heading) != 0 || !heading_toggles(heading, FALSE) ||
+            group_rows_shown(sidebar, heading) != shown || !heading_toggles(heading, TRUE) ||
+            group_rows_shown(sidebar, heading) != 0)
             return FALSE;
-        }
-        for (int i = gtk_list_box_row_get_index(heading) + 1;
-             (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL && !is_group_heading(row);
-             i++) {
-            if (gtk_widget_get_child_visible(GTK_WIDGET(row)))
-                return FALSE;
-        }
     }
     return sidebar != NULL;
 }
@@ -3304,6 +3354,42 @@ static gboolean person_found(TsWindow *window, const char *name)
         devices++;
     }
     return devices > 0;
+}
+
+/*
+ * Whether, while a search shows them, the groups' headings take the keyboard's
+ * focus but can't be activated, say nothing to screen readers of being
+ * expanded or collapsed, and show no arrow; and whether Enter in the search
+ * entry then selects the first row shown that can be selected, a device or a
+ * service, never a heading.
+ */
+static gboolean search_headings_follow(TsWindow *window)
+{
+    GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
+    GtkWidget *bar = find_of_type(GTK_WIDGET(window), GTK_TYPE_SEARCH_BAR);
+    GtkWidget *entry = bar != NULL ? find_of_type(bar, GTK_TYPE_SEARCH_ENTRY) : NULL;
+    GtkListBoxRow *row, *first = NULL;
+
+    if (sidebar == NULL || entry == NULL)
+        return FALSE;
+    for (int i = 0; (row = gtk_list_box_get_row_at_index(sidebar, i)) != NULL; i++) {
+        GtkWidget *arrow;
+
+        if (!gtk_widget_get_child_visible(GTK_WIDGET(row)))
+            continue;
+        if (!is_group_heading(row)) {
+            if (first == NULL && gtk_list_box_row_get_selectable(row))
+                first = row;
+            continue;
+        }
+        arrow = gtk_widget_get_last_child(gtk_list_box_row_get_child(row));
+        if (!gtk_widget_get_focusable(GTK_WIDGET(row)) || gtk_list_box_row_get_activatable(row) ||
+            gtk_test_accessible_has_state(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_STATE_EXPANDED) ||
+            !GTK_IS_IMAGE(arrow) || gtk_widget_get_visible(arrow))
+            return FALSE;
+    }
+    g_signal_emit_by_name(entry, "activate"); /* as Enter does */
+    return first != NULL && gtk_list_box_get_selected_row(sidebar) == first;
 }
 
 /* Pins a device as the user would: shows its page and presses its Pin button. */
@@ -3409,8 +3495,9 @@ static gboolean ssh_opens(Screenshots *s, const char *id)
     return ok;
 }
 
-/* Pins the page's devices, and checks that each is now first in its section of the sidebar, but for
- * the Automatic choice and the recommended exit node, which stay above it, unless it's that one. */
+/* Pins the page's devices, and checks that each is now first in its section of the sidebar, or its
+ * group, but for the Automatic choice and the recommended exit node, which stay above it, unless
+ * it's that one. */
 static gboolean pin_devices(Screenshots *s, const Page *page)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(s->window);
@@ -3555,6 +3642,12 @@ static void show_next(Screenshots *s)
                 "their groups' headings");
         return;
     }
+    if (page->person != NULL && !search_headings_follow(s->window)) {
+        fail(s, "while searching, a group's heading can't take the keyboard's focus, can be "
+                "collapsed or expanded, or says it is, or Enter in the search entry doesn't show "
+                "the first device found");
+        return;
+    }
     if (page->pinned_group[0] != NULL &&
         !pinned_group_shown(s->window, page->pinned_group,
                             page->pinned_group[1] != NULL ? 2 : 1)) {
@@ -3674,7 +3767,8 @@ static void add_page(Screenshots *s, Page page)
     s->pages[s->n_pages++] = page;
 }
 
-/* The device listed first in a section of the sidebar, or NULL. */
+/* The device of a section listed first in rows, as ts_sidebar_build lists them, by name, the order
+ * the sidebar had before it grouped the devices by person, or NULL. */
 static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar_entry *rows,
                                        size_t n, ts_section section)
 {
@@ -3685,7 +3779,7 @@ static const ts_peer *first_in_section(const ts_status *status, const ts_sidebar
     return NULL;
 }
 
-/* The device listed last in a section of the sidebar, or NULL. */
+/* The device of a section listed last in rows, as first_in_section has them, or NULL. */
 static const ts_peer *last_in_section(const ts_status *status, const ts_sidebar_entry *rows,
                                       size_t n, ts_section section)
 {
@@ -3716,8 +3810,9 @@ static const ts_peer *first_with_ssh(const TsSnapshot *snapshot, const ts_sideba
  * The pages of the devices by person: the window, showing the first device of
  * the second group, with the tagged devices' group and, of the people's groups
  * after the second, the one with the most devices, the first such, collapsed;
- * then a search for the second group's person. None without two groups, the
- * second a person's, and a person's after them.
+ * then a search for that person's name, which finds their devices though
+ * their group is collapsed. None without two groups, the second a person's,
+ * and a person's after them.
  */
 static void plan_groups(Screenshots *s, const ts_status *status)
 {
@@ -3745,16 +3840,15 @@ static void plan_groups(Screenshots *s, const ts_status *status)
     if (most != SIZE_MAX)
         collapse[0] = ts_search_group_title(status, &groups[most]);
     if (n_groups >= 2 && groups[1].kind == TS_GROUP_PERSON && collapse[0] != NULL) {
-        const ts_peer *person = &status->peers[groups[1].peer];
+        const ts_peer *shown = &status->peers[groups[1].peer];
+        const char *person = ts_person_name(&status->peers[groups[most].peer]);
         char *search = g_strconcat(s->groups, "-search", NULL);
 
         g_ptr_array_add(s->names, search);
         add_page(s, (Page){.name = s->groups,
-                           .peer_id = g_strdup(person->id),
+                           .peer_id = g_strdup(shown->id),
                            .collapse = {collapse[0], collapse[1]}});
-        add_page(s, (Page){.name = search,
-                           .search = g_strdup(ts_person_name(person)),
-                           .person = g_strdup(ts_person_name(person))});
+        add_page(s, (Page){.name = search, .search = g_strdup(person), .person = g_strdup(person)});
     } else {
         g_free(collapse[0]);
         g_free(collapse[1]);

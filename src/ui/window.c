@@ -1855,8 +1855,8 @@ static char *collapse_key(const ts_status *status, const ts_group *group)
 
 /* A group's heading: its name, over the login name that tells a person apart from another going by
  * the same name, if any, how many of its devices are online, and an arrow, which shows whether
- * it's collapsed. Activating it collapses the group, or expands it. Its tooltip, and the
- * group-heading style class, name it whole. */
+ * it's collapsed. Activating it collapses the group, or expands it. Its tooltip gives its whole
+ * title, and the group-heading style class marks it. */
 static GtkListBoxRow *group_row_new(const char *key)
 {
     GtkWidget *row = gtk_list_box_row_new();
@@ -1910,8 +1910,9 @@ static void show_collapsed(GtkListBoxRow *row, gboolean collapsed)
 }
 
 /* Fills a group's heading, as ts_sidebar_groups wrote the group for status: its name, its login
- * name if any, and how many of its total devices are online, which screen readers hear after its
- * whole title. */
+ * name if any, and how many of its total devices are online. Screen readers hear its whole title,
+ * as its tooltip gives it, as its name, and the count as its description, which GTK would
+ * otherwise take from the tooltip, saying the title twice. */
 static void group_row_fill(GtkListBoxRow *row, const ts_status *status, const ts_group *group,
                            guint online, guint total)
 {
@@ -1921,24 +1922,21 @@ static void group_row_fill(GtkListBoxRow *row, const ts_status *status, const ts
     /* Translators: how many of a person's devices are online, as "2 of 5 online". */
     char *count = g_strdup_printf(ngettext("%u of %u online", "%u of %u online", total), online,
                                   total);
-    /* Translators: a group's heading for screen readers: its title, then how many of its devices are
-     * online. */
-    char *name = g_strdup_printf(_("%s, %s"), title, count);
 
     if (strcmp(gtk_label_get_text(GTK_LABEL(data->label)), shown) != 0)
         gtk_label_set_text(GTK_LABEL(data->label), shown);
     if (strcmp(gtk_label_get_text(GTK_LABEL(data->note)), login != NULL ? login : "") != 0)
         gtk_label_set_text(GTK_LABEL(data->note), login != NULL ? login : "");
     gtk_widget_set_visible(data->note, login != NULL);
-    if (strcmp(gtk_label_get_text(GTK_LABEL(data->count)), count) != 0)
+    if (strcmp(gtk_label_get_text(GTK_LABEL(data->count)), count) != 0) {
         gtk_label_set_text(GTK_LABEL(data->count), count);
-    if (g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), title) != 0)
+        gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                       count, -1);
+    }
+    if (g_strcmp0(gtk_widget_get_tooltip_text(GTK_WIDGET(row)), title) != 0) {
         gtk_widget_set_tooltip_text(GTK_WIDGET(row), title);
-    if (g_strcmp0(g_object_get_data(G_OBJECT(row), "name"), name) != 0) {
-        gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
-        g_object_set_data_full(G_OBJECT(row), "name", name, g_free);
-    } else {
-        g_free(name);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL, title,
+                                       -1);
     }
     g_free(count);
     g_free(title);
@@ -4013,9 +4011,9 @@ static void on_show_offline_changed(GSimpleAction *action, GVariant *value, gpoi
         toast_error(self, _("Couldn't keep the setting"), error);
 }
 
-/* Pins the device or service shown to the top of its section, or unpins it. The action's state
- * also changes from elsewhere, such as over D-Bus, where GTK exports the window's actions, and not
- * only while it's enabled. */
+/* Pins the device or service shown to the top of its section, or its group, or unpins it. The
+ * action's state also changes from elsewhere, such as over D-Bus, where GTK exports the window's
+ * actions, and not only while it's enabled. */
 static void on_pin_changed(GSimpleAction *action, GVariant *value, gpointer data)
 {
     TsWindow *self = data;
