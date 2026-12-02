@@ -317,11 +317,12 @@ instead the first share's Rename dialog, named `NAME`, then renames that share w
 backups", shares the root folder and stops the second share, through the window, and saves the page
 once it shows them, named `NAME-changed`, which changes `tailscaled`'s shares. With
 `--screenshot-groups=NAME`, connected, it saves instead the window with its devices by person, the
-sidebar scrolled to the groups, the tagged devices' group and, of the people's groups after the
-second, whose first device it shows, the one with the most devices collapsed through their headings,
-as a click does, named `NAME`, checking their devices' rows hide, show again as they're expanded,
-and hide again, and the headings say so, to screen readers too, which hear each heading's title as
-its name and its count as its description; then a search for the collapsed person's name, named
+sidebar scrolled to the groups, showing the device at the top of the second group, with the tagged
+devices' group and, of the people's groups after the second, the one with the most devices
+collapsed through their headings, as a click does, named `NAME`, checking their devices' rows
+hide, show again as they're expanded, and hide again, and the headings say so, to screen readers
+too, which hear each heading's title as its name and its count as its description; then a search
+for the collapsed person's name, named
 `NAME-search`, checking it finds all that person's devices, and theirs alone, each under its
 group's heading, that the headings take the keyboard's focus but can't be collapsed or expanded
 while searching, nor say they are, and that Enter in the search entry shows the first device it

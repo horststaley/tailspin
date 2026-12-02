@@ -3830,12 +3830,12 @@ static const ts_peer *first_with_ssh(const TsSnapshot *snapshot, const ts_sideba
 }
 
 /*
- * The pages of the devices by person: the window, showing the first device of
- * the second group, with the tagged devices' group and, of the people's groups
- * after the second, the one with the most devices, the first such, collapsed;
- * then a search for that person's name, which finds their devices though
- * their group is collapsed. None without two groups, the second a person's,
- * and a person's after them.
+ * The pages of the devices by person: the window, showing the device at the
+ * top of the second group, with the tagged devices' group and, of the
+ * people's groups after the second, the one with the most devices, the first
+ * such, collapsed; then a search for that person's name, which finds their
+ * devices though their group is collapsed. None without two groups, the second
+ * a person's, and a person's after them.
  */
 static void plan_groups(Screenshots *s, const ts_status *status)
 {
@@ -3844,6 +3844,7 @@ static void plan_groups(Screenshots *s, const ts_status *status)
     ts_sidebar_entry *rows = g_new(ts_sidebar_entry, cap);
     size_t *row_groups = g_new(size_t, cap), *counts;
     size_t n_groups = ts_sidebar_groups(status, groups, status->n_peers), n, most = SIZE_MAX;
+    const ts_peer *top = NULL; /* the second group's first row's device */
     char *collapse[2] = {NULL, NULL};
 
     n = ts_sidebar_build(status, NULL, NULL, NULL, FALSE, rows, cap);
@@ -3852,6 +3853,8 @@ static void plan_groups(Screenshots *s, const ts_status *status)
     for (size_t i = 0; i < n; i++) {
         if (row_groups[i] < n_groups)
             counts[row_groups[i]]++;
+        if (row_groups[i] == 1 && top == NULL && rows[i].peer < status->n_peers)
+            top = &status->peers[rows[i].peer];
     }
     for (size_t g = 1; g < n_groups; g++) {
         if (groups[g].kind == TS_GROUP_TAGGED)
@@ -3862,14 +3865,13 @@ static void plan_groups(Screenshots *s, const ts_status *status)
     }
     if (most != SIZE_MAX)
         collapse[0] = ts_search_group_title(status, &groups[most]);
-    if (n_groups >= 2 && groups[1].kind == TS_GROUP_PERSON && collapse[0] != NULL) {
-        const ts_peer *shown = &status->peers[groups[1].peer];
+    if (n_groups >= 2 && groups[1].kind == TS_GROUP_PERSON && top != NULL && collapse[0] != NULL) {
         const char *person = ts_person_name(&status->peers[groups[most].peer]);
         char *search = g_strconcat(s->groups, "-search", NULL);
 
         g_ptr_array_add(s->names, search);
         add_page(s, (Page){.name = s->groups,
-                           .peer_id = g_strdup(shown->id),
+                           .peer_id = g_strdup(top->id),
                            .collapse = {collapse[0], collapse[1]}});
         add_page(s, (Page){.name = search, .search = g_strdup(person), .person = g_strdup(person)});
     } else {

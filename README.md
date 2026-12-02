@@ -289,7 +289,8 @@ sudo tailscale set --operator=$USER
 ## GNOME's search
 
 GNOME's Activities search finds your tailnet's devices and services as Tailspin's own search does,
-by name, host name, DNS name or address, from the second character you type, and lists each with
+by name, host name, DNS name, address or owner's name, from the second character you type, and
+lists each with
 its addresses. Choosing one opens its page in Tailspin; the Copy Address under it copies its address,
 the IPv4 one, without opening Tailspin. While Tailspin runs, the search finds what it shows, which
 follows `tailscaled` as it changes; while it doesn't, the search starts it in the background, with
