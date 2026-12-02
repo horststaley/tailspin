@@ -47,7 +47,7 @@
 #   make clean        removes what the build made
 
 # Tailspin's version, which tailspin --version prints and the About window shows.
-VERSION := 0.2.0
+VERSION := 0.3.0
 
 CC ?= cc
 PKG_CONFIG ?= pkg-config
