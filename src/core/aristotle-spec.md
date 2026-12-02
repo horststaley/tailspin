@@ -2,7 +2,6 @@
 
 The properties the code in this folder must keep, as Aristotle stated them for CDT-77's change before its code was written. Each ticket that changes the code here has a spec run update them first: loopd keeps the module's Aristotle project, and each spec or proof run on the module's code continues it. They're advisory: the merge rule doesn't require them.
 
-- Aristotle project: [its page](https://aristotle.harmonic.fun/projects/6e749c33-9050-4e4a-8cf0-8eaa6e13f43f)
 - Spec run: `820e80e6-de84-4c6e-9ed2-4dfdf738d9e6`, COMPLETE, on main at `0948c3f094de`, for CDT-77 (a change to existing code)
 
 ## Properties
@@ -61,4 +60,4 @@ The properties the code in this folder must keep, as Aristotle stated them for C
 
 I've written the acceptance criteria for ticket CDT-77 in `src/core`, against main at `0948c3f`. Nothing is proved yet, which is expected: the new code doesn't exist. All 18 properties are open, and the thread's later proof run checks them against the code it writes, continuing this project. As a first check, `status.c` and `sidebar.c` as main has them already translate cleanly, built with the Makefile's `-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64`.  **The ticket thread answered my four questions:** - **Interface:** fixed exactly as at the head of PR tailspin&#35;60.   - `ts_peer` gains `char *owner_name` and `bool tagged`.   - `sidebar.h` gains `ts_group_kind`, `ts_group { kind, peer, same_name }` and `TS_SIDEBAR_NO_GROUP`.   - New functions: `ts_person_name`, `ts_sidebar_groups` and `ts_sidebar_group_rows`. - **Short `cap`:** `same_name` is still worked out against every group, so a short `cap` writes exactly the first `cap` entries of the full list. - **Inputs to `ts_sidebar_group_rows`:** its sort, permutation and `row_groups` hold for any rows, and it must be safe for any `groups` array. Only "every listed group's rows get their place" relies on `groups` coming from `ts_sid
 
-<!-- loopd:spec tailspin/src/core 6e749c33-9050-4e4a-8cf0-8eaa6e13f43f 820e80e6-de84-4c6e-9ed2-4dfdf738d9e6 -->
+<!-- loopd:spec tailspin/src/core 820e80e6-de84-4c6e-9ed2-4dfdf738d9e6 -->
