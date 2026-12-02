@@ -1,7 +1,7 @@
 # Maintainer: Horst Staley <https://github.com/horststaley>
 
 pkgname=tailspin-gtk
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='An unofficial graphical interface for the Tailscale daemon'
 arch=(x86_64)
@@ -36,7 +36,7 @@ optdepends=(
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # Zeros mean the SHA-256 isn't filled in yet, as before the release's tag is pushed, and makepkg
 # refuses the tarball; Tailspin's packaging/README.md says how to fill it in at tagging time.
-sha256sums=('268ecd71361ed0ab1196cb34422954a59009315e7616c5a90ad1bc80848b9701')
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
 
 # PREFIX=/usr each time: Tailspin is built to read its translations from under it, and built
 # again as it changes.

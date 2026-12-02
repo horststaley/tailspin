@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-02
+
+The first public release of Tailspin, an unofficial app for the Tailscale daemon on the Linux
+desktop, written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated with
+Tailscale. It does what 0.2.0, below, does, with the same known limits, and these changes.
 
 ### Changed
 
@@ -16,11 +20,11 @@
 
 - **Command line:** `tailspin` no longer has the `--screenshot` options, which `--help` listed though they were for Tailspin's own tests: only the tests' build has them, and runs them against the tests' fake `tailscaled` alone.
 
-## 0.2.0 - 2026-11-30
+## 0.2.0 - 2026-11-30 (tagged, never published)
 
-The first release of Tailspin, an unofficial app for the Tailscale daemon on the Linux desktop,
-written in C with GTK 4 and libadwaita. Tailspin is not made by or affiliated with Tailscale.
-Version 0.1.0 was prepared but never released.
+Tagged as `v0.2.0`, but never published or packaged: its `tailspin` still had the `--screenshot`
+options of Tailspin's own tests, which 0.3.0 took out. Version 0.1.0 was prepared but never
+released.
 
 ### What it does
 

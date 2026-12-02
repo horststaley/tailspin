@@ -1,6 +1,6 @@
 pkgbase = tailspin-gtk
 	pkgdesc = An unofficial graphical interface for the Tailscale daemon
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://github.com/horststaley/tailspin
 	arch = x86_64
@@ -21,7 +21,7 @@ pkgbase = tailspin-gtk
 	optdepends = networkmanager: turn the exit node on or off by the network the computer joins
 	optdepends = openssh: open a terminal on a device over Tailscale SSH
 	optdepends = xdg-terminal-exec: open Tailscale SSH in the terminal you prefer
-	source = tailspin-gtk-0.2.0.tar.gz::https://github.com/horststaley/tailspin/archive/refs/tags/v0.2.0.tar.gz
-	sha256sums = 268ecd71361ed0ab1196cb34422954a59009315e7616c5a90ad1bc80848b9701
+	source = tailspin-gtk-0.3.0.tar.gz::https://github.com/horststaley/tailspin/archive/refs/tags/v0.3.0.tar.gz
+	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
 
 pkgname = tailspin-gtk
