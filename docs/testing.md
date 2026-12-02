@@ -325,8 +325,8 @@ its name and its count as its description; then a search for the collapsed perso
 `NAME-search`, checking it finds all that person's devices, and theirs alone, each under its
 group's heading, that the headings take the keyboard's focus but can't be collapsed or expanded
 while searching, nor say they are, and that Enter in the search entry shows the first device it
-found. With `--screenshot-policy=NAME`,
-it saves instead the pages that show what the policies
+found. With
+`--screenshot-policy=NAME`, it saves instead the pages that show what the policies
 lock or hide, named `NAME` and `NAME-...`, checks them, and tries what Tailspin's policy locks or
 hides, and a connect or disconnect as one of this device's settings. With
 `--screenshot-height=PIXELS`, the window is that many pixels high, rather than 1100. It finds

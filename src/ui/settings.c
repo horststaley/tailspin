@@ -594,8 +594,8 @@ const char *const *ts_settings_get_collapsed(TsSettings *settings, const char *a
     return account_list(settings, &collapsed_list, account);
 }
 
-/* A change to an account's pins, or devices watched: one pinned or unpinned, watched or not, or
- * those no longer listed dropped. */
+/* A change to an account's pins, devices watched or groups collapsed: one pinned or unpinned,
+ * watched or not, collapsed or not, or those no longer listed dropped. */
 typedef struct {
     const char *group;
     const char *key; /* of the list in the group */

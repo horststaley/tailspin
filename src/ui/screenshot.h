@@ -57,9 +57,8 @@
  * the collapsed person's name, named groups and "-search", checking it finds
  * all that person's devices, and theirs alone, each under its group's
  * heading, that the headings can't be collapsed while searching, and that
- * Enter shows the first device it found.
- * With height, the window is that many pixels high; with 0, it's 1100. With
- * connection, which needs netcheck, while
+ * Enter shows the first device it found. With height, the window is that many
+ * pixels high; with 0, it's 1100. With connection, which needs netcheck, while
  * connected, it saves instead one page, so named: the last device listed
  * online's, once its Connection's Check has checked the connection, the
  * network's probes going where netcheck's do.

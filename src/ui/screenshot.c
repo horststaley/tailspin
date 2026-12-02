@@ -3147,8 +3147,8 @@ static char *device_heading(const ts_status *status, const ts_peer *peer)
     return heading;
 }
 
-/* The name the sidebar's first row under this section's heading shows, but for the rows that stay
- * above the pinned ones (see above_pins); NULL if none. */
+/* The name the sidebar's first row under the heading with this title, a section's or a group's,
+ * shows, but for the rows that stay above the pinned ones (see above_pins); NULL if none. */
 static const char *first_pinned_in_sidebar(TsWindow *window, const char *section)
 {
     GtkListBox *sidebar = find_sidebar(GTK_WIDGET(window));
@@ -3169,7 +3169,7 @@ static const char *first_pinned_in_sidebar(TsWindow *window, const char *section
 
 /*
  * Whether the search shows these devices, in this order, under the Pinned heading, above the
- * others it found, under their sections' headings, which don't list them again.
+ * others it found, under their sections' or groups' headings, which don't list them again.
  */
 static gboolean pinned_group_shown(TsWindow *window, char *const *names, size_t n)
 {
