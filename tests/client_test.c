@@ -1274,7 +1274,8 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
                        "{\"deny_writes\":true,\"waiting\":[{\"name\":\"a.txt\",\"data\":\"x\"}]}") ==
           200);
     /* tailscaled's refusal to say which account it's on is told as its answer, with or without
-     * one, as a refusal of the file would be, and isn't another account's. */
+     * one, as a refusal of the file would be. With one, the save counts as another account's, to
+     * come again with its account, as before; without one, it doesn't, and is held. */
     memset(&w, 0, sizeof w);
     t = save_file_from(fake, "a.txt", account, out, &w, NULL);
     CHECK(t != NULL && t->path == NULL && t->response.status == 403 && t->local_error == NULL);
