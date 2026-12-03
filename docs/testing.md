@@ -207,7 +207,8 @@ This runs a few tests against a real `tailscaled` that listens on the socket `PA
 never logged in, such as a throwaway one started as CI starts it:
 `tailscaled --tun=userspace-networking --socket=PATH --statedir=FOLDER --port=0 --no-logs-no-support`.
 They only read its state, but for a ping, which, never logged in, it has no device to send to.
-Never point them at the `tailscaled` your computer uses.
+Never point them at the `tailscaled` your computer uses. CI runs them against a pinned release, and
+against the newest of each of Tailscale's tracks, as [below](#tailscales-releases) says.
 
 ```sh
 make screenshots
@@ -471,6 +472,34 @@ since; it gives up on restoring or saving that cache after 5 minutes, and runs o
 
 [`verification.md`](verification.md) records what Aristotle, a formal verification agent, is asked
 to prove about Tailspin's code, and the results.
+
+### Tailscale's releases
+
+Tailscale doesn't promise to keep `tailscaled`'s local API and event stream as they are, and the
+tests above run against the fake, and a release of `tailscaled` pinned by its checksum. So a second
+workflow, `Tailscale releases`, runs `make check-daemon` against the newest `tailscaled` of
+Tailscale's stable track, and of its unstable track, which shows a change before it ships: on pull
+requests and pushes to `main`, as the others, and every Monday, so that a new release shows within a
+week, or when started by hand. Each leg downloads the newest `tailscale` package of its track from
+Tailscale's own package repository, `pkgs.tailscale.com`, checking that its keyring holds the key
+Tailscale signs its packages with alone; unpacks it without installing it, as its install would
+start a `tailscaled` as root; and starts its `tailscaled` as the runner's user, in userspace
+networking, with its state and socket in the runner's temporary folder, never logged in, uploading
+no logs. It needs no account, no auth key and no secret. The job's summary names the release each
+leg tested, and whether the test passed. The unstable leg reports, but its failure doesn't fail the
+run. Each leg caches the packages it downloads, Tailscale's newest alone among them.
+
+Logged out, `tailscaled` shows its status, prefs and accounts, its event stream's first message,
+Tailscale Services, what it shares and its Taildrive shares, its DERP map, and a ping's and an
+unknown request's errors, which the test reads as Tailspin does. It can't show what needs a login,
+which the job says in its summary too: the devices, the people who own them and the exit nodes,
+Mullvad's among them, as it has no network map; the event stream past its first message; a ping's
+reply, a connection's check and the network check's probes; nor any change, as Tailspin connects,
+chooses an exit node, logs in or out, switches accounts, or shares through Serve, Taildrive or
+Taildrop. The fake's tests cover those.
+
+GitHub turns a public repository's scheduled workflows off after 60 days without activity in it;
+the repository's Actions page turns them on again.
 
 ## The Flatpak
 
