@@ -12,6 +12,304 @@ to the code needs a new run. Each section says how its run's files have changed 
 list the headers that later PRs have had those files include and that the run didn't have, such as
 the `i18n.h` that #51's translations brought in.
 
+## Security-critical code
+
+This section lists every place Tailspin's own C code takes input it doesn't control, and where a
+bug could leak data, corrupt memory or run the wrong action, with the functions that handle it,
+as `main` has them at d8ee2ea, Tailspin 0.3.0. For each it says whether a run's proof covers those
+functions as `main` has them, naming the section that records it; or whether a run proved them on
+code that has changed since, which needs a run again; or that no run has. Each entry without a
+proof at `main`'s code gives a property to prove. The properties are proposals: each run's spec
+states them as Aristotle will check them, and the owner OKs it first.
+
+The input comes from five places: `tailscaled`'s answers over the LocalAPI socket, which carry what
+other devices and their users chose, such as their names and the files they send; D-Bus calls and
+signals from other programs on the session bus; the network, which the network check reads; files
+Tailspin reads; and the names and paths it builds for Taildrop and Taildrive from such input. Once
+a parser has read `tailscaled`'s answer, the structures it gives hold well-formed strings and
+counts, but what they say is still the other devices' to choose, so the core code that indexes,
+sorts, counts or writes text with it is listed too, under what Tailspin does with what it read.
+
+Left out: the GTK screens' layout code, which takes no outside input but what it shows through
+GTK, the mini window's exit node picker in `src/ui/exit-node-menu.c` among it, though a run has
+proved ten of its functions, in its section; the screenshot mode, `src/ui/screenshot.c`, which since
+[#61](https://github.com/horststaley/tailspin/pull/61) only the tests' build has; the tests and
+the fake `tailscaled`; and GLib, GTK, cairo, the C library and `tailscaled` themselves, which the
+proofs take as their assumptions say.
+
+### Replies from `tailscaled` over the LocalAPI socket
+
+- `ts_localapi_request`, `ts_localapi_request_if_match`, `ts_localapi_request_stream` and
+  `ts_localapi_watch` in `src/core/localapi.c`, with the static `recv_some`, `grow_buffer`,
+  `receive_all`, `keep_response`, `stream_receive`, `receive_body_to_fd`, `write_all` and
+  `watch_ended`, and `ts_localapi_response_free`, `ts_localapi_succeeded`, and `error_detail` and
+  `ts_localapi_describe_failure`, which put an error answer's text in a message: no run. To prove:
+  for any bytes the socket gives, in reads of any size, ending or reset anywhere, no undefined
+  behaviour and no leak; the buffer never holds more than `max_response` and a byte more, besides
+  its NUL; an answer is kept only when `ts_http_parse_response` takes it, its body NUL-terminated
+  and `body_len` long, and `etag` a copy of the ETag value the parser found; a streamed 2xx body
+  goes to `response_fd` alone, never past its length; any other end leaves `body` NULL and the
+  error set; and `error_detail` writes a NUL-terminated string of printable ASCII within `size`
+  bytes.
+- `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static
+  helpers: proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed
+  since: [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last
+  ETag's value is. To prove: #7's properties again, and that `etag_off` and `etag_len` give the
+  last ETag header's value within the head. `ts_http_build_request`,
+  `ts_http_build_conditional_request` and `ts_http_build_upload_head`, with `append_head`,
+  `valid_method`, `valid_path`, `valid_tag`, `visible_ascii` and `is_tchar`: no run. To prove: no
+  undefined behaviour; NULL for a method, path or If-Match tag the request line's grammar refuses,
+  so that no CR, LF or other control byte gets into the request; else exactly the request line,
+  the headers and the body.
+- `src/core/ipnbus.c`, the event stream: the reader and `ts_notify_parse` proved at `main`'s code,
+  in the section on the event stream; `ts_notify_reads` and `ts_notify_spaced` proved at #47's
+  b22ce9a, on code that has changed since: [#50](https://github.com/horststaley/tailspin/pull/50)
+  added Taildrive's shares to both. To prove: #47's rows on the two again. `src/ui/bus.c`, which
+  watches the stream on a thread of its own and hands what it tells to the main loop:
+  `watch_thread`, `on_message`, `post`, `deliver`, `event_free`, `describe_down`, `wait_to_retry`,
+  `drain`, `ts_bus_new`, `ts_bus_retry` and `ts_bus_free`: no run. To prove: each message reaches
+  the main loop at most once, in order, and is freed once; nothing reaches a bus once
+  `ts_bus_free` has returned; and the thread holds the shared state till it ends.
+- `ts_json_tokenize`, `ts_json_parse` and its accessors in `src/core/json.c`, and
+  `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
+  in those on JSON and on fields when memory runs out.
+- `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
+  `parse_peer`, `parse_peers`, `add_cap`, `parse_caps`, `peer_clear` and `ends_with`, and
+  `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
+  on devices by person. `status.c`'s others, which read what it gives: `ts_status_find_peer`,
+  `ts_peer_route_approved` with `contains`, `ts_peer_describe_connection`,
+  `ts_status_self_has_cap`, `ts_status_debug_line`, `ts_logged_in`, `ts_logged_out` and
+  `ts_can_log_out`: no run. To prove: no undefined behaviour for a status `ts_status_parse` gave;
+  `ts_peer_describe_connection` writes nothing for a `size` of 0, else a NUL-terminated, valid
+  UTF-8 string within `buf[0, size)`, as the rows on sizes, rates and times put it; and
+  `ts_status_find_peer` gives the first peer with the ID, or NULL.
+- `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
+  whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
+  object, memory allowing, with each string and list as `ts_field_string` and `ts_field_strings`
+  read them and each flag as `ts_field_bool` does; on false, `*out` zeroed.
+- `ts_profile_parse`, `ts_profiles_parse`, `ts_profile_clear` and `ts_profiles_free` in
+  `src/core/profiles.c`, with the static `profile_from`: no run. To prove: as for the prefs, and
+  that `*n` is the number of profiles given, each with its ID.
+- `ts_taildrop_parse_waiting`, `ts_waiting_files_free` and `ts_taildrop_access_denied` in
+  `src/core/taildrop.c`: no run. To prove: for any bytes, no undefined behaviour and no leak; true
+  exactly for `null` or an array of objects each with a non-empty `Name`, memory allowing, giving
+  one file for each, in order; on false, `*out` NULL and `*n` 0.
+- `ts_suggestion_parse` in `src/core/suggest.c`: no run; `suggest.c`'s other functions are proved
+  at `main`'s code, in the section on the recommended exit node on main. To prove: for any bytes,
+  no undefined behaviour and no leak; the ID and name as `ts_field_string` reads them, or none,
+  and on false the suggestion cleared.
+- `ts_ping_parse` and `ts_ping_result_clear` in `src/core/ping.c`, with the static `get_string`,
+  `get_bool`, `get_region` and `get_latency`: no run; `ts_ping_parse_seconds` is proved at
+  `main`'s code, in the section on ping latency. To prove: for any bytes, no undefined behaviour
+  and no leak; the latency as `ts_ping_parse_seconds` reads it, and each string a copy or none.
+- `ts_services_parse` and `src/core/services.c`, `ts_shares_parse` and `src/core/serve.c`,
+  `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in
+  `src/core/derpmap.c`, with the static functions it calls: proved at `main`'s code, in the
+  sections on Tailscale Services, sharing a port, Taildrive's shares and fields when memory runs
+  out. `ts_derp_map_find`: no run. To prove: no undefined behaviour; the first region with the ID,
+  or NULL.
+- `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
+  proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
+  the run refuted where `*out` overlaps the input, on code that has changed since:
+  [#27](https://github.com/horststaley/tailspin/pull/27) has had it read `LoginURL` too. To prove,
+  with the file's other functions, under the files Tailspin reads below.
+- `src/ui/client.c`, which reads `tailscaled`'s state on a thread and hands each answer to its
+  parser: `get`, `fetch_base`, `fetch_profiles`, `fetch_files`, `fetch_services`, `fetch_shares`,
+  `fetch_drive`, `fetch_daemon_policy`, `fetch_suggestion`, `fetch_thread`, `region_name`,
+  `ts_snapshot_free` and `ts_snapshot_keep_unread`: no run. To prove: each parser gets only a 2xx
+  answer's body and its length; a part whose read or parse fails is left out of the snapshot, its
+  flag false, never half read; and `ts_snapshot_free` frees what the snapshot holds, once.
+
+### D-Bus calls
+
+Any program on the session bus can call Tailspin's objects, and send the signals it listens to.
+
+- The tray's menu, all of `src/ui/dbusmenu.c`: proved at #10's dba68a5, in the section on the
+  tray's menu, on code that has changed since:
+  [#17](https://github.com/horststaley/tailspin/pull/17) has had a second `ts_dbus_menu_export`
+  fail. To prove: #10's three properties again, at `main`'s code, and that a second export fails,
+  setting the error, before it allocates anything.
+- The tray's icon, `src/ui/tray.c`, as a StatusNotifierItem: `on_method_call`, `on_get_property`,
+  `ts_tray_take_token`, `emit`, `on_host_read`, `on_host_signal`, `on_registered`,
+  `on_watcher_appeared`, `on_watcher_vanished`, `forget_watcher`, `ts_tray_new`,
+  `ts_tray_new_for_address` and `ts_tray_free`: no run. To prove: for any arguments of the
+  declared types, no undefined behaviour and no leak; `Activate` calls the activate callback once,
+  with the token the last `ProvideXdgActivationToken` gave if it's no older than
+  `TS_TRAY_TOKEN_MS`, else none, and each token is freed once; the other methods do nothing; only
+  the declared properties are answered; and once `ts_tray_free` returns, no call, signal or reply
+  reaches the freed icon.
+- GNOME's search, all of `src/ui/search-provider.c`: proved at #57's 8c8b311, in the section on
+  GNOME's search, on code that has changed since:
+  [#62](https://github.com/horststaley/tailspin/pull/62) has had `find` list the devices by person,
+  with `ts_sidebar_groups` and `ts_sidebar_group_rows`, which the section on devices by person
+  proves. To prove: #57's properties again, at `main`'s code, the results in the order of the
+  groups. `ts_search_fold`, `ts_search_has_words`, `ts_search_matches`, `ts_search_text` and
+  `ts_search_service_text` in `src/ui/search.c`, which fold the terms a search sends and the
+  devices' names to match them: no run. To prove: for any valid UTF-8 terms and names, no undefined
+  behaviour and no leak, and a match exactly when each word of the folded terms is in the folded
+  text.
+- The application's actions, which GLib and GTK export over D-Bus, so that any program can activate
+  them, a target with them if they take one: `ts_actions_add_to`, `on_action_activated`,
+  `ts_action_from_name`, `ts_action_takes_target`, `ts_action_get_name`, `ts_action_get_failure`
+  and `ts_action_failure_reason` in `src/ui/actions.c`: no run. The actions they run: sixteen of
+  `actions.c`'s functions proved at #36's 9a7e197, in the section on holding Tailspin while an
+  action runs on main, and `find_exit_node` with its seven helpers at #16's 98557da, in the section
+  on exit nodes by name, on code that has changed since, as those sections say; and `what`,
+  `what_and_why`, `run_free`, `ts_actions_error_quark`, `find_account`, `account_matches` and
+  `several_accounts`: no run at `main`'s code. To prove: #36's and #16's properties again; that an
+  action name Tailspin doesn't have, or a target of the wrong type, runs nothing; that
+  `find_account` gives the one account the target names, or an error; and what each action sends
+  `tailscaled`, which no run has covered, as the owner left it for later: the exit node's change
+  is `ts_prefs_edit_exit_node` of the node `find_exit_node` found, or the Automatic choice's, and
+  the account's switch goes to `ts_profile_switch_path` of the account `find_account` found.
+- The window's actions that take what a caller gives, in `src/ui/window.c`: `on_account_changed`,
+  `on_exit_node_changed`, `on_pin_changed`, `on_connected_changed` and `on_use_exit_node_changed`,
+  with `ts_window_use_exit_node`; and in `src/ui/main.c`, `on_open_notification`, with
+  `ts_window_open_notification` and `ts_notifier_clicked`, and `on_open`, which hands files to
+  `ts_files_send_opened` in `src/ui/files.c`: no run. To prove: for any target, no undefined
+  behaviour; the account changes only to one the snapshot lists, other than the current one, and
+  not while a logout or a switch waits; the exit node changes only while the action is enabled,
+  and only through the actions above; a notification's kind Tailspin doesn't send does nothing;
+  and files named with `Open` are sent only to a device the user then picks.
+- The command line: `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`, `run_here`,
+  `on_ran_here`, `object_path`, `platform_data`, `nobody_answers` and `report` in
+  `src/ui/command-line.c`, and its D-Bus service, through which a Tailspin started with an action
+  hands it to the one running: `on_method_call`, `on_request_done`,
+  `ts_command_line_service_new` and `ts_command_line_service_free`: no run; its notification of a
+  failed action is proved at `main`'s code, in the section on notifying a failed action. And
+  `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
+  `copy_bounded` and `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run. To prove:
+  `Run` is answered once for each call: with an error, running nothing, for an action Tailspin
+  doesn't have or arguments it doesn't take; else after the action, run once with the target it
+  was given, Tailspin held till then; no undefined behaviour for any arguments; and
+  `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only within the
+  address's fields, each NUL-terminated.
+- The desktop's notification server's signals, in `src/ui/notifier.c`: `on_action_invoked`,
+  `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`, `on_portal_added`,
+  `on_server_vanished` and `forget_server`: no run. `ts_notifier_body_markup`: proved as
+  `body_markup` in `command-line.c` at #25's d8c3c8b, in the section on notifying a failed
+  action, before [#29](https://github.com/horststaley/tailspin/pull/29) moved it, with the same
+  body. To prove: for a signal with any values, no undefined behaviour; a click activates only a
+  notification Tailspin sent, with its kind, at most once, and its token only with it; and
+  `ts_notifier_body_markup` again where it is.
+
+### Network replies
+
+- STUN, `src/core/stun.c`, and `reply_known`, `line_at` and `contains` in
+  `src/core/netcheck.c`: proved at `main`'s code, in the section on the network check's parsers.
+- The rest of the network check's reading, in `src/core/netcheck.c`: `receive_stun`,
+  `record_answer`, `same_address`, `min_latency`, `receive_port_map`, `reply_read`, `conn_step`,
+  `answered`, `conn_open`, `conn_close`, `generate_204`, `captive_start`, `tcp_start`,
+  `send_probe`, `port_map_start`, `finish`, `plan`, `abandon`, `check_free`, `ts_netcheck_run`
+  and `ts_netcheck_report_clear`: no run. To prove: for any datagrams and bytes, from any host, in
+  any order and cut anyhow, no undefined behaviour and no leak; a STUN answer counts only for a
+  request still waiting with its transaction ID, once; a connection's answer is read only into its
+  buffer; and the report's latencies, addresses and findings are what those answers give.
+- The DERP servers' addresses, which `look_up_servers` and `on_looked_up` in `src/ui/client.c`
+  ask the system's resolver for, through GLib: no run. To prove: each address found goes to the
+  node it was asked for, and nothing reaches a check once it's freed.
+- The DERP map comes from `tailscaled`, under its replies above.
+
+### Files Tailspin reads
+
+- The administrator's policy file, `src/ui/policy-file.c`: `ts_policy_read`, `read_contents`,
+  `nothing_there`, `take_values`, `quoted`, `parse_error`, `fail`, `ts_policy_free`,
+  `ts_policy_refusal`, `ts_policy_lock_reason`, `ts_policy_enforced_reason` and
+  `ts_policy_banner`: no run. All of `src/core/policy.c`: proved at #23's 78e7fce, in the section
+  on the administrator's policy, but for decisions 6 to 8, on code that has changed since, as that
+  section says. To prove: for any file or anything else at the path, no undefined behaviour and
+  no leak; it reads at most 64 KiB and a byte; nothing on the path, up to a folder that's there,
+  is no policy; anything else that isn't exactly a `[Policy]` group of known keys, each once, set
+  to `show`, `lock` or `hide`, locks every item; and #23's decisions again, with the sixteen items
+  and the keys, for buffers that don't overlap.
+- Tailspin's settings file, `src/ui/settings.c`: `ts_settings_new`, `read_general`,
+  `read_boolean`, `clamp_refresh`, `read_all_pins`, `read_pins`, `has_pin`, `list_group`,
+  `read_ssh_users`, `ssh_key`, `ssh_entry`, `ssh_key_id`, `read_both_networks`, `read_networks`,
+  `network_key`, `read_untrusted_exit_node`, `ts_settings_free` and the getters that give what
+  they read: no run; `ts_network_key` and `ts_network_key_parse`, which they call, are proved at
+  `main`'s code, in the section on exit node by network. To prove: for any contents, no undefined
+  behaviour and no leak; the refresh interval within its bounds; an SSH user kept only when
+  `ts_ssh_user_problem` takes it; and a network kept only as `ts_network_key` writes its key.
+- The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
+  `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
+  `src/core/netcheck.c` read from `/proc`: no run. To prove: for any contents, no undefined
+  behaviour and no leak, and a default route found only from a line of the table's form.
+- The paths a Flatpak's portal lends: `ts_flatpak_host_path` in `src/ui/flatpak.c`, with `lent`,
+  proved at `main`'s code, in the section on a Flatpak's lent paths. `ts_flatpak_display_name`: no
+  run. To prove: no undefined behaviour and no leak, and the host's path, else the path, as text.
+
+### Names and paths for Taildrop and Taildrive
+
+- A file received, which its sender names: `save_thread`, `place`, `open_temp`, `link_temp`,
+  `rename_new`, `same_contents`, `sync_folder` and `account_error` in `src/ui/client.c`, and
+  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: no run. To prove: a name
+  that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only in
+  the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999, never over another
+  file nor through a link at that name, and a file there already counts as this one only when it
+  holds just what this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and the name,
+  each byte but RFC 3986's unreserved ones as `%XX`.
+- Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
+  `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no
+  run. To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most
+  `after->n_files` indexes, each below it and each once; and the notices are those `notices.h`
+  states.
+- A file sent: `ts_taildrop_send_name`, with the static `decode_utf8`, `refused_char`, `is_space`,
+  `ends_with`, `utf8_cut`, `trim_end`, `cut`, `equal_fold` and `windows_device`, and
+  `ts_taildrop_put_path`, `ts_taildrop_can_send`, `ts_taildrop_target_from_int` and
+  `ts_taildrop_target_reason` in `src/core/taildrop.c`; and `send_file_thread` and `read_stream`
+  in `src/ui/client.c`: no run. To prove: for any local name, no undefined behaviour and no leak;
+  the name sent is valid UTF-8, holds no character `tailscaled` refuses, nor `?` for a Windows
+  device, is at most the length that leaves room for `.SENDER_ID.partial`, isn't empty, `.` or
+  `..`, doesn't end in `.partial` or `.deleted`, and isn't a Windows device's for a Windows device;
+  and the path escapes the stable ID and the name.
+- A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
+  `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: no run. To prove:
+  for any folder, no undefined behaviour and no leak; every header's fields within their bytes and
+  its checksum right, a name too long for one given in a PAX record; every entry's name under the
+  folder's own, with no `..` segment; and `ts_tar_read` gives exactly `ts_tar_size` bytes, or says
+  which file failed.
+- Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the
+  section on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON
+  strings of every request Tailspin builds.
+
+### What Tailspin does with what it read
+
+- Proved at `main`'s code: the sidebar's rows and groups, `src/core/sidebar.c` and
+  `src/core/pins.c`, in the sections on devices by person and on pins and the sidebar;
+  `src/core/suggest.c` but for `ts_suggestion_parse`; each device's traffic, as
+  `src/core/traffic.c` samples it; `ts_peer_path`, `ts_watch_start`, `ts_watch_pause` and
+  `ts_watch_read` in `src/core/watch.c`; `ts_relay_cause_of` and `ts_relay_describe` in
+  `src/core/relay.c`; `src/core/netrules.c`; `ts_prefix_contains` and `ts_prefixes_cover` in
+  `src/core/prefix.c`; the sizes, rates and times of `src/core/format.c`; and the host, user and
+  command lines of `src/core/ssh.c`, in the section on opening a terminal over SSH; and
+  `ts_time_parse_rfc3339`, with its helpers, which reads `tailscaled`'s times, in the section on
+  fields when memory runs out.
+- Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in
+  `src/core/mullvad.c`, with `first_set`, `compare_names`, `compare_preference`, `same_country`,
+  `same_city`, `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the
+  entries consistently, as `qsort` needs; there are at most as many countries and cities as
+  Mullvad's nodes, each one's first city or node and count within them; the node in use marked in
+  its city and country; and nothing left allocated when it fails.
+- The text of a device's traffic, `ts_traffic_describe`, `ts_traffic_format_scale` and
+  `ts_traffic_scale` in `src/core/traffic.c`, with `whole_bytes` and `span_text`: no run. To
+  prove: no undefined behaviour for any counters, and a NUL-terminated, valid UTF-8 string within
+  each buffer, as the rows on sizes, rates and times put it.
+- `ts_watch_due`, `lasts_at`, `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in
+  `src/core/watch.c`, and `ts_relay_address_varies` in `src/core/relay.c`: no run. To prove: no
+  undefined behaviour, no overflow working out a time, and the results their headers state.
+- The commands and labels made from names `tailscaled` gives: `ts_shell_word`,
+  `ts_operator_command`, `ts_add_account_command`, `ts_menu_escape`, `ts_account_title` and
+  `ts_account_label` in `src/ui/accounts.c`: no run. To prove: a POSIX shell reads
+  `ts_shell_word`'s text back as exactly the word it was given; the commands are those words; and
+  `ts_menu_escape`'s text shows as the text it was given, with no mnemonic.
+- The routes the prefs list, which `ts_prefs_check_route` reads with `ts_prefix_parse`, and
+  `ts_prefix_format`, `ts_prefix_mask` and `ts_prefix_is_masked` in `src/core/prefix.c`, with
+  their static helpers; and `edit_routes`, `ts_prefs_edit_add_route`,
+  `ts_prefs_edit_remove_route`, `ts_prefs_edit_advertise_exit_node` and `completes_family` in
+  `src/core/prefs.c`: no run. To prove: `ts_prefix_parse` takes exactly an IPv4 or IPv6 prefix in
+  CIDR form, writing only its result; `ts_prefix_format` writes within the buffer `prefix.h`
+  names; and each edit lists exactly the routes it keeps and adds, each a JSON string.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
@@ -2005,3 +2303,64 @@ an error that says the attribute isn't supported when `getxattr` left `ENODATA` 
 error `getxattr` gave otherwise, and invalid data for an attribute that's empty without its trailing
 NULs, doesn't start with `/` or holds a NUL before them; no read after a size of 0; and never both a
 result and an error.
+
+## Devices by person
+
+`ts_status_parse` in `src/core/status.c`, which reads each device's owner's name and whether it's
+tagged, and `ts_person_name`, `ts_sidebar_groups` and `ts_sidebar_group_rows` in
+`src/core/sidebar.c`, which group the sidebar's devices by the person who owns each, at ecea940 in
+[#60](https://github.com/horststaley/tailspin/pull/60), a run for CDT-77: 79 of 81 properties
+proved, 2 unresolved, none refuted. It checked the 18 properties of `src/core`'s spec, which
+`src/core/aristotle-spec.md` holds, stated for CDT-77 before #60's code was written: 17 held, and
+one is among the 2 unresolved. ecea940 is a commit of #60's branch, and #60 merged as a1fa3e1,
+with `status.c`, `status.h`, `sidebar.c`, `sidebar.h` and the run's other sources and headers as the
+run had them. Since then, [#62](https://github.com/horststaley/tailspin/pull/62), merged as
+cbc6382, has had `ts_section_title`, which none of the run's functions calls, give no title for the
+devices online and offline, and said so in `sidebar.h`; the functions the run verified read the
+same on `main`. The Makefile has changed since, its version, which `TS_VERSION` gives and none of
+these functions reads, among the rest, but not its rules that compile the core.
+
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/60#issuecomment-7331365047)
+labels it COMPLETE_WITH_ERRORS, "Review Suggested", and says it found no counterexample, that the
+results are machine-checked proofs about the code as submitted, built as C11 with
+`-D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64` on x86-64 Linux, and that each holds if the call
+returns, none claiming that it does. It lists the 81 as Aristotle states them:
+
+- Proved, of `ts_status_parse`: no undefined behaviour for any `len` bytes, JSON that isn't a status,
+  a `User` map or entries of unexpected types, a `UserID` that isn't an integer and `Tags` of any
+  type among them; on true, every node's `owner_name` the `DisplayName` of its user in the `User`
+  map, found by its `UserID` in the entry its `owner` takes `LoginName` from, `""` when there's
+  none, it isn't a string or it holds U+0000, never NULL; `tagged` true exactly when `Tags` is a
+  non-empty array or the owner is `tagged-devices`; and, when memory runs out, `owner_name`'s copy
+  among the rest, false with `*out` empty. And `ts_status_clear` frees every node's `owner_name`
+  with its other strings, leaving the status all zeros.
+- Proved, of the sidebar: `ts_person_name` gives the owner's name, else the login name; which
+  devices `ts_sidebar_groups` groups, the peers online and offline but for exit nodes, this device
+  and Mullvad's; the group of each, tagged, unknown or a person's, a person being a name, a login
+  name and a user ID; their order, this device's owner first, then the others by name ignoring
+  ASCII case, then the tagged and the unknown devices; what each group's entry holds, and that a
+  `cap` too small for every group gives the first `cap` of them; no undefined behaviour, reading
+  only the status and writing only `groups[0, cap)`; and of `ts_sidebar_group_rows`, the rows from
+  the first device's on sorted stably by their group, the rows before it kept, none lost, doubled or
+  changed, each row's group in `row_groups`, a row given no wrong group whatever `groups` holds, and
+  no undefined behaviour, writing only `rows[0, n)` and `row_groups[0, n)`. And, with
+  `ts_sidebar_build`, the devices' rows last, contiguous by group in the groups' order, the pinned
+  first within each group's online and offline rows; and the ticket's edge cases.
+- Proved: the contracts of the functions these call, directly or through each other, in
+  `status.c`, `sidebar.c`, `pins.c`, `services.c`, `fields.c` and `json.c`, among them
+  `ts_sidebar_build`, `ts_pins_rank`, `ts_services_find`, `ts_json_tokenize`, `ts_json_parse` and
+  its accessors, and `ts_field_string`, `ts_field_strings` and `ts_field_time`, and the static
+  helpers of `json.c`'s tokenizer and of the status's parse; and that #60 declares the interface
+  the spec states.
+- Unresolved: that nothing else `ts_status_parse` gives changes, compared with its code before #60,
+  at 0948c3f, which the comment says is proved only in part; and that `ts_sidebar_group_rows`, with
+  no rows, has no undefined behaviour for a `row_groups` that points to no `size_t` it can write,
+  such as one past an array's end.
+
+Its summary stops partway through what it says of `ts_person_name`, saying it's whole on the run's
+page on Aristotle's site, and the comment lists the run's files as `status.c`, `status.h`, `sidebar.c` and `sidebar.h`,
+which #60 changed, with `pins.h`, `pins.c`, `services.h`, `services.c`, `format.h`, `prefs.h`,
+`prefix.h`, `taildrop.h`, `fields.h`, `fields.c`, `json.h`, `json.c`, `strbuf.h`, `strbuf.c`,
+`i18n.h` and the Makefile as context. [#62](https://github.com/horststaley/tailspin/pull/62), the
+second of CDT-77's PRs, had no run.
