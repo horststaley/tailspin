@@ -59,15 +59,16 @@ does with what it read.
   `ts_localapi_describe_failure`, which put an error answer's text in a message: no run. To prove:
   for any bytes the socket gives, in reads of any size, ending or reset anywhere, no undefined
   behaviour and no leak; the buffer never holds more than `max_response` and a byte more, besides
-  its NUL; an answer is kept only when `ts_http_parse_response` takes it, its body NUL-terminated
-  and `body_len` long, and `etag` a copy of the ETag value the parser found; a streamed 2xx body
-  goes to `response_fd` alone, never past its length; any other end leaves `body` NULL and the error
-  set; and `error_detail` writes a NUL-terminated string of printable ASCII within `size` bytes, and
-  `ts_localapi_describe_failure` a NUL-terminated, valid UTF-8 one. The code as it is doesn't meet
-  that last clause where `snprintf` fails, as C lets it for a text longer than `INT_MAX` bytes, a
-  translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim` on what it left
-  without checking, as `format.c`'s `finish` does; group 3's PR is to check it, and its run to prove
-  it.
+  its NUL; with `response_fd` set, a 2xx answer's body goes to it alone, never past its length, once
+  `ts_http_parse_head` takes the head, `body` then an empty string; any other answer, of any status,
+  is kept only when `ts_http_parse_response` takes it, its body NUL-terminated and `body_len` long,
+  and `etag` a copy of the ETag value the parser found; any other end leaves `body` NULL and the
+  error set; and `error_detail` writes a NUL-terminated string of printable ASCII within `size`
+  bytes, and `ts_localapi_describe_failure` a NUL-terminated, valid UTF-8 one. The code as it is
+  doesn't meet that last clause where `snprintf` fails, as C lets it for a text longer than
+  `INT_MAX` bytes, a translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim`
+  on what it left without checking, as `format.c`'s `finish` does; group 3's PR is to check it, and
+  its run to prove it.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
@@ -76,8 +77,9 @@ does with what it read.
   `ts_http_build_upload_head`, with `append_head`, `valid_method`, `valid_path`, `valid_tag`,
   `visible_ascii` and `is_tchar`: no run. To prove: no undefined behaviour; NULL for a method or a
   path the request line's grammar refuses, or an If-Match tag that's empty or holds anything but
-  visible ASCII, as `http.h` says, so that no CR, LF or other control byte gets into the request;
-  else exactly the request line, the headers and the body.
+  visible ASCII, as `http.h` says, so that no CR, LF or other control byte gets into the request
+  line or the headers; else exactly the request line, the headers and the body, which goes as the
+  caller gave it.
 - `src/core/ipnbus.c`, the event stream: the reader, `ts_notify_parse`, `ts_notify_clear`,
   `ts_ipnbus_unstreamed_reads`, `ts_ipnbus_read_all` and `ts_ipnbus_backoff_ms` proved at `main`'s
   code, in the section on the event stream; `ts_notify_reads` and `ts_notify_spaced` proved at #47's
@@ -518,12 +520,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   node, offering a route and sharing a port or a folder disabled while a logout or a switch waits;
   and the pin action pins only the device or service the window shows.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
-  `on_handle_local_options`, `run_action`, `show_mini_window`, `open_files` and `is_fake` in
-  `src/ui/main.c`, which read the options, the socket and the files named, and `show_window`, which
-  makes the window for the socket read, follows NetworkManager and adds the tray on the session bus,
-  with `ts_window_new`, which keeps the socket's address and starts the first read and the event
-  stream, and `make_tray` and `ts_window_add_tray` in `src/ui/window.c`, which make the tray's icon
-  at the bus's address under the application's ID; and `ts_command_line_add_options`,
+  `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
+  which read the options, the socket and the files named, and `show_window`, which makes the window
+  for the socket read, follows NetworkManager and adds the tray on the session bus, with
+  `ts_window_new`, which keeps the socket's address and starts the first read and the event stream,
+  and `make_tray` and `ts_window_add_tray` in `src/ui/window.c`, which make the tray's icon at the
+  bus's address under the application's ID; and `ts_command_line_add_options`,
   `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`, `run_here`, `on_ran_here`,
   `object_path`, `platform_data`, `nobody_answers` and `report` in `src/ui/command-line.c`, and its
   D-Bus service, through which a Tailspin started with an action hands it to the one running:
@@ -692,10 +694,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_taildrop_target_reason` in `src/core/taildrop.c`; and `ts_client_send_file_async`,
   `send_file_thread` and `read_stream` in `src/ui/client.c`: no run. To prove: for any local name,
   no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character `tailscaled`
-  refuses, nor `?` for a Windows device, is at most the bytes that leave room for
-  `.SENDER_ID.partial` within 255, or 16 when the sender's ID leaves less, isn't empty, `.` or `..`,
-  doesn't end in `.partial` or `.deleted`, and isn't a Windows device's for a Windows device; and
-  the path escapes the stable ID and the name, with no `.` or `..` segment, as above.
+  refuses but one Unicode hasn't assigned, which `taildrop.h` says stays, as Tailspin has no Unicode
+  tables, and the receiver refuses, nor `?` for a Windows device, is at most the bytes that leave
+  room for `.SENDER_ID.partial` within 255, or 16 when the sender's ID leaves less, isn't empty, `.`
+  or `..`, doesn't end in `.partial` or `.deleted`, and isn't a Windows device's for a Windows
+  device; and the path escapes the stable ID and the name, with no `.` or `..` segment, as above.
 - A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
   `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: no run. To prove: for
   any folder, no undefined behaviour and no leak; every header's fields within their bytes and its
@@ -727,21 +730,25 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   command started is exactly `ts_ssh_command`'s, its first word an absolute path, with no shell and
   no search of `PATH`, and the command copied exactly `ts_ssh_command_text`'s.
 - Proved at `main`'s code: the sidebar's rows and groups, `src/core/sidebar.c` but for
-  `ts_section_title`, which takes no outside input, and `ts_pins_rank` in `src/core/pins.c`, in the
-  sections on devices by person and on pins and the sidebar; `src/core/suggest.c` but for
-  `ts_suggestion_parse`; each device's traffic, as `src/core/traffic.c` samples it; `ts_peer_path`,
-  `ts_watch_start`, `ts_watch_pause` and `ts_watch_read`, with `lasted`, in `src/core/watch.c`;
-  `ts_relay_cause_of`, with `regions_v4`, in `src/core/relay.c`; `src/core/netrules.c`;
-  `ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`; the sizes, rates and times of
-  `src/core/format.c`; and the host, user and command lines of `src/core/ssh.c`, with
-  `ts_ssh_command_free`, in the section on opening a terminal over SSH, and `ts_terminal_find`,
-  which picks the terminal Tailspin starts, and `ts_terminals_missing`, which says what to install,
-  in the narrower forms CDT-75 asked for, in the same section; and `ts_time_parse_rfc3339`, with its
-  helpers, which reads `tailscaled`'s times, in the section on fields when memory runs out; and
-  `ts_strbuf_init`, `ts_strbuf_append`, `ts_strbuf_append_str`, `ts_strbuf_append_json_string` and
-  `ts_strbuf_finish`, with `reserve`, in `src/core/strbuf.c`, which build the text of the requests
-  and the messages, their contracts proved as those of functions `drive.c` calls, in the section on
-  Taildrive's shares, `strbuf.c` reading the same since Tailspin's first commit.
+  `ts_section_title`, which takes no outside input, and the one case of `ts_sidebar_group_rows`
+  below, and `ts_pins_rank` in `src/core/pins.c`, in the sections on devices by person and on pins
+  and the sidebar; `src/core/suggest.c` but for `ts_suggestion_parse`; each device's traffic, as
+  `src/core/traffic.c` samples it; `ts_peer_path`, `ts_watch_start`, `ts_watch_pause` and
+  `ts_watch_read`, with `lasted`, in `src/core/watch.c`; `ts_relay_cause_of`, with `regions_v4`, in
+  `src/core/relay.c`; `src/core/netrules.c`; `ts_prefix_contains` and `ts_prefixes_cover` in
+  `src/core/prefix.c`; the sizes, rates and times of `src/core/format.c`; and the host, user and
+  command lines of `src/core/ssh.c`, with `ts_ssh_command_free`, in the section on opening a
+  terminal over SSH, and `ts_terminal_find`, which picks the terminal Tailspin starts, and
+  `ts_terminals_missing`, which says what to install, in the narrower forms CDT-75 asked for, in the
+  same section; and `ts_time_parse_rfc3339`, with its helpers, which reads `tailscaled`'s times, in
+  the section on fields when memory runs out; and `ts_strbuf_init`, `ts_strbuf_append`,
+  `ts_strbuf_append_str`, `ts_strbuf_append_json_string` and `ts_strbuf_finish`, with `reserve`, in
+  `src/core/strbuf.c`, which build the text of the requests and the messages, their contracts proved
+  as those of functions `drive.c` calls, in the section on Taildrive's shares, `strbuf.c` reading
+  the same since Tailspin's first commit.
+- `ts_sidebar_group_rows` in `src/core/sidebar.c` with no rows: #60's run left unresolved that it
+  has no undefined behaviour for a `row_groups` that points to no `size_t` it can write, such as one
+  past an array's end, in the section on devices by person. To prove: that case.
 - `ts_strbuf_free` in `src/core/strbuf.c`: no run. To prove: it frees what the buffer holds, once,
   and leaves it as `ts_strbuf_init` does.
 - `ts_relay_describe` in `src/core/relay.c`, which gives each reason a connection is relayed its
