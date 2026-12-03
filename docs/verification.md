@@ -82,7 +82,7 @@ does with what it read.
   `ts_bus_retry` and `ts_bus_free`: no run. To prove: each message reaches the main loop at most
   once, in order, and is freed once; nothing reaches a bus once `ts_bus_free` has returned; and the
   thread holds the shared state till it ends.
-- `ts_json_tokenize`, `ts_json_parse` and its accessors in `src/core/json.c`, and
+- `ts_json_tokenize`, `ts_json_parse`, its accessors and `ts_json_free` in `src/core/json.c`, and
   `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
   in those on JSON and on fields when memory runs out.
 - `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
@@ -123,7 +123,7 @@ does with what it read.
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
   Services, sharing a port, Taildrive's shares and fields when memory runs out, `ts_derp_map_find`
-  among them.
+  and `ts_derp_map_clear` among them.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -155,19 +155,29 @@ does with what it read.
 - The window's and its pages' handlers of those answers: `on_fetched`, `on_change_sent`,
   `on_logout_sent`, `on_bus_notified` and `on_bus_changed`, the window's side of the event stream,
   `on_control_server_read`, which reads the prefs and sends the control server's change,
-  `on_login_clicked` and `on_login_sent`, and `notify_changes`, which makes notifications with
-  devices' and files' names, in `src/ui/window.c`; `send_ping`, `on_next`, `on_pinged`, `start`,
-  `drop_pending`, `ts_ping_run_stop` and `ts_ping_run_free` in `src/ui/ping-run.c`;
-  `on_network_checked`, `on_pinged`, `drop_pending`, `ts_connection_check_stop`,
-  `ts_connection_check_free` and `replied_over_udp` in `src/ui/connection-check.c`; and
-  `ts_watcher_read`, `ts_watcher_notice`, `came_online`, `goes_now`, `unwatched`, `ts_watcher_due`
-  and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined behaviour; an answer
-  to a request made before a change, or for a run or a check stopped or freed, changes nothing;
-  nothing reaches a run, a check or a watcher once it's freed; and the watcher's notices are those
-  `watch.c` reads, with the device's name as `tailscaled` gives it. And `pinged_free`,
-  `ts_ping_run_start` and `ts_ping_run_start_until_direct` in `ping-run.c`,
-  `ts_connection_check_start` in `connection-check.c`, and `ts_watcher_new` and `notice_free` in
-  `watcher.c`, which start and free what those handle: no run, under the same properties.
+  `on_login_clicked` and `on_login_sent`, `apply_snapshot`, which takes each snapshot fetched,
+  `notify_changes`, `watch_devices`, `on_network_ruled`, `ts_window_files_notice` and
+  `ts_window_connection_notice`, which make notifications with devices', networks' and files' names,
+  `update_pins`, with `pin_listed` and `watch_listed`, which drop from the settings file the pins,
+  watched devices and SSH users of devices and services no longer listed, and `update_policy` and
+  `ts_window_read_policy`, which read the administrator's policy file again, in `src/ui/window.c`;
+  `send_ping`, `on_next`, `on_pinged`, `start`, `drop_pending`, `ts_ping_run_stop` and
+  `ts_ping_run_free` in `src/ui/ping-run.c`; `on_network_checked`, `on_pinged`, `drop_pending`,
+  `ts_connection_check_stop`, `ts_connection_check_free` and `replied_over_udp` in
+  `src/ui/connection-check.c`; and `ts_watcher_read`, `ts_watcher_notice`, `came_online`,
+  `goes_now`, `unwatched`, `ts_watcher_due` and `ts_watcher_free` in `src/ui/watcher.c`: no run. To
+  prove: no undefined behaviour; a snapshot fetched before a change, or one that would mix reads
+  from before and after a message of the event stream, is never shown, though its traffic counters
+  are sampled and a read again may follow; an answer for a run or a check stopped or freed changes
+  nothing; nothing reaches a run, a check or a watcher once it's freed; the watcher's notices are
+  those `watch.c` reads, with the device's name as `tailscaled` gives it; an entry dropped from the
+  settings file only for the account `ts_pins_account` gives and only when `ts_pins_listed` or
+  `ts_watch_listed` says its device or service isn't listed, with the services only when
+  `tailscaled` listed them; and the policy's items locked or enforced as `ts_policy_item_state` says
+  for the file read then. And `pinged_free`, `ts_ping_run_start` and
+  `ts_ping_run_start_until_direct` in `ping-run.c`, `ts_connection_check_start` in
+  `connection-check.c`, and `ts_watcher_new` and `notice_free` in `watcher.c`, which start and free
+  what those handle: no run, under the same properties.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -196,6 +206,25 @@ does with what it read.
   dialog's button sends only text its check takes, as the core's check of it,
   `ts_prefs_check_control_url`, `ts_prefs_check_route` or `drive.c`'s, takes it, with the account it
   opened for; and `ts_account_is_current` is true exactly as `accounts.h` states.
+- The pages' controls that ask the window for a change, a write of the settings file, a check or a
+  launch, for the device, the service, the city or the network the page shows: `on_flag_toggled`,
+  `on_advertise_toggled`, `on_use_exit_toggled`, `on_watch_toggled`, `keep_ssh_user`,
+  `on_ssh_user_applied`, `on_open_terminal_clicked`, `on_send_activated`, `on_cancel_clicked`,
+  `on_save_clicked`, `on_delete_clicked`, `on_cancel_save_clicked`, `on_save_all_clicked`,
+  `on_auto_save_toggled`, `on_drop_accept`, `on_check_network_clicked`, `on_ping_clicked`,
+  `on_check_connection_clicked` and `on_stop_offering_clicked` in `src/ui/peer-page.c`;
+  `on_use_toggled` in `src/ui/automatic-page.c`; `on_city_toggled` in `src/ui/mullvad-page.c`;
+  `on_tray_icon_toggled`, `on_notifications_toggled`, `on_refresh_changed`, `on_auto_save_toggled`,
+  `on_trust_changed` and `on_exit_node_changed` in `src/ui/preferences.c`; `on_stop_clicked` in
+  `src/ui/sharing-page.c`; and, in `src/ui/window.c`, `on_switch_toggled`, `on_use_clicked`,
+  `read_account`, `ts_window_set_watched`, `ts_window_set_ssh_user`, `ts_window_set_notifications`,
+  `ts_window_set_refresh_seconds`, `ts_window_set_tray_icon`, `ts_window_set_netcheck_options`,
+  `ts_window_set_terminal_launch`, `ts_window_ping`, `ts_window_stop_ping`,
+  `ts_window_check_connection`, `ts_window_stop_connection_check` and `ts_window_check_network`,
+  which they call: no run. To prove: no undefined behaviour; each asks only for what its control
+  does, for the device, the service, the city or the network the page shows as it's used, through
+  the window's functions listed here, under the policy's locks as the window reads them; and each
+  setting is written for the account current, with a value its control offers.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
@@ -254,12 +283,13 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `search_in_window`, `ts_application_dbus_register` and `ts_application_dbus_unregister`;
   `ts_window_show_peer`, `ts_window_show_service` and `ts_window_search` in `src/ui/window.c`, which
   they call with the ID, the name or the terms a search gave; and the platform data any caller
-  sends, which `ts_application_before_emit` reads for `hidden` and `on_action_done` for
-  `reports-failures`: no run, the search provider's proof taking the callbacks as given. To prove:
-  for any ID, name or terms, no undefined behaviour and no leak; a device's or a service's page
-  shown only for one the snapshot lists, or, before a snapshot, once one lists it; `hidden` only
-  keeps the window hidden; and a failed action is told in a notification only when no window is
-  open, which tells it itself, and its caller doesn't say it reports failures itself.
+  sends, which `ts_application_before_emit` reads for `hidden`, with `on_activate`, which shows the
+  window or keeps it hidden, and `on_action_done` for `reports-failures`: no run, the search
+  provider's proof taking the callbacks as given. To prove: for any ID, name or terms, no undefined
+  behaviour and no leak; a device's or a service's page shown only for one the snapshot lists, or,
+  before a snapshot, once one lists it; `hidden` only keeps the window hidden; and a failed action
+  is told in a notification only when no window is open, which tells it itself, and its caller
+  doesn't say it reports failures itself.
 - The application's actions, which GLib and GTK export over D-Bus, so that any program can activate
   them, a target with them if they take one: `ts_actions_add_to`, `on_action_activated`,
   `ts_action_from_name`, `ts_action_takes_target`, `ts_action_get_name`, `ts_action_get_failure`,
@@ -276,24 +306,30 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   found, or the Automatic choice's, and the account's switch goes to `ts_profile_switch_path` of the
   account `find_account` found.
 - The window's actions that take what a caller gives, in `src/ui/window.c`: `on_account_changed`,
-  `on_exit_node_changed`, `on_pin_changed`, `on_connected_changed` and `on_use_exit_node_changed`,
-  with `ts_window_use_exit_node`; and in `src/ui/main.c`, `on_open_notification`, with
-  `ts_window_open_notification` in `window.c` and `ts_notifier_clicked` in `src/ui/notifier.c`, and
-  `on_open`, which hands files to `ts_window_send_opened` in `window.c`, then to
-  `ts_files_send_opened` and `ask_where` in `src/ui/files.c`: no run. To prove: for any target, no
-  undefined behaviour; the account changes only to one the snapshot lists, other than the current
-  one, and not while a logout or a switch waits; the exit node changes only while the action is
-  enabled, and only through the actions above; a notification's kind Tailspin doesn't send does
-  nothing; and files named with `Open` are sent only to a device the user then picks. The actions
-  without a target, which a caller can activate too: `on_refresh_action`, `on_preferences_action`,
-  `on_control_server_action`, `on_about_action`, `on_search_action`, `on_show_offline_changed`,
-  `on_admin_console_action`, `on_logout_action`, `on_add_account_action`, `on_offer_route_action`,
-  `on_share_port_action`, `on_share_folder_action`, `on_open_shared_folders_action`,
-  `on_present_action`, `on_show_this_device_action`, `on_mini_window_action` and
-  `on_copy_address_action` in `src/ui/window.c`, and `on_quit` and `on_mini_window` in
-  `src/ui/main.c`: no run. To prove: each does only what its menu item does, under the policy's
-  locks as when the user clicks it, a logout only after the user confirms it, and none sends
-  `tailscaled` anything else.
+  `on_exit_node_changed`, `on_pin_changed`, `on_connected_changed`, with `set_connected`, which runs
+  the connect or disconnect action, and `on_use_exit_node_changed`, with `ts_window_use_exit_node`;
+  and in `src/ui/main.c`, `on_open_notification`, with `ts_window_open_notification` and
+  `on_notification_clicked` in `window.c`, which show the page a notification's kind names, and
+  `ts_notifier_clicked` in `src/ui/notifier.c`, and `on_open`, which hands files to
+  `ts_window_send_opened` in `window.c`, then to `ts_files_send_opened` and `ask_where` in
+  `src/ui/files.c`, whose `on_chooser_activated`, `on_chooser_response` and `on_chooser_closed` take
+  the device the user picks, and `on_drop` in `src/ui/peer-page.c`, which sends a device files
+  another program drops on its page: no run. To prove: for any target, no undefined behaviour; the
+  account changes only to one the snapshot lists, other than the current one, and not while a logout
+  or a switch waits; the exit node changes only while the action is enabled, and only through the
+  actions above; a notification's kind Tailspin doesn't send only presents the window, and a watched
+  device's kind shows only a device's page the window lists, or, before a snapshot, once one lists
+  it; files named with `Open` are sent only to a device the user then picks, and files dropped on a
+  device's page only to that device, while it can take them. The actions without a target, which a
+  caller can activate too: `on_refresh_action`, `on_preferences_action`, `on_control_server_action`,
+  `on_about_action`, `on_search_action`, `on_show_offline_changed`, `on_admin_console_action`,
+  `on_logout_action`, with `on_logout_response`, which sends the logout once the user confirms it,
+  `on_add_account_action`, `on_offer_route_action`, `on_share_port_action`,
+  `on_share_folder_action`, `on_open_shared_folders_action`, `on_present_action`,
+  `on_show_this_device_action`, `on_mini_window_action` and `on_copy_address_action` in
+  `src/ui/window.c`, and `on_quit` and `on_mini_window` in `src/ui/main.c`: no run. To prove: each
+  does only what its menu item does, under the policy's locks as when the user clicks it, a logout
+  only after the user confirms it, and none sends `tailscaled` anything else.
 - The command line: `on_handle_local_options`, `run_action`, `show_mini_window`, `open_files` and
   `is_fake` in `src/ui/main.c`, which read the options, the socket and the files named, and
   `ts_command_line_add_options`, `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`,
@@ -318,9 +354,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   proved as `body_markup` in `command-line.c` at #25's d8c3c8b, in the section on notifying a failed
   action, before [#29](https://github.com/horststaley/tailspin/pull/29) moved it, with the same
   body. To prove: for an answer or a signal with any values, no undefined behaviour; a click
-  activates only a notification Tailspin sent, with its kind, at most once, and its token only with
-  it; a body is escaped with `ts_notifier_body_markup` exactly when the server says it takes markup,
-  and sent to the portal as text; and `ts_notifier_body_markup` again where it is.
+  activates only a notification Tailspin sent that the server hasn't closed or forgotten, with its
+  kind, and its token only with the click it came for, once; a body is escaped with
+  `ts_notifier_body_markup` exactly when the server says it takes markup, and sent to the portal as
+  text; and `ts_notifier_body_markup` again where it is.
 - NetworkManager, on the system bus, which says which network the computer is on, a Wi-Fi network's
   name being whatever its access point sends, all of `src/ui/networks.c`: `id_name`,
   `on_manager_read`, `read_current`, `read_candidate`, `on_active_read`, `on_wifi_settings`,
@@ -330,14 +367,24 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   and `on_manager_vanished`; and what it does on a network marked trusted or untrusted: `join`,
   `start_rule`, `run_pending`, `policy_allows_rules`, `on_rule_fetched`, `marked_anew`,
   `find_exit_node`, `run_action`, `by_hand`, `on_action_started`, `on_action_done`, `on_rule_done`,
-  `rule_done`, `tell`, `drop_retry`, `on_retry` and the functions of `networks.h`, with
-  `ts_networks_dispose`: no run; `src/core/netrules.c`, which makes a network's key and decides, is
-  proved at `main`'s code, in the section on exit node by network. To prove: for any answers and
-  signals, no undefined behaviour and no leak; the current network's key comes only from an
-  activated wired connection's UUID, or an activated Wi-Fi connection's SSID whose mode isn't `ap`,
-  as `ts_network_key` writes it; a rule runs only for the network that's current as it runs, only as
-  `ts_netrule_decide` says and the policy allows; and nothing reaches a `TsNetworks` once it's
-  disposed.
+  `rule_done`, `tell`, `drop_retry`, `on_retry`, `marked_while_off`, `rule_free`, `network_new`,
+  `network_free`, `listed` and `compare_networks`, and the functions of `networks.h`,
+  `ts_networks_get_current`, `ts_networks_has_manager`, `ts_networks_is_ruling`,
+  `ts_networks_set_exit_node` and `ts_networks_set_trust` among them, with `ts_networks_init`,
+  `ts_networks_class_init`, `ts_networks_dispose` and `ts_networks_finalize`: no run;
+  `src/core/netrules.c`, which makes a network's key and decides, is proved at `main`'s code, in the
+  section on exit node by network. To prove: for any answers and signals, no undefined behaviour and
+  no leak; the current network's key comes only from an activated wired connection's UUID, or an
+  activated Wi-Fi connection's SSID whose mode isn't `ap`, as `ts_network_key` writes it; rules run
+  one at a time, each for a network the computer joined, as `ts_netrule_decide` says and the policy
+  allows, and the rule of the network joined last runs after any begun before it, so that its choice
+  stands, though one begun for a network may still act once the computer has left it, as
+  `on_rule_fetched` doesn't check that its network is still current; and nothing reaches a
+  `TsNetworks` once it's disposed. And the window's side, `ts_window_follow_networks`,
+  `on_system_bus`, `on_networks_changed`, `on_network_ruled`, `ts_window_set_network_trust` and
+  `ts_window_set_untrusted_exit_node` in `src/ui/window.c`: no run. To prove: no undefined
+  behaviour; nothing reaches a window once it's gone; and a rule's notification holds the network's
+  name as text.
 
 ### Network replies
 
@@ -417,22 +464,26 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `rename_new`'s check and its `rename` may be replaced, and a file there already counts as this one
   only when it holds just what this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and
   the name, each byte but RFC 3986's unreserved ones as `%XX`, never a `.` or `..` segment. The code
-  as it is doesn't meet that last clause: `append_escaped` keeps `.`, and `delete_thread` doesn't
-  refuse a name of `.` or `..` as `save_thread` does, nor does `ts_taildrop_put_path` a stable ID of
-  either; the group's PR is to make it, and its run to prove it.
+  as it is doesn't meet that last clause: `append_escaped` keeps `.`, and `delete_thread` refuses
+  none of the names `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name
+  and `append_escaped` writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of
+  `.` or `..`; the group's PR is to make it, and its run to prove it.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
   `ts_files_set_receive_folder`, `ts_files_set_auto_save`, `on_chosen_receive_folder`,
   `on_chosen_to_save`, `on_deleted`, `drop_waiting`, `current_profile`, `ts_files_find_save`,
-  `ts_files_new`, `ts_files_free`, `ts_files_cancel` and `transfer_free` in `src/ui/files.c`, with
-  the sends' `ts_files_send`, `ts_files_choose`, `on_chosen_to_send`, `on_sent` and `on_progress`:
-  no run. To prove: a file is saved without asking only while saving files automatically is on,
-  turning it off or freeing the files' state stopping any save not yet begun, only one `tailscaled`
-  lists for the account current, into the receive folder set, once; a file is deleted only as the
-  user asks or once it's saved; each transfer's answer and progress reach a transfer still there,
-  once, and none after `ts_files_cancel` or `ts_files_free`; and files are sent only to the device
-  the user picked them for.
+  `ts_files_new`, `ts_files_free`, `ts_files_cancel`, `transfer_free`, `on_delete_response`, which
+  sends the delete the user confirms, `allowed`, Taildrop's policy check for each save, send and
+  delete, and `hold`, `held_free` and `lists`, which keep the files not to save again, in
+  `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`, `on_chosen_to_send`,
+  `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved without asking only
+  while saving files automatically is on, turning it off or freeing the files' state stopping any
+  save not yet begun, only one `tailscaled` lists for the account current, into the receive folder
+  set, once; a file is deleted only as the user asks or once it's saved; each transfer's answer and
+  progress reach the transfer they're for, which its answer alone frees, once, and nothing reaches
+  the files' state once `ts_files_free` has returned, a cancelled transfer's progress changing only
+  its own counts; and files are sent only to the device the user picked them for.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
@@ -482,22 +533,25 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_relay_cause_of`, with `regions_v4`, and `ts_relay_describe` in `src/core/relay.c`, whose code
   reads the same, though its texts don't, as that section says; `src/core/netrules.c`;
   `ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`; the sizes, rates and times of
-  `src/core/format.c`; and the host, user and command lines of `src/core/ssh.c`, in the section on
-  opening a terminal over SSH; and `ts_time_parse_rfc3339`, with its helpers, which reads
-  `tailscaled`'s times, in the section on fields when memory runs out; and `ts_strbuf_init`,
-  `ts_strbuf_append`, `ts_strbuf_append_str`, `ts_strbuf_append_json_string` and `ts_strbuf_finish`,
-  with `reserve`, in `src/core/strbuf.c`, which build the text of the requests and the messages,
-  their contracts proved as those of functions `drive.c` calls, in the section on Taildrive's
-  shares, `strbuf.c` reading the same since Tailspin's first commit.
+  `src/core/format.c`; and the host, user and command lines of `src/core/ssh.c`, with
+  `ts_ssh_command_free`, in the section on opening a terminal over SSH; and `ts_time_parse_rfc3339`,
+  with its helpers, which reads `tailscaled`'s times, in the section on fields when memory runs out;
+  and `ts_strbuf_init`, `ts_strbuf_append`, `ts_strbuf_append_str`, `ts_strbuf_append_json_string`
+  and `ts_strbuf_finish`, with `reserve`, in `src/core/strbuf.c`, which build the text of the
+  requests and the messages, their contracts proved as those of functions `drive.c` calls, in the
+  section on Taildrive's shares, `strbuf.c` reading the same since Tailspin's first commit.
 - `ts_strbuf_free` in `src/core/strbuf.c`: no run. To prove: it frees what the buffer holds, once,
   and leaves it as `ts_strbuf_init` does.
 - `ts_pins_account` and `ts_pins_listed` in `src/core/pins.c`, which make the settings file's key
   for an account from `tailscaled`'s user ID, tailnet and control server, and say which pins are
   still listed, so that the others are dropped from the file: no run. To prove: no undefined
-  behaviour and no leak; two accounts that differ in any of those get different keys, and a key
-  holds only what `settings.c` takes in a group's name; and a pin counts as listed exactly when the
-  status lists its ID, as this device's, a peer's or one of Mullvad's nodes', or the services list
-  it, or, with no services list, when it's a service's name, as `pins.h` says.
+  behaviour and no leak; two accounts that differ in any of those get different keys; and a pin
+  counts as listed exactly when the status lists its ID, as this device's, a peer's or one of
+  Mullvad's nodes', or the services list it, or, with no services list, when it's a service's name,
+  as `pins.h` says. The code as it is doesn't meet the clause on keys: `ts_pins_account` joins the
+  three with spaces, so user ID 1 on tailnet `a https://b` with Tailscale's server gets the key of
+  user ID 1 on tailnet `a` with the server `https://b`; group 6's PR is to make the key unambiguous,
+  and its run to prove it.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
