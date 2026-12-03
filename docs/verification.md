@@ -144,7 +144,8 @@ does with what it read.
 - `ts_taildrop_parse_waiting`, `ts_waiting_files_free` and `ts_taildrop_access_denied` in
   `src/core/taildrop.c`: no run. To prove: for any bytes, no undefined behaviour and no leak; true
   exactly for `null` or an array of objects each with a non-empty `Name`, memory allowing, giving
-  one file for each, in order; on false, `*out` NULL and `*n` 0.
+  one file for each, in order, its name a copy of `Name` and its size `Size` as `ts_field_int64`
+  reads it; on false, `*out` NULL and `*n` 0.
 - `ts_suggestion_parse` in `src/core/suggest.c`: no run; `suggest.c`'s other functions are proved at
   `main`'s code, in the section on the recommended exit node on main. To prove: for any bytes, no
   undefined behaviour and no leak; the ID and name as `ts_field_string` reads them, or none, and on
@@ -152,8 +153,11 @@ does with what it read.
 - `ts_ping_parse` and `ts_ping_result_clear` in `src/core/ping.c`, with the static `get_string`,
   `get_bool`, `get_region` and `get_latency`: no run; `ts_ping_parse_seconds`, with `is_digit` and
   `take_digit`, is proved at `main`'s code, in the section on ping latency. To prove: for any bytes,
-  no undefined behaviour and no leak; the latency as `ts_ping_parse_seconds` reads it, and each
-  string a copy or none.
+  no undefined behaviour and no leak; true exactly as `ping.h` says, and on false `*out` empty;
+  `local_ip` as `IsLocalIP` says; for a reply, the latency as `ts_ping_parse_seconds` reads it, and
+  the way it came a peer relay when `PeerRelay` names one, with it as the endpoint, else DERP when
+  the region's ID is more than 0, with that ID and `DERPRegionCode`, else direct when `Endpoint`
+  names one, with it, else unknown; and each string a copy, "" for none.
 - `ts_services_parse` and `src/core/services.c`, `ts_shares_parse` and `src/core/serve.c`,
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
@@ -296,8 +300,12 @@ does with what it read.
   on the account current when they send, not the one the page showed: disconnecting and stopping the
   exit node send with no read, and the others read the state first, a switch between that read and
   the send unseen; and a Taildrive share's rename or stop names only the share, so that it acts on a
-  share of that name another program has made since. Group 6's PR is to refuse a dialog's change
-  without its account and to state what's left, and its run to prove it.
+  share of that name another program has made since. Likewise, `on_login_clicked` sends its login,
+  and the actions the command line, D-Bus and a network's rule start send theirs, to whichever
+  account is current then; and a routes edit carries the whole list of routes the window read last,
+  as `send_routes_edit` sends it, so that a route another program added or removed since is undone.
+  Group 6's PR is to refuse a dialog's change without its account and to state what's left, and its
+  run to prove it.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
   sends it, with the constructors that keep the account, the share's name and the text the dialog
   opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
@@ -393,9 +401,13 @@ does with what it read.
   unchanged. A route's stops offering the old route, an address's Copy button copies the old
   address, a network's row writes a rule for a network no longer listed, and, as `update_exit_node`
   makes the choices' IDs anew but keeps the old labels, a choice can save another exit node than the
-  one its label names. Nor does `ts_mullvad_page_update` when `ts_mullvad_build` fails, as it does
-  only when memory runs out: it returns before the rows, which keep the node IDs, the switches'
-  states and their sensitivity of the last update it succeeded for, so that a city's switch can send
+  one its label names. Nor does the code meet it where a status lists one stable ID twice, as
+  `sidebar.c` allows: `update_sidebar` keeps one row for both, showing the later device, while
+  `ts_status_find_peer` and `find_node` in `window.c` give the first, so that a row's page and its
+  controls can act on another device than the row shows; group 6's PR is to refuse or merge such
+  IDs. Nor does `ts_mullvad_page_update` when `ts_mullvad_build` fails, as it does only when memory
+  runs out: it returns before the rows, which keep the node IDs, the switches' states and their
+  sensitivity of the last update it succeeded for, so that a city's switch can send
   `ts_window_use_exit_node` a node no longer listed, or, shown on though another is now in use, turn
   that other off. Group 6's PR is to make the keys unambiguous, and to leave no row acting on an
   older snapshot when `ts_mullvad_build` fails, and its run to prove the clause.
@@ -742,8 +754,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   for the account switched to can be saved or deleted; and when the snapshot has no accounts, its
   read of them having failed, `current_profile`, `save_waiting` and `ts_files_update` in `files.c`
   give no account, `account_error` checks none, and a switch at any time after the files were listed
-  goes unseen. Group 1's PR is to close that window and refuse a save or a delete without an
-  account, or, as a file's request names no account, to state what's left, and its run to prove it.
+  goes unseen. A send keeps no account at all: `send_file_thread` in `client.c` sends to the device
+  picked on whichever account is current when it goes. And a save or a delete names the file by its
+  name alone, so that where another program removed it and a new file of that name came meanwhile,
+  the new one is saved or deleted in its place. Group 1's PR is to close that window and refuse a
+  save or a delete without an account, or, as a file's request names no account, to state what's
+  left, and its run to prove it.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
