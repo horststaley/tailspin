@@ -188,42 +188,45 @@ does with what it read.
   `ts_connection_check_free` and `replied_over_udp` in `src/ui/connection-check.c`; and
   `ts_watcher_read`, `ts_watcher_notice`, `came_online`, `goes_now`, `unwatched`, `ts_watcher_due`
   and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined behaviour; a 403 that
-  `report_failure` or the logout's answer gets shows the dialog with `ts_operator_command`'s command
-  for the user running Tailspin, as does a 403 to a file's transfer only when
-  `ts_taildrop_access_denied` says `tailscaled` refused it itself, and a 403 to the waiting files'
-  read, which `ask_where` in `files.c` tells; a 403 to a Taildrive change is told as the tailnet's
-  policy's refusal, as `ts_file_sharing_problem_text` writes it; an action's failure shows the
-  dialog when `tailscaled` wants the operator, else its message, but nothing for a caller that
-  reports failures itself or for a network's rule; a share's change that another app's kept
-  changing, or changed meanwhile, is told so, and one whose share is gone, or a stopped Taildrive
-  share already gone, not at all, as `report_share_change` and `report_drive_change` have it; and
-  any other failure is told as `ts_localapi_describe_failure` writes it; a snapshot fetched before a
-  change, or one that would mix reads from before and after a message of the event stream, is never
-  shown, though its traffic counters are sampled and a read again may follow; an answer for a run or
-  a check stopped or freed changes nothing; nothing reaches a run, a check or a watcher once it's
-  freed; the watcher's notices are those `watch.c` reads, with the device's name as `tailscaled`
-  gives it; no notification the window sends goes out while the Notifications setting is off, but a
-  network rule's that failed, nor while the full window is active, nor a network rule's while either
-  window is, and while the mini window is active only files' and watched devices'; an entry dropped
-  from the settings file only for the account `ts_pins_account` gives and only when `ts_pins_listed`
-  or `ts_watch_listed` says its device or service isn't listed, with the services only when
-  `tailscaled` listed them; and the policy's items locked or enforced as `ts_policy_item_state` says
-  for the file read then. And `pinged_free`, `ts_ping_run_start` and
-  `ts_ping_run_start_until_direct` in `ping-run.c`, `ts_connection_check_start` in
-  `connection-check.c`, and `ts_watcher_new` and `notice_free` in `watcher.c`, which start and free
-  what those handle: no run, under the same properties. And the window's reads, on which the
-  properties of dropped snapshots and routes edits rest: `read_parts`, the window's one caller of
-  `ts_client_fetch_some_async`, `ts_window_refresh`, `read_soon`, `on_read_soon`, `on_poll`,
-  `schedule_poll`, `refresh_due`, `schedule_watch_due`, `on_watch_due`, `ts_window_changed` and
-  `ts_window_shows_last_change`; `reading_of` and `sample_traffic`, which read what a snapshot says
-  for the watcher and the traffic, and `ts_watcher_pause` in `src/ui/watcher.c`; and `get_mini`,
-  which may start a read, `drop_ping` and `on_split_changed`, which stop a ping and a connection's
-  check as their page goes, and `on_window_removed`, `ts_window_dispose`, `ts_window_finalize` and
-  `stop_work`, which end the window's work: no run. To prove: one fetch at a time, the parts asked
-  for meanwhile read after it; each fetch tagged with the count of changes sent as it began, the
-  reads it makes no longer stale; `ts_window_shows_last_change` true exactly when no edit waits for
-  its answer and the snapshot shown was fetched after the last change sent or counted; and nothing
-  reaches a window once it's disposed.
+  `report_failure`, the logout's answer or a port share's edit gets shows the dialog with
+  `ts_operator_command`'s command for the user running Tailspin, as does a 403 to a file's transfer
+  only when `ts_taildrop_access_denied` says `tailscaled` refused it itself, and a 403 to the
+  waiting files' read, which `ask_where` in `files.c` tells, and the accounts `tailscaled` hides
+  after a switch to one whose operator isn't the user, which `apply_snapshot` tells; a 403 to a
+  Taildrive change is told as `ts_file_sharing_refusal` picks it, the tailnet's policy's refusal
+  while Tailscale is connected, else that it isn't, as `ts_file_sharing_problem_text` writes it; an
+  action's failure shows the dialog when `tailscaled` wants the operator, else its message, but
+  nothing for a caller that reports failures itself or for a network's rule; a share's change that
+  another app's kept changing, or changed meanwhile, is told so, and one whose share is gone, or a
+  stopped Taildrive share already gone, not at all, as `report_share_change` and
+  `report_drive_change` have it; and any other failure is told as `ts_localapi_describe_failure`
+  writes it; a snapshot fetched before a change, or one that would mix reads from before and after a
+  message of the event stream, is never shown, though its traffic counters are sampled and a read
+  again may follow; an answer for a run or a check stopped or freed changes nothing; nothing reaches
+  a run, a check or a watcher once it's freed; the watcher's notices are those `watch.c` reads, with
+  the device's name as `tailscaled` gives it; no notification the window sends goes out while the
+  Notifications setting is off, but a network rule's that failed, nor while the full window is
+  active, nor a network rule's while either window is, and while the mini window is active only
+  files' and watched devices'; an entry dropped from the settings file only for the account
+  `ts_pins_account` gives and only when `ts_pins_listed` or `ts_watch_listed` says its device or
+  service isn't listed, with the services only when `tailscaled` listed them; and the policy's items
+  locked or enforced as `ts_policy_item_state` says for the file read then. And `pinged_free`,
+  `ts_ping_run_start` and `ts_ping_run_start_until_direct` in `ping-run.c`,
+  `ts_connection_check_start` in `connection-check.c`, and `ts_watcher_new` and `notice_free` in
+  `watcher.c`, which start and free what those handle: no run, under the same properties. And the
+  window's reads, on which the properties of dropped snapshots and routes edits rest: `read_parts`,
+  the window's one caller of `ts_client_fetch_some_async`, `ts_window_refresh`, `read_soon`,
+  `on_read_soon`, `on_poll`, `schedule_poll`, `refresh_due`, `schedule_watch_due`, `on_watch_due`,
+  `ts_window_changed` and `ts_window_shows_last_change`; `reading_of` and `sample_traffic`, which
+  read what a snapshot says for the watcher and the traffic, and `ts_watcher_pause` in
+  `src/ui/watcher.c`; and `get_mini`, which may start a read, `drop_ping` and `on_split_changed`,
+  which stop a ping and a connection's check as their page goes, and `on_window_removed`,
+  `ts_window_dispose`, `ts_window_finalize` and `stop_work`, which end the window's work: no run. To
+  prove: one fetch at a time, the parts asked for meanwhile read after it; each fetch tagged with
+  the count of changes sent as it began, the reads it makes no longer stale;
+  `ts_window_shows_last_change` true exactly when no edit waits for its answer and the snapshot
+  shown was fetched after the last change sent or counted; and nothing reaches a window once it's
+  disposed.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -251,12 +254,12 @@ does with what it read.
   `on_changed`, `on_selected`, `on_updated` and `on_share` in `src/ui/share-port.c`;
   `ts_rename_share_dialog_new`, `rename_share_of`, `rename_share_free`, `problem_with`, `update`,
   `on_changed`, `on_updated` and `on_rename` in `src/ui/rename-share.c`; `ts_drive_access_problem`,
-  `ts_file_sharing_refusal`, `on_rename_clicked` and `on_stop_clicked` in
-  `src/ui/file-sharing-page.c`; and `ts_account_is_current` and `ts_accounts_offer_add` in
-  `src/ui/accounts.c`: no run. To prove: a dialog's button sends only text its check takes, as the
-  core's check of it, `ts_prefs_check_control_url`, `ts_prefs_check_route` or `drive.c`'s, takes it,
-  with the account it opened for; and `ts_account_is_current` is true exactly as `accounts.h`
-  states.
+  `ts_file_sharing_refusal`, `ts_file_sharing_problem_text`, `on_rename_clicked` and
+  `on_stop_clicked` in `src/ui/file-sharing-page.c`; and `ts_account_is_current` and
+  `ts_accounts_offer_add` in `src/ui/accounts.c`: no run. To prove: a dialog's button sends only
+  text its check takes, as the core's check of it, `ts_prefs_check_control_url`,
+  `ts_prefs_check_route` or `drive.c`'s, takes it, with the account it opened for; and
+  `ts_account_is_current` is true exactly as `accounts.h` states.
 - The pages' controls that ask the window for a change, a write of the settings file, a check or a
   launch, for the device, the service, the city or the network the page shows: `on_flag_toggled`,
   `on_advertise_toggled`, `on_use_exit_toggled`, `on_watch_toggled`, `keep_ssh_user`,
@@ -266,31 +269,33 @@ does with what it read.
   `on_check_connection_clicked` and `on_stop_offering_clicked` in `src/ui/peer-page.c`;
   `on_use_toggled` in `src/ui/automatic-page.c`; `on_city_toggled` in `src/ui/mullvad-page.c`;
   `on_tray_icon_toggled`, `on_notifications_toggled`, `on_refresh_changed`, `on_auto_save_toggled`,
-  `on_trust_changed` and `on_exit_node_changed` in `src/ui/preferences.c`; `on_stop_clicked` in
-  `src/ui/sharing-page.c`; and, in `src/ui/window.c`, `on_switch_toggled`, `on_use_clicked`,
-  `read_account`, `ts_window_set_watched`, `ts_window_set_ssh_user`, `ts_window_set_notifications`,
-  `ts_window_set_refresh_seconds`, `ts_window_set_tray_icon`, `ts_window_set_netcheck_options`,
-  `ts_window_set_terminal_launch`, `ts_window_ping`, `ts_window_stop_ping`,
-  `ts_window_check_connection`, `ts_window_stop_connection_check` and `ts_window_check_network`,
-  which they call; `ping_address` in `peer-page.c`, which picks the address a ping goes to, the
-  device's first if `ts_ping_path` takes it, and `read_ssh_user`, which reads the SSH user typed and
-  checks it before a terminal opens or the setting is written; `https_port` in
-  `src/ui/share-port.c`, which makes the port sent from the choice made; `on_row_activated`,
-  `collapse_group` and `collapse_key` in `window.c`, which keep a group collapsed in the settings
-  file under the account, by its owner's user ID; and what copies to the clipboard names, addresses,
-  links or commands `tailscaled` gave: `copy_address`, `on_window_event`, `follow_events` and
-  `on_copy_timeout` in `window.c`, `copy_text`, `on_copy_clicked`, `on_copy_dns_name_clicked` and
-  `on_copy_operator_clicked` in `peer-page.c`, `copy_text`, `on_copy_clicked` and
-  `on_copy_name_clicked` in `src/ui/service-page.c`, and `copy_text`, `on_copy_clicked` and
-  `on_copy_operator_clicked` in `src/ui/sharing-page.c`: no run. To prove: no undefined behaviour;
-  each asks only for what its control does, for the device, the service, the city or the network the
-  page shows as it's used, through the window's functions listed here, under the policy's locks as
-  the window reads them; each setting kept for an account, as pins, watched devices, SSH users and
-  collapsed groups are, written for the account current, and each other in its group: the tray's
-  icon, the notifications, the refresh interval, showing offline devices and the mini window in
-  `[General]`, the networks' trust and the exit node for untrusted networks in `[Networks]`, and the
-  receive folder in `[Taildrop]`, with a value its control offers; and what's copied is exactly the
-  text its control names.
+  `on_trust_changed` and `on_exit_node_changed` in `src/ui/preferences.c`, with `network_row` and
+  `update_network_rows`, which give each network's row its key, and `update_exit_node`, `add_choice`
+  and `compare_choices`, which make the exit nodes' choices from the snapshot's peers and Mullvad's
+  nodes, Automatic and one chosen before; `on_stop_clicked` in `src/ui/sharing-page.c`; and, in
+  `src/ui/window.c`, `on_switch_toggled`, `on_use_clicked`, `read_account`, `ts_window_set_watched`,
+  `ts_window_set_ssh_user`, `ts_window_set_notifications`, `ts_window_set_refresh_seconds`,
+  `ts_window_set_tray_icon`, `ts_window_set_netcheck_options`, `ts_window_set_terminal_launch`,
+  `ts_window_ping`, `ts_window_stop_ping`, `ts_window_check_connection`,
+  `ts_window_stop_connection_check` and `ts_window_check_network`, which they call; `ping_address`
+  in `peer-page.c`, which picks the address a ping goes to, the device's first if `ts_ping_path`
+  takes it, and `read_ssh_user`, which reads the SSH user typed and checks it before a terminal
+  opens or the setting is written; `https_port` in `src/ui/share-port.c`, which makes the port sent
+  from the choice made; `on_row_activated`, `collapse_group` and `collapse_key` in `window.c`, which
+  keep a group collapsed in the settings file under the account, by its owner's user ID; and what
+  copies to the clipboard names, addresses, links or commands `tailscaled` gave: `copy_address`,
+  `on_window_event`, `follow_events` and `on_copy_timeout` in `window.c`, `copy_text`,
+  `on_copy_clicked`, `on_copy_dns_name_clicked` and `on_copy_operator_clicked` in `peer-page.c`,
+  `copy_text`, `on_copy_clicked` and `on_copy_name_clicked` in `src/ui/service-page.c`, and
+  `copy_text`, `on_copy_clicked` and `on_copy_operator_clicked` in `src/ui/sharing-page.c`: no run.
+  To prove: no undefined behaviour; each asks only for what its control does, for the device, the
+  service, the city or the network the page shows as it's used, through the window's functions
+  listed here, under the policy's locks as the window reads them; each setting kept for an account,
+  as pins, watched devices, SSH users and collapsed groups are, written for the account current, and
+  each other in its group: the tray's icon, the notifications, the refresh interval, showing offline
+  devices and the mini window in `[General]`, the networks' trust and the exit node for untrusted
+  networks in `[Networks]`, and the receive folder in `[Taildrop]`, with a value its control offers;
+  and what's copied is exactly the text its control names.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
@@ -318,18 +323,21 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - The tray's icon, `src/ui/tray.c`, as a StatusNotifierItem: `on_method_call`, `on_get_property`,
   `ts_tray_take_token`, `on_menu_click`, `emit`, `update_state`, `read_host`, `on_host_read`,
   `on_host_signal`, `try_register`, `on_registered`, `on_name_acquired`, `on_name_lost`,
-  `on_watcher_appeared`, `on_watcher_vanished`, `forget_watcher`, `pixmaps`, `no_pixmaps`,
-  `ts_tray_set_status`, which `update_tray` in `src/ui/window.c` calls with the tooltip's text and
-  the This Device item's label, `ts_tray_get_state`, `ts_tray_new`, `ts_tray_new_for_address` and
-  `ts_tray_free`: no run. To prove: for any arguments of the declared types, no undefined behaviour
-  and no leak; `Activate` calls the activate callback once, and `ts_tray_take_token`, which the
-  window calls too for a click in the menu, gives the token the last `ProvideXdgActivationToken`
-  gave, at most once, when no more than `TS_TRAY_TOKEN_MS` has passed since it came or since the
-  last click in the menu, as `tray.h` says, else none; each token is freed once; the other methods
-  do nothing; only the declared properties are answered; and once `ts_tray_free` returns, no call,
-  signal or reply reaches the freed icon. And `on_tray_activate` in `src/ui/window.c`, which
-  presents the window with that token: no run; to prove, it presents the window, with the token if
-  any, and does nothing else.
+  `on_watcher_appeared`, `on_watcher_vanished`, `forget_watcher`, `pixmaps`, which gives the icon
+  `ts_tray_icon_pixmaps` draws, `no_pixmaps`, `ts_tray_set_status`, which `update_tray` in
+  `src/ui/window.c` calls with the tooltip's text and the This Device item's label,
+  `ts_tray_get_state`, `ts_tray_new`, `ts_tray_new_for_address` and `ts_tray_free`: no run. To
+  prove: for any arguments of the declared types, no undefined behaviour and no leak; `Activate`
+  calls the activate callback once, and `ts_tray_take_token`, which the window calls too for a click
+  in the menu, gives the token the last `ProvideXdgActivationToken` gave, at most once, when no more
+  than `TS_TRAY_TOKEN_MS` has passed since it came or since the last click in the menu, as `tray.h`
+  says, else none; each token is freed once; the other methods do nothing; only the declared
+  properties are answered; and once `ts_tray_free` returns, no call, signal or reply reaches the
+  freed icon. And `on_tray_activate` in `src/ui/window.c`, which presents the window with that
+  token: no run; to prove, it presents the window, with the token if any, and does nothing else.
+- The tray icon's pixmaps, all of `src/ui/tray-icon.c`, `ts_tray_icon_pixmaps`, `pixmap`,
+  `draw_icon`, `swirl_centre` and `swirl_edge`: proved at `main`'s code, in the section on the
+  tray's icon.
 - GNOME's search, all of `src/ui/search-provider.c`: proved at #57's 8c8b311, in the section on
   GNOME's search, on code that has changed since:
   [#62](https://github.com/horststaley/tailspin/pull/62) has had `find` list the devices by person,
@@ -538,7 +546,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 
 ### Files Tailspin reads
 
-- The administrator's policy file, `src/ui/policy-file.c`: `ts_policy_read`, `read_contents`,
+- The administrator's policy file, `src/ui/policy-file.c`, at the path `ts_policy_file_path` gives,
+  the build's `TS_POLICY_FILE`: `ts_policy_file_path`, `ts_policy_read`, `read_contents`,
   `nothing_there`, `take_values`, `quoted`, `parse_error`, `fail`, `ts_policy_free`,
   `ts_policy_refusal`, `ts_policy_lock_reason`, `ts_policy_enforced_reason` and `ts_policy_banner`:
   no run. All of `src/core/policy.c`: proved at #23's 78e7fce, in the section on the administrator's
