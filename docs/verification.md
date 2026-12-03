@@ -171,71 +171,75 @@ does with what it read.
   command that makes the user running Tailspin Tailscale's operator, `on_fetched`, `on_change_sent`,
   `on_logout_sent`, `on_bus_notified` and `on_bus_changed`, the window's side of the event stream,
   `on_control_server_read`, which reads the prefs and sends the control server's change,
-  `on_login_clicked` and `on_login_sent`, `apply_snapshot`, which takes each snapshot fetched,
-  `notify_changes`, `watch_devices`, `on_network_ruled`, `ts_window_files_notice` and
-  `ts_window_connection_notice`, which make notifications with devices', networks' and files' names,
-  `ts_window_tells_of_files`, with `ts_files_get_auto_save` and `ts_files_get_receive_folder` in
-  `src/ui/files.c`, which says whether received files are told of, not while they're saved without
-  asking or while the policy hides Taildrop, `window_active`, `surface_focused`, `on_surface_state`
-  and `on_realize`, which say whether a window of Tailspin's has the desktop's focus, which decides
-  whether a notification goes out, and `make_notifier`, which sends them through the desktop's
-  portal in a Flatpak, else to the notification server, `update_pins`, with `pin_listed` and
-  `watch_listed`, which drop from the settings file the pins, watched devices and SSH users of
-  devices and services no longer listed, and `update_policy` and `ts_window_read_policy`, which read
-  the administrator's policy file again, in `src/ui/window.c`; `send_ping`, `on_next`, `on_pinged`,
-  `start`, `drop_pending`, `ts_ping_run_stop` and `ts_ping_run_free` in `src/ui/ping-run.c`;
-  `on_network_checked`, `on_pinged`, `drop_pending`, `ts_connection_check_stop`,
-  `ts_connection_check_free`, `replied_over_udp`, `ts_connection_check_running`,
-  `ts_connection_check_get_reply`, `ts_connection_check_relayed`, `ts_connection_check_get_cause`,
-  `ts_connection_check_pings_ended`, `ts_connection_check_get_network`,
-  `ts_connection_check_get_error`, `ts_connection_check_get_state`, `ts_connection_check_get_ip` and
-  `ts_connection_check_get_pinged` in `src/ui/connection-check.c`, with `ts_ping_run_get_state`,
-  `ts_ping_run_get_pings`, `ts_ping_run_get_error` and `ts_ping_run_get_ip` in `ping-run.c`, which
-  it decides by; and `ts_watcher_read`, `ts_watcher_notice`, `came_online`, `goes_now`, `unwatched`,
-  `ts_watcher_due` and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined
-  behaviour; a 403 that `report_failure`, the logout's answer or a port share's edit gets shows the
-  dialog with `ts_operator_command`'s command for the user running Tailspin, as does a 403 to a
-  file's transfer only when `ts_taildrop_access_denied` says `tailscaled` refused it itself, and a
-  403 to the waiting files' read, which `ask_where` in `files.c` tells, and the accounts
-  `tailscaled` hides after a switch to one whose operator isn't the user, which `apply_snapshot`
-  tells; a 403 to a Taildrive change is told as `ts_file_sharing_refusal` picks it, the tailnet's
-  policy's refusal while Tailscale is connected, else that it isn't, as
-  `ts_file_sharing_problem_text` writes it; an action's failure shows the dialog when `tailscaled`
-  wants the operator, else its message, but nothing for a caller that reports failures itself or for
-  a network's rule; a share's change that another app's kept changing, or changed meanwhile, is told
-  so, and one whose share is gone, or a stopped Taildrive share already gone, not at all, as
-  `report_share_change` and `report_drive_change` have it; and any other failure is told as
-  `ts_localapi_describe_failure` writes it; a snapshot fetched before a change, or one that would
-  mix reads from before and after a message of the event stream, is never shown, though its traffic
-  counters are sampled and a read again may follow; an answer for a run or a check stopped or freed
-  changes nothing; a connection's check's reply is the first ping that came directly, else the last
-  that came, as `connection-check.h` says, the connection relayed exactly when that reply came
-  through DERP or a peer relay, and a network check started only then; its cause unknown without a
-  network check or with its error, else `ts_relay_cause_of`'s for its report and whether any reply
-  came over UDP; stopping cancels only a check still running; nothing reaches a run, a check or a
-  watcher once it's freed; the watcher's notices are those `watch.c` reads, with the device's name
-  as `tailscaled` gives it; no notification the window sends goes out while the Notifications
-  setting is off, but a network rule's that failed, nor while the full window is active, nor a
-  network rule's while either window is, and while the mini window is active only files' and watched
-  devices'; an entry dropped from the settings file only for the account `ts_pins_account` gives and
-  only when `ts_pins_listed` or `ts_watch_listed` says its device or service isn't listed, with the
-  services only when `tailscaled` listed them; and the policy's items locked or enforced as
-  `ts_policy_item_state` says for the file read then. And `pinged_free`, `ts_ping_run_start` and
-  `ts_ping_run_start_until_direct` in `ping-run.c`, `ts_connection_check_start` in
-  `connection-check.c`, and `ts_watcher_new` and `notice_free` in `watcher.c`, which start and free
-  what those handle: no run, under the same properties. And the window's reads, on which the
-  properties of dropped snapshots and routes edits rest: `read_parts`, the window's one caller of
-  `ts_client_fetch_some_async`, `ts_window_refresh`, `read_soon`, `on_read_soon`, `on_poll`,
-  `schedule_poll`, `refresh_due`, `schedule_watch_due`, `on_watch_due`, `ts_window_changed` and
-  `ts_window_shows_last_change`; `reading_of` and `sample_traffic`, which read what a snapshot says
-  for the watcher and the traffic, and `ts_watcher_pause` in `src/ui/watcher.c`; and `get_mini`,
-  which may start a read, `drop_ping` and `on_split_changed`, which stop a ping and a connection's
-  check as their page goes, and `on_window_removed`, `ts_window_dispose`, `ts_window_finalize` and
-  `stop_work`, which end the window's work: no run. To prove: one fetch at a time, the parts asked
-  for meanwhile read after it; each fetch tagged with the count of changes sent as it began, the
-  reads it makes no longer stale; `ts_window_shows_last_change` true exactly when no edit waits for
-  its answer and the snapshot shown was fetched after the last change sent or counted; and nothing
-  reaches a window once it's disposed.
+  `on_login_clicked` and `on_login_sent`, `on_network_checked`, which keeps a network check's report
+  only when the check began on the account current, and `ts_window_has_network_check`,
+  `apply_snapshot`, which takes each snapshot fetched, `notify_changes`, `watch_devices`,
+  `on_network_ruled`, `ts_window_files_notice` and `ts_window_connection_notice`, which make
+  notifications with devices', networks' and files' names, `ts_window_tells_of_files`, with
+  `ts_files_get_auto_save` and `ts_files_get_receive_folder` in `src/ui/files.c`, which says whether
+  received files are told of, not while they're saved without asking or while the policy hides
+  Taildrop, `window_active`, `surface_focused`, `on_surface_state` and `on_realize`, which say
+  whether a window of Tailspin's has the desktop's focus, which decides whether a notification goes
+  out, and `make_notifier`, which sends them through the desktop's portal in a Flatpak, else to the
+  notification server, `update_pins`, with `pin_listed` and `watch_listed`, which drop from the
+  settings file the pins, watched devices and SSH users of devices and services no longer listed,
+  and `update_policy` and `ts_window_read_policy`, which read the administrator's policy file again,
+  in `src/ui/window.c`; `send_ping`, `on_next`, `on_pinged`, `start`, `drop_pending`,
+  `ts_ping_run_stop` and `ts_ping_run_free` in `src/ui/ping-run.c`; `on_network_checked`,
+  `on_pinged`, `drop_pending`, `ts_connection_check_stop`, `ts_connection_check_free`,
+  `replied_over_udp`, `ts_connection_check_running`, `ts_connection_check_get_reply`,
+  `ts_connection_check_relayed`, `ts_connection_check_get_cause`, `ts_connection_check_pings_ended`,
+  `ts_connection_check_get_network`, `ts_connection_check_get_error`,
+  `ts_connection_check_get_state`, `ts_connection_check_get_ip` and `ts_connection_check_get_pinged`
+  in `src/ui/connection-check.c`, with `ts_ping_run_get_state`, `ts_ping_run_get_pings`,
+  `ts_ping_run_get_error` and `ts_ping_run_get_ip` in `ping-run.c`, which it decides by; and
+  `ts_watcher_read`, `ts_watcher_notice`, `came_online`, `goes_now`, `unwatched`, `ts_watcher_due`
+  and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined behaviour; a 403 that
+  `report_failure`, the logout's answer or a port share's edit gets shows the dialog with
+  `ts_operator_command`'s command for the user running Tailspin, as does a 403 to a file's transfer
+  only when `ts_taildrop_access_denied` says `tailscaled` refused it itself, and a 403 to the
+  waiting files' read, which `ask_where` in `files.c` tells, and the accounts `tailscaled` hides
+  after a switch to one whose operator isn't the user, which `apply_snapshot` tells; a 403 to a
+  Taildrive change is told as `ts_file_sharing_refusal` picks it, the tailnet's policy's refusal
+  while Tailscale is connected, else that it isn't, as `ts_file_sharing_problem_text` writes it; an
+  action's failure shows the dialog when `tailscaled` wants the operator, else its message, but
+  nothing for a caller that reports failures itself or for a network's rule; a share's change that
+  another app's kept changing, or changed meanwhile, is told so, and one whose share is gone, or a
+  stopped Taildrive share already gone, not at all, as `report_share_change` and
+  `report_drive_change` have it; and any other failure is told as `ts_localapi_describe_failure`
+  writes it; a snapshot fetched before a change, or one that would mix reads from before and after a
+  message of the event stream, is never shown, though its traffic counters are sampled and a read
+  again may follow; an answer for a run or a check stopped or freed changes nothing; the window
+  keeps a network check's report only when the check began on the account current, freeing the
+  other, and keeps one at a time; a connection's check's reply is the first ping that came directly,
+  else the last that came, as `connection-check.h` says, the connection relayed exactly when that
+  reply came through DERP or a peer relay, and a network check started only then; its cause unknown
+  without a network check or with its error, else `ts_relay_cause_of`'s for its report and whether
+  any reply came over UDP; stopping cancels only a check still running; nothing reaches a run, a
+  check or a watcher once it's freed; the watcher's notices are those `watch.c` reads, with the
+  device's name as `tailscaled` gives it; no notification the window sends goes out while the
+  Notifications setting is off, but a network rule's that failed, nor while the full window is
+  active, nor a network rule's while either window is, and while the mini window is active only
+  files' and watched devices'; an entry dropped from the settings file only for the account
+  `ts_pins_account` gives and only when `ts_pins_listed` or `ts_watch_listed` says its device or
+  service isn't listed, with the services only when `tailscaled` listed them; and the policy's items
+  locked or enforced as `ts_policy_item_state` says for the file read then. And `pinged_free`,
+  `ts_ping_run_start` and `ts_ping_run_start_until_direct` in `ping-run.c`,
+  `ts_connection_check_start` in `connection-check.c`, and `ts_watcher_new` and `notice_free` in
+  `watcher.c`, which start and free what those handle: no run, under the same properties. And the
+  window's reads, on which the properties of dropped snapshots and routes edits rest: `read_parts`,
+  the window's one caller of `ts_client_fetch_some_async`, `ts_window_refresh`, `read_soon`,
+  `on_read_soon`, `on_poll`, `schedule_poll`, `refresh_due`, `schedule_watch_due`, `on_watch_due`,
+  `ts_window_changed` and `ts_window_shows_last_change`; `reading_of` and `sample_traffic`, which
+  read what a snapshot says for the watcher and the traffic, and `ts_watcher_pause` in
+  `src/ui/watcher.c`; and `get_mini`, which may start a read, `drop_ping` and `on_split_changed`,
+  which stop a ping and a connection's check as their page goes, and `on_window_removed`,
+  `ts_window_dispose`, `ts_window_finalize` and `stop_work`, which end the window's work: no run. To
+  prove: one fetch at a time, the parts asked for meanwhile read after it; each fetch tagged with
+  the count of changes sent as it began, the reads it makes no longer stale;
+  `ts_window_shows_last_change` true exactly when no edit waits for its answer and the snapshot
+  shown was fetched after the last change sent or counted; and nothing reaches a window once it's
+  disposed.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -283,24 +287,24 @@ does with what it read.
   `address_row` in `peer-page.c`, with `update_received`, `update_addresses` and
   `row_list_needs_rebuild`, which give the rows their items and decide when they're made again,
   `ts_mullvad_page_update` in `mullvad-page.c`, which gives each city's row its first node's ID,
-  `address_row` in `service-page.c`, with `row_list_reset` and `strings_key`, which decide when its
-  rows are made again, `share_row`, `rows_key` and `rebuild` in `sharing-page.c`, and `share_row`,
-  `share_button`, `rows_key` and `rebuild` in `src/ui/file-sharing-page.c`, the keys saying when the
-  rows are made again, with `network_row` and `update_network_rows`, which give each network's row
-  its key, and `update_exit_node`, `add_choice` and `compare_choices`, which make the exit nodes'
-  choices from the snapshot's peers and Mullvad's nodes, Automatic and one chosen before;
-  `on_stop_clicked` in `src/ui/sharing-page.c`; and, in `src/ui/window.c`, `on_switch_toggled`,
-  `on_use_clicked`, `read_account`, `ts_window_set_watched`, `ts_window_set_ssh_user`,
-  `ts_window_set_notifications`, `ts_window_set_refresh_seconds`, `ts_window_set_tray_icon`,
-  `ts_window_set_netcheck_options`, `ts_window_set_terminal_launch`, `ts_window_ping`,
-  `ts_window_stop_ping`, `ts_window_check_connection`, `ts_window_stop_connection_check` and
-  `ts_window_check_network`, which they call; `ping_address` in `peer-page.c`, which picks the
-  address a ping goes to, the device's first if `ts_ping_path` takes it, and `read_ssh_user`, which
-  reads the SSH user typed and checks it before a terminal opens or the setting is written;
-  `https_port` in `src/ui/share-port.c`, which makes the port sent from the choice made;
-  `on_row_activated`, `collapse_group` and `collapse_key` in `window.c`, which keep a group
-  collapsed in the settings file under the account, by its owner's user ID; and what copies to the
-  clipboard names, addresses, links or commands `tailscaled` gave: `copy_address`,
+  `address_row` and `update_addresses` in `service-page.c`, with `row_list_reset` and `strings_key`,
+  which decide when its rows are made again, `share_row`, `rows_key` and `rebuild` in
+  `sharing-page.c`, and `share_row`, `share_button`, `rows_key` and `rebuild` in
+  `src/ui/file-sharing-page.c`, the keys saying when the rows are made again, with `network_row` and
+  `update_network_rows`, which give each network's row its key, and `update_exit_node`, `add_choice`
+  and `compare_choices`, which make the exit nodes' choices from the snapshot's peers and Mullvad's
+  nodes, Automatic and one chosen before; `on_stop_clicked` in `src/ui/sharing-page.c`; and, in
+  `src/ui/window.c`, `on_switch_toggled`, `on_use_clicked`, `read_account`, `ts_window_set_watched`,
+  `ts_window_set_ssh_user`, `ts_window_set_notifications`, `ts_window_set_refresh_seconds`,
+  `ts_window_set_tray_icon`, `ts_window_set_netcheck_options`, `ts_window_set_terminal_launch`,
+  `ts_window_ping`, `ts_window_stop_ping`, `ts_window_check_connection`,
+  `ts_window_stop_connection_check` and `ts_window_check_network`, which they call; `ping_address`
+  in `peer-page.c`, which picks the address a ping goes to, the device's first if `ts_ping_path`
+  takes it, and `read_ssh_user`, which reads the SSH user typed and checks it before a terminal
+  opens or the setting is written; `https_port` in `src/ui/share-port.c`, which makes the port sent
+  from the choice made; `on_row_activated`, `collapse_group` and `collapse_key` in `window.c`, which
+  keep a group collapsed in the settings file under the account, by its owner's user ID; and what
+  copies to the clipboard names, addresses, links or commands `tailscaled` gave: `copy_address`,
   `on_window_event`, `follow_events` and `on_copy_timeout` in `window.c`, `copy_text`,
   `on_copy_clicked`, `on_copy_dns_name_clicked` and `on_copy_operator_clicked` in `peer-page.c`,
   `copy_text`, `on_copy_clicked` and `on_copy_name_clicked` in `src/ui/service-page.c`, and
@@ -315,12 +319,16 @@ does with what it read.
   what's copied is exactly the text its control names; each control's item is the one its row shows,
   from the snapshot the page was last updated with, a city's its first node as `ts_mullvad_build`
   gives it; and a Stop button only for a route this device offers and a share that isn't a
-  foreground one. The code as it is doesn't meet the clause on a row's item for `sharing-page.c`:
-  its `rows_key` joins each share's host, mount and target with spaces and no lengths, as the keys
-  of `file-sharing-page.c` and `service-page.c` don't, so that two lists of shares can give the same
-  key, `rebuild` keeps the old rows, and a Stop button can send the old share, which `tailscaled`
-  may then refuse as gone or changed; group 6's PR is to make the key unambiguous, and its run to
-  prove the clause.
+  foreground one. The code as it is doesn't meet the clause on a row's item for `sharing-page.c` or
+  `peer-page.c`: `rows_key` in `sharing-page.c` joins each share's host, mount and target with
+  spaces and no lengths, and `row_list_needs_rebuild` in `peer-page.c` joins the addresses, and the
+  routes with whether each is approved, with line breaks and no lengths, as the keys of
+  `file-sharing-page.c` and `service-page.c` don't, so that two lists can give the same key and the
+  old rows are kept: a share's Stop button then stops the old share, which `ts_serve_stop_share`
+  refuses as gone or changed, with nothing sent to `tailscaled`, after reading the serve
+  configuration again, unless it's still there unchanged; a route's stops offering the old route;
+  and an address's Copy button copies the old address; group 6's PR is to make the keys unambiguous,
+  and its run to prove the clause.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
