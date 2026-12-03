@@ -90,8 +90,8 @@ does with what it read.
   `visible_ascii` and `is_tchar`: no run. To prove: no undefined behaviour; NULL for a method or a
   path the request line's grammar refuses, or an If-Match tag that's empty or holds anything but
   visible ASCII, as `http.h` says, so that no CR, LF or other control byte gets into the request
-  line or the headers; else exactly the request line, the headers and the body, which goes as the
-  caller gave it.
+  line or the headers, and NULL too when memory runs out; else exactly the request line, the headers
+  and the body, which goes as the caller gave it.
 - `src/core/ipnbus.c`, the event stream: the reader, `ts_notify_parse`, `ts_notify_clear`,
   `ts_ipnbus_unstreamed_reads`, `ts_ipnbus_read_all` and `ts_ipnbus_backoff_ms` proved at `main`'s
   code, in the section on the event stream; `ts_notify_reads` and `ts_notify_spaced` proved at #47's
