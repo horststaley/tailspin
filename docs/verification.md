@@ -929,9 +929,8 @@ x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway thr
 property, on memory safety and what each call touches: for every `len`, including 0, and every
 content of `buf[0, len)`, neither function has undefined behaviour or reads `buf` outside
 `[0, len)`, and `ts_http_parse_head` never writes `buf`, writes only `*head`, and leaves `*head`
-unchanged on an error. It doesn't say what the other properties are; it links to the run's project
-on Aristotle's site, and lists the run's files as `http.c`, `http.h` and the Makefile, which #7
-changed, with `strbuf.c` and `strbuf.h` as context.
+unchanged on an error. It doesn't say what the other properties are; it lists the run's files as
+`http.c`, `http.h` and the Makefile, which #7 changed, with `strbuf.c` and `strbuf.h` as context.
 
 The run before, on `ts_http_parse_response` and its seven helpers at 42b3f915a4, which
 [#1](https://github.com/horststaley/tailspin/pull/1) merged as 35cea96, covers the parser as it
@@ -941,9 +940,8 @@ cases listed with them. The first of the five: for every `len`, including 0, and
 pointer arithmetic), and the function reads and writes only `buf[0, len)` and `*resp`, plus its
 own locals and the string literals in `http.c`. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/1#issuecomment-7300840732)
-states that one in full but stops partway through the second of the five; it links to the run's
-project on Aristotle's site. It lists the run's files as `http.c`, `http.h`, `strbuf.c`, `strbuf.h`
-and the Makefile.
+states that one in full but stops partway through the second of the five; it lists the run's files
+as `http.c`, `http.h`, `strbuf.c`, `strbuf.h` and the Makefile.
 
 ## JSON
 
@@ -955,14 +953,14 @@ proved. The
 says the three properties asked for, below, are proved for `json.c` exactly as it is at that commit,
 built with `-std=c11 -D_POSIX_C_SOURCE=200809L` for Linux x86-64, and that each proof covers calls
 that return: termination isn't claimed. Its text stops partway through the first of the three and
-doesn't say what the 15 cover; it links to the run's project on Aristotle's site. It lists the run's
-files as `json.c`, with `json.h` and the Makefile as context. `json.c` and `json.h` hadn't changed
-on `main` since 35cea96 added them until [#46](https://github.com/horststaley/tailspin/pull/46),
-merged as 905feee, added `ts_json_string_holds_nul`, which says whether a string token holds U+0000
-without allocating, and which the tokenizer doesn't call: the thirteen functions the run verified
-read the same. #46's run, in the section on sharing a port, had `json.c` as #46 left it, and proved
-`ts_json_tokenize` memory safe there, with at least 20 more of its functions, among the rows its
-comment shows. The Makefile's rules that build the core hadn't changed either until
+doesn't say what the 15 cover; it lists the run's files as `json.c`, with `json.h` and the Makefile
+as context. `json.c` and `json.h` hadn't changed on `main` since 35cea96 added them until
+[#46](https://github.com/horststaley/tailspin/pull/46), merged as 905feee, added
+`ts_json_string_holds_nul`, which says whether a string token holds U+0000 without allocating, and
+which the tokenizer doesn't call: the thirteen functions the run verified read the same. #46's run,
+in the section on sharing a port, had `json.c` as #46 left it, and proved `ts_json_tokenize` memory
+safe there, with at least 20 more of its functions, among the rows its comment shows. The Makefile's
+rules that build the core hadn't changed either until
 [#7](https://github.com/horststaley/tailspin/pull/7) added `-D_FILE_OFFSET_BITS=64` to the flags
 every compile rule uses, as 95af029; `json.c` uses nothing that flag affects. Since then, those
 rules have changed only as #13 and [#37](https://github.com/horststaley/tailspin/pull/37) changed
@@ -1011,9 +1009,8 @@ two helpers, against the code as written, built as C11 with `_POSIX_C_SOURCE=200
 there's no out-of-bounds access, signed overflow, invalid conversion or read of an uninitialised
 value, and the function reads only `s[0, n)` and writes only `*out_us` and its own locals; and it
 returns only `false` or `true`, and when it returns `false`, `*out_us` holds exactly what it held
-before. Its text stops partway through the third; it links to the run's project on Aristotle's site,
-and lists the run's files as `ping.c`, `ping.h` and the Makefile, which #14 changed, with `json.h`
-and `strbuf.h` as context.
+before. Its text stops partway through the third; it lists the run's files as `ping.c`, `ping.h` and
+the Makefile, which #14 changed, with `json.h` and `strbuf.h` as context.
 
 ## Tailscale Services
 
@@ -1059,11 +1056,10 @@ the ticket's selection rules and edge cases. Its text stops partway through the 
 `ts_services_parse`, which it says holds whether or not allocations fail: the function reads `json`
 only within `[0, len)`, and on `false`, `*out` is zeroed. That's before the caller conditions it
 says the first property holds under. It doesn't say what the run assumed of `inet_pton` and
-`strdup`, which `services.c` calls and which POSIX, not C11's standard library, defines. It links to
-the run's project on Aristotle's site, and lists the run's files as `services.c`, `services.h`,
-`sidebar.h` and `sidebar.c`, which #15 changed, with `status.h`, `format.h`, `prefs.h`,
-`taildrop.h`, `json.h`, `json.c`, `fields.h`, `fields.c`, `format.c`, `strbuf.h`, `strbuf.c` and the
-Makefile as context.
+`strdup`, which `services.c` calls and which POSIX, not C11's standard library, defines. It lists
+the run's files as `services.c`, `services.h`, `sidebar.h` and `sidebar.c`, which #15 changed, with
+`status.h`, `format.h`, `prefs.h`, `taildrop.h`, `json.h`, `json.c`, `fields.h`, `fields.c`,
+`format.c`, `strbuf.h`, `strbuf.c` and the Makefile as context.
 
 ## Pins and the sidebar
 
@@ -1106,10 +1102,10 @@ and every edge case listed proved, built with the Makefile's
 return. It states what's proved of `ts_pins_rank`: it returns the least `i < n` with `pinned[i]` not
 `NULL` and equal to `name` by `strcmp`, else `TS_PINS_NONE`, which it also returns when `pinned` or
 `name` is `NULL`, and it reads only `pinned[0..n-1]` and their strings. Its text stops partway
-through what's proved of `ts_sidebar_build`'s writes and completeness; it links to the run's project
-on Aristotle's site, and lists the run's files as `sidebar.c`, `sidebar.h`, `pins.c`, `pins.h`,
-`status.h`, `prefs.h` and the Makefile, which #19 changed, with `services.h`, `services.c`,
-`format.h`, `taildrop.h`, `strbuf.h`, `strbuf.c`, `json.h` and `fields.h` as context.
+through what's proved of `ts_sidebar_build`'s writes and completeness; it lists the run's files as
+`sidebar.c`, `sidebar.h`, `pins.c`, `pins.h`, `status.h`, `prefs.h` and the Makefile, which #19
+changed, with `services.h`, `services.c`, `format.h`, `taildrop.h`, `strbuf.h`, `strbuf.c`, `json.h`
+and `fields.h` as context.
 
 ## The recommended exit node
 
@@ -1182,10 +1178,10 @@ verified from their own code, not assumed. It lists the 24 as Aristotle states t
   `compare_rows`, `insert_row`, `service_row`, `is_recommended`, `recommended_mullvad_node`,
   `ts_pins_rank` and `ts_services_find`.
 
-Its summary after the list stops partway; it links to the run's project on Aristotle's site, and
-lists the run's files as `sidebar.c`, `sidebar.h`, `suggest.c`, `suggest.h`, `prefs.c` and
-`prefs.h`, which #21 changed, with `pins.h`, `pins.c`, `services.h`, `services.c`, `status.h`,
-`fields.h`, `json.h`, `format.h`, `taildrop.h`, `strbuf.h` and the Makefile as context.
+Its summary after the list stops partway; it lists the run's files as `sidebar.c`, `sidebar.h`,
+`suggest.c`, `suggest.h`, `prefs.c` and `prefs.h`, which #21 changed, with `pins.h`, `pins.c`,
+`services.h`, `services.c`, `status.h`, `fields.h`, `json.h`, `format.h`, `taildrop.h`, `strbuf.h`
+and the Makefile as context.
 
 ## The recommended exit node on main
 
@@ -1287,10 +1283,10 @@ Aristotle states them, all proved:
   `ts_is_auto_exit_node` is false for `NULL`, and otherwise true exactly for `auto:any`, in any
   ASCII case.
 
-Its summary after the list stops partway through what it says of the first property; it links to the
-run's project on Aristotle's site, and lists the run's files as `suggest.c`, which #35 doesn't
-change, with `suggest.h`, `status.h`, `format.h`, `prefs.h`, `prefix.h`, `taildrop.h`, `fields.h`,
-`json.h`, `strbuf.h`, `prefs.c` and the Makefile as context.
+Its summary after the list stops partway through what it says of the first property; it lists the
+run's files as `suggest.c`, which #35 doesn't change, with `suggest.h`, `status.h`, `format.h`,
+`prefs.h`, `prefix.h`, `taildrop.h`, `fields.h`, `json.h`, `strbuf.h`, `prefs.c` and the Makefile as
+context.
 
 ## The administrator's policy
 
@@ -1355,9 +1351,8 @@ field with a response's body, a buffer of its own, and `policy-file.c` passes
 `ts_policy_item_from_key` and `ts_policy_value_parse` its own variables with GLib's strings, as they
 do on `main`. And it says another run, with the corrected wording, is for the owner to decide. The
 comment that reports the run cuts its summary after the list partway through what it says of
-decision 5, then repeats decision 8 as the list states it; it links to the run's project on
-Aristotle's site, and lists the run's files as `policy.c`, `policy.h` and the Makefile, which #23
-changed, with `json.c`, `json.h` and `prefs.h` as context.
+decision 5, then repeats decision 8 as the list states it; it lists the run's files as `policy.c`,
+`policy.h` and the Makefile, which #23 changed, with `json.c`, `json.h` and `prefs.h` as context.
 
 ## IP prefixes that cover others
 
@@ -1415,8 +1410,7 @@ as Aristotle states them:
   most as many calls deep as `p` is short of that length, at most 128 for a well-formed `p`.
 
 Its summary after the list stops partway through what it says of `ts_prefix_contains`'s result; it
-links to the run's project on Aristotle's site, and lists the run's files as `prefix.c` and
-`prefix.h`, which #31 changed, with the Makefile as context.
+lists the run's files as `prefix.c` and `prefix.h`, which #31 changed, with the Makefile as context.
 
 ## The network check's parsers
 
@@ -1492,10 +1486,9 @@ It lists the 14 as Aristotle states them, all proved:
   false, or, once ended, true with status 0. When it returns false, nothing is claimed of the status
   and the answer unless there was no line feed.
 
-Its summary after the list stops partway through what it says of the second property; it links to
-the run's project on Aristotle's site, and lists the run's files as `stun.c` and `netcheck.c`, which
-#34 doesn't change, with `stun.h`, `netcheck.h`, `derpmap.h`, `strbuf.h` and the Makefile as
-context.
+Its summary after the list stops partway through what it says of the second property; it lists the
+run's files as `stun.c` and `netcheck.c`, which #34 doesn't change, with `stun.h`, `netcheck.h`,
+`derpmap.h`, `strbuf.h` and the Makefile as context.
 
 ## The tray's menu
 
@@ -1526,9 +1519,8 @@ termination isn't claimed. It says the run took the app's build, where `TS_DBUS_
 GCC's implementation-defined behaviour, and compiled the file against GLib 2.84.4's headers, taking
 GLib's behaviour to be 2.80's. Its text stops partway through the first of the three: of the GLib
 and GDBus argument requirements it lists as checked at each call, it gets only as far as every
-string made into a GVariant string being valid UTF-8. It doesn't say what the 42 cover; it links to
-the run's project on Aristotle's site, and lists the run's files as `dbusmenu.c`, with `dbusmenu.h`
-and the Makefile as context.
+string made into a GVariant string being valid UTF-8. It doesn't say what the 42 cover; it lists the
+run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context.
 
 The run before, at 54159b7 in [#8](https://github.com/horststaley/tailspin/pull/8), had
 `dbusmenu.c` as it was before #7: 40 of 40 properties proved. It assumed two things this run
@@ -1542,10 +1534,9 @@ that an ID whose key is gone from the menu is never given to an item again. The
 [comment that reports that run](https://github.com/horststaley/tailspin/pull/8#issuecomment-7300842727)
 says the three properties asked for are proved for the code as submitted, and that they cover
 calls that return: termination isn't claimed. Its text stops partway through the first of the
-three and doesn't say what the 40 cover; it links to the run's project on Aristotle's site, and
-lists the run's files as `dbusmenu.c`, with `dbusmenu.h` and the Makefile as context. During that
-run, in a question the comment doesn't record, Aristotle said it had only GLib 2.84.4's headers
-and compiled the file against them.
+three and doesn't say what the 40 cover; it lists the run's files as `dbusmenu.c`, with `dbusmenu.h`
+and the Makefile as context. During that run, in a question the comment doesn't record, Aristotle
+said it had only GLib 2.84.4's headers and compiled the file against them.
 
 `dbusmenu.c` shows the tray icon's menu to the desktop's tray over D-Bus, as
 `com.canonical.dbusmenu`; [#5](https://github.com/horststaley/tailspin/pull/5) added it. It's one
@@ -1678,11 +1669,10 @@ the result is never `&status->self`; a result that isn't `NULL` has `exit_node_o
 first of `BY_ID`, `BY_ADDRESS`, `BY_DNS_NAME`, `BY_NAME` and `BY_HOST_NAME` under which any searched
 device matches decides the result. Its text stops partway through the fourth, and doesn't say what
 the run assumed of GLib, which these functions call, or of `ts_status_find_peer`, which
-`find_exit_node` calls and whose `status.c` the run didn't have. It links to the run's project on
-Aristotle's site, and lists the run's files as `actions.c`, `actions.h`, `accounts.h` and the
-Makefile, which #16 changed, with `client.h`, `search.h` and `search.c`, and `status.h`, `format.h`,
-`prefs.h`, `profiles.h`, `taildrop.h`, `localapi.h`, `derpmap.h`, `netcheck.h` and `ping.h` from
-`src/core`, as context.
+`find_exit_node` calls and whose `status.c` the run didn't have. It lists the run's files as
+`actions.c`, `actions.h`, `accounts.h` and the Makefile, which #16 changed, with `client.h`,
+`search.h` and `search.c`, and `status.h`, `format.h`, `prefs.h`, `profiles.h`, `taildrop.h`,
+`localapi.h`, `derpmap.h`, `netcheck.h` and `ping.h` from `src/core`, as context.
 
 ## Holding Tailspin while an action runs
 
@@ -1748,11 +1738,10 @@ The comment states no property of `find_account`, which `switch_account` calls, 
 its helpers, which `use_named_exit_node` calls and the run in Exit nodes by name verified. It
 doesn't say what the run assumed of GLib, beyond what the properties say of its calls, nor of the
 functions of Tailspin's other files these call, such as the client's and `prefs.c`'s, whose sources
-the run didn't have; and its summary after the list stops partway. It links to the run's project on
-Aristotle's site, and lists the run's files as `actions.c`, `actions.h` and the Makefile, which #20
-changed, with `client.h`, `accounts.h` and `search.h`, and `localapi.h`, `prefs.h`, `profiles.h`,
-`status.h`, `format.h`, `taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from
-`src/core`, as context.
+the run didn't have; and its summary after the list stops partway. It lists the run's files as
+`actions.c`, `actions.h` and the Makefile, which #20 changed, with `client.h`, `accounts.h` and
+`search.h`, and `localapi.h`, `prefs.h`, `profiles.h`, `status.h`, `format.h`, `taildrop.h`,
+`derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from `src/core`, as context.
 
 ## Holding Tailspin while an action runs, on main
 
@@ -1874,12 +1863,11 @@ that `self` is the process's `TsActions`. It lists the 21 as Aristotle states th
   `in_tailnet` returns `TRUE` changing nothing, or `FALSE` having failed the action, and
   `response_error` returns a new error in `TS_ACTIONS_ERROR`, changing nothing else.
 
-Its summary after the list stops partway through what it says of the second property; it links to
-the run's project on Aristotle's site, and lists the run's files as `actions.c`, `actions.h`,
-`accounts.h`, `client.h`, `policy-file.h` and `search.h`, which #36 doesn't change, with
-`localapi.h`, `prefs.h`, `prefix.h`, `profiles.h`, `status.h`, `suggest.h`, `policy.h`, `format.h`,
-`taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and `services.h` from `src/core`, and the
-Makefile, as context.
+Its summary after the list stops partway through what it says of the second property; it lists the
+run's files as `actions.c`, `actions.h`, `accounts.h`, `client.h`, `policy-file.h` and `search.h`,
+which #36 doesn't change, with `localapi.h`, `prefs.h`, `prefix.h`, `profiles.h`, `status.h`,
+`suggest.h`, `policy.h`, `format.h`, `taildrop.h`, `derpmap.h`, `netcheck.h`, `ping.h` and
+`services.h` from `src/core`, and the Makefile, as context.
 
 ## The mini window's exit node picker
 
@@ -1942,12 +1930,11 @@ lists the 13 as Aristotle states them:
   `append_item_shape` sorts with, has one.
 
 Tailspin uses `ts_menu_shape` to replace the picker's menu only when its shape changes, and, with
-`--screenshot`, to compare the picker shown with the menu it should show. The comment links to the
-run's project on Aristotle's site, and lists the run's files as `exit-node-menu.c` and
-`exit-node-menu.h`, which #22 changed, and `client.h`, which it didn't, with `accounts.h`, and
-`status.h`, `format.h`, `prefs.h`, `mullvad.h`, `sidebar.h`, `pins.h`, `services.h`, `profiles.h`,
-`localapi.h`, `derpmap.h`, `netcheck.h`, `ping.h`, `taildrop.h`, `suggest.h` and `policy.h` from
-`src/core`, as context.
+`--screenshot`, to compare the picker shown with the menu it should show. The comment lists the
+run's files as `exit-node-menu.c` and `exit-node-menu.h`, which #22 changed, and `client.h`, which
+it didn't, with `accounts.h`, and `status.h`, `format.h`, `prefs.h`, `mullvad.h`, `sidebar.h`,
+`pins.h`, `services.h`, `profiles.h`, `localapi.h`, `derpmap.h`, `netcheck.h`, `ping.h`,
+`taildrop.h`, `suggest.h` and `policy.h` from `src/core`, as context.
 
 ## Notifying a failed action
 
@@ -1999,9 +1986,9 @@ once, and sends a notification at most once, only when the server answered, with
 the server says it takes it; the notification's arguments, its body made from the error's text,
 without the summary it repeats, with the hint, if any, and, with markup, `&`, `<` and `>` escaped;
 and that `body_markup` escapes those three, and only those, so that its output turns back into its
-input. Its summary after the list stops partway; it links to the run's project on Aristotle's site,
-and lists the run's files as `command-line.c`, `command-line.h` and the Makefile, which #25 changed,
-with `actions.h`, `accounts.h` and `localapi.h` as context.
+input. Its summary after the list stops partway; it lists the run's files as `command-line.c`,
+`command-line.h` and the Makefile, which #25 changed, with `actions.h`, `accounts.h` and
+`localapi.h` as context.
 
 #57's run, at 8c8b311, a run for CDT-75, had those five and `capitalize` as #53 left them, as they read on `main`. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/57#issuecomment-7300879351)
@@ -2043,12 +2030,12 @@ it, that is valid UTF-8 too. Its six rows, all proved:
   when the first was answered, the body escaped exactly when the server reads markup, which it never
   does in a Flatpak.
 
-Its summary after the list stops partway through what it says of `failure_text`; it links to the
-run's project on Aristotle's site, and lists the run's files as `command-line.c`, `command-line.h`,
-`notifier.c`, `notifier.h`, `flatpak.c`, `flatpak.h`, `actions.h`, `accounts.h` and `client.h` from
-`src/ui`, none of which #57 changed, with `derpmap.h`, `drive.h`, `format.h`, `localapi.h`,
-`netcheck.h`, `ping.h`, `policy.h`, `prefix.h`, `prefs.h`, `profiles.h`, `serve.h`, `services.h`,
-`status.h`, `suggest.h` and `taildrop.h` from `src/core`, and the Makefile, as context.
+Its summary after the list stops partway through what it says of `failure_text`; it lists the run's
+files as `command-line.c`, `command-line.h`, `notifier.c`, `notifier.h`, `flatpak.c`, `flatpak.h`,
+`actions.h`, `accounts.h` and `client.h` from `src/ui`, none of which #57 changed, with `derpmap.h`,
+`drive.h`, `format.h`, `localapi.h`, `netcheck.h`, `ping.h`, `policy.h`, `prefix.h`, `prefs.h`,
+`profiles.h`, `serve.h`, `services.h`, `status.h`, `suggest.h` and `taildrop.h` from `src/core`, and
+the Makefile, as context.
 
 ## The tray's icon
 
@@ -2098,9 +2085,8 @@ others are only for those. It lists the 11 as Aristotle states them, all proved:
   at each size in `pixmap_sizes`, every `double` `draw_icon` passes cairo is finite, and every point
   of the swirl's outline that `draw_icon` hands cairo lies within the disc it filled first.
 
-Its summary after the list stops partway through what it says of the second property; it links to
-the run's project on Aristotle's site, and lists the run's files as `tray-icon.c`, `tray-icon.h` and
-the Makefile, which #32 changed, and no others.
+Its summary after the list stops partway through what it says of the second property; it lists the
+run's files as `tray-icon.c`, `tray-icon.h` and the Makefile, which #32 changed, and no others.
 
 ## Sizes, rates and times
 
@@ -2173,10 +2159,9 @@ returns its msgid. It lists these ten rows of `format.c`, all proved:
   digits plus a million, a number from a million to two million less one, congruent to the count
   modulo a million.
 
-Its summary after the list stops partway through what it says of `format.c`; it links to the run's
-project on Aristotle's site, and lists the run's files as `format.c`, `format.h`, `drive.c`,
-`drive.h` and the Makefile, which #55 changed, with `i18n.h`, `json.h`, `json.c`, `strbuf.h` and
-`strbuf.c` as context.
+Its summary after the list stops partway through what it says of `format.c`; it lists the run's
+files as `format.c`, `format.h`, `drive.c`, `drive.h` and the Makefile, which #55 changed, with
+`i18n.h`, `json.h`, `json.c`, `strbuf.h` and `strbuf.c` as context.
 
 ## Devices watched
 
@@ -2223,9 +2208,8 @@ the run used it unchanged. It lists the five as Aristotle states them, all prove
   is told. With no way told, a way that has lasted becomes the way told, though the result doesn't
   tell a way.
 
-Its summary after the list stops partway; it links to the run's project on Aristotle's site, and
-lists the run's files as `watch.c`, `watch.h` and the Makefile, which #40 changed, with `status.h`,
-`format.h`, `prefs.h` and `taildrop.h` as context.
+Its summary after the list stops partway; it lists the run's files as `watch.c`, `watch.h` and the
+Makefile, which #40 changed, with `status.h`, `format.h`, `prefs.h` and `taildrop.h` as context.
 
 ## Why a connection is relayed
 
@@ -2268,9 +2252,9 @@ It lists the 11 as Aristotle states them, all proved:
   that the result depends on those fields alone, and on whether a reply came over UDP only without a
   STUN answer.
 
-Its summary after the list stops partway through what it says of the first property; it links to the
-run's project on Aristotle's site, and lists the run's files as `relay.c`, `relay.h`, `netcheck.h`
-and the Makefile, which #41 changed, with `derpmap.h` as context.
+Its summary after the list stops partway through what it says of the first property; it lists the
+run's files as `relay.c`, `relay.h`, `netcheck.h` and the Makefile, which #41 changed, with
+`derpmap.h` as context.
 
 ## Each device's traffic
 
@@ -2336,10 +2320,9 @@ call makes `now` the latest read's time, when it's later, before it looks for ro
   `drop_oldest` and `drop_old`; and in `ts_traffic_slice_has_rate` and `ts_traffic_slice_rate`,
   which never divides by 0.
 
-Its summary after the list stops partway; it links to the run's project on Aristotle's site, and
-lists the run's files as `traffic.c`, `traffic.h`, `format.h` and `format.c`, which #42 changed,
-with `status.h`, `prefs.h`, `prefix.h`, `taildrop.h`, `strbuf.h`, `strbuf.c` and the Makefile as
-context.
+Its summary after the list stops partway; it lists the run's files as `traffic.c`, `traffic.h`,
+`format.h` and `format.c`, which #42 changed, with `status.h`, `prefs.h`, `prefix.h`, `taildrop.h`,
+`strbuf.h`, `strbuf.c` and the Makefile as context.
 
 ## Exit node by network
 
@@ -2387,9 +2370,8 @@ proved:
 `ts_netrule_decide`'s row states its result through `ts_prefs_uses_exit_node`,
 `ts_prefs_uses_auto_exit_node` and `ts_is_auto_exit_node`, of `prefs.c` and `suggest.c`, which the
 run didn't have, and the comment doesn't say what it took of them. Its summary after the list stops
-partway; it links to the run's project on Aristotle's site, and lists the run's files as
-`netrules.c` and `netrules.h`, which #43 changed, with `prefs.h`, `prefix.h`, `suggest.h`,
-`status.h`, `format.h` and `taildrop.h` as context.
+partway; it lists the run's files as `netrules.c` and `netrules.h`, which #43 changed, with
+`prefs.h`, `prefix.h`, `suggest.h`, `status.h`, `format.h` and `taildrop.h` as context.
 
 ## Sharing a port
 
@@ -2476,10 +2458,10 @@ show, and the out-of-memory clause covers what happens when an allocation fails.
 
 Its summary after the list stops partway, saying that #44's counterexample on memory no longer
 applies as `copy_string` checks the token's type and `ts_json_string_holds_nul` before copying; it
-links to the run's project on Aristotle's site, and lists the run's files as `serve.c`, `json.c` and
-`json.h`, which #46 changed, with `serve.h`, `status.h`, `format.h`, `prefs.h`, `prefix.h`,
-`taildrop.h`, `suggest.h`, `strbuf.h`, `fields.h`, `strbuf.c`, `fields.c`, `suggest.c` and the
-Makefile as context. Of those, [#49](https://github.com/horststaley/tailspin/pull/49) and
+lists the run's files as `serve.c`, `json.c` and `json.h`, which #46 changed, with `serve.h`,
+`status.h`, `format.h`, `prefs.h`, `prefix.h`, `taildrop.h`, `suggest.h`, `strbuf.h`, `fields.h`,
+`strbuf.c`, `fields.c`, `suggest.c` and the Makefile as context. Of those,
+[#49](https://github.com/horststaley/tailspin/pull/49) and
 [#50](https://github.com/horststaley/tailspin/pull/50) have since given `status.h` fields and a
 function `serve.c` doesn't read; [#51](https://github.com/horststaley/tailspin/pull/51) and
 [#55](https://github.com/horststaley/tailspin/pull/55) have changed `format.h`, none of whose
@@ -2589,11 +2571,10 @@ is shorter than `PTRDIFF_MAX` bytes. Its rows of `ipnbus.c`:
   `skip_space`, `skip_string`, `skip_value`, `key_is`, `state_of` and `tells_of` meet their
   contracts.
 
-Its summary after the list stops partway through what it says of `ssh.c`; it links to the run's
-project on Aristotle's site, and lists the run's files as the Makefile, which #56 changed, and
-`ssh.c`, `ssh.h`, `ipnbus.c` and `ipnbus.h`, which it didn't, with `strbuf.h`, `strbuf.c`, `i18n.h`,
-`status.h`, `prefs.h`, `prefix.h`, `format.h`, `taildrop.h`, `json.h`, `json.c`, `http.h` and
-`http.c` as context.
+Its summary after the list stops partway through what it says of `ssh.c`; it lists the run's files
+as the Makefile, which #56 changed, and `ssh.c`, `ssh.h`, `ipnbus.c` and `ipnbus.h`, which it
+didn't, with `strbuf.h`, `strbuf.c`, `i18n.h`, `status.h`, `prefs.h`, `prefix.h`, `format.h`,
+`taildrop.h`, `json.h`, `json.c`, `http.h` and `http.c` as context.
 
 ## Fields when memory runs out
 
@@ -2708,13 +2689,12 @@ the host, each as it is when a shell takes it so, else in single quotes, which n
 taken holds; a text in which a POSIX shell reads exactly those five words, byte for byte, with no
 newline or other control character; and which user names and hosts it takes, as
 `ts_ssh_user_problem` and `host_ok` say. The comment's summary stops partway through those six; it
-links to the run's project on Aristotle's site, and lists the run's files as `ssh.c`, `flatpak.c`,
-`ssh.h`, `flatpak.h` and the Makefile, which #53 changed, with `strbuf.h`, `strbuf.c`, `i18n.h`,
-`prefs.h`, `prefix.h`, `status.h`, `format.h`, `taildrop.h` and `localapi.h` as context. Since that
-run, #55 has given `format.h` a comment, and #55 and
-[#56](https://github.com/horststaley/tailspin/pull/56) have changed the Makefile, #55 to wrap
-`snprintf` in the unit test's link too, and #56 only in comments; the rest of its files read the
-same on `main`.
+lists the run's files as `ssh.c`, `flatpak.c`, `ssh.h`, `flatpak.h` and the Makefile, which #53
+changed, with `strbuf.h`, `strbuf.c`, `i18n.h`, `prefs.h`, `prefix.h`, `status.h`, `format.h`,
+`taildrop.h` and `localapi.h` as context. Since that run, #55 has given `format.h` a comment, and
+#55 and [#56](https://github.com/horststaley/tailspin/pull/56) have changed the Makefile, #55 to
+wrap `snprintf` in the unit test's link too, and #56 only in comments; the rest of its files read
+the same on `main`.
 
 #56's run, in the section on the event stream, had `ssh.c` at f5f1ed1, as it reads on `main`, and
 proved its two properties of `ssh.c` in the narrower forms CDT-75 asked for, in three rows, with a
@@ -2859,13 +2839,12 @@ terms `answer` and `search` take, are valid UTF-8. It lists these rows, all prov
   runs wait for it, and are answered in the order they came, with what it read, or with what the
   window shows if one opened meanwhile.
 
-Its summary after the list stops partway through what it says of the sixteen functions; it links to
-the run's project on Aristotle's site, and lists the run's files as `search-provider.c`,
-`search-provider.h`, `client.h`, `search.h` and `settings.h` from `src/ui`, and `sidebar.h`,
-`suggest.h`, `pins.h`, `services.h`, `status.h`, `ipnbus.h`, `localapi.h`, `http.h`, `prefs.h`,
-`prefix.h` and `format.h` from `src/core`, none of which #57 changed, with `taildrop.h`,
-`derpmap.h`, `drive.h`, `netcheck.h`, `netrules.h`, `ping.h`, `policy.h`, `profiles.h`, `serve.h`,
-`search.c` and the Makefile as context.
+Its summary after the list stops partway through what it says of the sixteen functions; it lists the
+run's files as `search-provider.c`, `search-provider.h`, `client.h`, `search.h` and `settings.h`
+from `src/ui`, and `sidebar.h`, `suggest.h`, `pins.h`, `services.h`, `status.h`, `ipnbus.h`,
+`localapi.h`, `http.h`, `prefs.h`, `prefix.h` and `format.h` from `src/core`, none of which #57
+changed, with `taildrop.h`, `derpmap.h`, `drive.h`, `netcheck.h`, `netrules.h`, `ping.h`,
+`policy.h`, `profiles.h`, `serve.h`, `search.c` and the Makefile as context.
 
 ## A Flatpak's lent paths
 
