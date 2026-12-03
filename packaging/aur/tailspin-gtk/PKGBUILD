@@ -36,7 +36,7 @@ optdepends=(
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # Zeros mean the SHA-256 isn't filled in yet, as before the release's tag is pushed, and makepkg
 # refuses the tarball; Tailspin's packaging/README.md says how to fill it in at tagging time.
-sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+sha256sums=('3eefd337030b11e15e8935bceaf9500d6eceee038d6e9f82b2a2b876845cd272')
 
 # PREFIX=/usr each time: Tailspin is built to read its translations from under it, and built
 # again as it changes.
