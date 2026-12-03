@@ -105,23 +105,30 @@ does with what it read.
   thread holds the shared state till it ends.
 - `ts_json_tokenize`, `ts_json_parse`, its accessors and `ts_json_free` in `src/core/json.c`, and
   `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
-  in those on JSON and on fields when memory runs out.
+  in those on JSON and on fields when memory runs out, but for `ts_json_parse`'s leaks, below.
+- `ts_status_parse` in `src/core/status.c`, with its static helpers, and `ts_json_parse`: #60's run,
+  in the section on devices by person, claims no freedom from leaks for `ts_status_parse`, nor for
+  `user_entry`, `parse_peer`, `parse_peers` and `parse_caps`, nor for `ts_json_parse` on its error
+  path, and no other run has proved it; and it left unresolved that nothing else `ts_status_parse`
+  gives changes, compared with its code at 0948c3f. To prove, in group 3's PR: for any bytes,
+  whether or not memory runs out, no leak; and that property, or why it's dropped.
 - `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
   `parse_peer`, `parse_peers`, `add_cap`, `parse_caps`, `peer_clear` and `ends_with`, and
   `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
-  on devices by person. `status.c`'s others, which read what it gives: `ts_status_find_peer`,
-  `ts_peer_route_approved` with `contains`, `ts_peer_describe_connection`, `ts_status_self_has_cap`,
-  `ts_status_debug_line`, `ts_logged_in`, `ts_logged_out` and `ts_can_log_out`, and `debug_info` and
-  `ts_about_dialog_new` in `src/ui/about.c`, which put `ts_status_debug_line`'s line after the
-  versions of Tailspin and its libraries in the text the About window offers to copy or save: no
-  run. To prove: no undefined behaviour for a status `ts_status_parse` gave;
-  `ts_peer_describe_connection` writes nothing for a `size` of 0, else a NUL-terminated, valid UTF-8
-  string within `buf[0, size)`, as the rows on sizes, rates and times put it; and
-  `ts_status_find_peer` gives the first peer with the ID, or NULL; and `debug_info`'s text is the
-  versions and that line, as its comment says, whatever the status holds. The code as it is doesn't
-  meet the clause on `ts_peer_describe_connection` where `snprintf` fails, for a text longer than
-  `INT_MAX` bytes: it calls `ts_format_trim` on what `snprintf` left without checking, as
-  `format.c`'s `finish` does; group 6's PR is to check it, and its run to prove it.
+  on devices by person, but for the leaks and the property above. `status.c`'s others, which read
+  what it gives: `ts_status_find_peer`, `ts_peer_route_approved` with `contains`,
+  `ts_peer_describe_connection`, `ts_status_self_has_cap`, `ts_status_debug_line`, `ts_logged_in`,
+  `ts_logged_out` and `ts_can_log_out`, and `debug_info` and `ts_about_dialog_new` in
+  `src/ui/about.c`, which put `ts_status_debug_line`'s line after the versions of Tailspin and its
+  libraries in the text the About window offers to copy or save: no run. To prove: no undefined
+  behaviour for a status `ts_status_parse` gave; `ts_peer_describe_connection` writes nothing for a
+  `size` of 0, else a NUL-terminated, valid UTF-8 string within `buf[0, size)`, as the rows on
+  sizes, rates and times put it; and `ts_status_find_peer` gives the first peer with the ID, or
+  NULL; and `debug_info`'s text is the versions and that line, as its comment says, whatever the
+  status holds. The code as it is doesn't meet the clause on `ts_peer_describe_connection` where
+  `snprintf` fails, for a text longer than `INT_MAX` bytes: it calls `ts_format_trim` on what
+  `snprintf` left without checking, as `format.c`'s `finish` does; group 6's PR is to check it, and
+  its run to prove it.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
   object, memory allowing, with each string and list as `ts_field_string` and `ts_field_strings`
