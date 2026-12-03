@@ -187,15 +187,22 @@ does with what it read.
   `on_network_checked`, `on_pinged`, `drop_pending`, `ts_connection_check_stop`,
   `ts_connection_check_free` and `replied_over_udp` in `src/ui/connection-check.c`; and
   `ts_watcher_read`, `ts_watcher_notice`, `came_online`, `goes_now`, `unwatched`, `ts_watcher_due`
-  and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined behaviour; a 403 to a
-  change shows the dialog with `ts_operator_command`'s command for the user running Tailspin, and
-  one to a file's transfer only when `ts_taildrop_access_denied` says `tailscaled` refused it
-  itself; any other failure is told as `ts_localapi_describe_failure` writes it; a snapshot fetched
-  before a change, or one that would mix reads from before and after a message of the event stream,
-  is never shown, though its traffic counters are sampled and a read again may follow; an answer for
-  a run or a check stopped or freed changes nothing; nothing reaches a run, a check or a watcher
-  once it's freed; the watcher's notices are those `watch.c` reads, with the device's name as
-  `tailscaled` gives it; no notification goes out while the Notifications setting is off, but a
+  and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined behaviour; a 403 that
+  `report_failure` or the logout's answer gets shows the dialog with `ts_operator_command`'s command
+  for the user running Tailspin, as does a 403 to a file's transfer only when
+  `ts_taildrop_access_denied` says `tailscaled` refused it itself, and a 403 to the waiting files'
+  read, which `ask_where` in `files.c` tells; a 403 to a Taildrive change is told as the tailnet's
+  policy's refusal, as `ts_file_sharing_problem_text` writes it; an action's failure shows the
+  dialog when `tailscaled` wants the operator, else its message, but nothing for a caller that
+  reports failures itself or for a network's rule; a share's change that another app's kept
+  changing, or changed meanwhile, is told so, and one whose share is gone, or a stopped Taildrive
+  share already gone, not at all, as `report_share_change` and `report_drive_change` have it; and
+  any other failure is told as `ts_localapi_describe_failure` writes it; a snapshot fetched before a
+  change, or one that would mix reads from before and after a message of the event stream, is never
+  shown, though its traffic counters are sampled and a read again may follow; an answer for a run or
+  a check stopped or freed changes nothing; nothing reaches a run, a check or a watcher once it's
+  freed; the watcher's notices are those `watch.c` reads, with the device's name as `tailscaled`
+  gives it; no notification the window sends goes out while the Notifications setting is off, but a
   network rule's that failed, nor while the full window is active, nor a network rule's while either
   window is, and while the mini window is active only files' and watched devices'; an entry dropped
   from the settings file only for the account `ts_pins_account` gives and only when `ts_pins_listed`
@@ -346,17 +353,18 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   and `ts_application_dbus_unregister`; `ts_window_show_peer`, `ts_window_show_service` and
   `ts_window_search` in `src/ui/window.c`, which they call with the ID, the name or the terms a
   search gave; and the platform data any caller sends, which `ts_application_before_emit` reads for
-  `hidden`, with `on_activate`, which shows the window or keeps it hidden, `find_window` and
-  `main.c`'s own `present`, and `ts_window_start_hidden`, `on_start_timeout` and
-  `on_tray_state_changed` in `window.c`, which keep it hidden till no tray shows the icon within 10
-  seconds, and `on_action_done` for `reports-failures`: no run, the search provider's proof taking
-  the callbacks as given. To prove: for any ID, name or terms, no undefined behaviour and no leak;
-  `search_state` gives the snapshot the window shows, the pins of the account it shows, and whether
-  it shows offline devices, or nothing without a window; a device's or a service's page shown only
-  for one the snapshot lists, or, before a snapshot, once one lists it; `hidden` only keeps hidden
-  the window that activation makes, one there already being presented, as a second start presents
-  it; and a failed action is told in a notification only when no window is open, which tells it
-  itself, and its caller doesn't say it reports failures itself.
+  `tailspin-hidden`, the key a start with `--hidden` sends, with `on_activate`, which shows the
+  window or keeps it hidden, `find_window` and `main.c`'s own `present`, and
+  `ts_window_start_hidden`, `on_start_timeout` and `on_tray_state_changed` in `window.c`, which keep
+  it hidden till no tray shows the icon within 10 seconds, and `on_action_done` for
+  `reports-failures`: no run, the search provider's proof taking the callbacks as given. To prove:
+  for any ID, name or terms, no undefined behaviour and no leak; `search_state` gives the snapshot
+  the window shows, the pins of the account it shows, and whether it shows offline devices, or
+  nothing without a window; a device's or a service's page shown only for one the snapshot lists,
+  or, before a snapshot, once one lists it; `tailspin-hidden` only keeps hidden the window that
+  activation makes, one there already being presented, as a second start presents it; and a failed
+  action is told in a notification only when no window is open, which tells it itself, and its
+  caller doesn't say it reports failures itself.
 - The application's actions, which GLib and GTK export over D-Bus, so that any program can activate
   them, a target with them if they take one: `ts_actions_add_to`, `on_action_activated`,
   `ts_action_from_name`, `ts_action_takes_target`, `ts_action_get_name`, `ts_action_get_failure`,
@@ -418,25 +426,26 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   after the user confirms it, and none sends `tailscaled` anything else; the logout's dialog shows
   `ts_operator_command`'s command only when the operator `tailscaled` names is the user running
   Tailspin, and the server's URL as text; and quitting closes the windows, a window waiting for a
-  logout's answer only hidden till it comes. And what decides which of the window's actions are
-  enabled, which GLib checks before it activates one, and the pages read the locks through:
-  `update_actions`, `set_action_enabled`, `can_change_control_server`, `logged_out_idle`,
-  `set_switches`, `update_pin`, `shown_pin`, `show_message`, `show_peers`,
-  `ts_window_get_item_state`, `ts_window_get_item_reason`, `has_account`, which an account's change
-  asks of the snapshot, `holds_login`, `show_control_server`, which enables the control server's
-  action too, `ts_window_is_updating`, which keeps the window's own setting of a control from
-  sending a change, `ts_window_get_snapshot`, `ts_window_get_policy`, `ts_window_get_files` and
-  `ts_window_get_ssh_user`, which give the dialogs, the files and the pages what the window read
-  last, in `src/ui/window.c`, `ts_application_add_platform_data` in `src/ui/main.c`, which sends
-  `hidden` with an action, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and
-  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`; `switch_window` in `window.c`,
-  which keeps the mini window's choice in the settings file, and `present` and `present_from_tray`,
-  which present the window with a notification's token or the tray's; and `ts_actions_new`,
-  `ts_actions_init`, `ts_actions_class_init` and `ts_actions_finalize` in `src/ui/actions.c`: no
-  run. To prove: each action is enabled exactly when its menu item would be, under the policy as the
-  window read it last, none the policy locks or hides; a logout, an account's change, using or
-  changing the exit node, offering a route and sharing a port or a folder disabled while a logout or
-  a switch waits; and the pin action pins only the device or service the window shows.
+  logout's answer only hidden till it comes, but for a dialog open in the window in use, which alone
+  closes. And what decides which of the window's actions are enabled, which GLib checks before it
+  activates one, and the pages read the locks through: `update_actions`, `set_action_enabled`,
+  `can_change_control_server`, `logged_out_idle`, `set_switches`, `update_pin`, `shown_pin`,
+  `show_message`, `show_peers`, `ts_window_get_item_state`, `ts_window_get_item_reason`,
+  `has_account`, which an account's change asks of the snapshot, `holds_login`,
+  `show_control_server`, which enables the control server's action too, `ts_window_is_updating`,
+  which keeps the window's own setting of a control from sending a change, `ts_window_get_snapshot`,
+  `ts_window_get_policy`, `ts_window_get_files` and `ts_window_get_ssh_user`, which give the
+  dialogs, the files and the pages what the window read last, in `src/ui/window.c`,
+  `ts_application_add_platform_data` in `src/ui/main.c`, which sends `tailspin-hidden` with an
+  action, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and `ts_file_sharing_unavailable`
+  in `src/ui/file-sharing-page.c`; `switch_window` in `window.c`, which keeps the mini window's
+  choice in the settings file, and `present` and `present_from_tray`, which present the window with
+  a notification's token or the tray's; and `ts_actions_new`, `ts_actions_init`,
+  `ts_actions_class_init` and `ts_actions_finalize` in `src/ui/actions.c`: no run. To prove: each
+  action is enabled exactly when its menu item would be, under the policy as the window read it
+  last, none the policy locks or hides; a logout, an account's change, using or changing the exit
+  node, offering a route and sharing a port or a folder disabled while a logout or a switch waits;
+  and the pin action pins only the device or service the window shows.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window`, `open_files` and `is_fake` in
   `src/ui/main.c`, which read the options, the socket and the files named, and `show_window`, which
@@ -617,9 +626,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
   `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: no run. To prove: for
   any folder, no undefined behaviour and no leak; every header's fields within their bytes and its
-  checksum right, a name too long for one given in a PAX record; every entry's name under the
-  folder's own, with no `..` segment; and `ts_tar_read` gives exactly `ts_tar_size` bytes, or says
-  which file failed.
+  checksum right, a name too long for one given in a PAX record; every entry's name relative, with
+  no leading `/`, under the folder's own, with no `..` segment; and `ts_tar_read` gives exactly
+  `ts_tar_size` bytes, or says which file failed. The code as it is doesn't meet the clause on
+  relative names for the root folder: `send_file_thread` in `src/ui/client.c` gives `ts_tar_open`
+  the folder's basename, which GLib gives as `/` for `/`, so that the entries are `//`, `//etc` and
+  the like; group 1's PR is to make every name relative, and its run to prove it.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
