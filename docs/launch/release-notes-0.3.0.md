@@ -116,7 +116,7 @@ It needs a C compiler, `make`, `pkg-config`, gettext and AppStream, and GTK 4.14
 libadwaita 1.5 or newer, with their development files. On Debian and Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
+sudo apt install git build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
 git clone --branch v0.3.0 https://github.com/horststaley/tailspin.git
 cd tailspin
 make
@@ -129,8 +129,9 @@ such as installing for your user alone.
 
 ### Then
 
-Tailspin needs `tailscaled` running. To connect, disconnect and change settings without root, make
-your user Tailscale's operator:
+Tailspin needs Tailscale installed, as [Tailscale's own instructions](https://tailscale.com/download/linux)
+say, and `tailscaled` running. To connect, disconnect and change settings without root, make your
+user Tailscale's operator, and again after logging out, as `tailscaled` then resets its settings:
 
 ```sh
 sudo tailscale set --operator=$USER

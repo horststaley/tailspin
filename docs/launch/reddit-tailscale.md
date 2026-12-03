@@ -1,16 +1,43 @@
-<!--
-For the owner, not part of the post: a text post for r/Tailscale, its title first, then its body,
-below the line. Copy the body in Markdown mode.
+# r/Tailscale: a post for Tailspin
 
-Before posting:
-- Read r/Tailscale's rules in its sidebar: Reddit refuses automated reads, so they weren't checked.
+For the owner. The post is at the end, its title first, then its body below the line: copy the
+body in Markdown mode.
+
+## r/Tailscale's rules
+
+Reddit refuses automated reads, so these come from the Internet Archive's copy of
+[the rules page](https://old.reddit.com/r/Tailscale/about/rules/), captured on 2026-07-27, its only
+copy there. Check the live sidebar before posting, in case they've changed since. It had five rules:
+
+1. **Be Kind.**
+2. **Keep It Safe and Legal.**
+3. **Protect Privacy:** "Don't share personal information (yours or others') without consent."
+4. **No Spam, Phishing or Trolling:** "Don't flood repeated messages or low-effort content, don't
+   send the same message multiple times, and don't send automated messages. No unsolicited
+   promotion of products, services, servers, or accounts unless explicitly allowed."
+5. **Follow Moderator Instructions.**
+
+What that means here:
+
+- **Self-promotion:** rule 4 bars "unsolicited promotion" of products "unless explicitly allowed",
+  and doesn't say what's allowed. Tailspin is free and open source, but it is your own project, so
+  rule 4 may cover it: asking the moderators first, through "message the mods" in the sidebar,
+  would settle it.
+- **AI-written posts and AI-built projects:** the rules said nothing of either, as of that copy.
+  The post says plainly that Tailspin was built with AI assistance. Rule 4's "automated messages"
+  reads as posting by a bot, which posting by hand avoids.
+- **Flair:** the rules named none.
+
+## Before posting
+
 - The AUR steps assume tailspin-gtk is published on the AUR. Until it is, leave them out, or
   publish the package first, as packaging/README.md's Publishing says.
-- Once Tailspin is on Flathub, add its line under Install: `flatpak install flathub
-  io.github.horststaley.Tailspin`.
+- Once Tailspin is on Flathub, replace "A Flatpak for Flathub is on its way." under Install with
+  its line: `flatpak install flathub io.github.horststaley.Tailspin`.
 - Every claim here is true at main as of d62aef8. If the README's verification paragraph changes
   before you post, as CDT-81 will change it, copy the new text in its place.
--->
+
+## The post
 
 **Title:** Tailspin: an unofficial GTK app for Tailscale on the Linux desktop
 
@@ -63,9 +90,10 @@ On Arch, from the AUR: `yay -S tailspin-gtk` (the package is `tailspin-gtk`, as 
 `tailspin` is a log highlighter; the command is still `tailspin`). It pulls in `tailscale` too, so
 start its daemon if it isn't running: `sudo systemctl enable --now tailscaled`.
 
-Elsewhere, from source. On Debian and Ubuntu:
+Elsewhere, install Tailscale as [its own instructions](https://tailscale.com/download/linux) say,
+then build Tailspin from source. On Debian and Ubuntu:
 
-    sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
+    sudo apt install git build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
     git clone --branch v0.3.0 https://github.com/horststaley/tailspin.git
     cd tailspin
     make
@@ -73,7 +101,8 @@ Elsewhere, from source. On Debian and Ubuntu:
 
 It needs GTK 4.14 and libadwaita 1.5 or newer. A Flatpak for Flathub is on its way.
 
-To connect, disconnect and change settings without `sudo`, make your user Tailscale's operator:
+To connect, disconnect and change settings without `sudo`, make your user Tailscale's operator,
+and again after logging out, as `tailscaled` then resets it:
 
     sudo tailscale set --operator=$USER
 
