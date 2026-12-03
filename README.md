@@ -322,6 +322,7 @@ turn it off, under Search.
   Flatpak's, and how to bring them up to date at a release and publish them.
 - [Verification](docs/verification.md): what Aristotle, a formal verification agent, is asked to
   prove about Tailspin's code, and the results.
+- [Security](SECURITY.md): how to report a vulnerability privately, and what's in scope.
 - [Changelog](CHANGELOG.md): what each release brings, and its known limits.
 
 Tailspin is released under the [MIT License](LICENSE).
