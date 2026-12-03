@@ -1,7 +1,8 @@
 # Show HN: notes for Tailspin's post
 
 > **Held:** don't post this until CDT-81's verification claim is in the README. Until then the
-> README says only that parts of Tailspin's C code are formally verified, and so must the post.
+> README claims that parts of Tailspin's C code are formally verified, not every security-critical
+> part, and the post must claim no more: Facts to draw on, below, says how far it can go.
 
 For the owner. These are the facts and an outline for a Show HN post, not the post itself: Hacker
 News asks that posts not be generated text, so its words are yours to write.
