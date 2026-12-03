@@ -208,9 +208,10 @@ void ts_transfer_free(TsTransfer *transfer);
  * whose stable ID is self_id, under a name the peer takes
  * (ts_taildrop_send_name; to_windows when it runs Windows); a folder goes as
  * NAME.tar, an archive of its files, folders and links ("_.tar" for the root
- * folder). It goes only while tailscaled is on profile_id, the account the
- * peer was picked on, read just before: local_error says why not, and with
- * profile_id NULL it doesn't go. Finish with ts_client_transfer_finish.
+ * folder). It goes only while tailscaled is on profile_id, the account it was
+ * queued on, read just before: local_error says why not, and with profile_id
+ * NULL it doesn't go. Nor does it to a stable_id that isn't one path segment
+ * (ts_taildrop_name_ok). Finish with ts_client_transfer_finish.
  */
 void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
                                const char *self_id, gboolean to_windows, const char *profile_id,

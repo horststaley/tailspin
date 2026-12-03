@@ -950,10 +950,11 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
             char *where = NULL;
             int err = 0;
 
-            /* The root folder's basename is "/": its archive's entries go under "_" instead. */
+            /* The root folder's basename is "/": its archive's entries go under "_" instead, as
+             * ts_taildrop_send_name makes "/.tar" "_.tar". */
             const char *folder = ts_taildrop_name_ok(base) ? base : "_";
 
-            local_name = g_strconcat(folder, ".tar", NULL);
+            local_name = g_strconcat(base, ".tar", NULL);
             if ((tar = ts_tar_open(path, folder, cancel_fd, &err, &where)) == NULL) {
                 char *shown = where != NULL ? ts_flatpak_display_name(where) : NULL;
                 result->local_error =
@@ -1004,6 +1005,10 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
     sent_name = ts_taildrop_send_name(local_name, job->self_id, job->to_windows);
     result->name = g_strdup(sent_name);
     /* Sent only to the device picked, on the account it was picked on. */
+    if (s.read != NULL && !ts_taildrop_name_ok(job->stable_id)) {
+        result->local_error = g_strdup_printf(_("tailscaled gave the device the ID \"%s\"."), job->stable_id);
+        s.read = NULL;
+    }
     if (s.read != NULL && !on_account(&job->addr, job->profile_id, result))
         s.read = NULL;
     if (s.read != NULL && sent_name != NULL) {

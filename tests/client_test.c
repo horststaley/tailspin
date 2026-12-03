@@ -897,8 +897,18 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
         g_free(secret);
     }
 
-    /* What can't be sent. Not without an account, nor on another than tailscaled's, before any
-     * request. */
+    /* What can't be sent. Not to a device whose ID isn't one path segment, nor without an account,
+     * nor on another than tailscaled's, before any request. */
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "..", notes, &w, NULL);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "tailscaled gave the device the ID \"..\".") == 0 &&
+          !t->other_account && t->response.status == 0 && t->response.error == TS_LOCALAPI_OK);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = send_file(fake, "", notes, &w, NULL);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "tailscaled gave the device the ID \"\".") == 0 &&
+          t->response.status == 0);
+    ts_transfer_free(t);
     memset(&w, 0, sizeof w);
     t = send_file_on(fake, "nLaptop2CNTRL", FALSE, NULL, notes, &w, NULL);
     CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0 &&
