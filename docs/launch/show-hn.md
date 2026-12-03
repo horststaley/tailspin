@@ -17,7 +17,8 @@ From the [Show HN guidelines](https://news.ycombinator.com/showhn.html) and the
 - "Don't post quickly-generated one-offs": share something personal and interesting to you, and
   explain how and why.
 - "Please don't put generated text in HN posts. Write your text yourself", and don't automate
-  posting.
+  posting. For comments, the first one of your own among them: "Don't post generated text or
+  AI-edited text", so not an LLM's polish either.
 - Don't ask anyone to upvote or comment.
 
 ## The submission
@@ -33,7 +34,8 @@ From the [Show HN guidelines](https://news.ycombinator.com/showhn.html) and the
      versions: Trayscale 0.21.0 and Tailscale 1.104.7's tray menu and web interface, as of
      November 2026.
   3. How it was built: the AI assistance, the AI reviewers, and the formal verification, as below.
-  4. How to try it: from source, from the AUR's `tailspin-gtk`, or from Flathub once it's listed.
+  4. How to try it: from source, or from the AUR's `tailspin-gtk` and Flathub once each is
+     published: neither is yet, as of d62aef8.
   5. Known limits, from the changelog: the tray icon on GNOME needs the AppIndicator extension; an
      administrator's policy isn't enforced in the Flatpak; English only.
 

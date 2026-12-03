@@ -19,7 +19,7 @@ From [TWIG's submission page](https://thisweek.gnome.org/about), as read on 2026
   entry waits for its Flathub listing.
 - **"Don't use an LLM to generate your message."** Short is fine: "less is often more".
 
-An app's entry appears under Third Party Projects, as "<your name> announces", then your message,
+An app's entry appears under Third Party Projects, as "`<your name>` announces", then your message,
 then its images; recent ones are a few sentences, often with a version, what the app is, what's
 new, and the Flathub link.
 
@@ -40,7 +40,8 @@ All true at main as of d62aef8:
 - Tailspin 0.3.0 is its first public release: a desktop app for Tailscale on Linux, written in C
   with GTK 4 and libadwaita, talking to `tailscaled` through its local API.
 - What fits a GNOME audience: libadwaita throughout; GNOME's Activities search finds the tailnet's
-  devices and services, and starts Tailspin in the background to answer; a mini window; Taildrop,
+  devices and services, and starts Tailspin in the background to answer, though in the Flatpak,
+  as for every app, it's off until turned on in GNOME's Settings, under Search; a mini window; Taildrop,
   Serve and Funnel, Taildrive (opened in Files through GVfs) and Tailscale SSH; notifications
   through the desktop's portal in the Flatpak.
 - New in 0.3.0: the devices grouped by the person who owns each, groups collapsible.

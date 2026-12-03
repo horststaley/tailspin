@@ -24,9 +24,9 @@ It's unofficial: not made by or affiliated with Tailscale. Tailscale is a regist
 Tailscale Inc.
 
 Tailspin was built with AI assistance, by Claude working through an agent loop, and its changes
-were reviewed by AI reviewers. Parts of its C code are formally verified by Aristotle, Harmonic's
-formal verification agent, with machine-checked proofs; the repo's Verification page says which
-parts, and what the proofs do and don't show.
+were reviewed by AI reviewers. Parts of Tailspin's C code are formally verified by Aristotle,
+Harmonic's formal verification agent, with machine-checked proofs. The repo's Verification page
+says which parts, and what the proofs do and don't show.
 
 What it does, of what comes up here most:
 
@@ -60,25 +60,22 @@ names.
 **Install**
 
 On Arch, from the AUR: `yay -S tailspin-gtk` (the package is `tailspin-gtk`, as Arch's own
-`tailspin` is a log highlighter; the command is still `tailspin`).
+`tailspin` is a log highlighter; the command is still `tailspin`). It pulls in `tailscale` too, so
+start its daemon if it isn't running: `sudo systemctl enable --now tailscaled`.
 
 Elsewhere, from source. On Debian and Ubuntu:
 
-```
-sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
-git clone https://github.com/horststaley/tailspin.git
-cd tailspin
-make
-sudo make install
-```
+    sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
+    git clone --branch v0.3.0 https://github.com/horststaley/tailspin.git
+    cd tailspin
+    make
+    sudo make install
 
 It needs GTK 4.14 and libadwaita 1.5 or newer. A Flatpak for Flathub is on its way.
 
 To connect, disconnect and change settings without `sudo`, make your user Tailscale's operator:
 
-```
-sudo tailscale set --operator=$USER
-```
+    sudo tailscale set --operator=$USER
 
 Repo, with screenshots and docs: https://github.com/horststaley/tailspin
 

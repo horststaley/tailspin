@@ -91,13 +91,6 @@ interface do, as of November 2026:
 
 ## Install
 
-Tailspin needs `tailscaled` running. To connect, disconnect and change settings without root, make
-your user Tailscale's operator, once Tailscale is installed:
-
-```sh
-sudo tailscale set --operator=$USER
-```
-
 ### From the AUR
 
 On Arch Linux, and the distributions built on it, install `tailspin-gtk` from the AUR, with an AUR
@@ -124,6 +117,8 @@ libadwaita 1.5 or newer, with their development files. On Debian and Ubuntu:
 
 ```sh
 sudo apt install build-essential pkg-config gettext appstream libgtk-4-dev libadwaita-1-dev
+git clone --branch v0.3.0 https://github.com/horststaley/tailspin.git
+cd tailspin
 make
 sudo make install
 ```
@@ -131,6 +126,15 @@ sudo make install
 `make check` runs the tests, and `sudo make uninstall` removes what `make install` installed.
 [The README](https://github.com/horststaley/tailspin/blob/v0.3.0/README.md#install) has the rest,
 such as installing for your user alone.
+
+### Then
+
+Tailspin needs `tailscaled` running. To connect, disconnect and change settings without root, make
+your user Tailscale's operator:
+
+```sh
+sudo tailscale set --operator=$USER
+```
 
 ## What's new in 0.3.0
 
