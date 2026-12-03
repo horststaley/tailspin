@@ -20,13 +20,14 @@ be. Tailspin is maintained in spare time, so this is best effort, with no set re
 
 ## Supported versions
 
-Fixes go into the latest release alone. Please check that a vulnerability is still there in it, or
-on `main`, before you report it.
+Only the latest release is supported: a fix comes in a new release, and older releases don't get
+one. Please check that a vulnerability is still there in the latest release, or on `main`, before
+you report it.
 
 ## Scope
 
-In scope: Tailspin's own code and its packaging, the recipes in this repository for its install, its
-AUR package and its Flatpak among them.
+In scope: Tailspin's own code, and its packaging in this repository: the Makefile's install, the AUR
+packages and the Flatpak manifest.
 
 Out of scope: these projects' own code, which they take reports for themselves.
 
@@ -39,7 +40,8 @@ If you aren't sure which project a vulnerability is in, report it here.
 
 ## Formal verification
 
-Parts of Tailspin's C code are formally verified: [Verification](docs/verification.md) says which
-properties of which code were proved, and under which assumptions. A proof covers only what its run
-states, for the code at its commit, so it doesn't rule out vulnerabilities, there or elsewhere in
-Tailspin: please report what you find in the verified code too.
+Parts of Tailspin's C code are formally verified: [Verification](docs/verification.md) records what
+each run was asked to prove, of which code, what its report says was proved, refuted or left
+unresolved, and under which assumptions. A proof covers only what its run states, for the code at
+its commit, so it doesn't rule out vulnerabilities, there or elsewhere in Tailspin: please report
+what you find in the verified code too.
