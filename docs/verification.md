@@ -34,8 +34,9 @@ listed too, under what Tailspin does with what it read.
 Left out: the GTK screens' layout code, which takes no outside input but what it shows through GTK,
 the functions that only fill a page's, a row's or a menu's widgets with what the functions listed
 here give, or keep which of them shows, and the mini window's exit node picker in
-`src/ui/exit-node-menu.c`, among it, though a run has proved ten of its functions, in its section;
-the screenshot mode, `src/ui/screenshot.c`, which since
+`src/ui/exit-node-menu.c`, among it, though a run has proved ten of its functions, in its section,
+but for `ts_exit_node_can_pick` and `ts_exit_node_choice`, which decide the exit node's action,
+under D-Bus calls below; the screenshot mode, `src/ui/screenshot.c`, which since
 [#61](https://github.com/horststaley/tailspin/pull/61) only the tests' build has; the tests and the
 fake `tailscaled`; and GLib, GTK, cairo, the C library and `tailscaled` themselves, which the proofs
 take as their assumptions say.
@@ -90,11 +91,14 @@ does with what it read.
   `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
   on devices by person. `status.c`'s others, which read what it gives: `ts_status_find_peer`,
   `ts_peer_route_approved` with `contains`, `ts_peer_describe_connection`, `ts_status_self_has_cap`,
-  `ts_status_debug_line`, `ts_logged_in`, `ts_logged_out` and `ts_can_log_out`: no run. To prove: no
-  undefined behaviour for a status `ts_status_parse` gave; `ts_peer_describe_connection` writes
-  nothing for a `size` of 0, else a NUL-terminated, valid UTF-8 string within `buf[0, size)`, as the
-  rows on sizes, rates and times put it; and `ts_status_find_peer` gives the first peer with the ID,
-  or NULL.
+  `ts_status_debug_line`, `ts_logged_in`, `ts_logged_out` and `ts_can_log_out`, and `debug_info` and
+  `ts_about_dialog_new` in `src/ui/about.c`, which put `ts_status_debug_line`'s line after the
+  versions of Tailspin and its libraries in the text the About window offers to copy or save: no
+  run. To prove: no undefined behaviour for a status `ts_status_parse` gave;
+  `ts_peer_describe_connection` writes nothing for a `size` of 0, else a NUL-terminated, valid UTF-8
+  string within `buf[0, size)`, as the rows on sizes, rates and times put it; and
+  `ts_status_find_peer` gives the first peer with the ID, or NULL; and `debug_info`'s text is the
+  versions and that line, as its comment says, whatever the status holds.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
   object, memory allowing, with each string and list as `ts_field_string` and `ts_field_strings`
@@ -159,37 +163,39 @@ does with what it read.
   `on_login_clicked` and `on_login_sent`, `apply_snapshot`, which takes each snapshot fetched,
   `notify_changes`, `watch_devices`, `on_network_ruled`, `ts_window_files_notice` and
   `ts_window_connection_notice`, which make notifications with devices', networks' and files' names,
-  `update_pins`, with `pin_listed` and `watch_listed`, which drop from the settings file the pins,
-  watched devices and SSH users of devices and services no longer listed, and `update_policy` and
-  `ts_window_read_policy`, which read the administrator's policy file again, in `src/ui/window.c`;
-  `send_ping`, `on_next`, `on_pinged`, `start`, `drop_pending`, `ts_ping_run_stop` and
-  `ts_ping_run_free` in `src/ui/ping-run.c`; `on_network_checked`, `on_pinged`, `drop_pending`,
-  `ts_connection_check_stop`, `ts_connection_check_free` and `replied_over_udp` in
-  `src/ui/connection-check.c`; and `ts_watcher_read`, `ts_watcher_notice`, `came_online`,
-  `goes_now`, `unwatched`, `ts_watcher_due` and `ts_watcher_free` in `src/ui/watcher.c`: no run. To
-  prove: no undefined behaviour; a snapshot fetched before a change, or one that would mix reads
-  from before and after a message of the event stream, is never shown, though its traffic counters
-  are sampled and a read again may follow; an answer for a run or a check stopped or freed changes
-  nothing; nothing reaches a run, a check or a watcher once it's freed; the watcher's notices are
-  those `watch.c` reads, with the device's name as `tailscaled` gives it; an entry dropped from the
-  settings file only for the account `ts_pins_account` gives and only when `ts_pins_listed` or
-  `ts_watch_listed` says its device or service isn't listed, with the services only when
-  `tailscaled` listed them; and the policy's items locked or enforced as `ts_policy_item_state` says
-  for the file read then. And `pinged_free`, `ts_ping_run_start` and
-  `ts_ping_run_start_until_direct` in `ping-run.c`, `ts_connection_check_start` in
-  `connection-check.c`, and `ts_watcher_new` and `notice_free` in `watcher.c`, which start and free
-  what those handle: no run, under the same properties. And the window's reads, on which the
-  properties of dropped snapshots and routes edits rest: `read_parts`, the window's one caller of
-  `ts_client_fetch_some_async`, `ts_window_refresh`, `read_soon`, `on_read_soon`, `on_poll`,
-  `schedule_poll`, `refresh_due`, `schedule_watch_due`, `on_watch_due`, `ts_window_changed` and
-  `ts_window_shows_last_change`; `reading_of` and `sample_traffic`, which read what a snapshot says
-  for the watcher and the traffic, and `ts_watcher_pause` in `src/ui/watcher.c`; and
-  `on_window_removed`, `ts_window_dispose`, `ts_window_finalize` and `stop_work`, which end the
-  window's work: no run. To prove: one fetch at a time, the parts asked for meanwhile read after it;
-  each fetch tagged with the count of changes sent as it began, the reads it makes no longer stale;
-  `ts_window_shows_last_change` true exactly when no edit waits for its answer and the snapshot
-  shown was fetched after the last change sent or counted; and nothing reaches a window once it's
-  disposed.
+  `ts_window_tells_of_files`, with `ts_files_get_auto_save` and `ts_files_get_receive_folder` in
+  `src/ui/files.c`, which says whether received files are told of, not while they're saved without
+  asking or while the policy hides Taildrop, `update_pins`, with `pin_listed` and `watch_listed`,
+  which drop from the settings file the pins, watched devices and SSH users of devices and services
+  no longer listed, and `update_policy` and `ts_window_read_policy`, which read the administrator's
+  policy file again, in `src/ui/window.c`; `send_ping`, `on_next`, `on_pinged`, `start`,
+  `drop_pending`, `ts_ping_run_stop` and `ts_ping_run_free` in `src/ui/ping-run.c`;
+  `on_network_checked`, `on_pinged`, `drop_pending`, `ts_connection_check_stop`,
+  `ts_connection_check_free` and `replied_over_udp` in `src/ui/connection-check.c`; and
+  `ts_watcher_read`, `ts_watcher_notice`, `came_online`, `goes_now`, `unwatched`, `ts_watcher_due`
+  and `ts_watcher_free` in `src/ui/watcher.c`: no run. To prove: no undefined behaviour; a snapshot
+  fetched before a change, or one that would mix reads from before and after a message of the event
+  stream, is never shown, though its traffic counters are sampled and a read again may follow; an
+  answer for a run or a check stopped or freed changes nothing; nothing reaches a run, a check or a
+  watcher once it's freed; the watcher's notices are those `watch.c` reads, with the device's name
+  as `tailscaled` gives it; an entry dropped from the settings file only for the account
+  `ts_pins_account` gives and only when `ts_pins_listed` or `ts_watch_listed` says its device or
+  service isn't listed, with the services only when `tailscaled` listed them; and the policy's items
+  locked or enforced as `ts_policy_item_state` says for the file read then. And `pinged_free`,
+  `ts_ping_run_start` and `ts_ping_run_start_until_direct` in `ping-run.c`,
+  `ts_connection_check_start` in `connection-check.c`, and `ts_watcher_new` and `notice_free` in
+  `watcher.c`, which start and free what those handle: no run, under the same properties. And the
+  window's reads, on which the properties of dropped snapshots and routes edits rest: `read_parts`,
+  the window's one caller of `ts_client_fetch_some_async`, `ts_window_refresh`, `read_soon`,
+  `on_read_soon`, `on_poll`, `schedule_poll`, `refresh_due`, `schedule_watch_due`, `on_watch_due`,
+  `ts_window_changed` and `ts_window_shows_last_change`; `reading_of` and `sample_traffic`, which
+  read what a snapshot says for the watcher and the traffic, and `ts_watcher_pause` in
+  `src/ui/watcher.c`; and `on_window_removed`, `ts_window_dispose`, `ts_window_finalize` and
+  `stop_work`, which end the window's work: no run. To prove: one fetch at a time, the parts asked
+  for meanwhile read after it; each fetch tagged with the count of changes sent as it began, the
+  reads it makes no longer stale; `ts_window_shows_last_change` true exactly when no edit waits for
+  its answer and the snapshot shown was fetched after the last change sent or counted; and nothing
+  reaches a window once it's disposed.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -311,17 +317,23 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   group's person a peer only for an index below the status's peers, else none; and a group's title
   as `search.h` states it.
 - What GNOME's search and the application's own D-Bus calls reach in `src/ui/main.c`:
-  `search_state`, `search_hold`, `search_release`, `search_show_device`, `search_show_service`,
-  `search_in_window`, `ts_application_dbus_register` and `ts_application_dbus_unregister`;
-  `ts_window_show_peer`, `ts_window_show_service` and `ts_window_search` in `src/ui/window.c`, which
-  they call with the ID, the name or the terms a search gave; and the platform data any caller
-  sends, which `ts_application_before_emit` reads for `hidden`, with `on_activate`, which shows the
-  window or keeps it hidden, and `on_action_done` for `reports-failures`: no run, the search
-  provider's proof taking the callbacks as given. To prove: for any ID, name or terms, no undefined
-  behaviour and no leak; a device's or a service's page shown only for one the snapshot lists, or,
-  before a snapshot, once one lists it; `hidden` only keeps the window hidden; and a failed action
-  is told in a notification only when no window is open, which tells it itself, and its caller
-  doesn't say it reports failures itself.
+  `search_state`, which gives the search provider the window's snapshot, pins and choice of showing
+  offline devices through `ts_window_get_snapshot`, `ts_window_get_pins` and
+  `ts_window_shows_offline` in `src/ui/window.c`, `search_hold`, `search_release`,
+  `search_show_device`, `search_show_service`, `search_in_window`, `ts_application_dbus_register`
+  and `ts_application_dbus_unregister`; `ts_window_show_peer`, `ts_window_show_service` and
+  `ts_window_search` in `src/ui/window.c`, which they call with the ID, the name or the terms a
+  search gave; and the platform data any caller sends, which `ts_application_before_emit` reads for
+  `hidden`, with `on_activate`, which shows the window or keeps it hidden, `find_window` and
+  `main.c`'s own `present`, and `ts_window_start_hidden`, `on_start_timeout` and
+  `on_tray_state_changed` in `window.c`, which keep it hidden till no tray shows the icon within 10
+  seconds, and `on_action_done` for `reports-failures`: no run, the search provider's proof taking
+  the callbacks as given. To prove: for any ID, name or terms, no undefined behaviour and no leak;
+  `search_state` gives the snapshot the window shows, the pins of the account it shows, and whether
+  it shows offline devices, or nothing without a window; a device's or a service's page shown only
+  for one the snapshot lists, or, before a snapshot, once one lists it; `hidden` only keeps the
+  window hidden; and a failed action is told in a notification only when no window is open, which
+  tells it itself, and its caller doesn't say it reports failures itself.
 - The application's actions, which GLib and GTK export over D-Bus, so that any program can activate
   them, a target with them if they take one: `ts_actions_add_to`, `on_action_activated`,
   `ts_action_from_name`, `ts_action_takes_target`, `ts_action_get_name`, `ts_action_get_failure`,
@@ -337,6 +349,16 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   ticket, this one: the exit node's change is `ts_prefs_edit_exit_node` of the node `find_exit_node`
   found, or the Automatic choice's, and the account's switch goes to `ts_profile_switch_path` of the
   account `find_account` found.
+- The actions' export: `ts_window_init` in `src/ui/window.c`, whose table names the window's
+  actions, their handlers, their targets' types and their first states, with `on_close_request` and
+  `on_hidden`, which it connects; and `on_startup` in `src/ui/main.c`, which adds the application's
+  actions, connects `on_action_done` and starts the command line's D-Bus service, and `on_shutdown`,
+  which frees it: no run. To prove: each exported name reaches only its handler, with the target
+  type and first state the table declares; and the action that says why an item is locked is never
+  enabled. `ts_exit_node_can_pick`, which enables the exit node's action, and `ts_exit_node_choice`,
+  against which `on_exit_node_changed` checks a caller's target, in `src/ui/exit-node-menu.c`:
+  proved at `main`'s code, in the section on the mini window's exit node picker, as
+  `exit-node-menu.c` has changed since #22's a02c2db only in an include and other functions' texts.
 - The window's actions that take what a caller gives, in `src/ui/window.c`: `on_account_changed`,
   `on_exit_node_changed`, `on_pin_changed`, `on_connected_changed`, with `set_connected`, which runs
   the connect or disconnect action, and `on_use_exit_node_changed`, with `ts_window_use_exit_node`;
@@ -367,17 +389,21 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   which GLib checks before it activates one, and the pages read the locks through: `update_actions`,
   `set_action_enabled`, `can_change_control_server`, `logged_out_idle`, `set_switches`,
   `update_pin`, `shown_pin`, `show_message`, `show_peers`, `ts_window_get_item_state`,
-  `ts_window_get_item_reason` and `has_account`, which an account's change asks of the snapshot, in
-  `src/ui/window.c`, `ts_application_add_platform_data` in `src/ui/main.c`, which sends `hidden`
-  with an action, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and
-  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`; `switch_window`, which keeps the
-  mini window's choice in the settings file, and `present` and `present_from_tray`, which present
-  the window with a notification's token or the tray's; and `ts_actions_new`, `ts_actions_init`,
-  `ts_actions_class_init` and `ts_actions_finalize` in `src/ui/actions.c`: no run. To prove: each
-  action is enabled exactly when its menu item would be, under the policy as the window read it
-  last, none the policy locks or hides; a logout, an account's change, using or changing the exit
-  node, offering a route and sharing a port or a folder disabled while a logout or a switch waits;
-  and the pin action pins only the device or service the window shows.
+  `ts_window_get_item_reason`, `has_account`, which an account's change asks of the snapshot,
+  `holds_login`, `show_control_server`, which enables the control server's action too,
+  `ts_window_is_updating`, which keeps the window's own setting of a control from sending a change,
+  and `ts_window_get_snapshot` and `ts_window_get_policy`, which give the dialogs, the files and the
+  pages what the window read last, in `src/ui/window.c`, `ts_application_add_platform_data` in
+  `src/ui/main.c`, which sends `hidden` with an action, and `ts_sharing_unavailable` in
+  `src/ui/sharing-page.c` and `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`;
+  `switch_window` in `window.c`, which keeps the mini window's choice in the settings file, and
+  `present` and `present_from_tray`, which present the window with a notification's token or the
+  tray's; and `ts_actions_new`, `ts_actions_init`, `ts_actions_class_init` and `ts_actions_finalize`
+  in `src/ui/actions.c`: no run. To prove: each action is enabled exactly when its menu item would
+  be, under the policy as the window read it last, none the policy locks or hides; a logout, an
+  account's change, using or changing the exit node, offering a route and sharing a port or a folder
+  disabled while a logout or a switch waits; and the pin action pins only the device or service the
+  window shows.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window`, `open_files` and `is_fake` in
   `src/ui/main.c`, which read the options, the socket and the files named, and `show_window`, which
@@ -587,8 +613,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   sections on devices by person and on pins and the sidebar; `src/core/suggest.c` but for
   `ts_suggestion_parse`; each device's traffic, as `src/core/traffic.c` samples it; `ts_peer_path`,
   `ts_watch_start`, `ts_watch_pause` and `ts_watch_read`, with `lasted`, in `src/core/watch.c`;
-  `ts_relay_cause_of`, with `regions_v4`, and `ts_relay_describe` in `src/core/relay.c`, whose code
-  reads the same, though its texts don't, as that section says; `src/core/netrules.c`;
+  `ts_relay_cause_of`, with `regions_v4`, in `src/core/relay.c`; `src/core/netrules.c`;
   `ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`; the sizes, rates and times of
   `src/core/format.c`; and the host, user and command lines of `src/core/ssh.c`, with
   `ts_ssh_command_free`, in the section on opening a terminal over SSH; and `ts_time_parse_rfc3339`,
@@ -599,6 +624,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   section on Taildrive's shares, `strbuf.c` reading the same since Tailspin's first commit.
 - `ts_strbuf_free` in `src/core/strbuf.c`: no run. To prove: it frees what the buffer holds, once,
   and leaves it as `ts_strbuf_init` does.
+- `ts_relay_describe` in `src/core/relay.c`, which gives each reason a connection is relayed its
+  texts: proved at #41's 7652e90, in the section on why a connection is relayed, on code that has
+  changed since: [#51](https://github.com/horststaley/tailspin/pull/51) has marked its texts for
+  translation and [#56](https://github.com/horststaley/tailspin/pull/56) has reworded three of its
+  explanations. To prove: #41's rows on it again, at `main`'s code, the five explanations differing
+  from each other.
 - `ts_pins_account` and `ts_pins_listed` in `src/core/pins.c`, which make the settings file's key
   for an account from `tailscaled`'s user ID, tailnet and control server, and say which pins are
   still listed, so that the others are dropped from the file: no run. To prove: no undefined
