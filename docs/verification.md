@@ -58,17 +58,28 @@ does with what it read.
   `ts_localapi_response_free`, `ts_localapi_succeeded`, and `error_detail` and
   `ts_localapi_describe_failure`, which put an error answer's text in a message: no run. To prove:
   for any bytes the socket gives, in reads of any size, ending or reset anywhere, no undefined
-  behaviour and no leak; the buffer never holds more than `max_response` and a byte more, besides
-  its NUL; with `response_fd` set, a 2xx answer's body goes to it alone, never past its length, once
-  `ts_http_parse_head` takes the head, `body` then an empty string; any other answer, of any status,
-  is kept only when `ts_http_parse_response` takes it, its body NUL-terminated and `body_len` long,
-  and `etag` a copy of the ETag value the parser found; any other end leaves `body` NULL and the
-  error set; and `error_detail` writes a NUL-terminated string of printable ASCII within `size`
-  bytes, and `ts_localapi_describe_failure` a NUL-terminated, valid UTF-8 one. The code as it is
-  doesn't meet that last clause where `snprintf` fails, as C lets it for a text longer than
-  `INT_MAX` bytes, a translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim`
-  on what it left without checking, as `format.c`'s `finish` does; group 3's PR is to check it, and
-  its run to prove it.
+  behaviour and no leak; for `ts_localapi_request`, `ts_localapi_request_if_match` and
+  `ts_localapi_request_stream`, the buffer never holds more than `max_response` and a byte more,
+  besides its NUL; with `response_fd` set, a 2xx answer's body goes to it alone, never past its
+  length, once `ts_http_parse_head` takes the head, `body` then an empty string, but a chunked one,
+  which ends with the error set; any other answer, of any status, is kept only when
+  `ts_http_parse_response` takes it, its body NUL-terminated and `body_len` long, and `etag` a copy
+  of the ETag value the parser found; any other end leaves `body` NULL and the error set; for
+  `ts_localapi_watch`, the messages go to the callback as the reader of `src/core/ipnbus.c` gives
+  them, an answer but a 200 is kept as the reader's refusal, NUL-terminated and at most
+  `TS_IPNBUS_MAX_REFUSAL` bytes, with its status and no error, the stream's end or its stop by the
+  callback leaves `body` NULL with no error, and any other end sets the error; and `error_detail`
+  writes a NUL-terminated string of printable ASCII within `size` bytes, and
+  `ts_localapi_describe_failure` a NUL-terminated, valid UTF-8 one. The code as it is doesn't meet
+  that last clause where `snprintf` fails, as C lets it for a text longer than `INT_MAX` bytes, a
+  translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim` on what it left
+  without checking, as `format.c`'s `finish` does; nor where the socket's path, which the command
+  line or the environment names and which may hold any bytes, isn't valid UTF-8, or is cut in a
+  character at the 160 bytes `ts_localapi_describe_failure` keeps of it, which it copies as it is.
+  Nor does it meet the clause on `etag` for an ETag value holding a NUL byte, which
+  `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at the NUL, so
+  that a later edit's If-Match sends the value cut short. Group 3's PR is to check `snprintf`, make
+  the path's text valid UTF-8 and refuse such an ETag value, and its run to prove the clauses.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
@@ -163,11 +174,13 @@ does with what it read.
   socket's address, and `start_job`, `job_free`, `return_transfer`, `on_progress`,
   `report_progress`, `progress_clear`, `progress_release`, `progress_whole` and `progress_finish`,
   which run a file's transfer and tell its progress: no run. To prove: each sends only the request
-  its caller asked for, a share's edit made from the configuration it just read and sent with that
-  configuration's ETag, read again and edited anew only when `tailscaled` refuses the ETag, a
-  bounded number of times; each answer, and each transfer's progress, is handed back once, its owner
-  freeing it once, and no progress after the transfer's answer; and `ts_client_app_id` gives what
-  `client.h` states, a valid D-Bus name for any address.
+  its caller asked for, a port share's edit made from the serve configuration it just read and sent
+  with that configuration's ETag, read again and edited anew only when `tailscaled` refuses the
+  ETag, a bounded number of times; a Taildrive share's name chosen against the shares it just read,
+  and its share sent with no condition, as `drive_share_thread` does, so that a share another
+  program adds under that name in between is replaced; each answer, and each transfer's progress, is
+  handed back once, its owner freeing it once, and no progress after the transfer's answer; and
+  `ts_client_app_id` gives what `client.h` states, a valid D-Bus name for any address.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -515,10 +528,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   choice in the settings file, and `present` and `present_from_tray`, which present the window with
   a notification's token or the tray's; and `ts_actions_new`, `ts_actions_init`,
   `ts_actions_class_init` and `ts_actions_finalize` in `src/ui/actions.c`: no run. To prove: each
-  action is enabled exactly when its menu item would be, under the policy as the window read it
-  last, none the policy locks or hides; a logout, an account's change, using or changing the exit
-  node, offering a route and sharing a port or a folder disabled while a logout or a switch waits;
-  and the pin action pins only the device or service the window shows.
+  action is enabled exactly when its menu item would be, but `add-account`, enabled whenever the
+  policy shows the accounts, though its item shows only once a snapshot has the accounts and
+  `ts_accounts_offer_add` offers it, under the policy as the window read it last, none the policy
+  locks or hides; a logout, an account's change, using or changing the exit node, offering a route
+  and sharing a port or a folder disabled while a logout or a switch waits; and the pin action pins
+  only the device or service the window shows.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
   which read the options, the socket and the files named, and `show_window`, which makes the window
@@ -683,7 +698,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   progress reach the transfer they're for, once, a transfer begun freed by its answer alone and one
   not begun when it's dropped, cancelled or the files' state is freed, and nothing reaches the
   files' state once `ts_files_free` has returned, a cancelled transfer's progress changing only its
-  own counts; and files are sent only to the device the user picked them for.
+  own counts; and files are sent only to the device the user picked them for. The code as it is
+  meets the clause on the account current only as far as `account_error` in `client.c` reads it,
+  just before `save_thread`'s and `delete_thread`'s requests: a switch made between that read and
+  the request, by Tailspin or another program, goes unseen, so that a file of the same name waiting
+  for the account switched to can be saved or deleted; group 1's PR is to close that window, or, as
+  a file's request names no account, to state it, and its run to prove what's left.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
