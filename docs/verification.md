@@ -208,16 +208,21 @@ does with what it read.
   window shows the last change it sent; and each answer read once, changing only what its request
   was for.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
-  sends it: `problem_with`, `update` and `on_response` in `src/ui/control-server.c`; `problem_with`,
-  `update`, `on_changed`, `on_updated` and `on_offer` in `src/ui/offer-route.c`; `problem_with`,
-  `funnel_problem`, `funnel_chosen`, `update`, `on_changed`, `on_selected`, `on_updated` and
-  `on_share` in `src/ui/share-port.c`; `problem_with`, `update`, `on_changed`, `on_updated` and
-  `on_rename` in `src/ui/rename-share.c`; `ts_drive_access_problem`, `ts_file_sharing_refusal`,
-  `on_rename_clicked` and `on_stop_clicked` in `src/ui/file-sharing-page.c`; and
-  `ts_account_is_current` and `ts_accounts_offer_add` in `src/ui/accounts.c`: no run. To prove: a
-  dialog's button sends only text its check takes, as the core's check of it,
-  `ts_prefs_check_control_url`, `ts_prefs_check_route` or `drive.c`'s, takes it, with the account it
-  opened for; and `ts_account_is_current` is true exactly as `accounts.h` states.
+  sends it, with the constructors that keep the account, the share's name and the text the dialog
+  opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
+  `problem_with`, `update`, `on_update` and `on_response` in `src/ui/control-server.c`;
+  `ts_offer_route_dialog_new`, `offer_route_of`, `offer_route_free`, `problem_with`, `update`,
+  `on_changed`, `on_updated` and `on_offer` in `src/ui/offer-route.c`; `ts_share_port_dialog_new`,
+  `share_port_of`, `share_port_free`, `problem_with`, `funnel_problem`, `funnel_chosen`, `update`,
+  `on_changed`, `on_selected`, `on_updated` and `on_share` in `src/ui/share-port.c`;
+  `ts_rename_share_dialog_new`, `rename_share_of`, `rename_share_free`, `problem_with`, `update`,
+  `on_changed`, `on_updated` and `on_rename` in `src/ui/rename-share.c`; `ts_drive_access_problem`,
+  `ts_file_sharing_refusal`, `on_rename_clicked` and `on_stop_clicked` in
+  `src/ui/file-sharing-page.c`; and `ts_account_is_current` and `ts_accounts_offer_add` in
+  `src/ui/accounts.c`: no run. To prove: a dialog's button sends only text its check takes, as the
+  core's check of it, `ts_prefs_check_control_url`, `ts_prefs_check_route` or `drive.c`'s, takes it,
+  with the account it opened for; and `ts_account_is_current` is true exactly as `accounts.h`
+  states.
 - The pages' controls that ask the window for a change, a write of the settings file, a check or a
   launch, for the device, the service, the city or the network the page shows: `on_flag_toggled`,
   `on_advertise_toggled`, `on_use_exit_toggled`, `on_watch_toggled`, `keep_ssh_user`,
@@ -247,9 +252,11 @@ does with what it read.
   control does, for the device, the service, the city or the network the page shows as it's used,
   through the window's functions listed here, under the policy's locks as the window reads them;
   each setting kept for an account, as pins, watched devices, SSH users and collapsed groups are,
-  written for the account current, and each other, as the tray's icon, the notifications and the
-  refresh interval, in the file's `[General]` group, with a value its control offers; and what's
-  copied is exactly the text its control names.
+  written for the account current, and each other in its group: the tray's icon, the notifications,
+  the refresh interval, showing offline devices and the mini window in `[General]`, the networks'
+  trust and the exit node for untrusted networks in `[Networks]`, and the receive folder in
+  `[Taildrop]`, with a value its control offers; and what's copied is exactly the text its control
+  names.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
@@ -371,14 +378,19 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   last, none the policy locks or hides; a logout, an account's change, using or changing the exit
   node, offering a route and sharing a port or a folder disabled while a logout or a switch waits;
   and the pin action pins only the device or service the window shows.
-- The command line: `on_handle_local_options`, `run_action`, `show_mini_window`, `open_files` and
-  `is_fake` in `src/ui/main.c`, which read the options, the socket and the files named, and
-  `ts_command_line_add_options`, `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`,
-  `run_here`, `on_ran_here`, `object_path`, `platform_data`, `nobody_answers` and `report` in
-  `src/ui/command-line.c`, and its D-Bus service, through which a Tailspin started with an action
-  hands it to the one running: `on_method_call`, `on_request_done`, `ts_command_line_service_new`
-  and `ts_command_line_service_free`: no run; its notification of a failed action is proved at
-  `main`'s code, in the section on notifying a failed action. And `ts_localapi_addr_parse` and
+- The command line: `main`, which hands GLib the arguments and adds the options and actions,
+  `on_handle_local_options`, `run_action`, `show_mini_window`, `open_files` and `is_fake` in
+  `src/ui/main.c`, which read the options, the socket and the files named, and `show_window`, which
+  makes the window for the socket read, follows NetworkManager and adds the tray on the session bus,
+  with `ts_window_new`, which keeps the socket's address and starts the first read and the event
+  stream, and `make_tray` and `ts_window_add_tray` in `src/ui/window.c`, which make the tray's icon
+  at the bus's address under the application's ID; and `ts_command_line_add_options`,
+  `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`, `run_here`, `on_ran_here`,
+  `object_path`, `platform_data`, `nobody_answers` and `report` in `src/ui/command-line.c`, and its
+  D-Bus service, through which a Tailspin started with an action hands it to the one running:
+  `on_method_call`, `on_request_done`, `ts_command_line_service_new` and
+  `ts_command_line_service_free`: no run; its notification of a failed action is proved at `main`'s
+  code, in the section on notifying a failed action. And `ts_localapi_addr_parse` and
   `ts_localapi_addr_format` in `src/core/localapi.c`, with the static `copy_bounded` and
   `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run. To prove: `Run` is answered
   once for each call: with an error, running nothing, for an action Tailspin doesn't have or
@@ -630,14 +642,14 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_netrule_decide`, in the section on exit node by network, states its result through
   `ts_prefs_uses_auto_exit_node`. To prove: no undefined behaviour for any prefs `ts_prefs_parse`
   gives, and the results `prefs.h` states.
-- The routes the prefs list, which `ts_prefs_check_route` reads with `ts_prefix_parse`, and
-  `ts_prefix_format`, `ts_prefix_mask` and `ts_prefix_is_masked` in `src/core/prefix.c`, with their
-  static helpers; and `edit_routes`, `ts_prefs_edit_add_route`, `ts_prefs_edit_remove_route`,
-  `ts_prefs_edit_advertise_exit_node` and `completes_family` in `src/core/prefs.c`: no run. To
-  prove: `ts_prefix_parse` takes exactly an IPv4 or IPv6 prefix in CIDR form, writing only its
-  result; `ts_prefix_format` writes within the buffer `prefix.h` names; `ts_prefs_check_route` gives
-  the route, masked, or the problem `prefs.h` names for it; and each edit lists exactly the routes
-  it keeps and adds, each a JSON string.
+- The routes the prefs list, which `ts_prefs_check_route` reads with `ts_prefix_parse`, trimming the
+  text with `is_space` in `src/core/prefs.c`, and `ts_prefix_format`, `ts_prefix_mask` and
+  `ts_prefix_is_masked` in `src/core/prefix.c`, with their static helpers; and `edit_routes`,
+  `ts_prefs_edit_add_route`, `ts_prefs_edit_remove_route`, `ts_prefs_edit_advertise_exit_node` and
+  `completes_family` in `src/core/prefs.c`: no run. To prove: `ts_prefix_parse` takes exactly an
+  IPv4 or IPv6 prefix in CIDR form, writing only its result; `ts_prefix_format` writes within the
+  buffer `prefix.h` names; `ts_prefs_check_route` gives the route, masked, or the problem `prefs.h`
+  names for it; and each edit lists exactly the routes it keeps and adds, each a JSON string.
 
 ## HTTP responses
 
