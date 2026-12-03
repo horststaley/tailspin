@@ -2411,7 +2411,7 @@ request asked, and take `qsort` to sort by its comparator, lengths of at most 2^
 that's NULL or of ASCII letters, digits, `-` and `.`, of at most 2^60 characters, 3b a
 MagicDNS-style one; rows 4a to 4c, on `ts_serve_stop_share`, refer to conditions the comment doesn't
 show, and the out-of-memory clause covers what happens when an allocation fails. It lists 84 of the
-102 rows, all proved, and links to the run's page for the other 18:
+102 rows, all proved, and says there are 18 more:
 
 - Memory safety of `ts_shares_parse`, `ts_serve_share_port` and `ts_serve_stop_share`, for any `len`
   bytes in `json`: they read only `json[0, len)`, `*out` is NULL unless the result is
