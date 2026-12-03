@@ -74,12 +74,13 @@ does with what it read.
   that last clause where `snprintf` fails, as C lets it for a text longer than `INT_MAX` bytes, a
   translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim` on what it left
   without checking, as `format.c`'s `finish` does; nor where the socket's path, which the command
-  line or the environment names and which may hold any bytes, isn't valid UTF-8, or is cut in a
-  character at the 160 bytes `ts_localapi_describe_failure` keeps of it, which it copies as it is.
-  Nor does it meet the clause on `etag` for an ETag value holding a NUL byte, which
+  line or the environment names and which may hold any bytes, isn't valid UTF-8, which it copies as
+  it is. Nor does it meet the clause on `etag` for an ETag value holding a NUL byte, which
   `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at the NUL, so
-  that a later edit's If-Match sends the value cut short. Group 3's PR is to check `snprintf`, make
-  the path's text valid UTF-8 and refuse such an ETag value, and its run to prove the clauses.
+  that a later edit's If-Match sends the value cut short, or, for a value that begins with the NUL,
+  the edit isn't sent, as `ts_http_build_conditional_request` refuses an empty tag. Group 3's PR is
+  to check `snprintf`, make the path's text valid UTF-8 and refuse such an ETag value, and its run
+  to prove the clauses.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
