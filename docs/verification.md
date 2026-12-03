@@ -802,7 +802,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the folder's basename, which GLib gives as `/` for `/`, so that the entries are `//`, `//etc` and
   the like; group 1's PR is to make every name relative, and its run to prove it. It does:
   `ts_tar_open` refuses a name that's empty, `.` or `..`, or holds a `/`, with `EINVAL`, and
-  `send_file_thread` names the root folder `_`, as `ts_taildrop_send_name` makes a `/`.
+  `send_file_thread` names the root folder `_`, as `ts_taildrop_send_name` makes a `/`. Spec run
+  46 found two more gaps in `main`'s code, which its counterexamples refute: a name `readdir` gives
+  twice, while the folder changes, could make a link entry with entries under it, and a read that
+  ran out of memory skipped an entry. The PR fixes both: `list_names` keeps each name once, and a
+  read that runs out of memory, or can't read a file, fails, and so does every read after it.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and

@@ -9403,6 +9403,72 @@ static void test_drive_out_of_memory(void)
     ts_drive_shares_clear(&taken);
 }
 
+/*
+ * A folder's archive read while memory runs out, each allocation of the reads failing in turn,
+ * alone: the bytes given are always the archive's first, with no entry skipped, and the failure is
+ * told, ENOMEM, before any later entry's bytes or an end, and again by every read after it. And a
+ * folder name ts_tar_open refuses allocates nothing.
+ */
+static void test_tar_read_out_of_memory(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    char root[256], path[512], whole[16384], got[16384], piece[700];
+    ts_tar *t;
+    char *where = NULL;
+    int err = 0;
+    size_t size = 0, made = 0;
+
+    snprintf(root, sizeof root, "%s/tailspin-tar-nomem-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    CHECK(mkdtemp(root) != NULL);
+    snprintf(path, sizeof path, "%s/a.txt", root);
+    write_file(path, "hello", 5);
+    snprintf(path, sizeof path, "%s/b.txt", root);
+    write_file(path, "world", 5);
+    snprintf(path, sizeof path, "%s/sub", root);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/sub/c.txt", root);
+    write_file(path, "!", 1);
+
+    for (size_t n = 0; n == 0 || n <= made; n++) {
+        size_t have = 0;
+        ssize_t last = 0;
+
+        t = ts_tar_open(root, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0);
+        if (t == NULL)
+            break;
+        CHECK(ts_tar_size(t) <= sizeof whole);
+        alloc_calls = 0;
+        alloc_fail_at = n == 0 ? SIZE_MAX : n;
+        for (;;) {
+            last = ts_tar_read(t, piece, sizeof piece);
+            if (last <= 0 || have + (size_t)last > sizeof got)
+                break;
+            memcpy(got + have, piece, (size_t)last);
+            have += (size_t)last;
+        }
+        alloc_fail_at = 0;
+        if (n == 0) {
+            made = alloc_calls;
+            size = (size_t)ts_tar_size(t);
+            CHECK(last == 0 && have == size && made > 0);
+            memcpy(whole, got, have);
+        } else {
+            CHECK(last == -1 && errno == ENOMEM && have < size && memcmp(got, whole, have) == 0);
+            CHECK(ts_tar_read(t, piece, sizeof piece) == -1 && errno == ENOMEM);
+            CHECK(ts_tar_read(t, piece, 0) == 0 && ts_tar_failed(t) == NULL);
+        }
+        ts_tar_free(t);
+    }
+    /* A name that isn't one segment is refused before anything is allocated, so not as ENOMEM. */
+    alloc_calls = 0;
+    alloc_fail_at = 1;
+    CHECK(ts_tar_open(root, "..", -1, &err, &where) == NULL && err == EINVAL && where == NULL);
+    CHECK(alloc_calls == 0);
+    alloc_fail_at = 0;
+    CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+}
+
 /* Copy Command's text, its allocations failing in turn: nothing, rather than a command cut short. */
 static void test_ssh_text_out_of_memory(void)
 {
@@ -9712,6 +9778,7 @@ int main(int argc, char **argv)
     test_drive_bodies();
     test_drive_uri();
     test_drive_out_of_memory();
+    test_tar_read_out_of_memory();
     test_ssh_text_out_of_memory();
     test_snprintf_failure();
     test_traffic_out_of_memory();

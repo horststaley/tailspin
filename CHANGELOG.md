@@ -8,7 +8,8 @@
   sent on or came to, checked just before each request, and none goes while Tailspin couldn't read
   which account that was. A delete, as a save does, refuses a name `tailscaled` gives that isn't one
   file in its folder. A folder sent from the root of the file system goes as `_.tar`, its entries
-  under `_/`, not `/`.
+  under `_/`, not `/`. A folder's archive no longer leaves out an entry when memory runs out while
+  it's sent, and takes each name in a folder once, though the folder changes while it's read.
 
 ## 0.3.0 - 2026-12-02
 
