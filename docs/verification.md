@@ -105,13 +105,14 @@ does with what it read.
   thread holds the shared state till it ends.
 - `ts_json_tokenize`, `ts_json_parse`, its accessors and `ts_json_free` in `src/core/json.c`, and
   `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
-  in those on JSON and on fields when memory runs out, but for `ts_json_parse`'s leaks, below.
-- `ts_status_parse` in `src/core/status.c`, with its static helpers, and `ts_json_parse`: #60's run,
-  in the section on devices by person, claims no freedom from leaks for `ts_status_parse`, nor for
-  `user_entry`, `parse_peer`, `parse_peers` and `parse_caps`, nor for `ts_json_parse` on its error
-  path, and no other run has proved it; and it left unresolved that nothing else `ts_status_parse`
-  gives changes, compared with its code at 0948c3f. To prove, in group 3's PR: for any bytes,
-  whether or not memory runs out, no leak; and that property, or why it's dropped.
+  in those on JSON and on fields when memory runs out, the latter's run proving that `ts_json_parse`
+  leaks nothing, whether or not memory runs out.
+- `ts_status_parse` in `src/core/status.c`, with its static helpers: #60's run, in the section on
+  devices by person, claims no freedom from leaks for `ts_status_parse`, nor for `user_entry`,
+  `parse_peer`, `parse_peers` and `parse_caps`, and no other run has proved it; and it left
+  unresolved that nothing else `ts_status_parse` gives changes, compared with its code at 0948c3f.
+  To prove, in group 3's PR: for any bytes, whether or not memory runs out, no leak; and that
+  property, or why it's dropped.
 - `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
   `parse_peer`, `parse_peers`, `add_cap`, `parse_caps`, `peer_clear` and `ends_with`, and
   `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
@@ -2916,7 +2917,10 @@ it does. It lists the 81 as Aristotle states them:
   `sidebar.c`, `pins.c`, `services.c`, `fields.c` and `json.c`, among them `ts_sidebar_build`,
   `ts_pins_rank`, `ts_services_find`, `ts_json_tokenize`, `ts_json_parse` and its accessors, and
   `ts_field_string`, `ts_field_strings` and `ts_field_time`, and the static helpers of `json.c`'s
-  tokenizer and of the status's parse; and that #60 declares the interface the spec states.
+  tokenizer and of the status's parse; and that #60 declares the interface the spec states. The rows
+  on `ts_status_parse`, `user_entry`, `parse_peer`, `parse_peers` and `parse_caps` claim no freedom
+  from leaks, nor does the row on `ts_json_parse` for its error path, which the run in the section
+  on fields when memory runs out proves.
 - Unresolved: that nothing else `ts_status_parse` gives changes, compared with its code before #60,
   at 0948c3f, which the comment says is proved only in part; and that `ts_sidebar_group_rows`, with
   no rows, has no undefined behaviour for a `row_groups` that points to no `size_t` it can write,
