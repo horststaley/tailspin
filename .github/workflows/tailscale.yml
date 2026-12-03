@@ -1,0 +1,178 @@
+name: Tailscale releases
+
+# Tailspin against the newest tailscaled of each of Tailscale's tracks, which CI's own job, with its
+# pinned release, can't show: weekly too, so that a release that changes a reply shows within a week.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tailscale-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # What the real tailscaled's test builds with.
+  DEPENDENCIES: make gcc pkg-config libglib2.0-dev libcairo2-dev
+  # apt keeps the packages it downloads here, and each leg caches them for its later runs.
+  APT_ARCHIVES: /tmp/apt-archives
+  # The key that signs pkgs.tailscale.com's packages, both tracks': another fails the leg.
+  TAILSCALE_KEY: 2596A99EAAB33821893C0A79458CA832957F5868
+
+jobs:
+  tailscaled:
+    name: Against Tailscale's ${{ matrix.track }} release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The unstable track's changes are reported, not yet Tailspin's to keep up with.
+    continue-on-error: ${{ matrix.track == 'unstable' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        track: [stable, unstable]
+    env:
+      TRACK: ${{ matrix.track }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the packages that earlier runs downloaded
+        id: restore-packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ env.APT_ARCHIVES }}/*.deb
+          key: apt-tailscale-${{ matrix.track }}
+          restore-keys: apt-tailscale-${{ matrix.track }}-
+
+      - name: Add Tailscale's ${{ matrix.track }} package repository
+        run: |
+          keyring=/usr/share/keyrings/tailscale-archive-keyring.gpg
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://pkgs.tailscale.com/$TRACK/ubuntu/noble.noarmor.gpg" | sudo tee "$keyring" >/dev/null
+          keys="$(gpg --show-keys --with-colons "$keyring" |
+            awk -F: '$1 == "pub" { pub = 1; next } pub && $1 == "fpr" { print $10; pub = 0 }')"
+          if [ "$keys" != "$TAILSCALE_KEY" ]; then
+            echo "::error::pkgs.tailscale.com's $TRACK keyring has keys $keys, not $TAILSCALE_KEY."
+            exit 1
+          fi
+          echo "deb [signed-by=$keyring] https://pkgs.tailscale.com/$TRACK/ubuntu noble main" |
+            sudo tee /etc/apt/sources.list.d/tailscale.list
+
+      # Tailscale's package is downloaded, never installed: its install would start a tailscaled as
+      # root, at this machine's own socket. Only its newest release stays in the cache.
+      - name: Install the test's build dependencies, and download Tailscale's newest ${{ matrix.track }} release
+        id: install
+        timeout-minutes: 20
+        run: |
+          mkdir -p "$APT_ARCHIVES"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
+            $DEPENDENCIES
+          version="$(apt-cache madison tailscale |
+            awk -v repo="https://pkgs.tailscale.com/$TRACK/ubuntu" '$5 == repo { print $3 }' |
+            sort -V | tail -n 1)"
+          if [ -z "$version" ]; then
+            echo "::error::pkgs.tailscale.com's $TRACK track lists no tailscale package."
+            exit 1
+          fi
+          sudo apt-get install --yes --no-install-recommends --download-only \
+            -o Dir::Cache::Archives="$APT_ARCHIVES" "tailscale=$version"
+          sudo find "$APT_ARCHIVES" -maxdepth 1 -name 'tailscale_*.deb' \
+            ! -name "tailscale_${version}_amd64.deb" -delete
+          sudo apt-get autoclean -o Dir::Cache::Archives="$APT_ARCHIVES"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "cache-key=apt-tailscale-$TRACK-$(ls "$APT_ARCHIVES"/*.deb | sha256sum | cut -d' ' -f1)" \
+            >>"$GITHUB_OUTPUT"
+
+      - name: Save the downloaded packages for later runs
+        if: steps.install.outputs.cache-key != steps.restore-packages.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ env.APT_ARCHIVES }}/*.deb
+          key: ${{ steps.install.outputs.cache-key }}
+
+      # As the user the test runs as, in userspace networking, which needs no root and leaves the
+      # runner's network alone, with its state and socket in the runner's temporary folder. It is
+      # never logged in, and uploads no logs.
+      - name: Start the release's tailscaled, logged out
+        env:
+          VERSION: ${{ steps.install.outputs.version }}
+        run: |
+          dir="$RUNNER_TEMP/tailscaled"
+          mkdir -p "$dir/state"
+          dpkg-deb --extract "$APT_ARCHIVES/tailscale_${VERSION}_amd64.deb" "$dir/package"
+          "$dir/package/usr/sbin/tailscaled" --version | tee "$dir/version"
+          "$dir/package/usr/sbin/tailscaled" --tun=userspace-networking --socket="$dir/tailscaled.sock" \
+            --statedir="$dir/state" --port=0 --no-logs-no-support >"$dir/tailscaled.log" 2>&1 &
+          echo "$!" >"$dir/tailscaled.pid"
+
+      - name: Test against it
+        id: test
+        run: make check-daemon TAILSCALED="unix:$RUNNER_TEMP/tailscaled/tailscaled.sock"
+
+      - name: Show its log
+        if: failure()
+        run: cat "$RUNNER_TEMP/tailscaled/tailscaled.log" || true
+
+      - name: Stop it
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/tailscaled/tailscaled.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/tailscaled/tailscaled.pid")" || true
+          fi
+
+      - name: Summarize the release tested, and what a tailscaled logged out can't show
+        if: always()
+        env:
+          VERSION: ${{ steps.install.outputs.version }}
+          OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          {
+            echo "## Tailscale's $TRACK track: ${VERSION:-not downloaded}"
+            echo
+            if [ -s "$RUNNER_TEMP/tailscaled/version" ]; then
+              echo '```'
+              cat "$RUNNER_TEMP/tailscaled/version"
+              echo '```'
+              echo
+            fi
+            case "$OUTCOME" in
+              success) echo "Tailspin's test against it passed." ;;
+              failure) echo "**Tailspin's test against it failed**: see the job's log." ;;
+              *) echo "Tailspin's test against it didn't run." ;;
+            esac
+            cat <<'EOF'
+
+          ### Tested, logged out
+
+          Its status, prefs, accounts, the event stream's first message, Tailscale Services, what it
+          shares and its Taildrive shares, its DERP map and the network check, a ping, an unknown
+          request's error, and what the window reads, as Tailspin reads each and parses its reply.
+
+          ### Not tested: these need a login, which this job never has
+
+          - Devices, people and tagged devices, exit nodes, Mullvad's and the recommended one: there's
+            no network map.
+          - The event stream beyond its first message: network maps, devices' changes, a login's
+            progress, files that come.
+          - A ping's reply, a connection's check, and the network check's probes: there's no device,
+            and no DERP server to probe.
+          - Connecting and disconnecting, choosing an exit node, logging in or out, switching accounts,
+            sharing, Taildrive, Taildrop and SSH.
+          EOF
+          } >>"$GITHUB_STEP_SUMMARY"
