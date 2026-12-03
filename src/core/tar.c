@@ -423,7 +423,11 @@ ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err,
         return NULL;
     }
     t->fd = -1;
-    if (stat(path, &st) != 0) {
+    /* One segment, so that every entry's name is relative and under it. */
+    if (name[0] == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+        strchr(name, '/') != NULL) {
+        *err = EINVAL;
+    } else if (stat(path, &st) != 0) {
         *err = failed_at(where, path, errno);
     } else if (!S_ISDIR(st.st_mode)) {
         *err = ENOTDIR;

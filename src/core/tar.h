@@ -14,7 +14,8 @@ typedef struct ts_tar ts_tar;
 /*
  * Lists the folder at path, its files, folders and symbolic links, each folder's
  * entries in byte order; other kinds of file are left out. In the archive, the
- * folder is called name. Each file is opened once, to find out at once what
+ * folder is called name, one path segment: NULL with EINVAL if it's empty, "."
+ * or "..", or holds a '/'. Each file is opened once, to find out at once what
  * can't be read. NULL with *err set to an errno if something can't be read,
  * and *where to its path (malloc'd; NULL when memory ran out); else *where is
  * NULL. A long listing stops, NULL with ECANCELED, once cancel_fd, unless -1,

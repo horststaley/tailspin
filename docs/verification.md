@@ -739,7 +739,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   as it is doesn't meet that last clause: `append_escaped` keeps `.`, and `delete_thread` refuses
   none of the names `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name
   and `append_escaped` writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of
-  `.` or `..`; the group's PR is to make it, and its run to prove it.
+  `.` or `..`; the group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok`
+  takes a name that's one path segment, not empty, `.` or `..` and holding no `/`;
+  `ts_taildrop_file_path` and `ts_taildrop_put_path` give no path for a name, or a stable ID, that
+  isn't one; and `delete_thread` refuses such a name, as `save_thread` does, before any request.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -768,7 +771,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   name alone, so that where another program removed it and a new file of that name came meanwhile,
   the new one is saved or deleted in its place. Group 1's PR is to close that window and refuse a
   save or a delete without an account, or, as a file's request names no account, to state what's
-  left, and its run to prove it.
+  left, and its run to prove it. It refuses a save, a delete and a send without an account, and
+  checks the account, with `on_account`, in place of `account_error`, just before each request, a
+  send on the account it was queued on, which `files.c`'s `add` keeps; `tailscaled`'s refusal to say
+  which account it's on is told as its answer, as a refusal of the file would be. What's left, as
+  `docs/usage.md` says too: a switch between that check and the request goes unseen, and a file is
+  named by its name alone.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
@@ -792,7 +800,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_tar_size` bytes, or says which file failed. The code as it is doesn't meet the clause on
   relative names for the root folder: `send_file_thread` in `src/ui/client.c` gives `ts_tar_open`
   the folder's basename, which GLib gives as `/` for `/`, so that the entries are `//`, `//etc` and
-  the like; group 1's PR is to make every name relative, and its run to prove it.
+  the like; group 1's PR is to make every name relative, and its run to prove it. It does:
+  `ts_tar_open` refuses a name that's empty, `.` or `..`, or holds a `/`, with `EINVAL`, and
+  `send_file_thread` names the root folder `_`, as `ts_taildrop_send_name` makes a `/`.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and

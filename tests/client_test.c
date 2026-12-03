@@ -625,18 +625,46 @@ static void wait_transfer(TransferWaiter *w)
     g_main_loop_unref(w->loop);
 }
 
-/* Sends from the fake's own device, nSelf1CNTRL, to a peer that runs Windows or not. */
-static TsTransfer *send_file_to(const fake_daemon *fake, const char *peer, gboolean windows,
-                                const char *path, TransferWaiter *w, GCancellable *cancellable)
+/* The account the fake is on now; malloc'd. */
+static char *current_account(const fake_daemon *fake)
+{
+    char *body = NULL, *id = NULL;
+    ts_profile p = {0};
+
+    if (fake_control_body(fake, "GET", "/localapi/v0/profiles/current", NULL, &body) == 200 &&
+        body != NULL && ts_profile_parse(body, strlen(body), &p))
+        id = g_strdup(p.id);
+    ts_profile_clear(&p);
+    free(body);
+    CHECK(id != NULL);
+    return id != NULL ? id : g_strdup("");
+}
+
+/* Sends from the fake's own device, nSelf1CNTRL, on the account profile, to a peer that runs
+ * Windows or not. */
+static TsTransfer *send_file_on(const fake_daemon *fake, const char *peer, gboolean windows,
+                                const char *profile, const char *path, TransferWaiter *w,
+                                GCancellable *cancellable)
 {
     GFile *file = g_file_new_for_path(path);
 
     w->loop = g_main_loop_new(NULL, FALSE);
-    ts_client_send_file_async(&fake->addr, peer, "nSelf1CNTRL", windows, file, NULL, cancellable,
-                              on_transfer_progress, w, on_transferred, w);
+    ts_client_send_file_async(&fake->addr, peer, "nSelf1CNTRL", windows, profile, file, NULL,
+                              cancellable, on_transfer_progress, w, on_transferred, w);
     g_object_unref(file);
     wait_transfer(w);
     return w->transfer;
+}
+
+/* Sends on the account the fake is on. */
+static TsTransfer *send_file_to(const fake_daemon *fake, const char *peer, gboolean windows,
+                                const char *path, TransferWaiter *w, GCancellable *cancellable)
+{
+    char *profile = current_account(fake);
+    TsTransfer *t = send_file_on(fake, peer, windows, profile, path, w, cancellable);
+
+    g_free(profile);
+    return t;
 }
 
 static TsTransfer *send_file(const fake_daemon *fake, const char *peer, const char *path,
@@ -668,7 +696,7 @@ static gboolean cancel_once_deleting(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/* Saves from the account profile, or any when NULL. */
+/* Saves from the account profile: none when NULL, which isn't fetched. */
 static TsTransfer *save_file_from(const fake_daemon *fake, const char *name, const char *profile,
                                   const char *dir, TransferWaiter *w, GCancellable *cancellable)
 {
@@ -682,13 +710,18 @@ static TsTransfer *save_file_from(const fake_daemon *fake, const char *name, con
     return w->transfer;
 }
 
+/* Saves from the account the fake is on. */
 static TsTransfer *save_file(const fake_daemon *fake, const char *name, const char *dir,
                              TransferWaiter *w, GCancellable *cancellable)
 {
-    return save_file_from(fake, name, NULL, dir, w, cancellable);
+    char *profile = current_account(fake);
+    TsTransfer *t = save_file_from(fake, name, profile, dir, w, cancellable);
+
+    g_free(profile);
+    return t;
 }
 
-/* Deletes on the account profile, or any when NULL. */
+/* Deletes on the account profile: none when NULL, which isn't made. */
 static TsTransfer *delete_file(const fake_daemon *fake, const char *name, const char *profile,
                                TransferWaiter *w)
 {
@@ -864,7 +897,19 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
         g_free(secret);
     }
 
-    /* What can't be sent. */
+    /* What can't be sent. Not without an account, nor on another than tailscaled's, before any
+     * request. */
+    memset(&w, 0, sizeof w);
+    t = send_file_on(fake, "nLaptop2CNTRL", FALSE, NULL, notes, &w, NULL);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0 &&
+          !t->other_account && t->response.status == 0);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = send_file_on(fake, "nLaptop2CNTRL", FALSE, "c3d4", notes, &w, NULL);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale is on another account now.") == 0 &&
+          t->response.status == 0);
+    ts_transfer_free(t);
+    CHECK(last_sent_count(fake) == 2);
     memset(&w, 0, sizeof w);
     t = send_file(fake, "nLaptop2CNTRL", missing, &w, NULL);
     CHECK(t != NULL && t->local_error != NULL && g_str_has_prefix(t->local_error, "The file couldn't be read"));
@@ -1026,7 +1071,7 @@ static char *contents(const char *path)
 
 static void test_save_files(const fake_daemon *fake, const char *dir)
 {
-    char *out = g_build_filename(dir, "out", NULL), *text, *body = NULL, *late;
+    char *out = g_build_filename(dir, "out", NULL), *text, *body = NULL, *late, *account;
     GCancellable *cancellable;
     DeleteWatch watch;
     gboolean listed;
@@ -1191,6 +1236,29 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     CHECK(body != NULL && strstr(body, "acct.bin") == NULL);
     free(body);
 
+    /* Without an account, neither a save nor a delete is made, and the save is no other account's,
+     * to come again. */
+    memset(&w, 0, sizeof w);
+    t = save_file_from(fake, "acct.bin", NULL, out, &w, NULL);
+    CHECK(t != NULL && t->path == NULL && !t->other_account &&
+          g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0);
+    ts_transfer_free(t);
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"waiting\":[{\"name\":\"acct.bin\",\"data\":\"x\"}]}") == 200);
+    memset(&w, 0, sizeof w);
+    t = delete_file(fake, "acct.bin", NULL, &w);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0);
+    ts_transfer_free(t);
+    /* Nor a delete of a name that isn't one path segment. */
+    memset(&w, 0, sizeof w);
+    t = delete_file(fake, "..", "c3d4", &w);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "tailscaled named a file \"..\".") == 0 &&
+          t->response.status == 0);
+    ts_transfer_free(t);
+    CHECK(fake_control_body(fake, "GET", "/fake/waiting", NULL, &body) == 200);
+    CHECK(body != NULL && strstr(body, "acct.bin") != NULL);
+    free(body);
+
     /* Failures leave nothing behind. */
     memset(&w, 0, sizeof w);
     t = save_file(fake, "missing", out, &w, NULL);
@@ -1201,13 +1269,22 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     t = save_file(fake, "../escape", out, &w, NULL);
     CHECK(t != NULL && t->path == NULL && t->local_error != NULL);
     ts_transfer_free(t);
+    account = current_account(fake);
     CHECK(fake_control(fake, "POST", "/fake/scenario",
                        "{\"deny_writes\":true,\"waiting\":[{\"name\":\"a.txt\",\"data\":\"x\"}]}") ==
           200);
+    /* tailscaled's refusal to say which account it's on is told as its answer, with or without
+     * one, as a refusal of the file would be, and isn't another account's. */
     memset(&w, 0, sizeof w);
-    t = save_file(fake, "a.txt", out, &w, NULL);
-    CHECK(t != NULL && t->path == NULL && t->response.status == 403);
+    t = save_file_from(fake, "a.txt", account, out, &w, NULL);
+    CHECK(t != NULL && t->path == NULL && t->response.status == 403 && t->local_error == NULL);
     ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = save_file_from(fake, "a.txt", NULL, out, &w, NULL);
+    CHECK(t != NULL && t->path == NULL && t->response.status == 403 && t->local_error == NULL &&
+          !t->other_account);
+    ts_transfer_free(t);
+    g_free(account);
     listing = g_dir_open(out, 0, NULL);
     while (listing != NULL && (entry = g_dir_read_name(listing)) != NULL) {
         CHECK(!g_str_has_prefix(entry, ".tailspin-"));

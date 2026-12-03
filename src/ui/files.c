@@ -19,7 +19,8 @@ typedef struct {
     char *self_id;        /* a send's sender, this device, as it was when asked for */
     gboolean to_windows;  /* whether a send's peer runs Windows */
     gboolean automatic; /* a save into the folder chosen beforehand */
-    char *profile_id;   /* a save's: the account its file was listed on, or NULL */
+    char *profile_id;   /* the account a save's file was listed on, or a send was asked for on,
+                         * or NULL */
     GCancellable *cancellable;
     GApplication *app; /* held while it runs: quitting waits for it to clean up */
 } Transfer;
@@ -410,8 +411,8 @@ static void start(TsFiles *files, Transfer *t)
     }
     if (t->info.peer_id != NULL) {
         ts_client_send_file_async(&files->addr, t->info.peer_id, t->self_id, t->to_windows,
-                                  t->file, files->window, t->cancellable, on_progress, t, on_sent,
-                                  t);
+                                  t->profile_id, t->file, files->window, t->cancellable,
+                                  on_progress, t, on_sent, t);
     } else {
         ts_client_save_file_async(&files->addr, t->info.name, t->profile_id, t->file,
                                   files->window, t->cancellable, on_progress, t, on_saved, t);
@@ -535,6 +536,7 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
         t->peer_name = g_strdup(peer_name(files, peer_id));
         t->self_id = g_strdup(status != NULL && status->have_self ? status->self.id : "");
         t->to_windows = peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0;
+        t->profile_id = current_profile(files); /* sent only while tailscaled is on it */
     }
     g_ptr_array_add(files->transfers, t);
     return t;

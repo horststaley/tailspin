@@ -4577,10 +4577,21 @@ static void test_taildrop_paths(void)
 {
     check_path(ts_taildrop_put_path("nAbc1CNTRL", "report 2024.pdf"),
                "/localapi/v0/file-put/nAbc1CNTRL/report%202024.pdf");
-    check_path(ts_taildrop_put_path("n/1", "a/b?c#d%e+f~g_h-i.j"),
-               "/localapi/v0/file-put/n%2F1/a%2Fb%3Fc%23d%25e%2Bf~g_h-i.j");
+    check_path(ts_taildrop_put_path("n:1", "b?c#d%e+f~g_h-i.j"),
+               "/localapi/v0/file-put/n%3A1/b%3Fc%23d%25e%2Bf~g_h-i.j");
     check_path(ts_taildrop_file_path("na\xC3\xAFve.txt"), "/localapi/v0/files/na%C3%AFve.txt");
-    check_path(ts_taildrop_file_path(""), "/localapi/v0/files/");
+    check_path(ts_taildrop_file_path("..."), "/localapi/v0/files/...");
+    check_path(ts_taildrop_file_path(".hidden"), "/localapi/v0/files/.hidden");
+
+    /* A name, or an ID, that isn't one path segment gets no path. */
+    CHECK(ts_taildrop_name_ok("a") && ts_taildrop_name_ok("...") && ts_taildrop_name_ok(".a"));
+    CHECK(!ts_taildrop_name_ok("") && !ts_taildrop_name_ok(".") && !ts_taildrop_name_ok(".."));
+    CHECK(!ts_taildrop_name_ok("/") && !ts_taildrop_name_ok("a/b") && !ts_taildrop_name_ok("../x"));
+    CHECK(ts_taildrop_file_path("") == NULL && ts_taildrop_file_path(".") == NULL);
+    CHECK(ts_taildrop_file_path("..") == NULL && ts_taildrop_file_path("a/b") == NULL);
+    CHECK(ts_taildrop_put_path("", "a") == NULL && ts_taildrop_put_path("..", "a") == NULL);
+    CHECK(ts_taildrop_put_path("n/1", "a") == NULL && ts_taildrop_put_path("n1", ".") == NULL);
+    CHECK(ts_taildrop_put_path("n1", "") == NULL && ts_taildrop_put_path("n1", "a/b") == NULL);
 }
 
 /* A sender's stable ID as long as Tailscale's are: a name takes 255 - 26 = 229 bytes. */
@@ -4994,6 +5005,12 @@ static void test_tar(void)
     free(where);
     snprintf(path, sizeof path, "%s/Photos/a.txt", root);
     CHECK(ts_tar_open(path, "a.txt", -1, &err, &where) == NULL && err == ENOTDIR && where == NULL);
+    /* The folder's name in the archive is one path segment, so that every entry's is under it. */
+    snprintf(path, sizeof path, "%s/Photos", root);
+    CHECK(ts_tar_open(path, "/", -1, &err, &where) == NULL && err == EINVAL && where == NULL);
+    CHECK(ts_tar_open(path, "", -1, &err, &where) == NULL && err == EINVAL && where == NULL);
+    CHECK(ts_tar_open(path, "..", -1, &err, &where) == NULL && err == EINVAL && where == NULL);
+    CHECK(ts_tar_open(path, "a/b", -1, &err, &where) == NULL && err == EINVAL && where == NULL);
 
     /* What can't be read fails it at once, and is named: a file, and a folder. */
     if (geteuid() != 0) {

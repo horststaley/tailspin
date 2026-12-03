@@ -32,10 +32,16 @@ const char *ts_taildrop_target_reason(ts_taildrop_target target);
 /* The waiting files' list. */
 #define TS_TAILDROP_FILES_PATH "/localapi/v0/files/"
 
-/* "/localapi/v0/file-put/ID/NAME", both percent-escaped; malloc'd, NULL if memory ran out. */
+/* Whether s is one path segment that names something in its folder: not empty, ".", ".." or
+ * holding a '/'. */
+bool ts_taildrop_name_ok(const char *s);
+
+/* "/localapi/v0/file-put/ID/NAME", both percent-escaped; malloc'd, NULL if either fails
+ * ts_taildrop_name_ok or memory ran out. */
 char *ts_taildrop_put_path(const char *stable_id, const char *name);
 
-/* "/localapi/v0/files/NAME", NAME percent-escaped; malloc'd, NULL if memory ran out. */
+/* "/localapi/v0/files/NAME", NAME percent-escaped; malloc'd, NULL if it fails ts_taildrop_name_ok
+ * or memory ran out. */
 char *ts_taildrop_file_path(const char *name);
 
 /*
