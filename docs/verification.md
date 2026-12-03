@@ -75,12 +75,15 @@ does with what it read.
   `INT_MAX` bytes, a translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim`
   on what it left without checking, as `format.c`'s `finish` does; nor where the socket's path,
   which the command line or the environment names and which may hold any bytes, isn't valid UTF-8,
-  which it copies as it is. Nor does it meet the clause on `etag` for an ETag value holding a NUL
+  which it copies as it is; nor where `strerror` gives text in a locale's charset other than UTF-8,
+  which it copies as it is too, as `ts_translations_init` takes the environment's locale and makes
+  only the translations UTF-8. Nor does it meet the clause on `etag` for an ETag value holding a NUL
   byte, which `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at
   the NUL, so that a later edit's If-Match sends the value cut short, or, where what's before the
   NUL is empty or holds anything but visible ASCII, the edit isn't sent, as
   `ts_http_build_conditional_request` refuses such a tag. Group 3's PR is to check `snprintf`, make
-  the path's text valid UTF-8 and refuse such an ETag value, and its run to prove the clauses.
+  the path's and `strerror`'s text valid UTF-8 and refuse such an ETag value, and its run to prove
+  the clauses.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
@@ -132,8 +135,9 @@ does with what it read.
   its run to prove it.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
-  object, memory allowing, with each string and list as `ts_field_string` and `ts_field_strings`
-  read them and each flag as `ts_field_bool` does; on false, `*out` zeroed.
+  object, nested at most `TS_JSON_MAX_DEPTH` deep, as `ts_json_parse` takes it, memory allowing,
+  with each string and list as `ts_field_string` and `ts_field_strings` read them and each flag as
+  `ts_field_bool` does; on false, `*out` zeroed.
 - `ts_profile_parse`, `ts_profiles_parse`, `ts_profile_clear` and `ts_profiles_free` in
   `src/core/profiles.c`, with the static `profile_from`: no run. To prove: for any bytes, whether or
   not memory runs out, no undefined behaviour and no leak; `ts_profile_parse` reads `null` as the
@@ -143,10 +147,10 @@ does with what it read.
   empty.
 - `ts_taildrop_parse_waiting`, `ts_waiting_files_free` and `ts_taildrop_access_denied` in
   `src/core/taildrop.c`: no run. To prove: for any bytes, no undefined behaviour and no leak; true
-  exactly for `null` or an array of objects each with a `Name` that `ts_field_string` reads as
-  non-empty, as it doesn't one holding U+0000, memory allowing, giving one file for each, in order,
-  its name a copy of `Name` and its size `Size` as `ts_field_int64` reads it; on false, `*out` NULL
-  and `*n` 0.
+  exactly for `null` or an array of objects, nested at most `TS_JSON_MAX_DEPTH` deep, as
+  `ts_json_parse` takes it, each with a `Name` that `ts_field_string` reads as non-empty, as it
+  doesn't one holding U+0000, memory allowing, giving one file for each, in order, its name a copy
+  of `Name` and its size `Size` as `ts_field_int64` reads it; on false, `*out` NULL and `*n` 0.
 - `ts_suggestion_parse` in `src/core/suggest.c`: no run; `suggest.c`'s other functions are proved at
   `main`'s code, in the section on the recommended exit node on main. To prove: for any bytes, no
   undefined behaviour and no leak; the ID and name as `ts_field_string` reads them, or none, and on
@@ -154,14 +158,15 @@ does with what it read.
 - `ts_ping_parse` and `ts_ping_result_clear` in `src/core/ping.c`, with the static `get_string`,
   `get_bool`, `get_region` and `get_latency`: no run; `ts_ping_parse_seconds`, with `is_digit` and
   `take_digit`, is proved at `main`'s code, in the section on ping latency. To prove: for any bytes,
-  no undefined behaviour and no leak; true exactly as `ping.h` says, but that a reply's latency is
-  refused, too, where `ts_ping_parse_seconds` refuses its number, as one longer than 256 characters,
-  and the region's ID where `ts_json_get_int64` does, as one with a fraction or an exponent or past
-  64 bits, and on false `*out` empty; `local_ip` as `IsLocalIP` says; for a reply, the latency as
-  `ts_ping_parse_seconds` reads it, and the way it came a peer relay when `PeerRelay` names one,
-  with it as the endpoint, else DERP when the region's ID is more than 0, with that ID and
-  `DERPRegionCode`, else direct when `Endpoint` names one, with it, else unknown; and each string a
-  copy, "" for none.
+  no undefined behaviour and no leak; true exactly as `ping.h` says, but that a text nested deeper
+  than `TS_JSON_MAX_DEPTH` is refused, as `ts_json_parse` refuses it, a reply's latency taken when
+  it's at most an hour once rounded to the microsecond, and refused where `ts_ping_parse_seconds`
+  refuses its number, as one longer than 256 characters, and the region's ID where
+  `ts_json_get_int64` does, as one with a fraction or an exponent or past 64 bits, and on false
+  `*out` empty; `local_ip` as `IsLocalIP` says; for a reply, the latency as `ts_ping_parse_seconds`
+  reads it, and the way it came a peer relay when `PeerRelay` names one, with it as the endpoint,
+  else DERP when the region's ID is more than 0, with that ID and `DERPRegionCode`, else direct when
+  `Endpoint` names one, with it, else unknown; and each string a copy, "" for none.
 - `ts_services_parse` and `src/core/services.c`, `ts_shares_parse` and `src/core/serve.c`,
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
