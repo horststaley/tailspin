@@ -64,23 +64,23 @@ does with what it read.
   length, once `ts_http_parse_head` takes the head, `body` then an empty string, but a chunked one,
   which ends with the error set; any other answer, of any status, is kept only when
   `ts_http_parse_response` takes it, its body NUL-terminated and `body_len` long, and `etag` a copy
-  of the ETag value the parser found; any other end leaves `body` NULL and the error set; for
-  `ts_localapi_watch`, the messages go to the callback as the reader of `src/core/ipnbus.c` gives
-  them, an answer but a 200 is kept as the reader's refusal, NUL-terminated and at most
-  `TS_IPNBUS_MAX_REFUSAL` bytes, with its status and no error, the stream's end or its stop by the
-  callback leaves `body` NULL with no error, and any other end sets the error; and `error_detail`
-  writes a NUL-terminated string of printable ASCII within `size` bytes, and
-  `ts_localapi_describe_failure` a NUL-terminated, valid UTF-8 one. The code as it is doesn't meet
-  that last clause where `snprintf` fails, as C lets it for a text longer than `INT_MAX` bytes, a
-  translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim` on what it left
-  without checking, as `format.c`'s `finish` does; nor where the socket's path, which the command
-  line or the environment names and which may hold any bytes, isn't valid UTF-8, which it copies as
-  it is. Nor does it meet the clause on `etag` for an ETag value holding a NUL byte, which
-  `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at the NUL, so
-  that a later edit's If-Match sends the value cut short, or, for a value that begins with the NUL,
-  the edit isn't sent, as `ts_http_build_conditional_request` refuses an empty tag. Group 3's PR is
-  to check `snprintf`, make the path's text valid UTF-8 and refuse such an ETag value, and its run
-  to prove the clauses.
+  of the ETag value the parser found, NULL for none or an empty one; any other end leaves `body`
+  NULL and the error set; for `ts_localapi_watch`, the messages go to the callback as the reader of
+  `src/core/ipnbus.c` gives them, an answer but a 200 is kept as the reader's refusal,
+  NUL-terminated and at most `TS_IPNBUS_MAX_REFUSAL` bytes, with its status and no error, the
+  stream's end or its stop by the callback leaves `body` NULL with no error, and any other end sets
+  the error; and `error_detail` writes a NUL-terminated string of printable ASCII within `size`
+  bytes, and `ts_localapi_describe_failure` a NUL-terminated, valid UTF-8 one. The code as it is
+  doesn't meet that last clause where `snprintf` fails, as C lets it for a text longer than
+  `INT_MAX` bytes, a translation's among them: `ts_localapi_describe_failure` calls `ts_format_trim`
+  on what it left without checking, as `format.c`'s `finish` does; nor where the socket's path,
+  which the command line or the environment names and which may hold any bytes, isn't valid UTF-8,
+  which it copies as it is. Nor does it meet the clause on `etag` for an ETag value holding a NUL
+  byte, which `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at
+  the NUL, so that a later edit's If-Match sends the value cut short, or, where what's before the
+  NUL is empty or holds anything but visible ASCII, the edit isn't sent, as
+  `ts_http_build_conditional_request` refuses such a tag. Group 3's PR is to check `snprintf`, make
+  the path's text valid UTF-8 and refuse such an ETag value, and its run to prove the clauses.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
@@ -176,12 +176,13 @@ does with what it read.
   `report_progress`, `progress_clear`, `progress_release`, `progress_whole` and `progress_finish`,
   which run a file's transfer and tell its progress: no run. To prove: each sends only the request
   its caller asked for, a port share's edit made from the serve configuration it just read and sent
-  with that configuration's ETag, read again and edited anew only when `tailscaled` refuses the
-  ETag, a bounded number of times; a Taildrive share's name chosen against the shares it just read,
-  and its share sent with no condition, as `drive_share_thread` does, so that a share another
-  program adds under that name in between is replaced; each answer, and each transfer's progress, is
-  handed back once, its owner freeing it once, and no progress after the transfer's answer; and
-  `ts_client_app_id` gives what `client.h` states, a valid D-Bus name for any address.
+  with that configuration's ETag, or with no condition when the read gave no ETag or an empty one,
+  read again and edited anew only when `tailscaled` refuses the ETag, a bounded number of times; a
+  Taildrive share's name chosen against the shares it just read, and its share sent with no
+  condition, as `drive_share_thread` does, so that a share another program adds under that name in
+  between is replaced; each answer, and each transfer's progress, is handed back once, its owner
+  freeing it once, and no progress after the transfer's answer; and `ts_client_app_id` gives what
+  `client.h` states, a valid D-Bus name for any address.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -703,8 +704,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   meets the clause on the account current only as far as `account_error` in `client.c` reads it,
   just before `save_thread`'s and `delete_thread`'s requests: a switch made between that read and
   the request, by Tailspin or another program, goes unseen, so that a file of the same name waiting
-  for the account switched to can be saved or deleted; group 1's PR is to close that window, or, as
-  a file's request names no account, to state it, and its run to prove what's left.
+  for the account switched to can be saved or deleted; and when the snapshot has no accounts, its
+  read of them having failed, `current_profile`, `save_waiting` and `ts_files_update` in `files.c`
+  give no account, `account_error` checks none, and a switch at any time after the files were listed
+  goes unseen. Group 1's PR is to close that window and refuse a save or a delete without an
+  account, or, as a file's request names no account, to state what's left, and its run to prove it.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
