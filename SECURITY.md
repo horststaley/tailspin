@@ -40,8 +40,8 @@ If you aren't sure which project a vulnerability is in, report it here.
 
 ## Formal verification
 
-Parts of Tailspin's C code are formally verified: [Verification](docs/verification.md) records what
-each run was asked to prove, of which code, what its report says was proved, refuted or left
-unresolved, and under which assumptions. A proof covers only what its run states, for the code at
+Parts of Tailspin's C code are formally verified: [Verification](docs/verification.md) records, as
+far as each run's report says, what it was asked to prove, of which code, what was proved, refuted
+or left unresolved, and under which assumptions. A proof covers only what its run states, for the code at
 its commit, so it doesn't rule out vulnerabilities, there or elsewhere in Tailspin: please report
 what you find in the verified code too.
