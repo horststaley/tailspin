@@ -773,8 +773,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   save or a delete without an account, or, as a file's request names no account, to state what's
   left, and its run to prove it. It refuses a save, a delete and a send without an account, and
   checks the account, with `on_account`, in place of `account_error`, just before each request, a
-  send on the account it was queued on, which `files.c`'s `add` keeps; `tailscaled`'s refusal to say
-  which account it's on is told as its answer, as a refusal of the file would be. What's left, as
+  send on the account it was queued on, which `files.c`'s `add` keeps; without an account it reads
+  none, and when `tailscaled` refuses to say which account it's on, it says that only root and
+  Tailscale's operator can send and receive files, with `tailscaled`'s answer. What's left, as
   `docs/usage.md` says too: a switch between that check and the request goes unseen, and a file is
   named by its name alone.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,

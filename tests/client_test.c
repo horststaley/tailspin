@@ -1283,17 +1283,18 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     CHECK(fake_control(fake, "POST", "/fake/scenario",
                        "{\"deny_writes\":true,\"waiting\":[{\"name\":\"a.txt\",\"data\":\"x\"}]}") ==
           200);
-    /* tailscaled's refusal to say which account it's on is told as its answer, with or without
-     * one, as a refusal of the file would be. With one, the save counts as another account's, to
-     * come again with its account, as before; without one, it doesn't, and is held. */
+    /* tailscaled's refusal to say which account it's on is told, with its answer. The save
+     * counts as another account's, to come again with its account, as before. Without an
+     * account, nothing is asked: the save doesn't count as another account's, and is held. */
     memset(&w, 0, sizeof w);
     t = save_file_from(fake, "a.txt", account, out, &w, NULL);
-    CHECK(t != NULL && t->path == NULL && t->response.status == 403 && t->local_error == NULL);
+    CHECK(t != NULL && t->path == NULL && t->response.status == 403 && t->other_account &&
+          g_strcmp0(t->local_error, "Only root and Tailscale's operator can send and receive files.") == 0);
     ts_transfer_free(t);
     memset(&w, 0, sizeof w);
     t = save_file_from(fake, "a.txt", NULL, out, &w, NULL);
-    CHECK(t != NULL && t->path == NULL && t->response.status == 403 && t->local_error == NULL &&
-          !t->other_account);
+    CHECK(t != NULL && t->path == NULL && t->response.status == 0 && !t->other_account &&
+          g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0);
     ts_transfer_free(t);
     g_free(account);
     listing = g_dir_open(out, 0, NULL);

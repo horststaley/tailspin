@@ -227,8 +227,8 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
  * listed on, as tailscaled keeps each account's files apart, under the same
  * names: local_error says so if tailscaled switched, and with profile_id NULL
  * it isn't fetched. A name that isn't one path segment (ts_taildrop_name_ok)
- * isn't either. Once
- * the file and its name are on the disk, tailscaled deletes its copy. With
+ * isn't either. Once the file and its name are on the disk, tailscaled
+ * deletes its copy. With
  * path set, tailscaled keeps its copy if the folder couldn't be written to the
  * disk (local_error says why) or it couldn't delete it (response says why).
  * Finish with ts_client_transfer_finish.

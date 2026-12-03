@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-12-03 15:22-0800\n"
+"POT-Creation-Date: 2026-12-03 15:45-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -818,6 +818,10 @@ msgstr ""
 
 #: src/ui/client.c
 msgid "Tailscale's account couldn't be read."
+msgstr ""
+
+#: src/ui/client.c
+msgid "Only root and Tailscale's operator can send and receive files."
 msgstr ""
 
 #: src/ui/client.c

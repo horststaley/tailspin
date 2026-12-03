@@ -815,10 +815,11 @@ static void job_free(gpointer data)
  * Whether a save, a delete or a send on the account profile_id can go on:
  * tailscaled is on that account, read just now. After a switch, tailscaled
  * keeps the other account's waiting files apart, under the same names. If not,
- * result says why: local_error, or response when tailscaled wouldn't say, as it
- * answers anyone but root and its operator with 403. Without profile_id, the
- * account it was asked on wasn't known, and it doesn't go on either. A request
- * names no account, so a switch after this read goes unseen.
+ * local_error says why, and response is tailscaled's answer when it gave one
+ * but the account, as the 403 it gives anyone but root and its operator.
+ * Without profile_id, the account it was asked on wasn't known: it doesn't go
+ * on either, and nothing is read. A request names no account, so a switch
+ * after this read goes unseen.
  */
 static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id, TsTransfer *result)
 {
@@ -826,16 +827,20 @@ static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id,
     ts_profile current = {0};
     const char *error = _("Tailscale's account couldn't be read, or memory ran out.");
 
+    if (profile_id == NULL) {
+        result->local_error = g_strdup(_("Tailscale's account couldn't be read."));
+        return FALSE;
+    }
     if (!get(addr, "/localapi/v0/profiles/current", &resp) && resp.error == TS_LOCALAPI_OK) {
+        error = resp.status == 403 ? _("Only root and Tailscale's operator can send and receive files.")
+                                   : _("Tailscale's account couldn't be read.");
         ts_localapi_response_free(&result->response);
         result->response = resp;
+        result->local_error = g_strdup(error);
         return FALSE;
     }
     if (ts_localapi_succeeded(&resp) && ts_profile_parse(resp.body, resp.body_len, &current)) {
-        if (profile_id == NULL)
-            error = _("Tailscale's account couldn't be read.");
-        else
-            error = strcmp(current.id, profile_id) == 0 ? NULL : _("Tailscale is on another account now.");
+        error = strcmp(current.id, profile_id) == 0 ? NULL : _("Tailscale is on another account now.");
         ts_profile_clear(&current);
     }
     ts_localapi_response_free(&resp);

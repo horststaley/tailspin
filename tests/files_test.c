@@ -408,12 +408,15 @@ static void test_sends(const char *dir)
         g_usleep(10000);
     CHECK(sent_at("a.txt") >= 0); /* the device took it all the same */
 
-    /* tailscaled's own refusal goes to the window, which shows the operator's command. */
+    /* tailscaled refusing to say which account it's on: the send doesn't go, and says who can. */
     scenario("{\"deny_writes\":true}");
     g_ptr_array_set_size(failures, 0);
+    g_ptr_array_set_size(toasts, 0);
     ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
     run_transfers();
-    CHECK(failures->len == 1 && strcmp(failures->pdata[0], "Couldn't send “a.txt” to laptop: 403") == 0);
+    CHECK(failures->len == 0 &&
+          toasted("Couldn't send “a.txt” to laptop: Only root and Tailscale's operator can send and "
+                  "receive files."));
 
     g_object_unref(a);
     g_object_unref(b);
