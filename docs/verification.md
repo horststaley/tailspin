@@ -274,7 +274,15 @@ does with what it read.
   dialog asked for, a route's, a port's, a folder's or a share's new name, only for the account the
   dialog opened for, and none of those while a logout or a switch waits; a routes edit only when the
   window shows the last change it sent; and each answer read once, changing only what its request
-  was for.
+  was for. The code as it is meets the clause on a dialog's account only as far as the window's last
+  snapshot says it: `ts_account_is_current` in `src/ui/accounts.c` takes a dialog opened before a
+  snapshot had the accounts as opened for any, and a switch another program makes after the window's
+  last read goes unseen, as no request names an account, so that a dialog's change, or one a page's
+  control sends with no such check, through `ts_window_set_flag`, `ts_window_stop_offering_route`,
+  `ts_window_stop_share` or `ts_window_stop_sharing_folder`, can reach the account switched to; and
+  a Taildrive share's rename or stop names only the share, so that it acts on a share of that name
+  another program has made since. Group 6's PR is to refuse a dialog's change without its account
+  and to state what's left, and its run to prove it.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
   sends it, with the constructors that keep the account, the share's name and the text the dialog
   opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
@@ -386,11 +394,12 @@ does with what it read.
   `is_tailscale_control` in `src/core/prefs.c`, and `ts_profile_switch_path` in
   `src/core/profiles.c`: no run; `ts_strbuf_append_json_string`, which escapes their JSON strings,
   is proved at `main`'s code, in the section on Taildrive's shares. To prove: `ts_ping_path` gives
-  NULL unless `inet_pton` takes the address, else the path with each `:` as `%3A`; the file's path
-  as `ts_taildrop_file_path` gives it, below; `ts_prefs_check_control_url` takes exactly the URLs
-  its header states; each edit is a JSON object of exactly its fields, its strings escaped; and
-  `ts_profile_switch_path` gives `/localapi/v0/profiles/` and the ID, letters and digits as they are
-  and every other byte as `%XX`, so that no ID makes a `.` or `..` segment.
+  NULL unless `inet_pton` takes the address and memory allows, else the path with each `:` as `%3A`;
+  the file's path as `ts_taildrop_file_path` gives it, below; `ts_prefs_check_control_url` takes
+  exactly the URLs its header states; each edit, memory allowing, is a JSON object of exactly its
+  fields, its strings escaped; and `ts_profile_switch_path` gives, memory allowing,
+  `/localapi/v0/profiles/` and the ID, letters and digits as they are and every other byte as `%XX`,
+  so that no ID makes a `.` or `..` segment.
 
 ### D-Bus calls
 
@@ -465,9 +474,20 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   properties again; that an action name Tailspin doesn't have, or a target of the wrong type, runs
   nothing; that `find_account` gives the one account the target names, or an error; and what each
   action sends `tailscaled`, which no run has covered, as the owner left it, at CDT-41, for a later
-  ticket, this one: the exit node's change is `ts_prefs_edit_exit_node` of the node `find_exit_node`
-  found, or the Automatic choice's, and the account's switch goes to `ts_profile_switch_path` of the
-  account `find_account` found.
+  ticket, this one: each edit goes by PATCH to `/localapi/v0/prefs`, and none when memory runs out;
+  connect, using the exit node and changing it fail while this device isn't logged in or waits for
+  approval; connect and disconnect send `ts_prefs_edit_flag` of `TS_PREF_WANT_RUNNING`, on and off;
+  using the exit node sends nothing when one is in use, fails when Automatic was in use and none is
+  recommended, else POSTs `ts_prefs_use_exit_node_path(true)` when `tailscaled` remembers a node,
+  else sends `ts_prefs_edit_exit_node` of the node `ts_suggestion_find` recommends, else fails;
+  stopping it POSTs `ts_prefs_use_exit_node_path(false)` and, on a 404, sends
+  `ts_prefs_edit_exit_node(NULL)` instead; the exit node's change by name sends
+  `ts_prefs_edit_exit_node` of the node `find_exit_node` found, or, for the Automatic choice,
+  `ts_prefs_edit_auto_exit_node`, nothing when Automatic is in use already, and fails before
+  `tailscaled` 1.86, while this device offers to be an exit node, or when none is recommended; and
+  the account's switch POSTs to `ts_profile_switch_path` of the account `find_account` found,
+  nothing when it's the account current, and fails when the accounts are refused or couldn't be
+  read.
 - The actions' export: `ts_application_class_init` in `src/ui/main.c`, which installs the
   application's registration, unregistration and platform data callbacks; `update_accounts` in
   `src/ui/window.c`, which sets the account action's state and makes each account's target from its
