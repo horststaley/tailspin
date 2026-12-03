@@ -143,9 +143,10 @@ does with what it read.
   empty.
 - `ts_taildrop_parse_waiting`, `ts_waiting_files_free` and `ts_taildrop_access_denied` in
   `src/core/taildrop.c`: no run. To prove: for any bytes, no undefined behaviour and no leak; true
-  exactly for `null` or an array of objects each with a non-empty `Name`, memory allowing, giving
-  one file for each, in order, its name a copy of `Name` and its size `Size` as `ts_field_int64`
-  reads it; on false, `*out` NULL and `*n` 0.
+  exactly for `null` or an array of objects each with a `Name` that `ts_field_string` reads as
+  non-empty, as it doesn't one holding U+0000, memory allowing, giving one file for each, in order,
+  its name a copy of `Name` and its size `Size` as `ts_field_int64` reads it; on false, `*out` NULL
+  and `*n` 0.
 - `ts_suggestion_parse` in `src/core/suggest.c`: no run; `suggest.c`'s other functions are proved at
   `main`'s code, in the section on the recommended exit node on main. To prove: for any bytes, no
   undefined behaviour and no leak; the ID and name as `ts_field_string` reads them, or none, and on
@@ -153,11 +154,14 @@ does with what it read.
 - `ts_ping_parse` and `ts_ping_result_clear` in `src/core/ping.c`, with the static `get_string`,
   `get_bool`, `get_region` and `get_latency`: no run; `ts_ping_parse_seconds`, with `is_digit` and
   `take_digit`, is proved at `main`'s code, in the section on ping latency. To prove: for any bytes,
-  no undefined behaviour and no leak; true exactly as `ping.h` says, and on false `*out` empty;
-  `local_ip` as `IsLocalIP` says; for a reply, the latency as `ts_ping_parse_seconds` reads it, and
-  the way it came a peer relay when `PeerRelay` names one, with it as the endpoint, else DERP when
-  the region's ID is more than 0, with that ID and `DERPRegionCode`, else direct when `Endpoint`
-  names one, with it, else unknown; and each string a copy, "" for none.
+  no undefined behaviour and no leak; true exactly as `ping.h` says, but that a reply's latency is
+  refused, too, where `ts_ping_parse_seconds` refuses its number, as one longer than 256 characters,
+  and the region's ID where `ts_json_get_int64` does, as one with a fraction or an exponent or past
+  64 bits, and on false `*out` empty; `local_ip` as `IsLocalIP` says; for a reply, the latency as
+  `ts_ping_parse_seconds` reads it, and the way it came a peer relay when `PeerRelay` names one,
+  with it as the endpoint, else DERP when the region's ID is more than 0, with that ID and
+  `DERPRegionCode`, else direct when `Endpoint` names one, with it, else unknown; and each string a
+  copy, "" for none.
 - `ts_services_parse` and `src/core/services.c`, `ts_shares_parse` and `src/core/serve.c`,
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
