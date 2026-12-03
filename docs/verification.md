@@ -271,23 +271,25 @@ does with what it read.
   and `on_action_done`: no run. To prove: no undefined behaviour for any answer; each sends only the
   change the user asked for, as the core's edit makes it from the prefs or the configuration the
   window read last, and only when the administrator's policy, read again then, allows it; one a
-  dialog asked for, a route's, a port's, a folder's or a share's new name, only for the account the
-  dialog opened for, and none of those while a logout or a switch waits; the control server's
-  change, which the dialog keeps no account for, only while the account current, as the window read
-  it last, is logged out and idle; a routes edit only when the window shows the last change it sent;
-  and each answer read once, changing only what its request was for. The code as it is meets the
-  clause on a dialog's account only as far as the window's last snapshot says it:
+  dialog asked for, a route's, a port's, a folder's, a share's new name or a logout, only for the
+  account the dialog opened for, and none of those while a logout or a switch waits; the control
+  server's change, which the dialog keeps no account for, only while the account current, as the
+  window read it last, is logged out and idle; a routes edit only when the window shows the last
+  change it sent; and each answer read once, changing only what its request was for. The code as it
+  is meets the clause on a dialog's account only as far as the window's last snapshot says it:
   `ts_account_is_current` in `src/ui/accounts.c` takes a dialog opened before a snapshot had the
   accounts as opened for any, and a switch another program makes after the window's last read goes
-  unseen, as no request names an account, so that a dialog's change, or one a page's control sends
-  with no such check, through `ts_window_set_flag`, `ts_window_advertise_exit_node`,
-  `ts_window_stop_offering_route`, `ts_window_stop_share` or `ts_window_stop_sharing_folder`, can
-  reach the account switched to; the actions a page's control starts, through
-  `ts_window_use_exit_node`, `ts_window_set_auto_exit_node` and `set_connected`, act on the account
-  current when they run, which they read again, not the one the page showed; and a Taildrive share's
-  rename or stop names only the share, so that it acts on a share of that name another program has
-  made since. Group 6's PR is to refuse a dialog's change without its account and to state what's
-  left, and its run to prove it.
+  unseen, as no request names an account, so that a dialog's change, the logout `on_logout_response`
+  sends once its dialog is confirmed, which `tailscaled` takes for whichever account is current, or
+  a change a page's control sends with no such check, through `ts_window_set_flag`,
+  `ts_window_advertise_exit_node`, `ts_window_stop_offering_route`, `ts_window_stop_share` or
+  `ts_window_stop_sharing_folder`, can reach the account switched to; the actions a page's control
+  starts, through `ts_window_use_exit_node`, `ts_window_set_auto_exit_node` and `set_connected`, act
+  on the account current when they send, not the one the page showed: disconnecting and stopping the
+  exit node send with no read, and the others read the state first, a switch between that read and
+  the send unseen; and a Taildrive share's rename or stop names only the share, so that it acts on a
+  share of that name another program has made since. Group 6's PR is to refuse a dialog's change
+  without its account and to state what's left, and its run to prove it.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
   sends it, with the constructors that keep the account, the share's name and the text the dialog
   opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
