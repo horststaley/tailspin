@@ -283,12 +283,15 @@ does with what it read.
   `on_check_connection_clicked` and `on_stop_offering_clicked` in `src/ui/peer-page.c`;
   `on_use_toggled` in `src/ui/automatic-page.c`; `on_city_toggled` in `src/ui/mullvad-page.c`;
   `on_tray_icon_toggled`, `on_notifications_toggled`, `on_refresh_changed`, `on_auto_save_toggled`,
-  `on_trust_changed` and `on_exit_node_changed` in `src/ui/preferences.c`; the functions that give
-  each control the item it acts on: `ts_peer_page_update`, which keeps the device's ID and the
-  address its ping and connection check go to, `ts_peer_page_update_files`, which says whether files
-  may be sent to it, and `ts_peer_page_update_ping` and `ts_peer_page_update_connection`, which say
-  whether a ping or a connection's check is running, so whether its button starts or stops one,
-  `flag_row`, `update_routes`, `file_row`, `update_sends` and `address_row` in `peer-page.c`, with
+  `on_trust_changed` and `on_exit_node_changed` in `src/ui/preferences.c`, with
+  `ts_preferences_update` and `update_networks`, which set its rows from the settings and the
+  snapshot, the latter with `updating` set, which keeps the two handlers from writing while the
+  rows' items are replaced; the functions that give each control the item it acts on:
+  `ts_peer_page_update`, which keeps the device's ID and the address its ping and connection check
+  go to, `ts_peer_page_update_files`, which says whether files may be sent to it, and
+  `ts_peer_page_update_ping` and `ts_peer_page_update_connection`, which say whether a ping or a
+  connection's check is running, so whether its button starts or stops one, `flag_row`,
+  `update_routes`, `file_row`, `update_sends` and `address_row` in `peer-page.c`, with
   `update_received`, `update_addresses` and `row_list_needs_rebuild`, which give the rows their
   items and decide when they're made again, `ts_mullvad_page_update` in `mullvad-page.c`, which
   gives each city's row its first node's ID, with `list_shape` and `make_rows`, which make the rows
@@ -328,33 +331,34 @@ does with what it read.
   icon, the notifications, the refresh interval, showing offline devices and the mini window in
   `[General]`, the networks' trust and the exit node for untrusted networks in `[Networks]`, and the
   receive folder in `[Taildrop]`, with a value its control offers; what's copied is exactly the text
-  its control names; each control's item is the one its row shows, from the snapshot the page was
-  last updated with, a city's its first node as `ts_mullvad_build` gives it; `ts_menu_shape`,
-  `append_shape` and `append_item_shape` without undefined behaviour, and `ts_menu_shape` injective,
-  so that the picker, once closed, holds the items `ts_exit_node_menu_new` gave at its last update,
-  for the snapshot and the pins the window held then; `list_shape` in `mullvad-page.c` injective, so
-  that the Mullvad page's rows are made again whenever the countries or cities differ, and each
-  index `ts_mullvad_page_update` reads is in bounds; and a Stop button only for a route this device
-  offers and a share that isn't a foreground one. The code as it is doesn't meet the clause on a
-  row's item for `sharing-page.c`, `peer-page.c` or `preferences.c`: `rows_key` in `sharing-page.c`
-  joins each share's host, mount and target with spaces and no lengths; `row_list_needs_rebuild` in
-  `peer-page.c` joins the addresses, and the routes with whether each is approved, with line breaks
-  and no lengths; and `update_network_rows` and `update_exit_node` in `preferences.c` join the
-  networks' names, and the exit nodes' IDs and labels, with `\x1f` and `\x1e` and no lengths, though
-  a network's name, a peer's or the chosen ID from the settings file can hold them; unlike the keys
-  of `file-sharing-page.c` and `service-page.c`, which give lengths, so that two lists can give the
-  same key and the old rows are kept. A share's Stop button then stops the old share: after reading
-  the serve configuration again, `ts_serve_stop_share` refuses it, with nothing sent to
-  `tailscaled`, unless it's still there unchanged. A route's stops offering the old route, an
-  address's Copy button copies the old address, a network's row writes a rule for a network no
-  longer listed, and, as `update_exit_node` makes the choices' IDs anew but keeps the old labels, a
-  choice can save another exit node than the one its label names. Nor does `ts_mullvad_page_update`
-  when `ts_mullvad_build` fails, as it does only when memory runs out: it returns before the rows,
-  which keep the node IDs, the switches' states and their sensitivity of the last update it
-  succeeded for, so that a city's switch can send `ts_window_use_exit_node` a node no longer listed,
-  or, shown on though another is now in use, turn that other off. Group 6's PR is to make the keys
-  unambiguous, and to leave no row acting on an older snapshot when `ts_mullvad_build` fails, and
-  its run to prove the clause.
+  its control names; no handler in `preferences.c` writes the settings file while the dialog sets
+  its rows, but the value the setting already holds; each control's item is the one its row shows,
+  from the snapshot the page was last updated with, a city's its first node as `ts_mullvad_build`
+  gives it; `ts_menu_shape`, `append_shape` and `append_item_shape` without undefined behaviour, and
+  `ts_menu_shape` injective, so that the picker, once closed, holds the items
+  `ts_exit_node_menu_new` gave at its last update, for the snapshot and the pins the window held
+  then; `list_shape` in `mullvad-page.c` injective, so that the Mullvad page's rows are made again
+  whenever the countries or cities differ, and each index `ts_mullvad_page_update` reads is in
+  bounds; and a Stop button only for a route this device offers and a share that isn't a foreground
+  one. The code as it is doesn't meet the clause on a row's item for `sharing-page.c`, `peer-page.c`
+  or `preferences.c`: `rows_key` in `sharing-page.c` joins each share's host, mount and target with
+  spaces and no lengths; `row_list_needs_rebuild` in `peer-page.c` joins the addresses, and the
+  routes with whether each is approved, with line breaks and no lengths; and `update_network_rows`
+  and `update_exit_node` in `preferences.c` join the networks' names, and the exit nodes' IDs and
+  labels, with `\x1f` and `\x1e` and no lengths, though a network's name, a peer's or the chosen ID
+  from the settings file can hold them; unlike the keys of `file-sharing-page.c` and
+  `service-page.c`, which give lengths, so that two lists can give the same key and the old rows are
+  kept. A share's Stop button then stops the old share: after reading the serve configuration again,
+  `ts_serve_stop_share` refuses it, with nothing sent to `tailscaled`, unless it's still there
+  unchanged. A route's stops offering the old route, an address's Copy button copies the old
+  address, a network's row writes a rule for a network no longer listed, and, as `update_exit_node`
+  makes the choices' IDs anew but keeps the old labels, a choice can save another exit node than the
+  one its label names. Nor does `ts_mullvad_page_update` when `ts_mullvad_build` fails, as it does
+  only when memory runs out: it returns before the rows, which keep the node IDs, the switches'
+  states and their sensitivity of the last update it succeeded for, so that a city's switch can send
+  `ts_window_use_exit_node` a node no longer listed, or, shown on though another is now in use, turn
+  that other off. Group 6's PR is to make the keys unambiguous, and to leave no row acting on an
+  older snapshot when `ts_mullvad_build` fails, and its run to prove the clause.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
