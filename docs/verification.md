@@ -36,7 +36,8 @@ the functions that only fill a page's, a row's or a menu's widgets with what the
 here give, or keep which of them shows, and the mini window's exit node picker in
 `src/ui/exit-node-menu.c`, among it, though a run has proved ten of its functions, in its section,
 but for `ts_exit_node_can_pick` and `ts_exit_node_choice`, which decide the exit node's action,
-under D-Bus calls below; the screenshot mode, `src/ui/screenshot.c`, which since
+under D-Bus calls below, and `ts_menu_shape`, which decides when the picker's menu is replaced,
+under the pages' controls below; the screenshot mode, `src/ui/screenshot.c`, which since
 [#61](https://github.com/horststaley/tailspin/pull/61) only the tests' build has; the tests and the
 fake `tailscaled`; and GLib, GTK, cairo, the C library and `tailscaled` themselves, which the proofs
 take as their assumptions say.
@@ -293,18 +294,23 @@ does with what it read.
   `src/ui/file-sharing-page.c`, the keys saying when the rows are made again, with `network_row` and
   `update_network_rows`, which give each network's row its key, and `update_exit_node`, `add_choice`
   and `compare_choices`, which make the exit nodes' choices from the snapshot's peers and Mullvad's
-  nodes, Automatic and one chosen before; `on_stop_clicked` in `src/ui/sharing-page.c`; and, in
-  `src/ui/window.c`, `on_switch_toggled`, `on_use_clicked`, `read_account`, `ts_window_set_watched`,
-  `ts_window_set_ssh_user`, `ts_window_set_notifications`, `ts_window_set_refresh_seconds`,
-  `ts_window_set_tray_icon`, `ts_window_set_netcheck_options`, `ts_window_set_terminal_launch`,
-  `ts_window_ping`, `ts_window_stop_ping`, `ts_window_check_connection`,
-  `ts_window_stop_connection_check` and `ts_window_check_network`, which they call; `ping_address`
-  in `peer-page.c`, which picks the address a ping goes to, the device's first if `ts_ping_path`
-  takes it, and `read_ssh_user`, which reads the SSH user typed and checks it before a terminal
-  opens or the setting is written; `https_port` in `src/ui/share-port.c`, which makes the port sent
-  from the choice made; `on_row_activated`, `collapse_group` and `collapse_key` in `window.c`, which
-  keep a group collapsed in the settings file under the account, by its owner's user ID; and what
-  copies to the clipboard names, addresses, links or commands `tailscaled` gave: `copy_address`,
+  nodes, Automatic and one chosen before; `update_exit_nodes`, `on_exit_nodes_idle` and
+  `on_exit_nodes_active` in `src/ui/mini-window.c`, which replace the mini window's exit node
+  picker's menu, whose items name the exit nodes' IDs, only when `ts_menu_shape` in
+  `exit-node-menu.c`, with `append_shape` and `append_item_shape`, gives another shape, and not
+  while it's open, that `ts_menu_shape` is injective being unresolved, in its section;
+  `on_stop_clicked` in `src/ui/sharing-page.c`; and, in `src/ui/window.c`, `on_switch_toggled`,
+  `on_use_clicked`, `read_account`, `ts_window_set_watched`, `ts_window_set_ssh_user`,
+  `ts_window_set_notifications`, `ts_window_set_refresh_seconds`, `ts_window_set_tray_icon`,
+  `ts_window_set_netcheck_options`, `ts_window_set_terminal_launch`, `ts_window_ping`,
+  `ts_window_stop_ping`, `ts_window_check_connection`, `ts_window_stop_connection_check` and
+  `ts_window_check_network`, which they call; `ping_address` in `peer-page.c`, which picks the
+  address a ping goes to, the device's first if `ts_ping_path` takes it, and `read_ssh_user`, which
+  reads the SSH user typed and checks it before a terminal opens or the setting is written;
+  `https_port` in `src/ui/share-port.c`, which makes the port sent from the choice made;
+  `on_row_activated`, `collapse_group` and `collapse_key` in `window.c`, which keep a group
+  collapsed in the settings file under the account, by its owner's user ID; and what copies to the
+  clipboard names, addresses, links or commands `tailscaled` gave: `copy_address`,
   `on_window_event`, `follow_events` and `on_copy_timeout` in `window.c`, `copy_text`,
   `on_copy_clicked`, `on_copy_dns_name_clicked` and `on_copy_operator_clicked` in `peer-page.c`,
   `copy_text`, `on_copy_clicked` and `on_copy_name_clicked` in `src/ui/service-page.c`, and
@@ -318,17 +324,24 @@ does with what it read.
   networks in `[Networks]`, and the receive folder in `[Taildrop]`, with a value its control offers;
   what's copied is exactly the text its control names; each control's item is the one its row shows,
   from the snapshot the page was last updated with, a city's its first node as `ts_mullvad_build`
-  gives it; and a Stop button only for a route this device offers and a share that isn't a
-  foreground one. The code as it is doesn't meet the clause on a row's item for `sharing-page.c` or
-  `peer-page.c`: `rows_key` in `sharing-page.c` joins each share's host, mount and target with
-  spaces and no lengths, and `row_list_needs_rebuild` in `peer-page.c` joins the addresses, and the
-  routes with whether each is approved, with line breaks and no lengths, as the keys of
-  `file-sharing-page.c` and `service-page.c` don't, so that two lists can give the same key and the
-  old rows are kept: a share's Stop button then stops the old share, which `ts_serve_stop_share`
-  refuses as gone or changed, with nothing sent to `tailscaled`, after reading the serve
-  configuration again, unless it's still there unchanged; a route's stops offering the old route;
-  and an address's Copy button copies the old address; group 6's PR is to make the keys unambiguous,
-  and its run to prove the clause.
+  gives it; `ts_menu_shape`, `append_shape` and `append_item_shape` without undefined behaviour, and
+  `ts_menu_shape` injective, so that the picker, once closed, holds the items
+  `ts_exit_node_menu_new` gives for the last snapshot; and a Stop button only for a route this
+  device offers and a share that isn't a foreground one. The code as it is doesn't meet the clause
+  on a row's item for `sharing-page.c`, `peer-page.c` or `preferences.c`: `rows_key` in
+  `sharing-page.c` joins each share's host, mount and target with spaces and no lengths;
+  `row_list_needs_rebuild` in `peer-page.c` joins the addresses, and the routes with whether each is
+  approved, with line breaks and no lengths; and `update_network_rows` and `update_exit_node` in
+  `preferences.c` join the networks' names, and the exit nodes' IDs and labels, with `\x1f` and
+  `\x1e` and no lengths, though a network's name, a peer's or the chosen ID from the settings file
+  can hold them; unlike the keys of `file-sharing-page.c` and `service-page.c`, which give lengths,
+  so that two lists can give the same key and the old rows are kept. A share's Stop button then
+  stops the old share: after reading the serve configuration again, `ts_serve_stop_share` refuses
+  it, with nothing sent to `tailscaled`, unless it's still there unchanged. A route's stops offering
+  the old route, an address's Copy button copies the old address, a network's row writes a rule for
+  a network no longer listed, and, as `update_exit_node` makes the choices' IDs anew but keeps the
+  old labels, a choice can save another exit node than the one its label names. Group 6's PR is to
+  make the keys unambiguous, and its run to prove the clause.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
