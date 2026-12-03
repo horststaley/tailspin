@@ -348,8 +348,13 @@ does with what it read.
   `tailscaled`, unless it's still there unchanged. A route's stops offering the old route, an
   address's Copy button copies the old address, a network's row writes a rule for a network no
   longer listed, and, as `update_exit_node` makes the choices' IDs anew but keeps the old labels, a
-  choice can save another exit node than the one its label names. Group 6's PR is to make the keys
-  unambiguous, and its run to prove the clause.
+  choice can save another exit node than the one its label names. Nor does `ts_mullvad_page_update`
+  when `ts_mullvad_build` fails, as it does only when memory runs out: it returns before the rows,
+  which keep the node IDs, the switches' states and their sensitivity of the last update it
+  succeeded for, so that a city's switch can send `ts_window_use_exit_node` a node no longer listed,
+  or, shown on though another is now in use, turn that other off. Group 6's PR is to make the keys
+  unambiguous, and to leave no row acting on an older snapshot when `ts_mullvad_build` fails, and
+  its run to prove the clause.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
