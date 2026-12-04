@@ -147,6 +147,9 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     g_main_loop_quit(f->loop);
 }
 
+/* Whether the window's reads don't know tailscaled's account, as when its read of them failed. */
+static gboolean account_unknown;
+
 /* Reads tailscaled's state, as the window does, and shows files.c what it read. */
 static void reread(void)
 {
@@ -161,6 +164,8 @@ static void reread(void)
     if (snapshot != NULL)
         ts_snapshot_free(snapshot);
     snapshot = f.snapshot;
+    if (account_unknown)
+        snapshot->have_profiles = FALSE;
     draw(); /* the window draws its page before it gives files.c what it read */
     ts_files_update(the_files, snapshot);
 }
@@ -408,12 +413,15 @@ static void test_sends(const char *dir)
         g_usleep(10000);
     CHECK(sent_at("a.txt") >= 0); /* the device took it all the same */
 
-    /* tailscaled's own refusal goes to the window, which shows the operator's command. */
+    /* tailscaled refusing to say which account it's on: the send doesn't go, and says who can. */
     scenario("{\"deny_writes\":true}");
     g_ptr_array_set_size(failures, 0);
+    g_ptr_array_set_size(toasts, 0);
     ts_files_send(the_files, "nLaptop2CNTRL", &a, 1);
     run_transfers();
-    CHECK(failures->len == 1 && strcmp(failures->pdata[0], "Couldn't send “a.txt” to laptop: 403") == 0);
+    CHECK(failures->len == 0 &&
+          toasted("Couldn't send “a.txt” to laptop: Only root and Tailscale's operator can send and "
+                  "receive files."));
 
     g_object_unref(a);
     g_object_unref(b);
@@ -614,6 +622,43 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(ts_files_get_save_failure(the_files, "late3.bin") == NULL && !waiting("late3.bin"));
     scenario("{}");
     reread();
+
+    /* A save as it came while the account isn't known isn't fetched, and is held; it comes again
+     * once the account is, rather than staying held while its file waits. */
+    g_ptr_array_set_size(toasts, 0);
+    scenario("{\"waiting\":[{\"name\":\"known.txt\",\"data\":\"k\"}]}");
+    account_unknown = TRUE;
+    reread();
+    run_transfers();
+    CHECK(waiting("known.txt") && g_strcmp0(ts_files_get_save_failure(the_files, "known.txt"),
+                                            "Not saved: Tailscale's account couldn't be read.") == 0);
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0); /* not again while it isn't known */
+    account_unknown = FALSE;
+    reread();
+    run_transfers();
+    CHECK(!waiting("known.txt") && ts_files_get_save_failure(the_files, "known.txt") == NULL);
+    text = contents(inbox, "known.txt");
+    CHECK_STR(text, "k");
+    g_free(text);
+
+    /* So with saves as they came queued while the account wasn't known, which haven't started
+     * when it is: they're dropped and queued again with it, not tried without one. */
+    scenario("{\"waiting\":[{\"name\":\"queued1.txt\",\"data\":\"1\"},"
+             "{\"name\":\"queued2.txt\",\"data\":\"2\"},{\"name\":\"queued3.txt\",\"data\":\"3\"}]}");
+    account_unknown = TRUE;
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL && !transfer(2)->started);
+    account_unknown = FALSE;
+    g_ptr_array_set_size(toasts, 0);
+    snapshot->have_profiles = TRUE; /* the same reading, its account known, before any save ends */
+    draw();
+    ts_files_update(the_files, snapshot);
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL &&
+          !transfer(2)->started && strcmp(transfer(2)->name, "queued3.txt") == 0);
+    run_transfers();
+    CHECK(!toasted("Couldn't save “queued3.txt”: Tailscale's account couldn't be read."));
+    CHECK(!waiting("queued1.txt") && !waiting("queued2.txt") && !waiting("queued3.txt"));
 
     /* A name that starts with a dot, as a home folder's settings files' do, isn't
      * saved as it came, nor once the folder is chosen again; its row says why. */

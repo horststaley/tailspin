@@ -726,11 +726,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 ### Names and paths for Taildrop and Taildrive
 
 - A file received, which its sender names: `ts_client_save_file_async`,
-  `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `place`, `open_temp`,
-  `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `account_error` in
-  `src/ui/client.c`, and `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: no
-  run. To prove: a name that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file
-  is written only in the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999,
+  `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `delete_thread`,
+  `place`, `open_temp`, `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `on_account`
+  (`account_error` on `main`) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
+  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: no run. To prove: a
+  name that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only
+  in the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999,
   never over another file nor through a link at that name, but where the file system can make
   neither a hard link nor a rename that refuses to replace one, where a file made between
   `rename_new`'s check and its `rename` may be replaced, and a file there already counts as this one
@@ -739,36 +740,45 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   as it is doesn't meet that last clause: `append_escaped` keeps `.`, and `delete_thread` refuses
   none of the names `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name
   and `append_escaped` writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of
-  `.` or `..`; the group's PR is to make it, and its run to prove it.
+  `.` or `..`; the group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok`
+  takes a name that's one path segment, not empty, `.` or `..` and holding no `/`;
+  `ts_taildrop_file_path` and `ts_taildrop_put_path` give no path for a name, or a stable ID, that
+  isn't one; and `delete_thread` refuses such a name, as `save_thread` does, before any request.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
   `ts_files_set_receive_folder`, `ts_files_set_auto_save`, `on_chosen_receive_folder`,
-  `on_chosen_to_save`, `on_deleted`, `drop_waiting`, `current_profile`, `ts_files_find_save`,
-  `ts_files_new`, `ts_files_free`, `ts_files_cancel`, `transfer_free`, `on_delete_response`, which
-  sends the delete the user confirms, `allowed`, Taildrop's policy check for each save, send and
-  delete, and `hold`, `held_free` and `lists`, which keep the files not to save again, in
-  `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`, `on_chosen_to_send`,
-  `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved without asking only
-  while saving files automatically is on, turning it off or freeing the files' state stopping any
-  save not yet begun, only one `tailscaled` lists for the account current, into the receive folder
-  set, once; a file is deleted only as the user asks or once it's saved; each transfer's answer and
-  progress reach the transfer they're for, once, a transfer begun freed by its answer alone and one
-  not begun when it's dropped, cancelled or the files' state is freed, and nothing reaches the
-  files' state once `ts_files_free` has returned, a cancelled transfer's progress changing only its
-  own counts; and files are sent only to the device the user picked them for. The code as it is
-  meets the clause on the account current only as far as `account_error` in `client.c` reads it,
-  just before `save_thread`'s and `delete_thread`'s requests: a switch made between that read and
-  the request, by Tailspin or another program, goes unseen, so that a file of the same name waiting
-  for the account switched to can be saved or deleted; and when the snapshot has no accounts, its
-  read of them having failed, `current_profile`, `save_waiting` and `ts_files_update` in `files.c`
-  give no account, `account_error` checks none, and a switch at any time after the files were listed
-  goes unseen. A send keeps no account at all: `send_file_thread` in `client.c` sends to the device
-  picked on whichever account is current when it goes. And a save or a delete names the file by its
-  name alone, so that where another program removed it and a new file of that name came meanwhile,
-  the new one is saved or deleted in its place. Group 1's PR is to close that window and refuse a
-  save or a delete without an account, or, as a file's request names no account, to state what's
-  left, and its run to prove it.
+  `on_chosen_to_save`, `on_deleted`, `drop_waiting`, `current_profile`, `snapshot_account`,
+  `ts_files_find_save`, `ts_files_new`, `ts_files_free`, `ts_files_cancel`, `transfer_free`,
+  `on_delete_response`, which sends the delete the user confirms, `allowed`, Taildrop's policy check
+  for each save, send and delete, and `hold`, `held_free` and `lists`, which keep the files not to
+  save again, in `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`,
+  `on_chosen_to_send`, `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved
+  without asking only while saving files automatically is on, turning it off or freeing the files'
+  state stopping any save not yet begun, only one `tailscaled` lists for the account current, into
+  the receive folder set, once; a file is deleted only as the user asks or once it's saved; each
+  transfer's answer and progress reach the transfer they're for, once, a transfer begun freed by its
+  answer alone and one not begun when it's dropped, cancelled or the files' state is freed, and
+  nothing reaches the files' state once `ts_files_free` has returned, a cancelled transfer's
+  progress changing only its own counts; and files are sent only to the device the user picked them
+  for. The code as it is meets the clause on the account current only as far as `account_error` in
+  `client.c` reads it, just before `save_thread`'s and `delete_thread`'s requests: a switch made
+  between that read and the request, by Tailspin or another program, goes unseen, so that a file of
+  the same name waiting for the account switched to can be saved or deleted; and when the snapshot
+  has no accounts, its read of them having failed, `current_profile`, `save_waiting` and
+  `ts_files_update` in `files.c` give no account, `account_error` checks none, and a switch at any
+  time after the files were listed goes unseen. A send keeps no account at all: `send_file_thread`
+  in `client.c` sends to the device picked on whichever account is current when it goes. And a save
+  or a delete names the file by its name alone, so that where another program removed it and a new
+  file of that name came meanwhile, the new one is saved or deleted in its place. Group 1's PR is to
+  close that window and refuse a save or a delete without an account, or, as a file's request names
+  no account, to state what's left, and its run to prove it. It refuses a save, a delete and a send
+  without an account, and checks the account, with `on_account`, in place of `account_error`, just
+  before each request, a send on the account it was queued on, which `files.c`'s `add` keeps;
+  without an account it reads none, and when `tailscaled` refuses to say which account it's on, it
+  says that only root and Tailscale's operator can send and receive files, with `tailscaled`'s
+  answer. What's left, as `docs/usage.md` says too: a switch between that check and the request goes
+  unseen, and a file is named by its name alone.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
@@ -792,7 +802,14 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_tar_size` bytes, or says which file failed. The code as it is doesn't meet the clause on
   relative names for the root folder: `send_file_thread` in `src/ui/client.c` gives `ts_tar_open`
   the folder's basename, which GLib gives as `/` for `/`, so that the entries are `//`, `//etc` and
-  the like; group 1's PR is to make every name relative, and its run to prove it.
+  the like; group 1's PR is to make every name relative, and its run to prove it. It does:
+  `ts_tar_open` refuses a name that's empty, `.` or `..`, or holds a `/`, with `EINVAL`, and
+  `send_file_thread` names the root folder `_`, as `ts_taildrop_send_name` makes a `/`. Spec run
+  46 found two more gaps in `main`'s code, which its counterexamples refute: a name `readdir` gives
+  twice, while the folder changes, could make a link entry with entries under it, and a read that
+  ran out of memory skipped an entry. The PR fixes both: `list_names` keeps each name once, and a
+  read that runs out of memory, or can't open, `fstat` or read a file, fails, and so does every
+  read of 1 byte or more after it.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and

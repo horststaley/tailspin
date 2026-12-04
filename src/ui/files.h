@@ -60,8 +60,8 @@ gboolean ts_files_get_auto_save(TsFiles *files);
 const char *ts_files_get_save_failure(TsFiles *files, const char *name);
 
 /* Saves the waiting files called names, a NULL-ended list, listed on the account
- * profile_id (any when NULL), into folder, as Save… and Save All… do once a
- * folder is chosen: on another account by then, they aren't fetched, and say so. */
+ * profile_id, into folder, as Save… and Save All… do once a folder is chosen: on
+ * another account by then, or with profile_id NULL, they aren't fetched, and say so. */
 void ts_files_save_into(TsFiles *files, const char *const *names, GFile *folder,
                         const char *profile_id);
 

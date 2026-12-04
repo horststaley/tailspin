@@ -197,7 +197,8 @@ typedef struct {
     char *path;        /* a save's: where the file is, once written */
     gboolean unanswered; /* a send's: cancelled once all of it went, so the device may keep it */
     gboolean other_account; /* a save's: not fetched, as tailscaled was on another account than
-                             * the file's, or its account couldn't be read */
+                             * the file's, or its account couldn't be read; not for a file
+                             * listed without an account, which isn't fetched either */
 } TsTransfer;
 
 void ts_transfer_free(TsTransfer *transfer);
@@ -206,12 +207,15 @@ void ts_transfer_free(TsTransfer *transfer);
  * Sends the file to the peer stable_id through Taildrop, from this device,
  * whose stable ID is self_id, under a name the peer takes
  * (ts_taildrop_send_name; to_windows when it runs Windows); a folder goes as
- * NAME.tar, an archive of its files, folders and links. Finish with
- * ts_client_transfer_finish.
+ * NAME.tar, an archive of its files, folders and links ("_.tar" for the root
+ * folder). It goes only while tailscaled is on profile_id, the account it was
+ * queued on, read just before: local_error says why not, and with profile_id
+ * NULL it doesn't go. Nor does it to a stable_id that isn't one path segment
+ * (ts_taildrop_name_ok). Finish with ts_client_transfer_finish.
  */
 void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_id,
-                               const char *self_id, gboolean to_windows, GFile *file,
-                               gpointer source, GCancellable *cancellable,
+                               const char *self_id, gboolean to_windows, const char *profile_id,
+                               GFile *file, gpointer source, GCancellable *cancellable,
                                TsClientProgress progress, gpointer progress_data,
                                GAsyncReadyCallback callback, gpointer user_data);
 
@@ -219,10 +223,12 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
  * Saves the file tailscaled received as name into the folder dir: as name,
  * or "STEM (2).EXT" and on when that's taken, never over another file; one
  * there that holds just the same is taken as this one, path then naming it.
- * With profile_id, the account it was listed on, it's fetched only from, and
- * deleted only on, that account, as tailscaled keeps each account's files
- * apart, under the same names: local_error says so if tailscaled switched. Once
- * the file and its name are on the disk, tailscaled deletes its copy. With
+ * It's fetched only from, and deleted only on, profile_id, the account it was
+ * listed on, as tailscaled keeps each account's files apart, under the same
+ * names: local_error says so if tailscaled switched, and with profile_id NULL
+ * it isn't fetched. A name that isn't one path segment (ts_taildrop_name_ok)
+ * isn't either. Once the file and its name are on the disk, tailscaled
+ * deletes its copy. With
  * path set, tailscaled keeps its copy if the folder couldn't be written to the
  * disk (local_error says why) or it couldn't delete it (response says why).
  * Finish with ts_client_transfer_finish.
@@ -233,9 +239,10 @@ void ts_client_save_file_async(const ts_localapi_addr *addr, const char *name,
                                gpointer progress_data, GAsyncReadyCallback callback,
                                gpointer user_data);
 
-/* Deletes the file tailscaled received as name, unasked to save it; with
- * profile_id, only on that account, as a save deletes. Finish with
- * ts_client_transfer_finish, NULL if it was cancelled. */
+/* Deletes the file tailscaled received as name, unasked to save it, only on
+ * profile_id, as a save deletes: not with profile_id NULL, nor a name that
+ * isn't one path segment. Finish with ts_client_transfer_finish, NULL if it was
+ * cancelled. */
 void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
                                  const char *profile_id, gpointer source,
                                  GCancellable *cancellable, GAsyncReadyCallback callback,

@@ -14,7 +14,8 @@ typedef struct ts_tar ts_tar;
 /*
  * Lists the folder at path, its files, folders and symbolic links, each folder's
  * entries in byte order; other kinds of file are left out. In the archive, the
- * folder is called name. Each file is opened once, to find out at once what
+ * folder is called name, one path segment: NULL with EINVAL if it's empty, "."
+ * or "..", or holds a '/'. Each file is opened once, to find out at once what
  * can't be read. NULL with *err set to an errno if something can't be read,
  * and *where to its path (malloc'd; NULL when memory ran out); else *where is
  * NULL. A long listing stops, NULL with ECANCELED, once cancel_fd, unless -1,
@@ -32,7 +33,9 @@ uint64_t ts_tar_size(const ts_tar *tar);
 /*
  * A ts_localapi_read_fn: reads up to n of the archive's next bytes into buf.
  * Returns how many, 0 at its end, or -1 with errno set when a file can't be
- * read. A file that shrank since ts_tar_open ends the archive early, with 0.
+ * read or memory ran out; after that, every read of 1 byte or more fails the
+ * same way. A call that read some bytes first returns those, and the next
+ * fails. A file that shrank since ts_tar_open ends the archive early, with 0.
  */
 ssize_t ts_tar_read(void *tar, char *buf, size_t n);
 

@@ -19,7 +19,8 @@ typedef struct {
     char *self_id;        /* a send's sender, this device, as it was when asked for */
     gboolean to_windows;  /* whether a send's peer runs Windows */
     gboolean automatic; /* a save into the folder chosen beforehand */
-    char *profile_id;   /* a save's: the account its file was listed on, or NULL */
+    char *profile_id;   /* the account a save's file was listed on, or a send was asked for on,
+                         * or NULL */
     GCancellable *cancellable;
     GApplication *app; /* held while it runs: quitting waits for it to clean up */
 } Transfer;
@@ -31,7 +32,8 @@ typedef struct {
 typedef struct {
     char *row;
     gboolean retry;
-    char *profile_id; /* the account its file was listed on, or NULL: forgotten on another */
+    char *profile_id; /* the account its file was listed on, or NULL: forgotten on another, or,
+                       * with retry, once one is known */
 } Held;
 
 static void held_free(gpointer data)
@@ -410,8 +412,8 @@ static void start(TsFiles *files, Transfer *t)
     }
     if (t->info.peer_id != NULL) {
         ts_client_send_file_async(&files->addr, t->info.peer_id, t->self_id, t->to_windows,
-                                  t->file, files->window, t->cancellable, on_progress, t, on_sent,
-                                  t);
+                                  t->profile_id, t->file, files->window, t->cancellable,
+                                  on_progress, t, on_sent, t);
     } else {
         ts_client_save_file_async(&files->addr, t->info.name, t->profile_id, t->file,
                                   files->window, t->cancellable, on_progress, t, on_saved, t);
@@ -508,12 +510,19 @@ static void start_next(TsFiles *files)
     }
 }
 
-/* The account the window's snapshot is of, or NULL when it doesn't say. */
+/* The account the snapshot is of, or NULL when it doesn't say, or it's the new profile tailscaled
+ * keeps until a login finishes, whose ID is "": no account to save, delete or send on. */
+static const char *snapshot_account(const TsSnapshot *snapshot)
+{
+    return snapshot != NULL && snapshot->have_profiles && snapshot->profile.id[0] != '\0'
+               ? snapshot->profile.id
+               : NULL;
+}
+
+/* The account the window's snapshot is of, as snapshot_account says. */
 static char *current_profile(TsFiles *files)
 {
-    const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
-
-    return snapshot != NULL && snapshot->have_profiles ? g_strdup(snapshot->profile.id) : NULL;
+    return g_strdup(snapshot_account(ts_window_get_snapshot(files->window)));
 }
 
 static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *file)
@@ -535,6 +544,7 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
         t->peer_name = g_strdup(peer_name(files, peer_id));
         t->self_id = g_strdup(status != NULL && status->have_self ? status->self.id : "");
         t->to_windows = peer != NULL && g_ascii_strcasecmp(peer->os, "windows") == 0;
+        t->profile_id = current_profile(files); /* sent only while tailscaled is on it */
     }
     g_ptr_array_add(files->transfers, t);
     return t;
@@ -568,7 +578,8 @@ static void save_into(TsFiles *files, const char *name, GFile *folder, gboolean 
  * Drops the saves into the folder chosen beforehand that haven't started: all
  * of them, as that folder changed, or saving as they come stopped; or, given
  * an account tailscaled switched to, those listed on another, which come again
- * with their account. Whether any were.
+ * with their account, and, unless it's the new profile's "", those listed
+ * while no account was known, which come again with this one. Whether any were.
  */
 static gboolean drop_automatic(TsFiles *files, const char *unless_profile)
 {
@@ -578,7 +589,8 @@ static gboolean drop_automatic(TsFiles *files, const char *unless_profile)
         Transfer *t = files->transfers->pdata[i];
         if (t->automatic && !t->info.started &&
             (unless_profile == NULL ||
-             (t->profile_id != NULL && strcmp(t->profile_id, unless_profile) != 0))) {
+             (t->profile_id != NULL ? strcmp(t->profile_id, unless_profile) != 0
+                                    : unless_profile[0] != '\0'))) {
             g_ptr_array_remove_index(files->transfers, i);
             transfer_free(t);
             dropped = TRUE;
@@ -707,7 +719,7 @@ void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders)
 /* Saves the files the snapshot lists, as they came, into folder. */
 static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *folder)
 {
-    const char *profile_id = snapshot != NULL && snapshot->have_profiles ? snapshot->profile.id : NULL;
+    const char *profile_id = snapshot_account(snapshot);
 
     for (size_t i = 0; snapshot != NULL && i < snapshot->n_files; i++) {
         const char *name = snapshot->files[i].name;
@@ -1111,6 +1123,7 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
 {
     const char *folder = ts_settings_get_receive_folder(files->settings);
     const char *profile_id = snapshot != NULL && snapshot->have_profiles ? snapshot->profile.id : NULL;
+    const char *account = snapshot_account(snapshot);
     gboolean forgot = FALSE;
     GHashTableIter iter;
     gpointer name, value;
@@ -1118,11 +1131,14 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
     /* What isn't saved as it came again is forgotten once its file is gone,
      * saved or deleted, and another may come under its name; and, as are
      * saves as they came waiting their turn, which come again with their
-     * account, once tailscaled switched from the account it was listed on. */
+     * account, once tailscaled switched from the account it was listed on.
+     * One that failed without an account, which isn't fetched, is once one is
+     * known, to come again with it, unless it's held as cancelled or hidden. */
     g_hash_table_iter_init(&iter, files->auto_failed);
     while (snapshot != NULL && g_hash_table_iter_next(&iter, &name, &value)) {
         const Held *h = value;
         if ((profile_id != NULL && h->profile_id != NULL && strcmp(h->profile_id, profile_id) != 0) ||
+            (h->profile_id == NULL && h->retry && account != NULL) ||
             (snapshot->have_files && !lists(snapshot, name))) {
             g_hash_table_iter_remove(&iter);
             forgot = TRUE;

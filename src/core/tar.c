@@ -51,6 +51,8 @@ struct ts_tar {
     size_t end_left;    /* the end's zeros */
     bool shrank;        /* a file ended early: so does the archive */
     const char *failed; /* the file that ended it early, or couldn't be read, else NULL */
+    int error;          /* why a read failed, an errno, after which every read of 1 byte or
+                         * more fails; else 0 */
 };
 
 static size_t padding(uint64_t size)
@@ -245,7 +247,8 @@ static void free_names(char **names, size_t n)
     free(names);
 }
 
-/* A folder's entry names, but "." and "..", in byte order. */
+/* A folder's entry names, but "." and "..", in byte order, each once, though readdir may give one
+ * twice while the folder changes: else a name could be a link and a folder, with entries under it. */
 static int list_names(const char *source, char ***out, size_t *count)
 {
     DIR *dir = opendir(source);
@@ -289,8 +292,18 @@ static int list_names(const char *source, char ***out, size_t *count)
         free_names(names, n);
         return err;
     }
-    if (n > 1)
+    if (n > 1) {
+        size_t kept = 1;
+
         qsort(names, n, sizeof *names, compare_names);
+        for (size_t i = 1; i < n; i++) {
+            if (strcmp(names[i], names[kept - 1]) == 0)
+                free(names[i]);
+            else
+                names[kept++] = names[i];
+        }
+        n = kept;
+    }
     *out = names;
     *count = n;
     return 0;
@@ -412,12 +425,19 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
 
 ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err, char **where)
 {
-    ts_tar *t = calloc(1, sizeof *t);
+    ts_tar *t;
     entry top = {0};
     struct stat st;
 
-    *err = 0;
     *where = NULL;
+    /* One segment, so that every entry's name is relative and under it. */
+    if (name[0] == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+        strchr(name, '/') != NULL) {
+        *err = EINVAL;
+        return NULL;
+    }
+    *err = 0;
+    t = calloc(1, sizeof *t);
     if (t == NULL) {
         *err = ENOMEM;
         return NULL;
@@ -479,6 +499,12 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
     ts_tar *t = data;
     size_t done = 0;
 
+    if (n == 0)
+        return 0;
+    if (t->error != 0) {
+        errno = t->error;
+        return -1;
+    }
     while (done < n && !t->shrank) {
         if (t->head != NULL && t->head_off < t->head_len) {
             size_t step = smaller(n - done, t->head_len - t->head_off);
@@ -493,9 +519,15 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
                 t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
                 if (t->fd < 0) {
                     t->failed = t->current->source;
+                    t->error = errno;
                     return done > 0 ? (ssize_t)done : -1;
                 }
-                if (fstat(t->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+                if (fstat(t->fd, &st) != 0) {
+                    t->failed = t->current->source;
+                    t->error = errno;
+                    return done > 0 ? (ssize_t)done : -1;
+                }
+                if (!S_ISREG(st.st_mode)) {
                     t->shrank = true; /* not the file listed: the archive ends early */
                     t->failed = t->current->source;
                     break;
@@ -506,6 +538,7 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
                 continue;
             if (got < 0) {
                 t->failed = t->current->source;
+                t->error = errno;
                 return done > 0 ? (ssize_t)done : -1;
             }
             if (got == 0) {
@@ -526,13 +559,14 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
             done += step;
         } else if (t->next < t->n) {
             free(t->head);
-            t->current = &t->entries[t->next++];
-            t->head = entry_head(t->current, &t->head_len);
+            t->head = entry_head(&t->entries[t->next], &t->head_len);
             t->head_off = 0;
-            if (t->head == NULL) {
+            if (t->head == NULL) { /* the entry isn't skipped: the read fails */
+                t->error = ENOMEM;
                 errno = ENOMEM;
                 return done > 0 ? (ssize_t)done : -1;
             }
+            t->current = &t->entries[t->next++];
             t->data_left = t->current->type == ENTRY_FILE ? t->current->size : 0;
             t->pad_left = t->current->type == ENTRY_FILE ? padding(t->current->size) : 0;
         } else if (t->end_left > 0) {

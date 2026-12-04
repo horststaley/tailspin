@@ -68,10 +68,17 @@ static void append_escaped(ts_strbuf *b, const char *s)
     }
 }
 
+bool ts_taildrop_name_ok(const char *s)
+{
+    return s[0] != '\0' && strcmp(s, ".") != 0 && strcmp(s, "..") != 0 && strchr(s, '/') == NULL;
+}
+
 char *ts_taildrop_put_path(const char *stable_id, const char *name)
 {
     ts_strbuf b;
 
+    if (!ts_taildrop_name_ok(stable_id) || !ts_taildrop_name_ok(name))
+        return NULL;
     ts_strbuf_init(&b);
     ts_strbuf_append_str(&b, "/localapi/v0/file-put/");
     append_escaped(&b, stable_id);
@@ -84,6 +91,8 @@ char *ts_taildrop_file_path(const char *name)
 {
     ts_strbuf b;
 
+    if (!ts_taildrop_name_ok(name))
+        return NULL;
     ts_strbuf_init(&b);
     ts_strbuf_append_str(&b, TS_TAILDROP_FILES_PATH);
     append_escaped(&b, name);
