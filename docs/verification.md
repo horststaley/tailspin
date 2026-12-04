@@ -729,21 +729,23 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `delete_thread`,
   `place`, `open_temp`, `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `on_account`
   (`account_error` on `main`) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
-  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: no run. To prove: a
-  name that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only
-  in the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999,
-  never over another file nor through a link at that name, but where the file system can make
-  neither a hard link nor a rename that refuses to replace one, where a file made between
-  `rename_new`'s check and its `rename` may be replaced, and a file there already counts as this one
-  only when it holds just what this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and
-  the name, each byte but RFC 3986's unreserved ones as `%XX`, never a `.` or `..` segment. The code
-  as it is doesn't meet that last clause: `append_escaped` keeps `.`, and `delete_thread` refuses
-  none of the names `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name
-  and `append_escaped` writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of
-  `.` or `..`; the group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok`
-  takes a name that's one path segment, not empty, `.` or `..` and holding no `/`;
-  `ts_taildrop_file_path` and `ts_taildrop_put_path` give no path for a name, or a stable ID, that
-  isn't one; and `delete_thread` refuses such a name, as `save_thread` does, before any request.
+  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: `ts_taildrop_name_ok`
+  proved at `main`'s code, in the section on Taildrop's names, the tar archive and the received
+  files' notices, and `ts_taildrop_file_path` unresolved there; the rest no run. To prove: a name
+  that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only in the
+  folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999, never over another file
+  nor through a link at that name, but where the file system can make neither a hard link nor a
+  rename that refuses to replace one, where a file made between `rename_new`'s check and its
+  `rename` may be replaced, and a file there already counts as this one only when it holds just what
+  this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and the name, each byte but RFC
+  3986's unreserved ones as `%XX`, never a `.` or `..` segment. The code as it is doesn't meet that
+  last clause: `append_escaped` keeps `.`, and `delete_thread` refuses none of the names
+  `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name and `append_escaped`
+  writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of `.` or `..`; the
+  group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok` takes a name
+  that's one path segment, not empty, `.` or `..` and holding no `/`; `ts_taildrop_file_path` and
+  `ts_taildrop_put_path` give no path for a name, or a stable ID, that isn't one; and
+  `delete_thread` refuses such a name, as `save_thread` does, before any request.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -780,36 +782,52 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   answer. What's left, as `docs/usage.md` says too: a switch between that check and the request goes
   unseen, and a file is named by its name alone.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
-  `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
-  To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
-  indexes, each below it and each once; and the notices are those `notices.h` states.
+  `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: proved
+  at `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
+  notices, whose run proves: no undefined behaviour; `ts_notices_told` writes into `out` at most
+  `after->n_files` indexes, each below it and each once; and the notices are those `notices.h`
+  states.
 - A file sent: `ts_taildrop_send_name`, with the static `decode_utf8`, `refused_char`, `is_space`,
   `ends_with`, `utf8_cut`, `trim_end`, `cut`, `equal_fold` and `windows_device`, and
   `ts_taildrop_put_path`, `ts_taildrop_can_send`, `ts_taildrop_target_from_int` and
   `ts_taildrop_target_reason` in `src/core/taildrop.c`; and `ts_client_send_file_async`,
-  `send_file_thread` and `read_stream` in `src/ui/client.c`: no run. To prove: for any local name,
-  no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character `tailscaled`
-  refuses but one Unicode hasn't assigned, which `taildrop.h` says stays, as Tailspin has no Unicode
-  tables, and the receiver refuses, nor `?` for a Windows device, is at most the bytes that leave
-  room for `.SENDER_ID.partial` within 255, or 16 when the sender's ID leaves less, isn't empty, `.`
-  or `..`, doesn't end in `.partial` or `.deleted`, and isn't a Windows device's for a Windows
-  device; and the path escapes the stable ID and the name, with no `.` or `..` segment, as above.
+  `send_file_thread` and `read_stream` in `src/ui/client.c`: `ts_taildrop_send_name`'s result,
+  `ts_taildrop_can_send`, `ts_taildrop_target_from_int` and `ts_taildrop_target_reason` proved at
+  `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
+  notices; `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and
+  `ts_taildrop_put_path`, unresolved there; `client.c`'s no run. To prove, what's left of: for any
+  local name, no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character
+  `tailscaled` refuses but one Unicode hasn't assigned, which `taildrop.h` says stays, as Tailspin
+  has no Unicode tables, and the receiver refuses, nor `?` for a Windows device, is at most the
+  bytes that leave room for `.SENDER_ID.partial` within 255, or 16 when the sender's ID leaves less,
+  isn't empty, `.` or `..`, doesn't end in `.partial` or `.deleted`, and isn't a Windows device's
+  for a Windows device; and the path escapes the stable ID and the name, with no `.` or `..`
+  segment, as above.
 - A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
-  `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: no run. To prove: for
-  any folder, no undefined behaviour and no leak; every header's fields within their bytes and its
-  checksum right, a name too long for one given in a PAX record; every entry's name relative, with
-  no leading `/`, under the folder's own, with no `..` segment; and `ts_tar_read` gives exactly
-  `ts_tar_size` bytes, or says which file failed. The code as it is doesn't meet the clause on
-  relative names for the root folder: `send_file_thread` in `src/ui/client.c` gives `ts_tar_open`
-  the folder's basename, which GLib gives as `/` for `/`, so that the entries are `//`, `//etc` and
-  the like; group 1's PR is to make every name relative, and its run to prove it. It does:
-  `ts_tar_open` refuses a name that's empty, `.` or `..`, or holds a `/`, with `EINVAL`, and
-  `send_file_thread` names the root folder `_`, as `ts_taildrop_send_name` makes a `/`. Spec run
-  46 found two more gaps in `main`'s code, which its counterexamples refute: a name `readdir` gives
-  twice, while the folder changes, could make a link entry with entries under it, and a read that
-  ran out of memory skipped an entry. The PR fixes both: `list_names` keeps each name once, and a
-  read that runs out of memory, or can't open, `fstat` or read a file, fails, and so does every
-  read of 1 byte or more after it.
+  `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: `ts_tar_open`'s
+  refusal of a folder name that isn't one segment proved at `main`'s code, in the section on
+  Taildrop's names, the tar archive and the received files' notices, the rest unresolved there. To
+  prove, what's left of: for any folder, no undefined behaviour and no leak; every header's fields
+  within their bytes and its checksum right, a name too long for one given in a PAX record; every
+  entry's name relative, with no leading `/`, under the folder's own, with no `..` segment; and
+  `ts_tar_read` gives exactly `ts_tar_size` bytes, or says which file failed. The code as it is
+  doesn't meet the clause on relative names for the root folder: `send_file_thread` in
+  `src/ui/client.c` gives `ts_tar_open` the folder's basename, which GLib gives as `/` for `/`, so
+  that the entries are `//`, `//etc` and the like; group 1's PR is to make every name relative, and
+  its run to prove it. It does: `ts_tar_open` refuses a name that's empty, `.` or `..`, or holds a
+  `/`, with `EINVAL`, and `send_file_thread` names the root folder `_`, as `ts_taildrop_send_name`
+  makes a `/`. Spec run 46 found two more gaps in `main`'s code, which its counterexamples refute: a
+  name `readdir` gives twice, while the folder changes, could make a link entry with entries under
+  it, and a read that ran out of memory skipped an entry. The PR fixes both: `list_names` keeps each
+  name once, and a read that runs out of memory, or can't open, `fstat` or read a file, fails, and
+  so does every read of 1 byte or more after it. Open, in group 1's area: a folder under the one
+  chosen that a program swaps for a symbolic link while Tailspin lists or reads it can bring in
+  files from outside. `walk` checks each name with `lstat`, then lists a folder with `opendir`,
+  which follows a link put in its place meanwhile; and `ts_tar_read` opens each file by its whole
+  path, `O_NOFOLLOW` guarding only the last part, so a folder on that path swapped for a link sends
+  the file where the link points, under the name listed. No property stated so far covers it, as the
+  entries' names stay right. To prove, once it's fixed: every entry's bytes come from under the
+  folder chosen, each folder on the way opened without following a link.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
@@ -2953,3 +2971,91 @@ page on Aristotle's site, and the comment lists the run's files as `status.c`, `
 `format.h`, `prefs.h`, `prefix.h`, `taildrop.h`, `fields.h`, `fields.c`, `json.h`, `json.c`,
 `strbuf.h`, `strbuf.c`, `i18n.h` and the Makefile as context.
 [#62](https://github.com/horststaley/tailspin/pull/62), the second of CDT-77's PRs, had no run.
+
+## Taildrop's names, the tar archive and the received files' notices
+
+`src/core/taildrop.c`, which names the files Tailspin saves and sends and builds their requests'
+paths, `src/core/tar.c`, which makes the archive a folder is sent as, and `src/core/notices.c`,
+which decides which received files a notification tells of, at 5a55ecf in
+[#71](https://github.com/horststaley/tailspin/pull/71), a run for CDT-81, group 1: 125 of 138
+properties proved, 13 unresolved, none refuted. At 5a55ecf, before #71 changed `tar.c`, as below,
+these files, their headers and the run's context read as on `main` at cced063, where
+[#70](https://github.com/horststaley/tailspin/pull/70) merged them. It checked the 20 properties of
+`src/core`'s spec stated for CDT-81 before #70's code was written, which
+`src/core/aristotle-spec.md` lists in part: 10 held, 10 unresolved. The spec's run had refuted two
+of them, on the archive's names and on the bytes it reads, at 6728ff7, before #70 fixed the code;
+this run refutes neither. The other rows are CDT-77's, as in the section on devices by person, and
+the contracts the run proved to support its own.
+
+The [comment that reports the
+run](https://github.com/horststaley/tailspin/pull/71#issuecomment-7405288666) labels it
+COMPLETE_WITH_ERRORS, "Review Suggested". It lists the 20 as Aristotle states them:
+
+- Proved, of `taildrop.c`: `ts_taildrop_name_ok` takes exactly a name that's one path segment, not
+  empty, `.` or `..` and holding no `/`; and `ts_taildrop_send_name`'s result, the name a file is
+  sent under, as the inventory states it; `ts_taildrop_target_from_int`, `ts_taildrop_can_send` and
+  `ts_taildrop_target_reason`, which say whether and why a device can take files.
+- Proved, of `tar.c`: `ts_tar_open` refuses a folder name that's empty, `.` or `..`, or holds a `/`,
+  with `EINVAL`, before it allocates or reads anything.
+- Proved, of `notices.c`: no undefined behaviour; `ts_notices_told` writes into `out` at most
+  `after->n_files` indexes, each below it and each once; and `ts_notices_find` and
+  `ts_notices_account` as `notices.h` states them.
+- Unresolved, each proved but for the clauses below, which, the run's whole summary says, the C
+  model its proofs use has no way to state, as it can't observe that an allocation failed, doesn't
+  track file descriptors, and can't say what `lstat` or `readdir` reported: that
+  `ts_taildrop_file_path`, `ts_taildrop_put_path` and `ts_taildrop_send_name` give NULL only when
+  memory runs out; of `ts_tar_read`'s bytes, that the archive ends early only for a file that shrank
+  or stopped being a regular file, that it fails only for a failed `open`, `fstat`, `read` or
+  allocation, with `errno` `ENOMEM` for the last, and that running out of memory leaves
+  `ts_tar_failed` NULL, its prefix, its two endings, its sticky failure and a read of 0 bytes being
+  proved; of the entries' names, that their segments are the names `readdir` gave, their shape, each
+  once, and none under a link being proved, a name `readdir` gives twice among the rest; of the
+  headers, that each holds the time and size `lstat` gave, their format being proved; of the kinds
+  of entry, that sockets, pipes and devices are left out, every entry being proved a file, a folder
+  or a link, owned by 0 and 0, with its mode's last nine bits; of memory safety, that every
+  descriptor is closed; and of the ticket's edge cases, those that turn on what the file system
+  held, the names, the folder names refused, reads of 0 bytes, the sticky failure and the archive
+  staying well formed while the folder changes being proved. These are stated here, not asked of
+  another run.
+- Unresolved in this run for a name of 2^31 − 8192 bytes or more, beyond the clauses above: the
+  archive's freedom from undefined behaviour and leaks, which the run proved for shorter names, as
+  `ts_tar_open` wrote the folder's own entry name with `snprintf`, which can't write more than
+  `INT_MAX` bytes, so that it could leave the name unset. Tailspin gives it a folder's basename, at
+  most 255 bytes, or `_`. #71 has `ts_tar_open` copy the name instead, in c0f95c6, and a second run,
+  below, proves it.
+- Unresolved, and not a property of the code, the summary says: that #70 changes the interface of
+  `taildrop.h`, `tar.h` and `notices.h` only by adding `ts_taildrop_name_ok`. It says a comparison
+  with 6728ff7 found that it holds; that comparison isn't a proof.
+
+The summary also says that the two bugs the spec's run found at 6728ff7, a name `readdir` gives
+twice and an entry skipped when memory ran out, don't happen at cced063, by a test of its own, which
+fails at 6728ff7 and passes at cced063, not by a proof; since #70, `tests/unit.c` tests the second,
+as `readdir` can't be made to repeat a name there. During the run, Aristotle asked to take two
+conditions as assumptions, and the ticket's thread agreed: that an entry's name and its link's
+target together are shorter than 8 GiB less 64 bytes, as `put_octal` writes only 11 octal digits of
+a PAX header's size, which always holds on Linux, where `lstat` and `readlink` take paths of at most
+4096 bytes; and that `read` writes only the bytes it returns, and none when it returns 0 or -1, as
+Linux's does, which POSIX doesn't promise. It assumes too: x86-64 Linux, the C library's calls
+behaving as POSIX states, each able to fail, and those that fail setting `errno` to other than 0;
+the names `readdir` gives not empty, holding no `/`, and at most 255 bytes; `stat` and `lstat`
+succeeding only for paths shorter than 4096 bytes; `qsort` sorting; `n` at most `SSIZE_MAX`, and the
+archive's size modulo 2^64; and contracts for gettext and `ts_prefs_hold_login` in `prefs.c`, whose
+code the run didn't have. It doesn't claim that any call returns. The comment lists the run's files
+as `tar.c`, `tar.h`, `taildrop.c`, `taildrop.h`, `notices.c` and `notices.h`, with `strbuf.h`,
+`strbuf.c`, `fields.h`, `fields.c`, `i18n.h`, `json.h`, `json.c`, `prefs.h`, `status.h` and the
+Makefile as context.
+
+A second run, at 2257372 in #71, with c0f95c6, on `tar.c` and `tar.h` with `strbuf.h`, `strbuf.c`
+and the Makefile as context, continuing the project: 126 of 138 properties proved, 12 unresolved,
+none refuted, as the [comment that reports
+it](https://github.com/horststaley/tailspin/pull/71#issuecomment-7409170808) says, labelling it
+COMPLETE. It proves a row the first run proposed: `ts_tar_open`'s copy of the folder's name has no
+undefined behaviour and no leak for a name of any length, and names the folder's own entry exactly
+the name and a `/`. And it proves the archive's freedom from undefined behaviour and leaks, in
+`ts_tar_open`, `ts_tar_size`, `ts_tar_read`, `ts_tar_failed` and `ts_tar_free`, with one more
+condition on their caller, which the ticket's thread chose when the run asked: that the name is
+shorter than 2^31 − 8192 bytes, as the entries under the folder are still named by `join` with
+`snprintf`, and each name starts with the folder's. Tailspin's one caller, `send_file_thread`,
+meets it. That row stays unresolved for its one clause on descriptors, which the model can't state.
+Every other proof of `tar.c` passes on the changed code, the summary says, and the other rows read
+as in the first run.

@@ -457,7 +457,12 @@ ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err,
             entry_clear(&top);
             *err = ENOMEM;
         } else {
-            snprintf(top.path, strlen(name) + 2, "%s/", name);
+            size_t len = strlen(name);
+
+            /* Copied, as snprintf can't write more than INT_MAX bytes. */
+            memcpy(top.path, name, len);
+            top.path[len] = '/';
+            top.path[len + 1] = '\0';
             *err = add(t, &top);
         }
         if (*err == 0)
