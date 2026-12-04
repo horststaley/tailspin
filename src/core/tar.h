@@ -33,9 +33,9 @@ uint64_t ts_tar_size(const ts_tar *tar);
 /*
  * A ts_localapi_read_fn: reads up to n of the archive's next bytes into buf.
  * Returns how many, 0 at its end, or -1 with errno set when a file can't be
- * read or memory ran out; after that, every read fails the same way. A call
- * that read some bytes first returns those, and the next fails. A file that
- * shrank since ts_tar_open ends the archive early, with 0.
+ * read or memory ran out; after that, every read of 1 byte or more fails the
+ * same way. A call that read some bytes first returns those, and the next
+ * fails. A file that shrank since ts_tar_open ends the archive early, with 0.
  */
 ssize_t ts_tar_read(void *tar, char *buf, size_t n);
 

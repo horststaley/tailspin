@@ -32,7 +32,8 @@ typedef struct {
 typedef struct {
     char *row;
     gboolean retry;
-    char *profile_id; /* the account its file was listed on, or NULL: forgotten on another */
+    char *profile_id; /* the account its file was listed on, or NULL: forgotten on another, or,
+                       * with retry, once one is known */
 } Held;
 
 static void held_free(gpointer data)
@@ -1120,6 +1121,7 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
 {
     const char *folder = ts_settings_get_receive_folder(files->settings);
     const char *profile_id = snapshot != NULL && snapshot->have_profiles ? snapshot->profile.id : NULL;
+    const char *account = snapshot_account(snapshot);
     gboolean forgot = FALSE;
     GHashTableIter iter;
     gpointer name, value;
@@ -1127,11 +1129,14 @@ void ts_files_update(TsFiles *files, const TsSnapshot *snapshot)
     /* What isn't saved as it came again is forgotten once its file is gone,
      * saved or deleted, and another may come under its name; and, as are
      * saves as they came waiting their turn, which come again with their
-     * account, once tailscaled switched from the account it was listed on. */
+     * account, once tailscaled switched from the account it was listed on.
+     * One that failed without an account, which isn't fetched, is once one is
+     * known, to come again with it, unless it's held as cancelled or hidden. */
     g_hash_table_iter_init(&iter, files->auto_failed);
     while (snapshot != NULL && g_hash_table_iter_next(&iter, &name, &value)) {
         const Held *h = value;
         if ((profile_id != NULL && h->profile_id != NULL && strcmp(h->profile_id, profile_id) != 0) ||
+            (h->profile_id == NULL && h->retry && account != NULL) ||
             (snapshot->have_files && !lists(snapshot, name))) {
             g_hash_table_iter_remove(&iter);
             forgot = TRUE;

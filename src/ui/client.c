@@ -817,9 +817,9 @@ static void job_free(gpointer data)
  * keeps the other account's waiting files apart, under the same names. If not,
  * local_error says why, and response is tailscaled's answer when it gave one
  * but the account, as the 403 it gives anyone but root and its operator.
- * Without profile_id, the account it was asked on wasn't known: it doesn't go
- * on either, and nothing is read. A request names no account, so a switch
- * after this read goes unseen.
+ * Without profile_id, or with "", the new profile's, the account it was asked
+ * on wasn't known: it doesn't go on either, and nothing is read. A request
+ * names no account, so a switch after this read goes unseen.
  */
 static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id, TsTransfer *result)
 {
@@ -827,7 +827,7 @@ static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id,
     ts_profile current = {0};
     const char *error = _("Tailscale's account couldn't be read, or memory ran out.");
 
-    if (profile_id == NULL) {
+    if (profile_id == NULL || profile_id[0] == '\0') {
         result->local_error = g_strdup(_("Tailscale's account couldn't be read."));
         return FALSE;
     }
@@ -1262,7 +1262,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     }
     /* Fetched only from, and deleted only on, the account it was listed on. */
     if (!on_account(&job->addr, job->profile_id, result)) {
-        result->other_account = job->profile_id != NULL;
+        result->other_account = job->profile_id != NULL && job->profile_id[0] != '\0';
         goto done;
     }
     path = ts_taildrop_file_path(job->name);

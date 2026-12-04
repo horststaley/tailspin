@@ -521,7 +521,12 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
                     t->error = errno;
                     return done > 0 ? (ssize_t)done : -1;
                 }
-                if (fstat(t->fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+                if (fstat(t->fd, &st) != 0) {
+                    t->failed = t->current->source;
+                    t->error = errno;
+                    return done > 0 ? (ssize_t)done : -1;
+                }
+                if (!S_ISREG(st.st_mode)) {
                     t->shrank = true; /* not the file listed: the archive ends early */
                     t->failed = t->current->source;
                     break;

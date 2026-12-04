@@ -147,6 +147,9 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     g_main_loop_quit(f->loop);
 }
 
+/* Whether the window's reads don't know tailscaled's account, as when its read of them failed. */
+static gboolean account_unknown;
+
 /* Reads tailscaled's state, as the window does, and shows files.c what it read. */
 static void reread(void)
 {
@@ -161,6 +164,8 @@ static void reread(void)
     if (snapshot != NULL)
         ts_snapshot_free(snapshot);
     snapshot = f.snapshot;
+    if (account_unknown)
+        snapshot->have_profiles = FALSE;
     draw(); /* the window draws its page before it gives files.c what it read */
     ts_files_update(the_files, snapshot);
 }
@@ -617,6 +622,25 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(ts_files_get_save_failure(the_files, "late3.bin") == NULL && !waiting("late3.bin"));
     scenario("{}");
     reread();
+
+    /* A save as it came while the account isn't known isn't fetched, and is held; it comes again
+     * once the account is, rather than staying held while its file waits. */
+    g_ptr_array_set_size(toasts, 0);
+    scenario("{\"waiting\":[{\"name\":\"known.txt\",\"data\":\"k\"}]}");
+    account_unknown = TRUE;
+    reread();
+    run_transfers();
+    CHECK(waiting("known.txt") && g_strcmp0(ts_files_get_save_failure(the_files, "known.txt"),
+                                            "Not saved: Tailscale's account couldn't be read.") == 0);
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 0); /* not again while it isn't known */
+    account_unknown = FALSE;
+    reread();
+    run_transfers();
+    CHECK(!waiting("known.txt") && ts_files_get_save_failure(the_files, "known.txt") == NULL);
+    text = contents(inbox, "known.txt");
+    CHECK_STR(text, "k");
+    g_free(text);
 
     /* A name that starts with a dot, as a home folder's settings files' do, isn't
      * saved as it came, nor once the folder is chosen again; its row says why. */

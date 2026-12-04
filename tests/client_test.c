@@ -914,6 +914,11 @@ static void test_send_files(const fake_daemon *fake, const char *dir)
     CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0 &&
           !t->other_account && t->response.status == 0);
     ts_transfer_free(t);
+    memset(&w, 0, sizeof w); /* the new profile's ID, which is no account */
+    t = send_file_on(fake, "nLaptop2CNTRL", FALSE, "", notes, &w, NULL);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0 &&
+          t->response.status == 0);
+    ts_transfer_free(t);
     memset(&w, 0, sizeof w);
     t = send_file_on(fake, "nLaptop2CNTRL", FALSE, "c3d4", notes, &w, NULL);
     CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale is on another account now.") == 0 &&
@@ -1246,11 +1251,16 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     CHECK(body != NULL && strstr(body, "acct.bin") == NULL);
     free(body);
 
-    /* Without an account, neither a save nor a delete is made, and the save is no other account's,
-     * to come again. */
+    /* Without an account, or with the new profile's ID, "", neither a save nor a delete is made,
+     * and the save is no other account's, to come again. */
     memset(&w, 0, sizeof w);
     t = save_file_from(fake, "acct.bin", NULL, out, &w, NULL);
     CHECK(t != NULL && t->path == NULL && !t->other_account &&
+          g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = save_file_from(fake, "acct.bin", "", out, &w, NULL);
+    CHECK(t != NULL && t->path == NULL && !t->other_account && t->response.status == 0 &&
           g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0);
     ts_transfer_free(t);
     CHECK(fake_control(fake, "POST", "/fake/scenario",
@@ -1258,6 +1268,11 @@ static void test_save_files(const fake_daemon *fake, const char *dir)
     memset(&w, 0, sizeof w);
     t = delete_file(fake, "acct.bin", NULL, &w);
     CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0);
+    ts_transfer_free(t);
+    memset(&w, 0, sizeof w);
+    t = delete_file(fake, "acct.bin", "", &w);
+    CHECK(t != NULL && g_strcmp0(t->local_error, "Tailscale's account couldn't be read.") == 0 &&
+          t->response.status == 0);
     ts_transfer_free(t);
     /* Nor a delete of a name that isn't one path segment. */
     memset(&w, 0, sizeof w);
