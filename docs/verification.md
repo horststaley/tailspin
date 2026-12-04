@@ -3000,24 +3000,47 @@ COMPLETE_WITH_ERRORS, "Review Suggested". It lists the 20 as Aristotle states th
 - Proved, of `notices.c`: no undefined behaviour; `ts_notices_told` writes into `out` at most
   `after->n_files` indexes, each below it and each once; and `ts_notices_find` and
   `ts_notices_account` as `notices.h` states them.
-- Unresolved, which the comment's summary says are proved but for one or more clauses, without
-  saying which in what the comment shows: `ts_taildrop_file_path`'s and `ts_taildrop_put_path`'s
-  paths, refusing a name, or a stable ID, that isn't one segment, and escaping the rest so that
-  decoding gives it back; `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks; the
-  archive's freedom from undefined behaviour and leaks, its headers, its entries' names, relative
-  and each once, its kinds of entry, and that `ts_tar_read` gives exactly `ts_tar_size` bytes, or
-  fails, and stays failed, naming the file; and the ticket's edge cases.
-- Unresolved, and, the comment says, not provable by this run: that #70 changes the interface of
-  `taildrop.h`, `tar.h` and `notices.h` only by adding `ts_taildrop_name_ok`, as it's stated
-  against 6728ff7's headers, which the run didn't have.
+- Unresolved, each proved but for the clauses below, which, the run's whole summary says, the C
+  model its proofs use has no way to state, as it can't observe that an allocation failed, doesn't
+  track file descriptors, and can't say what `lstat` or `readdir` reported: that
+  `ts_taildrop_file_path`, `ts_taildrop_put_path` and `ts_taildrop_send_name` give NULL only when
+  memory runs out; of `ts_tar_read`'s bytes, that the archive ends early only for a file that shrank
+  or stopped being a regular file, that it fails only for a failed `open`, `fstat`, `read` or
+  allocation, with `errno` `ENOMEM` for the last, and that running out of memory leaves
+  `ts_tar_failed` NULL, its prefix, its two endings, its sticky failure and a read of 0 bytes being
+  proved; of the entries' names, that their segments are the names `readdir` gave, their shape, each
+  once, and none under a link being proved, a name `readdir` gives twice among the rest; of the
+  headers, that each holds the time and size `lstat` gave, their format being proved; of the kinds
+  of entry, that sockets, pipes and devices are left out, every entry being proved a file, a folder
+  or a link, owned by 0 and 0, with its mode's last nine bits; of memory safety, that every
+  descriptor is closed; and of the ticket's edge cases, those that turn on what the file system
+  held, the names, the folder names refused, reads of 0 bytes, the sticky failure and the archive
+  staying well formed while the folder changes being proved. These are stated here, not asked of
+  another run.
+- Unresolved for a name of 2^31 − 8192 bytes or more, beyond the clauses above: the archive's
+  freedom from undefined behaviour and leaks, which the run proved for shorter names, as
+  `ts_tar_open` wrote the folder's own entry name with `snprintf`, which can't write more than
+  `INT_MAX` bytes, so that it could leave the name unset. Tailspin gives it a folder's basename, at
+  most 255 bytes, or `_`. #71 has `ts_tar_open` copy the name instead, in c0f95c6, for a run to
+  prove.
+- Unresolved, and not a property of the code, the summary says: that #70 changes the interface of
+  `taildrop.h`, `tar.h` and `notices.h` only by adding `ts_taildrop_name_ok`. It says a comparison
+  with 6728ff7 found that it holds; that comparison isn't a proof.
 
-During the run, Aristotle asked to take two conditions as assumptions, beyond those stated, and the
-ticket's thread agreed: that an entry's name and its link's target together are shorter than 8 GiB
-less 64 bytes, as `put_octal` writes only 11 octal digits of a PAX header's size, which always
-holds on Linux, where `lstat` and `readlink` take paths of at most 4096 bytes; and that `read`
-writes only the bytes it returns, and none when it returns 0 or -1, as Linux's does, which POSIX
-doesn't promise. Its summary stops partway through its list of the static helpers it proved
-contracts for, saying it's whole on the run's page on Aristotle's site, and the comment lists the
-run's files as `tar.c`, `tar.h`, `taildrop.c`, `taildrop.h`, `notices.c` and `notices.h`, with
-`strbuf.h`, `strbuf.c`, `fields.h`, `fields.c`, `i18n.h`, `json.h`, `json.c`, `prefs.h`, `status.h`
-and the Makefile as context.
+The summary also says that the two bugs the spec's run found at 6728ff7, a name `readdir` gives
+twice and an entry skipped when memory ran out, don't happen at cced063, by a test of its own, which
+fails at 6728ff7 and passes at cced063, not by a proof; since #70, `tests/unit.c` tests the second,
+as `readdir` can't be made to repeat a name there. During the run, Aristotle asked to take two
+conditions as assumptions, and the ticket's thread agreed: that an entry's name and its link's
+target together are shorter than 8 GiB less 64 bytes, as `put_octal` writes only 11 octal digits of
+a PAX header's size, which always holds on Linux, where `lstat` and `readlink` take paths of at most
+4096 bytes; and that `read` writes only the bytes it returns, and none when it returns 0 or -1, as
+Linux's does, which POSIX doesn't promise. It assumes too: x86-64 Linux, the C library's calls
+behaving as POSIX states, each able to fail, and those that fail setting `errno` to other than 0;
+the names `readdir` gives not empty, holding no `/`, and at most 255 bytes; `stat` and `lstat`
+succeeding only for paths shorter than 4096 bytes; `qsort` sorting; `n` at most `SSIZE_MAX`, and the
+archive's size modulo 2^64; and contracts for gettext and `ts_prefs_hold_login` in `prefs.c`, whose
+code the run didn't have. It doesn't claim that any call returns. The comment lists the run's files
+as `tar.c`, `tar.h`, `taildrop.c`, `taildrop.h`, `notices.c` and `notices.h`, with `strbuf.h`,
+`strbuf.c`, `fields.h`, `fields.c`, `i18n.h`, `json.h`, `json.c`, `prefs.h`, `status.h` and the
+Makefile as context.
