@@ -2978,8 +2978,8 @@ page on Aristotle's site, and the comment lists the run's files as `status.c`, `
 paths, `src/core/tar.c`, which makes the archive a folder is sent as, and `src/core/notices.c`,
 which decides which received files a notification tells of, at 5a55ecf in
 [#71](https://github.com/horststaley/tailspin/pull/71), a run for CDT-81, group 1: 125 of 138
-properties proved, 13 unresolved, none refuted. #71 doesn't change these files: they, their headers
-and the run's context read at 5a55ecf as on `main` at cced063, where
+properties proved, 13 unresolved, none refuted. At 5a55ecf, before #71 changed `tar.c`, as below,
+these files, their headers and the run's context read as on `main` at cced063, where
 [#70](https://github.com/horststaley/tailspin/pull/70) merged them. It checked the 20 properties of
 `src/core`'s spec stated for CDT-81 before #70's code was written, which
 `src/core/aristotle-spec.md` lists in part: 10 held, 10 unresolved. The spec's run had refuted two
@@ -3017,12 +3017,12 @@ COMPLETE_WITH_ERRORS, "Review Suggested". It lists the 20 as Aristotle states th
   held, the names, the folder names refused, reads of 0 bytes, the sticky failure and the archive
   staying well formed while the folder changes being proved. These are stated here, not asked of
   another run.
-- Unresolved for a name of 2^31 − 8192 bytes or more, beyond the clauses above: the archive's
-  freedom from undefined behaviour and leaks, which the run proved for shorter names, as
+- Unresolved in this run for a name of 2^31 − 8192 bytes or more, beyond the clauses above: the
+  archive's freedom from undefined behaviour and leaks, which the run proved for shorter names, as
   `ts_tar_open` wrote the folder's own entry name with `snprintf`, which can't write more than
   `INT_MAX` bytes, so that it could leave the name unset. Tailspin gives it a folder's basename, at
-  most 255 bytes, or `_`. #71 has `ts_tar_open` copy the name instead, in c0f95c6, for a run to
-  prove.
+  most 255 bytes, or `_`. #71 has `ts_tar_open` copy the name instead, in c0f95c6, and a second run,
+  below, proves it.
 - Unresolved, and not a property of the code, the summary says: that #70 changes the interface of
   `taildrop.h`, `tar.h` and `notices.h` only by adding `ts_taildrop_name_ok`. It says a comparison
   with 6728ff7 found that it holds; that comparison isn't a proof.
@@ -3044,3 +3044,18 @@ code the run didn't have. It doesn't claim that any call returns. The comment li
 as `tar.c`, `tar.h`, `taildrop.c`, `taildrop.h`, `notices.c` and `notices.h`, with `strbuf.h`,
 `strbuf.c`, `fields.h`, `fields.c`, `i18n.h`, `json.h`, `json.c`, `prefs.h`, `status.h` and the
 Makefile as context.
+
+A second run, at 2257372 in #71, with c0f95c6, on `tar.c` and `tar.h` with `strbuf.h`, `strbuf.c`
+and the Makefile as context, continuing the project: 126 of 138 properties proved, 12 unresolved,
+none refuted, as the [comment that reports
+it](https://github.com/horststaley/tailspin/pull/71#issuecomment-7409170808) says, labelling it
+COMPLETE. It proves a row the first run proposed: `ts_tar_open`'s copy of the folder's name has no
+undefined behaviour and no leak for a name of any length, and names the folder's own entry exactly
+the name and a `/`. And it proves the archive's freedom from undefined behaviour and leaks, in
+`ts_tar_open`, `ts_tar_size`, `ts_tar_read`, `ts_tar_failed` and `ts_tar_free`, with one more
+condition on their caller, which the ticket's thread chose when the run asked: that the name is
+shorter than 2^31 − 8192 bytes, as the entries under the folder are still named by `join` with
+`snprintf`, and each name starts with the folder's. Tailspin's one caller, `send_file_thread`,
+meets it. That row stays unresolved for its one clause on descriptors, which the model can't state.
+Every other proof of `tar.c` passes on the changed code, the summary says, and the other rows read
+as in the first run.
