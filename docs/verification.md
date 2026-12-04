@@ -808,8 +808,15 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   46 found two more gaps in `main`'s code, which its counterexamples refute: a name `readdir` gives
   twice, while the folder changes, could make a link entry with entries under it, and a read that
   ran out of memory skipped an entry. The PR fixes both: `list_names` keeps each name once, and a
-  read that runs out of memory, or can't open, `fstat` or read a file, fails, and so does every
-  read of 1 byte or more after it.
+  read that runs out of memory, or can't open, `fstat` or read a file, fails, and so does every read
+  of 1 byte or more after it. Open, in group 1's area: a folder under the one chosen that a program
+  swaps for a symbolic link while Tailspin lists or reads it can bring in files from outside. `walk`
+  checks each name with `lstat`, then lists a folder with `opendir`, which follows a link put in its
+  place meanwhile; and `ts_tar_read` opens each file by its whole path, `O_NOFOLLOW` guarding only
+  the last part, so a folder on that path swapped for a link sends the file where the link points,
+  under the name listed. No property stated so far covers it, as the entries' names stay right. To
+  prove, once it's fixed: every entry's bytes come from under the folder chosen, each folder on the
+  way opened without following a link.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
