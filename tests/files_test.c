@@ -657,7 +657,7 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL &&
           !transfer(2)->started && strcmp(transfer(2)->name, "queued3.txt") == 0);
     run_transfers();
-    CHECK(!toasted_prefix("Couldn't save “queued3.txt”"));
+    CHECK(!toasted("Couldn't save “queued3.txt”: Tailscale's account couldn't be read."));
     CHECK(!waiting("queued1.txt") && !waiting("queued2.txt") && !waiting("queued3.txt"));
 
     /* A name that starts with a dot, as a home folder's settings files' do, isn't

@@ -274,10 +274,11 @@ Come saves them into a folder you choose as they arrive, but for those whose nam
 hidden as a home folder's settings files are, which Save… saves; Tailspin keeps that folder in
 `~/.config/tailspin/settings.ini`, as a `file:` URI if its name isn't UTF-8, and leaves a file there
 it can't read as it is. A file it couldn't save that way isn't saved that way again while it waits
-on the page, which says why, till you choose the folder again; nor is one whose save you cancelled,
-which Tailspin forgets when it starts again or switches accounts, nor one it saved but whose copy
-`tailscaled` kept; turning it off drops the saves that haven't started. Preferences has the same
-switch, Save Received Files as They Come.
+on the page, which says why, till you choose the folder again, but for one it couldn't save as it
+couldn't read Tailscale's account, which it saves again once it can; nor is one whose save you
+cancelled, which Tailspin forgets when it starts again or switches accounts, nor one it saved but
+whose copy `tailscaled` kept; turning it off drops the saves that haven't started. Preferences has
+the same switch, Save Received Files as They Come.
 
 Tailspin keeps its settings in `~/.config/tailspin/settings.ini`, or in a Flatpak in
 `~/.var/app/io.github.horststaley.Tailspin/config/tailspin/settings.ini`, a key file it writes as

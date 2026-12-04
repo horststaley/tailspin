@@ -752,34 +752,33 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_files_find_save`, `ts_files_new`, `ts_files_free`, `ts_files_cancel`, `transfer_free`,
   `on_delete_response`, which sends the delete the user confirms, `allowed`, Taildrop's policy check
   for each save, send and delete, and `hold`, `held_free` and `lists`, which keep the files not to
-  save again, in
-  `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`, `on_chosen_to_send`,
-  `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved without asking only
-  while saving files automatically is on, turning it off or freeing the files' state stopping any
-  save not yet begun, only one `tailscaled` lists for the account current, into the receive folder
-  set, once; a file is deleted only as the user asks or once it's saved; each transfer's answer and
-  progress reach the transfer they're for, once, a transfer begun freed by its answer alone and one
-  not begun when it's dropped, cancelled or the files' state is freed, and nothing reaches the
-  files' state once `ts_files_free` has returned, a cancelled transfer's progress changing only its
-  own counts; and files are sent only to the device the user picked them for. The code as it is
-  meets the clause on the account current only as far as `account_error` in `client.c` reads it,
-  just before `save_thread`'s and `delete_thread`'s requests: a switch made between that read and
-  the request, by Tailspin or another program, goes unseen, so that a file of the same name waiting
-  for the account switched to can be saved or deleted; and when the snapshot has no accounts, its
-  read of them having failed, `current_profile`, `save_waiting` and `ts_files_update` in `files.c`
-  give no account, `account_error` checks none, and a switch at any time after the files were listed
-  goes unseen. A send keeps no account at all: `send_file_thread` in `client.c` sends to the device
-  picked on whichever account is current when it goes. And a save or a delete names the file by its
-  name alone, so that where another program removed it and a new file of that name came meanwhile,
-  the new one is saved or deleted in its place. Group 1's PR is to close that window and refuse a
-  save or a delete without an account, or, as a file's request names no account, to state what's
-  left, and its run to prove it. It refuses a save, a delete and a send without an account, and
-  checks the account, with `on_account`, in place of `account_error`, just before each request, a
-  send on the account it was queued on, which `files.c`'s `add` keeps; without an account it reads
-  none, and when `tailscaled` refuses to say which account it's on, it says that only root and
-  Tailscale's operator can send and receive files, with `tailscaled`'s answer. What's left, as
-  `docs/usage.md` says too: a switch between that check and the request goes unseen, and a file is
-  named by its name alone.
+  save again, in `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`,
+  `on_chosen_to_send`, `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved
+  without asking only while saving files automatically is on, turning it off or freeing the files'
+  state stopping any save not yet begun, only one `tailscaled` lists for the account current, into
+  the receive folder set, once; a file is deleted only as the user asks or once it's saved; each
+  transfer's answer and progress reach the transfer they're for, once, a transfer begun freed by its
+  answer alone and one not begun when it's dropped, cancelled or the files' state is freed, and
+  nothing reaches the files' state once `ts_files_free` has returned, a cancelled transfer's
+  progress changing only its own counts; and files are sent only to the device the user picked them
+  for. The code as it is meets the clause on the account current only as far as `account_error` in
+  `client.c` reads it, just before `save_thread`'s and `delete_thread`'s requests: a switch made
+  between that read and the request, by Tailspin or another program, goes unseen, so that a file of
+  the same name waiting for the account switched to can be saved or deleted; and when the snapshot
+  has no accounts, its read of them having failed, `current_profile`, `save_waiting` and
+  `ts_files_update` in `files.c` give no account, `account_error` checks none, and a switch at any
+  time after the files were listed goes unseen. A send keeps no account at all: `send_file_thread`
+  in `client.c` sends to the device picked on whichever account is current when it goes. And a save
+  or a delete names the file by its name alone, so that where another program removed it and a new
+  file of that name came meanwhile, the new one is saved or deleted in its place. Group 1's PR is to
+  close that window and refuse a save or a delete without an account, or, as a file's request names
+  no account, to state what's left, and its run to prove it. It refuses a save, a delete and a send
+  without an account, and checks the account, with `on_account`, in place of `account_error`, just
+  before each request, a send on the account it was queued on, which `files.c`'s `add` keeps;
+  without an account it reads none, and when `tailscaled` refuses to say which account it's on, it
+  says that only root and Tailscale's operator can send and receive files, with `tailscaled`'s
+  answer. What's left, as `docs/usage.md` says too: a switch between that check and the request goes
+  unseen, and a file is named by its name alone.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: no run.
   To prove: no undefined behaviour; `ts_notices_told` writes into `out` at most `after->n_files`
