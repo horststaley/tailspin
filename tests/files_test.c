@@ -642,6 +642,24 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK_STR(text, "k");
     g_free(text);
 
+    /* So with saves as they came queued while the account wasn't known, which haven't started
+     * when it is: they're dropped and queued again with it, not tried without one. */
+    scenario("{\"waiting\":[{\"name\":\"queued1.txt\",\"data\":\"1\"},"
+             "{\"name\":\"queued2.txt\",\"data\":\"2\"},{\"name\":\"queued3.txt\",\"data\":\"3\"}]}");
+    account_unknown = TRUE;
+    reread();
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL && !transfer(2)->started);
+    account_unknown = FALSE;
+    g_ptr_array_set_size(toasts, 0);
+    snapshot->have_profiles = TRUE; /* the same reading, its account known, before any save ends */
+    draw();
+    ts_files_update(the_files, snapshot);
+    CHECK(ts_files_get_transfers(the_files)->len == 3 && transfer(2) != NULL &&
+          !transfer(2)->started && strcmp(transfer(2)->name, "queued3.txt") == 0);
+    run_transfers();
+    CHECK(!toasted_prefix("Couldn't save “queued3.txt”"));
+    CHECK(!waiting("queued1.txt") && !waiting("queued2.txt") && !waiting("queued3.txt"));
+
     /* A name that starts with a dot, as a home folder's settings files' do, isn't
      * saved as it came, nor once the folder is chosen again; its row says why. */
     g_ptr_array_set_size(toasts, 0);

@@ -578,7 +578,8 @@ static void save_into(TsFiles *files, const char *name, GFile *folder, gboolean 
  * Drops the saves into the folder chosen beforehand that haven't started: all
  * of them, as that folder changed, or saving as they come stopped; or, given
  * an account tailscaled switched to, those listed on another, which come again
- * with their account. Whether any were.
+ * with their account, and, unless it's the new profile's "", those listed
+ * while no account was known, which come again with this one. Whether any were.
  */
 static gboolean drop_automatic(TsFiles *files, const char *unless_profile)
 {
@@ -588,7 +589,8 @@ static gboolean drop_automatic(TsFiles *files, const char *unless_profile)
         Transfer *t = files->transfers->pdata[i];
         if (t->automatic && !t->info.started &&
             (unless_profile == NULL ||
-             (t->profile_id != NULL && strcmp(t->profile_id, unless_profile) != 0))) {
+             (t->profile_id != NULL ? strcmp(t->profile_id, unless_profile) != 0
+                                    : unless_profile[0] != '\0'))) {
             g_ptr_array_remove_index(files->transfers, i);
             transfer_free(t);
             dropped = TRUE;

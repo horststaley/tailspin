@@ -729,8 +729,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `delete_thread`,
   `place`, `open_temp`, `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `on_account`
   (`account_error` on `main`) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
-  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: no run. To prove: a name that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file
-  is written only in the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999,
+  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: no run. To prove: a
+  name that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only
+  in the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999,
   never over another file nor through a link at that name, but where the file system can make
   neither a hard link nor a rename that refuses to replace one, where a file made between
   `rename_new`'s check and its `rename` may be replaced, and a file there already counts as this one
@@ -748,10 +749,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
   `ts_files_set_receive_folder`, `ts_files_set_auto_save`, `on_chosen_receive_folder`,
   `on_chosen_to_save`, `on_deleted`, `drop_waiting`, `current_profile`, `snapshot_account`,
-  `ts_files_find_save`,
-  `ts_files_new`, `ts_files_free`, `ts_files_cancel`, `transfer_free`, `on_delete_response`, which
-  sends the delete the user confirms, `allowed`, Taildrop's policy check for each save, send and
-  delete, and `hold`, `held_free` and `lists`, which keep the files not to save again, in
+  `ts_files_find_save`, `ts_files_new`, `ts_files_free`, `ts_files_cancel`, `transfer_free`,
+  `on_delete_response`, which sends the delete the user confirms, `allowed`, Taildrop's policy check
+  for each save, send and delete, and `hold`, `held_free` and `lists`, which keep the files not to
+  save again, in
   `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`, `on_chosen_to_send`,
   `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved without asking only
   while saving files automatically is on, turning it off or freeing the files' state stopping any
