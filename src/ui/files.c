@@ -509,12 +509,19 @@ static void start_next(TsFiles *files)
     }
 }
 
-/* The account the window's snapshot is of, or NULL when it doesn't say. */
+/* The account the snapshot is of, or NULL when it doesn't say, or it's the new profile tailscaled
+ * keeps until a login finishes, whose ID is "": no account to save, delete or send on. */
+static const char *snapshot_account(const TsSnapshot *snapshot)
+{
+    return snapshot != NULL && snapshot->have_profiles && snapshot->profile.id[0] != '\0'
+               ? snapshot->profile.id
+               : NULL;
+}
+
+/* The account the window's snapshot is of, as snapshot_account says. */
 static char *current_profile(TsFiles *files)
 {
-    const TsSnapshot *snapshot = ts_window_get_snapshot(files->window);
-
-    return snapshot != NULL && snapshot->have_profiles ? g_strdup(snapshot->profile.id) : NULL;
+    return g_strdup(snapshot_account(ts_window_get_snapshot(files->window)));
 }
 
 static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *file)
@@ -709,7 +716,7 @@ void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders)
 /* Saves the files the snapshot lists, as they came, into folder. */
 static void save_waiting(TsFiles *files, const TsSnapshot *snapshot, GFile *folder)
 {
-    const char *profile_id = snapshot != NULL && snapshot->have_profiles ? snapshot->profile.id : NULL;
+    const char *profile_id = snapshot_account(snapshot);
 
     for (size_t i = 0; snapshot != NULL && i < snapshot->n_files; i++) {
         const char *name = snapshot->files[i].name;
