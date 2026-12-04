@@ -811,6 +811,22 @@ static void job_free(gpointer data)
     g_free(job);
 }
 
+/* Sends a request without a body that cancel_fd stops, waiting up to timeout_ms for the answer. */
+static void request_cancellable(const ts_localapi_addr *addr, const char *method, const char *path,
+                                int cancel_fd, int timeout_ms, size_t max_response,
+                                ts_localapi_response *resp)
+{
+    ts_localapi_stream stream = {
+        .read = NULL,
+        .response_fd = -1,
+        .cancel_fd = cancel_fd,
+        .idle_timeout_ms = timeout_ms,
+        .answer_timeout_ms = timeout_ms,
+    };
+
+    ts_localapi_request_stream(addr, method, path, &stream, max_response, resp);
+}
+
 /*
  * Whether a save, a delete or a send on the account profile_id can go on:
  * tailscaled is on that account, read just now. After a switch, tailscaled
@@ -819,9 +835,11 @@ static void job_free(gpointer data)
  * but the account, as the 403 it gives anyone but root and its operator.
  * Without profile_id, or with "", the new profile's, the account it was asked
  * on wasn't known: it doesn't go on either, and nothing is read. A request
- * names no account, so a switch after this read goes unseen.
+ * names no account, so a switch after this read goes unseen. cancel_fd, unless
+ * -1, stops the read, which then doesn't let it go on either.
  */
-static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id, TsTransfer *result)
+static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id, int cancel_fd,
+                           TsTransfer *result)
 {
     ts_localapi_response resp;
     ts_profile current = {0};
@@ -831,7 +849,9 @@ static gboolean on_account(const ts_localapi_addr *addr, const char *profile_id,
         result->local_error = g_strdup(_("Tailscale's account couldn't be read."));
         return FALSE;
     }
-    if (!get(addr, "/localapi/v0/profiles/current", &resp) && resp.error == TS_LOCALAPI_OK) {
+    request_cancellable(addr, "GET", "/localapi/v0/profiles/current", cancel_fd, TS_LOCALAPI_TIMEOUT_MS,
+                        TS_LOCALAPI_MAX_RESPONSE, &resp);
+    if (!ts_localapi_succeeded(&resp) && resp.error == TS_LOCALAPI_OK) {
         error = resp.status == 403 ? _("Only root and Tailscale's operator can send and receive files.")
                                    : _("Tailscale's account couldn't be read.");
         ts_localapi_response_free(&result->response);
@@ -1014,7 +1034,7 @@ static void send_file_thread(GTask *task, gpointer source, gpointer task_data,
         result->local_error = g_strdup_printf(_("tailscaled gave the device the ID \"%s\"."), job->stable_id);
         s.read = NULL;
     }
-    if (s.read != NULL && !on_account(&job->addr, job->profile_id, result))
+    if (s.read != NULL && !on_account(&job->addr, job->profile_id, cancel_fd, result))
         s.read = NULL;
     if (s.read != NULL && sent_name != NULL) {
         char *put = ts_taildrop_put_path(job->stable_id, sent_name);
@@ -1261,7 +1281,7 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
         goto done;
     }
     /* Fetched only from, and deleted only on, the account it was listed on. */
-    if (!on_account(&job->addr, job->profile_id, result)) {
+    if (!on_account(&job->addr, job->profile_id, cancel_fd, result)) {
         result->other_account = job->profile_id != NULL && job->profile_id[0] != '\0';
         goto done;
     }
@@ -1300,9 +1320,9 @@ static void save_thread(GTask *task, gpointer source, gpointer task_data, GCance
     if (result->path != NULL && !sync_folder(dir))
         result->local_error =
             g_strdup_printf(_("The folder %s couldn't be written: %s."), shown, g_strerror(errno));
-    /* Else its copy is kept. */
+    /* Else its copy is kept. Placed, it's finished, though cancelled: the read isn't stopped. */
     if (result->path != NULL && result->local_error == NULL &&
-        on_account(&job->addr, job->profile_id, result)) {
+        on_account(&job->addr, job->profile_id, -1, result)) {
         /* Saved: tailscaled keeps its copy till it's deleted. */
         ts_localapi_response_free(&result->response);
         ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
@@ -1348,7 +1368,7 @@ static void delete_thread(GTask *task, gpointer source, gpointer task_data,
         result->local_error = g_strdup_printf(_("tailscaled named a file \"%s\"."), job->name);
     else if (path == NULL)
         result->response.error = TS_LOCALAPI_ERR_NOMEM;
-    else if (on_account(&job->addr, job->profile_id, result))
+    else if (on_account(&job->addr, job->profile_id, -1, result))
         ts_localapi_request(&job->addr, "DELETE", path, NULL, 0, TS_LOCALAPI_TIMEOUT_MS,
                             TS_LOCALAPI_MAX_RESPONSE, &result->response);
     free(path);
@@ -1614,22 +1634,6 @@ static void ping_done_free(gpointer data)
     ts_pinged_free(done->pinged);
     ts_localapi_response_free(&done->failure);
     g_free(done);
-}
-
-/* Sends a request without a body that cancel_fd stops, waiting up to timeout_ms for the answer. */
-static void request_cancellable(const ts_localapi_addr *addr, const char *method, const char *path,
-                                int cancel_fd, int timeout_ms, size_t max_response,
-                                ts_localapi_response *resp)
-{
-    ts_localapi_stream stream = {
-        .read = NULL,
-        .response_fd = -1,
-        .cancel_fd = cancel_fd,
-        .idle_timeout_ms = timeout_ms,
-        .answer_timeout_ms = timeout_ms,
-    };
-
-    ts_localapi_request_stream(addr, method, path, &stream, max_response, resp);
 }
 
 /* The name tailscaled's DERP map gives region id, or NULL. */

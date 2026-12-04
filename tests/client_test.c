@@ -833,6 +833,49 @@ static void test_waiting_files(const fake_daemon *fake)
         ts_snapshot_free(s);
 }
 
+static gboolean cancel_soon(gpointer cancellable)
+{
+    g_cancellable_cancel(cancellable);
+    return G_SOURCE_REMOVE;
+}
+
+/* A send or a save cancelled while tailscaled is slow to say which account it's on ends at once,
+ * cancelled, rather than once the read times out. */
+static void test_account_read_cancelled(const fake_daemon *fake, const char *dir)
+{
+    char *notes = g_build_filename(dir, "slow-account.txt", NULL);
+    char *account = current_account(fake);
+    GCancellable *cancellable;
+    TransferWaiter w;
+    TsTransfer *t;
+    gint64 started;
+
+    write_text(notes, "n");
+    CHECK(fake_control(fake, "POST", "/fake/scenario",
+                       "{\"read_delay\":2.0,\"waiting\":[{\"name\":\"slow.txt\",\"data\":\"s\"}]}") == 200);
+    cancellable = g_cancellable_new();
+    memset(&w, 0, sizeof w);
+    g_timeout_add(100, cancel_soon, cancellable);
+    started = g_get_monotonic_time();
+    t = send_file_on(fake, "nLaptop2CNTRL", FALSE, account, notes, &w, cancellable);
+    CHECK(t == NULL && g_get_monotonic_time() - started < G_USEC_PER_SEC);
+    ts_transfer_free(t);
+    g_object_unref(cancellable);
+    cancellable = g_cancellable_new();
+    memset(&w, 0, sizeof w);
+    g_timeout_add(100, cancel_soon, cancellable);
+    started = g_get_monotonic_time();
+    t = save_file_from(fake, "slow.txt", account, dir, &w, cancellable);
+    CHECK(t == NULL && g_get_monotonic_time() - started < G_USEC_PER_SEC);
+    ts_transfer_free(t);
+    g_object_unref(cancellable);
+    CHECK(last_sent_count(fake) == 0);
+    CHECK(fake_control(fake, "POST", "/fake/scenario", "{}") == 200);
+    g_unlink(notes);
+    g_free(notes);
+    g_free(account);
+}
+
 static void test_send_files(const fake_daemon *fake, const char *dir)
 {
     char *notes = g_build_filename(dir, "notes: draft.txt", NULL);
@@ -1331,6 +1374,7 @@ static void test_taildrop(const fake_daemon *fake)
     if (dir == NULL)
         return;
     test_waiting_files(fake);
+    test_account_read_cancelled(fake, dir);
     test_send_files(fake, dir);
     test_save_files(fake, dir);
     remove_tree(dir);
@@ -2183,12 +2227,6 @@ static void on_network_checked(GObject *source, GAsyncResult *result, gpointer d
     w->check = ts_client_netcheck_finish(result);
     w->done = TRUE;
     g_main_loop_quit(w->loop);
-}
-
-static gboolean cancel_soon(gpointer cancellable)
-{
-    g_cancellable_cancel(cancellable);
-    return G_SOURCE_REMOVE;
 }
 
 /* A check whose regions don't answer runs three seconds; cancelled, it ends at once, with nothing. */

@@ -51,7 +51,8 @@ struct ts_tar {
     size_t end_left;    /* the end's zeros */
     bool shrank;        /* a file ended early: so does the archive */
     const char *failed; /* the file that ended it early, or couldn't be read, else NULL */
-    int error;          /* why a read failed, an errno, after which every read fails; else 0 */
+    int error;          /* why a read failed, an errno, after which every read of 1 byte or
+                         * more fails; else 0 */
 };
 
 static size_t padding(uint64_t size)

@@ -9406,8 +9406,9 @@ static void test_drive_out_of_memory(void)
 /*
  * A folder's archive read while memory runs out, each allocation of the reads failing in turn,
  * alone: the bytes given are always the archive's first, with no entry skipped, and the failure is
- * told, ENOMEM, before any later entry's bytes or an end, and again by every read after it. And a
- * folder name ts_tar_open refuses allocates nothing.
+ * told, ENOMEM, before any later entry's bytes or an end, and again by every read of 1 byte or
+ * more after it, while a read of 0 bytes still gives 0. And a folder name ts_tar_open refuses
+ * allocates nothing.
  */
 static void test_tar_read_out_of_memory(void)
 {
@@ -9461,11 +9462,18 @@ static void test_tar_read_out_of_memory(void)
         ts_tar_free(t);
     }
     /* A name that isn't one segment is refused before anything is allocated, so not as ENOMEM. */
-    alloc_calls = 0;
-    alloc_fail_at = 1;
-    CHECK(ts_tar_open(root, "..", -1, &err, &where) == NULL && err == EINVAL && where == NULL);
-    CHECK(alloc_calls == 0);
-    alloc_fail_at = 0;
+    {
+        const char *refused[] = {"/", "", ".", "..", "a/b"};
+
+        for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+            alloc_calls = 0;
+            alloc_fail_at = 1;
+            CHECK(ts_tar_open(root, refused[i], -1, &err, &where) == NULL && err == EINVAL &&
+                  where == NULL);
+            CHECK(alloc_calls == 0);
+            alloc_fail_at = 0;
+        }
+    }
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
 
