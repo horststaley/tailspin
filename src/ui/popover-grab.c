@@ -136,9 +136,10 @@ static gboolean on_map(GSignalInvocationHint *hint, guint n_values, const GValue
     if (!GTK_IS_POPOVER(widget) || g_object_get_data(widget, FIXED_KEY) != NULL)
         return TRUE;
     controller = gtk_event_controller_legacy_new();
-    /* Before the popover's items; and the presses GTK hands it, for its grab, from the window's
-     * surface too. */
-    gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE);
+    /* The presses GTK hands it as their target, holding the grab, the innermost popover's: not
+     * those on its items, nor those that only pass through it to a popover in it; from the
+     * window's surface too. */
+    gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_TARGET);
     gtk_event_controller_set_propagation_limit(controller, GTK_LIMIT_NONE);
     g_signal_connect(controller, "event", G_CALLBACK(on_popover_event), NULL);
     gtk_widget_add_controller(GTK_WIDGET(widget), controller);
