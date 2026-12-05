@@ -445,15 +445,15 @@ daemon of its own, and clicks, taps and types through the X server's XTest exten
 touchpad's tap and a keyboard would. A second click or tap on the window's menu button must close
 the main menu, as a click elsewhere in the window, Escape and a click outside the window must; a
 click on the menu's arrow must leave it open; and the menu, once closed, must stay closed and leave
-the pointer and the keyboard free, Tailspin running on with its window. The first run makes GTK's GL fail part way, as Mesa's does with
-no driver to use (`LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=none`): GTK before 4.16 then opens its X11
-display twice over and never takes a press outside a popover for one ([GTK's issue
-6840](https://gitlab.gnome.org/GNOME/gtk/-/issues/6840)), so Tailspin closes its popovers itself,
-which, with the GTK that `pkg-config` names older than 4.16, it must say in a debug message. The
-second run leaves GL as it is, and Tailspin mustn't. It needs an X display with GLX that no window
-manager runs on, such as Xvfb's, as its clicks go to the window at the screen's corner, and
-`dbus-daemon`; on an X server without GLX, GL fails too early for GTK's fault, and the first run
-fails, saying so.
+the pointer and the keyboard free, Tailspin running on with its window. The first run makes GTK's GL
+fail part way, as Mesa's does with no driver to use (`LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=none`):
+GTK before 4.16 then opens its X11 display twice over and never takes a press outside a popover for
+one ([GTK's issue 6840](https://gitlab.gnome.org/GNOME/gtk/-/issues/6840)), so Tailspin closes its
+popovers itself, which, with the GTK that `pkg-config` names older than 4.16, it must say in a debug
+message. The second run leaves GL as it is, and Tailspin mustn't. It needs an X display with GLX
+that no window manager runs on, such as Xvfb's, as its clicks go to the window at the screen's
+corner, and `dbus-daemon`; on an X server without GLX, GL fails too early for GTK's fault, and the
+first run fails, saying so.
 
 ```sh
 make check-install

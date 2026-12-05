@@ -230,7 +230,14 @@ def run(x, command, address, env, folder, name, extra):
         if not any(x.shown(w) for w in x.windows(tailspin.pid)):
             raise Failed("Tailspin's window was gone after the checks")
     except Failed as e:
-        raise Failed("%s: %s" % (name, e)) from None
+        # Why, if Tailspin had exited or GLib warned: G_DEBUG=fatal-warnings ends it on a warning.
+        exited = tailspin.poll()
+        with open(output_path, encoding="utf-8") as f:
+            warned = [line for line in f.read().splitlines() if GLIB_PROBLEM.search(line)]
+        raise Failed("%s: %s%s%s" % (name, e,
+                                     "; Tailspin had exited, with status %d" % exited
+                                     if exited is not None else "",
+                                     "".join("; " + line for line in warned))) from None
     finally:
         tailspin.terminate()
         try:
