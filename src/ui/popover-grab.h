@@ -7,8 +7,8 @@
 
 #include <gtk/gtk.h>
 
-/* Has every popover close on a press or touch outside it from now on, if display shows GTK's
- * fault; returns whether it does. */
+/* Has every popover close on a press, a touch or a touchpad gesture outside it from now on, if
+ * display shows GTK's fault; returns whether it does. */
 gboolean ts_popover_grab_fix(GdkDisplay *display);
 
 #endif

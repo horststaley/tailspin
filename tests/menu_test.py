@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests that a second click or tap on the window's menu button closes the main menu, as a click
-elsewhere in the window, a click outside it and Escape do, and that no way of closing it leaves
-the pointer and the keyboard held, so that the screen takes input again.
+elsewhere in the window, a click outside it and Escape do, and a click on its arrow doesn't, and
+that no way of closing it leaves the pointer and the keyboard held, so that the screen takes input
+again.
 
 Run as `menu_test.py TAILSPIN DBUS_CONFIG GTK_VERSION` with an X display that no window manager
 runs on, such as CI's Xvfb, with GLX. It runs Tailspin twice with its window against
@@ -13,10 +14,11 @@ tap and a keyboard would:
   its X11 display twice over, and never takes a press for one outside a popover, which stayed open,
   holding the pointer and the keyboard, till Escape (GTK's issue 6840). Tailspin must say, with
   GTK_VERSION before 4.16, that it closes popovers itself;
-- once with GL as it is, where GTK closes them.
+- once with GL as it is, where GTK closes them, and Tailspin mustn't.
 
 It fails if the menu doesn't open or close as it should, stays open or opens again a moment after
-it closed, leaves the pointer or the keyboard held, or Tailspin logs a GLib warning or critical.
+it closed, closes on a click on its arrow, leaves the pointer or the keyboard held, or Tailspin
+logs a GLib warning or critical.
 """
 
 import ctypes
@@ -38,6 +40,9 @@ WINDOW_SIZE = (900, 640)
 MENU_BUTTON = (249, 28)
 IN_WINDOW = (600, 94)
 OUTSIDE = (1000, 700)
+# The menu's arrow, which points up at the button from the middle of the popover's top: this far
+# down from the top of the popover's window, past the margin its shadow takes.
+ARROW_DOWN = 28
 # A menu's popover is a window of its own, bigger than this, which a tooltip isn't.
 MENU_MIN_SIZE = 150
 # How long a click holds the button down, and a touchpad's tap, which presses and lets go at once.
@@ -121,14 +126,14 @@ class Input(X11):
         self._lib.XGetWindowAttributes(self._display, window, ctypes.byref(attributes))
         return attributes.x, attributes.y, attributes.width, attributes.height
 
-    def menu_open(self):
-        """Whether a menu's popover shows: a window the X server shows unmanaged, bigger than a
-        tooltip."""
+    def menu(self):
+        """The place and size of the menu's popover that shows, as (x, y, width, height), or None:
+        a window the X server shows unmanaged, bigger than a tooltip."""
         root, parent = ctypes.c_ulong(), ctypes.c_ulong()
         children, n = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
         if not self._lib.XQueryTree(self._display, self._root, ctypes.byref(root),
                                     ctypes.byref(parent), ctypes.byref(children), ctypes.byref(n)):
-            return False
+            return None
         try:
             found = [children[i] for i in range(n.value)]
         finally:
@@ -139,8 +144,12 @@ class Input(X11):
             if (self._lib.XGetWindowAttributes(self._display, window, ctypes.byref(attributes))
                     and attributes.map_state == self.IS_VIEWABLE and attributes.override_redirect
                     and attributes.width > MENU_MIN_SIZE and attributes.height > MENU_MIN_SIZE):
-                return True
-        return False
+                return attributes.x, attributes.y, attributes.width, attributes.height
+        return None
+
+    def menu_open(self):
+        """Whether a menu's popover shows."""
+        return self.menu() is not None
 
 
 def opened(x, what):
@@ -191,6 +200,11 @@ def check(x, pid, address, reads):
     closed(x, "a click elsewhere in the window")
     x.click(MENU_BUTTON)
     opened(x, "a click on the menu button")
+    menu_x, menu_y, menu_width, _ = x.menu()
+    x.click((menu_x + menu_width // 2, menu_y + ARROW_DOWN))
+    time.sleep(CLOSED_SECONDS)
+    if not x.menu_open() or not x.held():
+        raise Failed("a click on the main menu's arrow closed it")
     x.key("Escape")
     closed(x, "Escape")
     x.click(MENU_BUTTON)
@@ -273,6 +287,8 @@ def main():
                     problems.append("%s: Tailspin didn't say it closes popovers itself, as GTK %s "
                                     "needs where its GL fails: does the X server have GLX?"
                                     % (name, gtk_version))
+                if not fixed and FIXED in output:
+                    problems.append("%s: Tailspin closes popovers itself, where GTK does" % name)
                 problems += ["%s: %s" % (name, line) for line in output.splitlines()
                              if GLIB_PROBLEM.search(line)]
         except Failed as e:
@@ -292,7 +308,8 @@ def main():
             print("  " + problem, file=sys.stderr)
         return 1
     print("menu_test: OK: a second click or tap on the menu button closed the main menu, as a "
-          "click elsewhere in the window, Escape and a click outside it did, and none left the "
+          "click elsewhere in the window, Escape and a click outside it did, but not one on its "
+          "arrow, and none left the "
           "pointer or the keyboard held, with GTK's GL failing part way and as it is")
     return 0
 

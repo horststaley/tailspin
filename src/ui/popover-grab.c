@@ -7,24 +7,41 @@
 /* Marks a popover given the controller below. */
 #define FIXED_KEY "tailspin-popover-grab-fix"
 
+/* How far a popover's arrow reaches out of its contents, as GTK 4.14 draws it (TAIL_HEIGHT). */
+#define ARROW_PIXELS 12
+
+#ifdef GDK_WINDOWING_X11
+/* The X device of the seat's pointer, or -1. */
+static int pointer_id(GdkSeat *seat)
+{
+    GdkDevice *pointer = gdk_seat_get_pointer(seat);
+
+    return pointer != NULL ? gdk_x11_device_get_id(pointer) : -1;
+}
+#endif
+
 /*
  * Whether GTK's X11 backend opened the display twice over: when its GL fails
- * after it chose a visual, GTK before 4.16 makes a second seat, whose devices
- * events then come from, while a popover grabs the first's, so GDK never takes
- * a press for one outside the popover, which stays open, holding the pointer
- * and keyboard (https://gitlab.gnome.org/GNOME/gtk/-/issues/6840).
+ * after it chose a visual, GTK before 4.16 makes a second seat of the same X
+ * devices, whose events then come from it, while a popover grabs the first's,
+ * so GDK never takes a press for one outside the popover, which stays open,
+ * holding the pointer and keyboard
+ * (https://gitlab.gnome.org/GNOME/gtk/-/issues/6840). Seats of other X
+ * devices, as a server with more than one pointer has, aren't that.
  */
 static gboolean seats_doubled(GdkDisplay *display)
 {
 #ifdef GDK_WINDOWING_X11
     GList *seats;
-    gboolean doubled;
+    gboolean doubled = FALSE;
 
     if (display == NULL || !GDK_IS_X11_DISPLAY(display) || gtk_get_major_version() != 4 ||
         gtk_get_minor_version() >= 16)
         return FALSE;
     seats = gdk_display_list_seats(display);
-    doubled = g_list_length(seats) > 1;
+    for (GList *a = seats; a != NULL && !doubled; a = a->next)
+        for (GList *b = a->next; b != NULL && !doubled; b = b->next)
+            doubled = pointer_id(a->data) >= 0 && pointer_id(a->data) == pointer_id(b->data);
     g_list_free(seats);
     return doubled;
 #else
@@ -35,12 +52,13 @@ static gboolean seats_doubled(GdkDisplay *display)
 
 /* Whether a press, which GTK hands the popover while it holds the grab, is outside it, as GDK
  * would take it: on another surface than the popover's and its popups', or on the popover's away
- * from its contents. */
+ * from its contents and its arrow. */
 static gboolean outside(GtkWidget *popover, GdkEvent *event)
 {
     GdkSurface *own = gtk_native_get_surface(GTK_NATIVE(popover));
     GdkSurface *surface = gdk_event_get_surface(event);
-    GtkWidget *picked;
+    GtkWidget *picked, *contents;
+    graphene_rect_t bounds;
     double x, y, dx, dy;
 
     if (surface != own) {
@@ -55,7 +73,15 @@ static gboolean outside(GtkWidget *popover, GdkEvent *event)
         return FALSE;
     gtk_native_get_surface_transform(GTK_NATIVE(popover), &dx, &dy);
     picked = gtk_widget_pick(popover, x - dx, y - dy, GTK_PICK_DEFAULT);
-    return picked == NULL || picked == popover;
+    if (picked != popover)
+        return picked == NULL;
+    /* On the popover itself: its arrow, around its contents, or the margin past it. */
+    contents = gtk_widget_get_first_child(popover);
+    if (contents == NULL || !gtk_widget_compute_bounds(contents, popover, &bounds))
+        return TRUE;
+    graphene_rect_inset(&bounds, -ARROW_PIXELS, -ARROW_PIXELS);
+    return !graphene_rect_contains_point(&bounds, &GRAPHENE_POINT_INIT((float)(x - dx),
+                                                                       (float)(y - dy)));
 }
 
 static gboolean on_popover_event(GtkEventControllerLegacy *controller, GdkEvent *event,
@@ -65,7 +91,9 @@ static gboolean on_popover_event(GtkEventControllerLegacy *controller, GdkEvent 
     GdkEventType type = gdk_event_get_event_type(event);
 
     (void)data;
-    if ((type != GDK_BUTTON_PRESS && type != GDK_TOUCH_BEGIN) ||
+    /* The events GDK's own check takes. */
+    if ((type != GDK_BUTTON_PRESS && type != GDK_TOUCH_BEGIN && type != GDK_TOUCHPAD_SWIPE &&
+         type != GDK_TOUCHPAD_PINCH) ||
         !gtk_popover_get_autohide(GTK_POPOVER(popover)) || !outside(popover, event))
         return GDK_EVENT_PROPAGATE;
     gtk_popover_popdown(GTK_POPOVER(popover));
