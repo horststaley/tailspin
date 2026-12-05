@@ -441,43 +441,35 @@ does with what it read.
 
 Any program on the session bus can call Tailspin's objects, and send the signals it listens to.
 
-- The tray's menu, all of `src/ui/dbusmenu.c`: proved at #10's dba68a5, in the section on the tray's
-  menu, on code that has changed since: [#17](https://github.com/horststaley/tailspin/pull/17) has
-  had a second `ts_dbus_menu_export` fail. To prove: #10's three properties again, at `main`'s code,
-  and that a second export fails, setting the error, before it allocates anything.
+- The tray's menu, all of `src/ui/dbusmenu.c`: proved at `main`'s code, in the section on the tray's
+  menu and icon and GNOME's search, on `main`, #10's three properties again and that a second export
+  fails, setting the error, before it allocates anything, under conditions on its callers that pass
+  B of this group is to check, as that section says.
 - The tray's icon, `src/ui/tray.c`, as a StatusNotifierItem: `on_method_call`, `on_get_property`,
   `ts_tray_take_token`, `on_menu_click`, `emit`, `update_state`, `read_host`, `on_host_read`,
   `on_host_signal`, `try_register`, `on_registered`, `on_name_acquired`, `on_name_lost`,
   `on_watcher_appeared`, `on_watcher_vanished`, `forget_watcher`, `pixmaps`, which gives the icon
   `ts_tray_icon_pixmaps` draws, `no_pixmaps`, `ts_tray_set_status`, which `update_tray` in
   `src/ui/window.c` calls with the tooltip's text and the This Device item's label,
-  `ts_tray_get_state`, `ts_tray_new`, `ts_tray_new_for_address` and `ts_tray_free`: no run. To
-  prove: for any arguments of the declared types, no undefined behaviour and no leak; `Activate`
-  calls the activate callback once, and `ts_tray_take_token`, which the window calls too for a click
-  in the menu, gives the token the last `ProvideXdgActivationToken` gave, at most once, when no more
-  than `TS_TRAY_TOKEN_MS` has passed since it came or since the last click in the menu, as `tray.h`
-  says, else none; each token is freed once; the other methods do nothing; only the declared
-  properties are answered; and once `ts_tray_free` returns, no call, signal or reply reaches the
-  freed icon. And `on_tray_activate` in `src/ui/window.c`, which presents the window with that
-  token: no run; to prove, it presents the window, with the token if any, and does nothing else.
+  `ts_tray_get_state`, `ts_tray_new`, `ts_tray_new_for_address` and `ts_tray_free`: proved at
+  `main`'s code, in the section on the tray's menu and icon and GNOME's search, on `main`, under
+  conditions on its callers that pass B of this group is to check, with one gap left open there: a
+  reply to the icon's registration that comes after it lost its bus name still counts it as
+  registered, which, as the code reads, can't happen at `main`'s code. And `on_tray_activate` in
+  `src/ui/window.c`, which presents the window with that token: no run; to prove, it presents the
+  window, with the token if any, and does nothing else.
 - The tray icon's pixmaps, all of `src/ui/tray-icon.c`, `ts_tray_icon_pixmaps`, `pixmap`,
   `draw_icon`, `swirl_centre` and `swirl_edge`: proved at `main`'s code, in the section on the
   tray's icon.
-- GNOME's search, all of `src/ui/search-provider.c`: proved at #57's 8c8b311, in the section on
-  GNOME's search, on code that has changed since:
-  [#62](https://github.com/horststaley/tailspin/pull/62) has had `find` list the devices by person,
-  with `ts_sidebar_groups` and `ts_sidebar_group_rows`, which the section on devices by person
-  proves. To prove: #57's properties again, at `main`'s code, the results in the order of the
-  groups. All of `src/ui/search.c`, which folds the terms a search sends and the devices' names to
-  match them, and makes the groups' titles from their owners' names: `ts_search_fold`,
-  `ts_search_has_words`, `ts_search_matches`, `ts_search_text`, `ts_search_service_text`,
-  `ts_search_device_icon`, `ts_search_row_device`, `group_person`, `ts_search_group_name`,
-  `ts_search_group_login` and `ts_search_group_title`: no run. To prove: for any valid UTF-8 terms
-  and names, no undefined behaviour and no leak; a match exactly when each word of the folded terms
-  is in the folded text; for a row `ts_sidebar_build` gave for the status, its device this device,
-  the peer or Mullvad's node its entry names, within the status's peers or Mullvad's nodes; a
-  group's person a peer only for an index below the status's peers, else none; and a group's title
-  as `search.h` states it.
+- GNOME's search, all of `src/ui/search-provider.c`: proved at `main`'s code, in the section on the
+  tray's menu and icon and GNOME's search, on `main`, #57's properties again, with the results in
+  the order of the groups since [#62](https://github.com/horststaley/tailspin/pull/62), under
+  conditions on its callers that pass B of this group is to check. All of `src/ui/search.c`, which
+  folds the terms a search sends and the devices' names to match them, and makes the groups' titles
+  from their owners' names: `ts_search_fold`, `ts_search_has_words`, `ts_search_matches`,
+  `ts_search_text`, `ts_search_service_text`, `ts_search_device_icon`, `ts_search_row_device`,
+  `group_person`, `ts_search_group_name`, `ts_search_group_login` and `ts_search_group_title`:
+  proved at `main`'s code, in the same section.
 - What GNOME's search and the application's own D-Bus calls reach in `src/ui/main.c`:
   `search_state`, which gives the search provider the window's snapshot, pins and choice of showing
   offline devices through `ts_window_get_snapshot`, `ts_window_get_pins` and
@@ -3059,3 +3051,107 @@ shorter than 2^31 − 8192 bytes, as the entries under the folder are still name
 meets it. That row stays unresolved for its one clause on descriptors, which the model can't state.
 Every other proof of `tar.c` passes on the changed code, the summary says, and the other rows read
 as in the first run.
+
+## The tray's menu and icon and GNOME's search, on `main`
+
+All of `src/ui/dbusmenu.c`, the tray's menu, `src/ui/tray.c`, the tray's icon,
+`src/ui/search-provider.c`, Tailspin's search provider for GNOME Shell, and `src/ui/search.c`, which
+folds the terms a search sends and the names it matches them against, at e18ab9e in
+[#72](https://github.com/horststaley/tailspin/pull/72), a run for CDT-81, group 2's first pass: 115
+of 147 properties proved, 32 unresolved, none refuted. #72 changes none of their code, so these
+files, their headers and the run's context read as on `main` at 5f121a9. It checked the 26
+properties of `src/ui`'s spec stated for this pass, items 32 to 57 of the spec run that
+`src/ui/aristotle-spec.md` names: all 26 held. Of the 32 unresolved, 31 are group 1's rows of that
+spec, on `client.c` and `files.c`, which this run didn't have; the other is a row the run proposed,
+below.
+
+The [comment that reports the
+run](https://github.com/horststaley/tailspin/pull/72#issuecomment-7444308719) labels it COMPLETE. It
+lists the 26 as Aristotle states them, and proves, besides, a row of memory safety for each function
+of the four files:
+
+- Of `dbusmenu.c`, #10's three properties again, for any sequence of D-Bus calls, signals and
+  changes to the menu's models and actions in a menu's life, from `ts_dbus_menu_new` to
+  `ts_dbus_menu_free` and after it: no undefined behaviour, and once `ts_dbus_menu_free` has
+  returned, nothing reaches the freed menu; only an existing item's action runs, for a click, once
+  the menu has rebuilt until current, at most once per click, with the item's target, only while
+  its group has it, enabled and taking that target; and every item has an ID of its own, the root 0
+  and every other a distinct positive one up to `TS_DBUS_MENU_MAX_ID`, which it keeps across a
+  rebuild while the layout before had an item with its key. And, new since
+  [#17](https://github.com/horststaley/tailspin/pull/17), a second `ts_dbus_menu_export` fails with
+  `G_IO_ERROR_EXISTS` before it allocates anything but that error, the menu staying exported where
+  it was.
+- Of `tray.c`, for any sequence of calls, property reads, name and watcher changes and signals in an
+  icon's life, from `ts_tray_new` or `ts_tray_new_for_address` to `ts_tray_free` and after it: no
+  undefined behaviour and no leak; `Activate` is answered once, then calls the activate callback
+  once, with the token `ts_tray_take_token` gives then; `ts_tray_take_token` gives the last
+  `ProvideXdgActivationToken`'s token at most once, and only within `TS_TRAY_TOKEN_MS` of the later
+  of its arrival and the last click in the menu; each token is freed once; the other methods are
+  answered once and do nothing else; only the 16 declared properties are answered, each with a value
+  of its type; and once `ts_tray_free` has returned, no call, signal, reply or click reaches the
+  freed icon.
+- Of `search-provider.c`, #57's properties again, for any sequence of calls in a provider's life:
+  no undefined behaviour and no leak; every call answered exactly once, a search waiting for the
+  provider's read answered when it ends, or with an error if the provider is freed first; holds and
+  releases balance; nothing called back once `ts_search_provider_free` has returned; the results
+  each search gives, now in the order of the groups of devices by person
+  ([#62](https://github.com/horststaley/tailspin/pull/62)), each followed, when it has an address,
+  by a `copy:` result whose text is its first address holding a `.`, else its first; the metas of
+  the IDs asked, in the order asked; `ActivateResult` showing only the device or service an ID
+  names; `LaunchSearch` calling the search callback with the terms joined by spaces; and which state
+  a search is answered with, and when it reads `tailscaled`'s.
+- Of `search.c`: no undefined behaviour and no leak for any valid UTF-8 terms and names; a match
+  exactly when each word of the folded terms is in the folded text; for a device's row
+  `ts_sidebar_build` gave, its device within the status's own device, peers or Mullvad's nodes; a
+  group's person a peer only for an index below the status's peers, else none; and a group's title
+  as `search.h` states it.
+- Unresolved, a row the run proposes beyond the spec's: that the icon counts as registered, and
+  `ts_tray_get_state` gives `TS_TRAY_SHOWN`, only while it owns its bus name. The code doesn't hold
+  to it: `on_name_lost` clears `registered`, but a reply to a `RegisterStatusNotifierItem` call made
+  before then, if it comes after and succeeds, sets it again. As the code reads, that can't happen
+  at 5f121a9: the icon asks for its name without queueing and without letting another program
+  replace it, and only registers once it has the name, so it loses the name only as its connection
+  closes, when such a call fails instead. Not fixed here, as #72 changes only what a run refutes;
+  it's left open.
+
+The proofs take as conditions on their callers, which the ticket's thread chose when the run asked,
+and which pass B of this group, on the window's code, is to check, as the code meets them at
+5f121a9:
+
+- The menu's models are `GMenu`s, whose reading runs no code of Tailspin's, as `window.c` builds
+  the tray's menu, its sections and its accounts' submenu with `g_menu_new` alone. While a rebuild
+  reads them or lets go of one, no code calls `dbusmenu.h`'s functions on the menu but
+  `ts_dbus_menu_click`, and none at all as a rebuild lets go of the models it watched before.
+- The menu's click function changes nothing the menu uses, as `tray.c`'s `on_menu_click` only sets
+  the token's time. An action a click activates may change the menu's models and actions, but calls
+  no function of `dbusmenu.h` on the menu.
+- From the icon's activate and state callbacks, and the actions a click in its menu activates, the
+  window calls on that icon only `ts_tray_get_state`, `ts_tray_take_token` and `ts_tray_set_status`,
+  with one of `ts_tray_icon`'s values and valid UTF-8 text; and none of the menu's click function,
+  the actions a click activates, the icon's callbacks or the search provider's six frees the menu,
+  the icon or the provider, or runs a nested main loop on the default main context, as `main.c`'s
+  `on_quit` only queues `quit_windows` from an idle.
+- `ts_search_row_device` is given devices' rows only, as `find` and `window.c` skip the others.
+
+It assumes too, as the ticket's thread agreed when the run asked: that the strings of a snapshot
+that `search.c` folds and matches are valid UTF-8, as `json.c` makes them, which no run has stated
+as a property yet; that gettext's translation of "Copy Address" is valid UTF-8, as
+`ts_translations_init` binds Tailspin's translations to UTF-8 first thing in `main`, and `po/` has
+no catalogue yet; and, for the copy result, the code's own test, a `.` in the address, not a parse
+of it, which for the addresses `tailscaled` gives is its first IPv4 address. And, as the earlier
+runs on the menu and on GNOME's search did: x86-64 Linux and C11; GLib's, GIO's and GDBus's
+functions behaving as their documentation says, and as GLib 2.80 does where the code relies on
+more; allocation never failing, as GLib aborts instead; callbacks running on the main context, once
+each, after the call that queued them returns; and GDBus checking a call's arguments against the
+introspection data before a handler runs, and answering a call still queued for an object
+unregistered with an error. The proofs show partial correctness: they don't claim that any call
+returns. They cover the production build only, with `TS_TRAY_TOKEN_MS` 5000 and
+`TS_DBUS_MENU_MAX_ID` `G_MAXINT32`, not the tests' build, which sets 500 and 200.
+
+The comment lists the run's files as `dbusmenu.c`, `tray.c`, `search-provider.c`, `search.c`, and
+`dbusmenu.h`, `tray.h`, `search-provider.h`, `search.h`, `tray-icon.h`, `client.h` and `settings.h`,
+with the Makefile and fifteen of `src/core`'s headers as context: `localapi.h`, `pins.h`,
+`drive.h`, `netcheck.h`, `policy.h`, `prefs.h`, `serve.h`, `services.h`, `status.h`, `suggest.h`,
+`taildrop.h`, `netrules.h`, `sidebar.h`, `ipnbus.h` and `http.h`. A run's context takes 16 files, so
+the request gave five more, `profiles.h`, `format.h`, `prefix.h`, `ping.h` and `derpmap.h`, in its
+text, as they are at e18ab9e but for their comments.
