@@ -18,7 +18,7 @@ tap and a keyboard would:
 
 It fails if the menu doesn't open or close as it should, stays open or opens again a moment after
 it closed, closes on a click on its arrow, leaves the pointer or the keyboard held, or Tailspin
-logs a GLib warning or critical.
+exits, loses its window, or logs a GLib warning or critical.
 """
 
 import ctypes
@@ -223,6 +223,12 @@ def run(x, command, address, env, folder, name, extra):
                                     stdout=output, stderr=subprocess.STDOUT)
     try:
         check(x, tailspin.pid, address, reads)
+        # A crash closes the menu and lets the pointer go too: Tailspin must still run, its window
+        # shown.
+        if tailspin.poll() is not None:
+            raise Failed("Tailspin exited during the checks, with status %d" % tailspin.returncode)
+        if not any(x.shown(w) for w in x.windows(tailspin.pid)):
+            raise Failed("Tailspin's window was gone after the checks")
     except Failed as e:
         raise Failed("%s: %s" % (name, e)) from None
     finally:
