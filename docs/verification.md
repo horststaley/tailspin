@@ -443,8 +443,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 
 - The tray's menu, all of `src/ui/dbusmenu.c`: proved at `main`'s code, in the section on the tray's
   menu and icon and GNOME's search, on `main`, #10's three properties again and that a second export
-  fails, setting the error, before it allocates anything, under conditions on its callers that pass
-  B of this group is to check, as that section says.
+  fails, setting the error, before it allocates anything but that error, under conditions on its
+  callers that pass B of this group is to check, as that section says.
 - The tray's icon, `src/ui/tray.c`, as a StatusNotifierItem: `on_method_call`, `on_get_property`,
   `ts_tray_take_token`, `on_menu_click`, `emit`, `update_state`, `read_host`, `on_host_read`,
   `on_host_signal`, `try_register`, `on_registered`, `on_name_acquired`, `on_name_lost`,
@@ -3145,18 +3145,17 @@ that `search.c` folds and matches are valid UTF-8, as `json.c` makes them, which
 as a property yet; that gettext's translation of "Copy Address" is valid UTF-8, as
 `ts_translations_init` binds Tailspin's translations to UTF-8 first thing in `main`, and `po/` has
 no catalogue yet; and, for the copy result, the code's own test, a `.` in the address, not a parse
-of it, which for the addresses `tailscaled` gives is its first IPv4 address. And, as the earlier
-runs on the menu and on GNOME's search did: x86-64 Linux and C11; GLib's, GIO's and GDBus's
-functions behaving as their documentation says, and as GLib 2.80 does where the code relies on more;
-allocation never failing, as GLib aborts instead; callbacks running on the main context, once each,
-after the call that queued them returns; and GDBus checking a call's arguments against the
-introspection data before a handler runs, and answering a call still queued for an object
-unregistered with an error; `g_steal_pointer` doing as documented, and `GVariantType` aligned on 1
-byte; fewer than 2^32 peers, Mullvad nodes, services and pins; and the functions of `src/core` and
-`client.h` doing as their headers state, and `ts_tray_icon_pixmaps` as `tray-icon.h` states it. The
-proofs show partial correctness: they don't claim that any call returns. They cover the production
-build only, with `TS_TRAY_TOKEN_MS` 5000 and `TS_DBUS_MENU_MAX_ID` `G_MAXINT32`, not the tests'
-build, which sets 500 and 200.
+of it, which for the addresses `tailscaled` gives is its first IPv4 address. The run's summary also
+lists as assumptions: x86-64 Linux and C11; GLib's, GIO's and GDBus's functions behaving as their
+documentation says, and as GLib 2.80 does where the code relies on more; allocation never failing,
+as GLib aborts instead; callbacks running on the main context, once each, after the call that queued
+them returns; and GDBus checking a call's arguments against the introspection data before a handler
+runs, and answering a call still queued for an object unregistered with an error; `g_steal_pointer`
+doing as documented, and `GVariantType` aligned on 1 byte; fewer than 2^32 peers, Mullvad nodes,
+services and pins; and the functions of `src/core` and `client.h` doing as their headers state, and
+`ts_tray_icon_pixmaps` as `tray-icon.h` states it. The proofs show partial correctness: they don't
+claim that any call returns. They cover the production build only, with `TS_TRAY_TOKEN_MS` 5000 and
+`TS_DBUS_MENU_MAX_ID` `G_MAXINT32`, not the tests' build, which sets 500 and 200.
 
 The comment lists the run's files as `dbusmenu.c`, `tray.c`, `search-provider.c`, `search.c`, and
 `dbusmenu.h`, `tray.h`, `search-provider.h`, `search.h`, `tray-icon.h`, `client.h` and `settings.h`,
