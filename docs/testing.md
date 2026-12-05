@@ -61,7 +61,8 @@ people going by one name, tagged devices and an owner it doesn't name among them
 tailnet of 40 people and 86 tagged devices too, of the accounts' menu labels and the
 commands the dialogs give, of the mini window's menu of exit nodes, and of the devices
 watched, followed from read to read, and what their notifications say, and when a change
-awaited will have lasted, and of SSH: which devices run Tailscale SSH, as the status lists
+awaited will have lasted, a sleeping laptop's brief wakes, with no traffic to it, told of none, and
+of SSH: which devices run Tailscale SSH, as the status lists
 their host keys, where `ssh` goes, the device's MagicDNS name or else its address, names and
 addresses that could pass for one of `ssh`'s options or make a command passed over, the user names
 `ssh` takes, and the command line each terminal is given, each argument its own, and refused where

@@ -8,6 +8,7 @@
 
 #define SECOND ((gint64)G_USEC_PER_SEC)
 #define HOLD (60 * SECOND)
+#define IDLE_HOLD (15 * 60 * SECOND)
 #define ACCOUNT "1001 example-tailnet.ts.net"
 
 static const char *fixtures;
@@ -59,6 +60,15 @@ static void connect_device(ts_status *s, const char *id, const char *address, co
     set_text(&p->peer_relay, relay != NULL ? relay : "");
 }
 
+/* Has the device come online with no traffic to it, as a sleeping laptop as it wakes a while. */
+static void wake_device(ts_status *s, const char *id)
+{
+    ts_peer *p = device(s, id);
+
+    p->online = TRUE;
+    p->active = FALSE;
+}
+
 /* What the notices are, as "ID: summary / body" lines. */
 static char *notices_text(GPtrArray *notices)
 {
@@ -77,7 +87,7 @@ static char *notices_text(GPtrArray *notices)
 #define CHECK_READ(watcher, account, status, watched, now, want)                                   \
     do {                                                                                           \
         char *got_ = notices_text(                                                                 \
-            ts_watcher_read(watcher, account, status, watched, (now) * SECOND, HOLD));             \
+            ts_watcher_read(watcher, account, status, watched, (now) * SECOND, HOLD, IDLE_HOLD));  \
         CHECK_STR(got_, want);                                                                     \
         g_free(got_);                                                                              \
     } while (0)
@@ -96,9 +106,10 @@ static void test_watched(void)
      * direct, exit-amsterdam relayed by DERP, home-router through a peer relay, backup-exit and one
      * of Mullvad's offline; one the status doesn't list is passed over. */
     CHECK_READ(w, ACCOUNT, &s, watched, 0, "");
-    CHECK(ts_watcher_due(w, HOLD) == HOLD); /* the ways first known, awaited since the first read */
+    /* The ways first known, awaited since the first read. */
+    CHECK(ts_watcher_due(w, HOLD, IDLE_HOLD) == HOLD);
     CHECK_READ(w, ACCOUNT, &s, watched, 100, "");
-    CHECK(ts_watcher_due(w, HOLD) == G_MAXINT64);
+    CHECK(ts_watcher_due(w, HOLD, IDLE_HOLD) == G_MAXINT64);
 
     /* Laptop offline, backup-exit online and reached straight, exit-amsterdam straight too, and
      * home-router through DERP: each told a minute on, in watched's order; backup-exit's way is the
@@ -110,7 +121,8 @@ static void test_watched(void)
     connect_device(&s, "nRouter5CNTRL", NULL, NULL);
     device(&s, "nMullvad10CNTRL")->online = TRUE;
     CHECK_READ(w, ACCOUNT, &s, watched, 200, "");
-    CHECK(ts_watcher_due(w, HOLD) == 200 * SECOND + HOLD); /* the soonest of them: all since 200 */
+    /* The soonest of them: all since 200. */
+    CHECK(ts_watcher_due(w, HOLD, IDLE_HOLD) == 200 * SECOND + HOLD);
     CHECK_READ(w, ACCOUNT, &s, watched, 259, "");
     CHECK_READ(w, ACCOUNT, &s, watched, 260,
                "nLaptop2CNTRL: laptop Is Offline / laptop, a device you watch, went offline.\n"
@@ -237,6 +249,68 @@ static void test_watched(void)
     ts_status_clear(&s);
 }
 
+/* A laptop asleep, which wakes for a few minutes every hour or so, reconnecting to the control
+ * server, with no traffic from this device: nothing is told, though each wake lasts longer than the
+ * hold. Opened and used, it's told a minute on; closed for good, once; opened and left unused, once
+ * it has stayed online a quarter of an hour. */
+static void test_sleeping(void)
+{
+    const char *const *watched = IDS("nLaptop2CNTRL");
+    TsWatcher *w = ts_watcher_new();
+    ts_status s;
+
+    read_status(&s);
+    CHECK_READ(w, ACCOUNT, &s, watched, 0, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 60, "");
+    device(&s, "nLaptop2CNTRL")->online = FALSE;
+    CHECK_READ(w, ACCOUNT, &s, watched, 100, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 160,
+               "nLaptop2CNTRL: laptop Is Offline / laptop, a device you watch, went offline.\n");
+
+    for (gint64 wake = 1000; wake < 6 * 3600; wake += 3000 + wake % 1200) {
+        gint64 until = wake + 120 + wake % 240; /* two to six minutes */
+
+        wake_device(&s, "nLaptop2CNTRL");
+        for (gint64 t = wake; t < until; t += 15) {
+            CHECK_READ(w, ACCOUNT, &s, watched, t, "");
+            CHECK(ts_watcher_due(w, HOLD, IDLE_HOLD) == wake * SECOND + IDLE_HOLD);
+        }
+        device(&s, "nLaptop2CNTRL")->online = FALSE;
+        for (gint64 t = until; t < until + 900; t += 15)
+            CHECK_READ(w, ACCOUNT, &s, watched, t, "");
+        CHECK(ts_watcher_due(w, HOLD, IDLE_HOLD) == G_MAXINT64);
+    }
+
+    /* Opened, and reached straight from here a moment later: told a minute from its coming online,
+     * the way being the one told before it slept. */
+    wake_device(&s, "nLaptop2CNTRL");
+    CHECK_READ(w, ACCOUNT, &s, watched, 30000, "");
+    connect_device(&s, "nLaptop2CNTRL", "198.51.100.7:41641", NULL);
+    CHECK_READ(w, ACCOUNT, &s, watched, 30020, "");
+    CHECK(ts_watcher_due(w, HOLD, IDLE_HOLD) == 30060 * SECOND);
+    CHECK_READ(w, ACCOUNT, &s, watched, 30060,
+               "nLaptop2CNTRL: laptop Is Online / laptop, a device you watch, came online.\n");
+    CHECK_READ(w, ACCOUNT, &s, watched, 30200, "");
+
+    /* Closed for good: told once. */
+    device(&s, "nLaptop2CNTRL")->online = FALSE;
+    CHECK_READ(w, ACCOUNT, &s, watched, 31000, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 31060,
+               "nLaptop2CNTRL: laptop Is Offline / laptop, a device you watch, went offline.\n");
+    CHECK_READ(w, ACCOUNT, &s, watched, 40000, "");
+
+    /* Opened and left unused from here: told once it has stayed online a quarter of an hour. */
+    wake_device(&s, "nLaptop2CNTRL");
+    CHECK_READ(w, ACCOUNT, &s, watched, 50000, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 50899, "");
+    CHECK_READ(w, ACCOUNT, &s, watched, 50900,
+               "nLaptop2CNTRL: laptop Is Online / laptop, a device you watch, came online.\n");
+    CHECK_READ(w, ACCOUNT, &s, watched, 52000, "");
+
+    ts_watcher_free(w);
+    ts_status_clear(&s);
+}
+
 static void test_notice_text(void)
 {
     ts_status s;
@@ -275,6 +349,7 @@ int main(int argc, char **argv)
     }
     fixtures = argv[1];
     test_watched();
+    test_sleeping();
     test_notice_text();
     return check_report("watcher");
 }

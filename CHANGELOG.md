@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **Watched devices:** a device that comes online with no traffic to it from this device is told
+  only once it has stayed online for 15 minutes, so a sleeping laptop, which wakes for a few minutes
+  now and then and reconnects to its tailnet's control server, no longer tells it came online and
+  went offline, again and again. A device reached from this device is still told a minute after it
+  comes online, and one that goes offline a minute after, once its coming online was told.
 - **Taildrop:** a file is sent, saved or deleted only while Tailscale is on the account it was
   sent on or came to, checked just before each request, and none goes while Tailspin couldn't read
   which account that was. A delete, as a save does, refuses a name `tailscaled` gives that isn't one

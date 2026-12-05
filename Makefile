@@ -317,7 +317,7 @@ $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 $(BUILD)/test-app/ui/window.o: src/ui/window.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_ACTIVE_ENV='"TAILSPIN_TEST_ACTIVE"' \
-		-DTS_WATCH_HOLD_SECONDS=4 $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+		-DTS_WATCH_HOLD_SECONDS=4 -DTS_WATCH_IDLE_HOLD_SECONDS=20 $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/test-app/ui/translations.o: src/ui/translations.c
 	@mkdir -p $(@D)

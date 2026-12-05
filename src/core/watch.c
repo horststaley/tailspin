@@ -53,6 +53,7 @@ void ts_watch_start(ts_watch *watch, const ts_peer *peer)
     watch->path = TS_PATH_NONE;
     watch->online_changing = false;
     watch->online_since = 0;
+    watch->online_used = false;
     watch->path_changing = TS_PATH_NONE;
     watch->path_since = 0;
 }
@@ -60,6 +61,7 @@ void ts_watch_start(ts_watch *watch, const ts_peer *peer)
 void ts_watch_pause(ts_watch *watch)
 {
     watch->online_changing = false;
+    watch->online_used = false;
     watch->path_changing = TS_PATH_NONE;
 }
 
@@ -71,12 +73,21 @@ static int64_t lasts_at(int64_t since, int64_t hold)
     return since <= INT64_MAX - hold ? since + hold : INT64_MAX;
 }
 
-int64_t ts_watch_due(const ts_watch *watch, int64_t hold)
+int64_t ts_watch_due(const ts_watch *watch, int64_t hold, int64_t idle_hold)
 {
     int64_t due = INT64_MAX;
 
-    if (watch->online_changing)
-        due = lasts_at(watch->online_since, hold);
+    if (watch->online_changing) {
+        /* Coming online unused lasts idle_hold; in use, or going offline, hold, if sooner. */
+        if (!watch->online)
+            due = lasts_at(watch->online_since, idle_hold);
+        if (watch->online || watch->online_used) {
+            int64_t held = lasts_at(watch->online_since, hold);
+
+            if (held < due)
+                due = held;
+        }
+    }
     if (watch->path_changing != TS_PATH_NONE) {
         int64_t path_due = lasts_at(watch->path_since, hold);
 
@@ -86,21 +97,30 @@ int64_t ts_watch_due(const ts_watch *watch, int64_t hold)
     return due;
 }
 
-unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_t hold)
+unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_t hold,
+                       int64_t idle_hold)
 {
     ts_path path = ts_peer_path(peer);
     unsigned told = 0;
 
     if (peer->online == watch->online) {
         watch->online_changing = false;
+        watch->online_used = false;
     } else {
         if (!watch->online_changing) {
             watch->online_changing = true;
             watch->online_since = now;
+            watch->online_used = false;
         }
-        if (lasted(watch->online_since, now, hold)) {
+        /* Coming online, a way known is the device in use: a brief wake, unused, isn't told. */
+        if (path != TS_PATH_NONE)
+            watch->online_used = true;
+        if (peer->online ? lasted(watch->online_since, now, idle_hold) ||
+                               (watch->online_used && lasted(watch->online_since, now, hold))
+                         : lasted(watch->online_since, now, hold)) {
             watch->online = peer->online;
             watch->online_changing = false;
+            watch->online_used = false;
             told |= peer->online ? TS_WATCH_ONLINE : TS_WATCH_OFFLINE;
         }
     }

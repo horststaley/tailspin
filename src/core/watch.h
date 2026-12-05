@@ -58,13 +58,15 @@ enum {
 /*
  * A watched device, as last told, or as first read, and the change awaited: a
  * state other than the told one, read first at its since and in each read
- * since, which is told once it has lasted hold.
+ * since, which is told once it has lasted hold, or, coming online, idle_hold
+ * unless it was read in use (ts_watch_read).
  */
 typedef struct {
     bool online;  /* told */
     ts_path path; /* told: the last way that lasted, or TS_PATH_NONE before one */
     bool online_changing; /* it's read !online, since online_since */
     int64_t online_since;
+    bool online_used; /* coming online, it was read in use, with a way known, since online_since */
     ts_path path_changing; /* another way than path, read since path_since; TS_PATH_NONE for none */
     int64_t path_since;
 } ts_watch;
@@ -85,23 +87,28 @@ void ts_watch_pause(ts_watch *watch);
 
 /*
  * Follows the device through a read made at now, peer being its entry, and
- * returns what to tell: TS_WATCH_ONLINE or TS_WATCH_OFFLINE once it has been
- * read online, or offline, other than told, in every read for hold; and
- * TS_WATCH_PATH once traffic to it has gone another way than told, in every
- * read for hold. A change undone sooner is dropped; so is a way awaited at a
- * read that knows no way, offline or idle. The first way known lasting hold is
- * taken as told, with nothing to tell. now is in any unit hold is, from a clock
- * that doesn't go back; a now before a change's since doesn't tell it.
+ * returns what to tell: TS_WATCH_OFFLINE once it has been read offline, told
+ * online, in every read for hold; TS_WATCH_ONLINE once it has been read online,
+ * told offline, in every read for idle_hold, or for hold once a read of those
+ * has found it in use, with a way known (ts_peer_path), so that a device
+ * online a while, as a sleeping laptop is as it wakes briefly, unused, isn't
+ * told; and TS_WATCH_PATH once traffic to it has gone another way than told,
+ * in every read for hold. A change undone sooner is dropped; so is a way
+ * awaited at a read that knows no way, offline or idle. The first way known
+ * lasting hold is taken as told, with nothing to tell. now is in any unit hold
+ * and idle_hold are, from a clock that doesn't go back; a now before a change's
+ * since doesn't tell it.
  */
-unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_t hold);
+unsigned ts_watch_read(ts_watch *watch, const ts_peer *peer, int64_t now, int64_t hold,
+                       int64_t idle_hold);
 
 /*
- * When a change awaited will have lasted hold, for a read then to tell it (ts_watch_read): the
+ * When a change awaited will have lasted its hold, for a read then to tell it (ts_watch_read): the
  * soonest of the online state's and the way's, INT64_MAX while none is awaited, or for one that
  * lasts till past INT64_MAX. A read then or later that still shows the change tells it; one is due
  * then, as reads that follow tailscaled's events, which come only as something changes, may not
  * come by themselves.
  */
-int64_t ts_watch_due(const ts_watch *watch, int64_t hold);
+int64_t ts_watch_due(const ts_watch *watch, int64_t hold, int64_t idle_hold);
 
 #endif
