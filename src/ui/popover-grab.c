@@ -69,7 +69,9 @@ static gboolean outside(GtkWidget *popover, GdkEvent *event)
         }
         return TRUE;
     }
-    if (!gdk_event_get_position(event, &x, &y))
+    /* Not judged before GTK has laid the popover out, as a press just after it shows can come,
+     * when nothing in it can be picked yet. */
+    if (!gdk_event_get_position(event, &x, &y) || gtk_widget_get_width(popover) <= 0)
         return FALSE;
     gtk_native_get_surface_transform(GTK_NATIVE(popover), &dx, &dy);
     picked = gtk_widget_pick(popover, x - dx, y - dy, GTK_PICK_DEFAULT);
@@ -78,7 +80,7 @@ static gboolean outside(GtkWidget *popover, GdkEvent *event)
     /* On the popover itself: its arrow, around its contents, or the margin past it. */
     contents = gtk_widget_get_first_child(popover);
     if (contents == NULL || !gtk_widget_compute_bounds(contents, popover, &bounds))
-        return TRUE;
+        return FALSE;
     /* By the bounds' fields, not graphene's functions, which Tailspin doesn't link to. */
     left = bounds.origin.x - ARROW_PIXELS;
     top = bounds.origin.y - ARROW_PIXELS;
