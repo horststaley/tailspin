@@ -130,6 +130,7 @@ jobs:
           restore-keys: apt-window-
 
       # Room for a slow mirror, which has taken 13 minutes to send packages; a hung one stops here.
+      # XTest's library and Mesa's drivers, for Xvfb's GLX, for the menu's test.
       - name: Install the build dependencies, Xvfb, fonts, and dbus-daemon for the window's test
         id: install
         timeout-minutes: 20
@@ -138,7 +139,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
             $BUILD_DEPENDENCIES xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk \
-            fonts-noto-color-emoji dbus-daemon
+            fonts-noto-color-emoji dbus-daemon libxtst6 libgl1-mesa-dri
           sudo apt-get autoclean -o Dir::Cache::Archives="$APT_ARCHIVES"
           echo "cache-key=apt-window-$(ls "$APT_ARCHIVES"/*.deb | sha256sum | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
 
@@ -164,6 +165,10 @@ jobs:
 
       - name: Close the window while an action is under way
         run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" make check-window
+
+      # GL failing part way, as the test has it, takes Xvfb's GLX, which xvfb-run's Xvfb has.
+      - name: Close the main menu with a second click or tap
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" make check-menu
 
       # The README's pictures, made again, must be the ones committed; when they aren't, this
       # run's readme-images artifact has the ones to commit.

@@ -41,6 +41,12 @@
 #                     Files and a notification's click, against the fake tailscaled and a
 #                     stand-in for NetworkManager, with build/test/tailspin too; it needs an X
 #                     display that no window manager runs on, such as Xvfb's, and dbus-daemon
+#   make check-menu   clicks and taps the window's menu button, through XTest, and checks that a
+#                     second click or tap closes the main menu, as a click elsewhere, Escape and a
+#                     click outside the window do, and that none leaves the pointer or the
+#                     keyboard held, with GTK's GL failing part way and as it is, against the fake
+#                     tailscaled, with build/test/tailspin too; it needs an X display with GLX
+#                     that no window manager runs on, such as Xvfb's, and dbus-daemon
 #   make check-flatpak
 #                     checks that the Flatpak's manifest for the checkout, which CI builds, is
 #                     the release's but for its source, and that the release's is this version's
@@ -126,7 +132,7 @@ XGETTEXT_FLAGS := --from-code=UTF-8 --add-comments=Translators: --add-location=f
 	--flag=g_printerr:1:c-format --flag=g_print:1:c-format
 
 .PHONY: all install uninstall check-install check declarations pot check-po check-daemon \
-	screenshots readme-images check-window check-flatpak clean FORCE
+	screenshots readme-images check-window check-menu check-flatpak clean FORCE
 
 all: tailspin $(MO) $(DESKTOP) $(METAINFO)
 
@@ -597,6 +603,10 @@ readme-images: $(BUILD)/test/tailspin
 check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications $(BUILD)/test/networkmanager
 	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf \
 		$(BUILD)/test/notifications $(BUILD)/test/networkmanager "$(TEST_POLICY)"
+
+check-menu: $(BUILD)/test/tailspin
+	$(PYTHON) tests/menu_test.py $(BUILD)/test/tailspin tests/dbus.conf \
+		"$(shell $(PKG_CONFIG) --modversion gtk4)"
 
 clean:
 	rm -rf $(BUILD) tailspin
