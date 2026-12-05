@@ -48,8 +48,9 @@ MENU_MIN_SIZE = 150
 # How long a click holds the button down, and a touchpad's tap, which presses and lets go at once.
 CLICK_SECONDS = 0.08
 TAP_SECONDS = 0
-# How long a closed menu must stay closed.
+# How long a closed menu must stay closed; and how long an opened one has to take its grabs.
 CLOSED_SECONDS = 0.5
+GRAB_SECONDS = 0.5
 TIMEOUT_SECONDS = 20
 # What Tailspin says, as a debug message, once it closes popovers itself.
 FIXED = "made two seats on X11: Tailspin closes popovers on presses outside them"
@@ -153,16 +154,24 @@ class Input(X11):
 
 
 def opened(x, what):
-    """Waits for the menu to open, holding the pointer and the keyboard, as it does, after what."""
-    wait_until("the main menu to open, after " + what, lambda: x.menu_open() and x.held(),
-               TIMEOUT_SECONDS)
+    """Waits for the menu to open, after what; then checks it holds the pointer and the keyboard,
+    as it does. Not while it opens: GDK maps the popover, then grabs the pointer, then the
+    keyboard, and a grab of the test's own between the two would have GDK give up the pointer and
+    hide the popover."""
+    wait_until("the main menu to open, after " + what, x.menu_open, TIMEOUT_SECONDS)
+    time.sleep(GRAB_SECONDS)
+    if not x.menu_open() or not x.held():
+        raise Failed("the main menu didn't stay open holding the pointer and the keyboard, after "
+                     + what)
 
 
 def closed(x, what):
-    """Waits for the menu to close and let the pointer and the keyboard go, after what; then checks
-    it stays closed a moment, as a second click must not open it again."""
-    wait_until("the main menu to close and let the pointer and the keyboard go, after " + what,
-               lambda: not x.menu_open() and not x.held(), TIMEOUT_SECONDS)
+    """Waits for the menu to close, after what; then checks, a moment on, that it stayed closed,
+    as a second click must not open it again, and let the pointer and the keyboard go. Only then:
+    the test's own grabs, which tell whether they're held, made GTK miss the next tap when they
+    came as the menu closed."""
+    wait_until("the main menu to close, after " + what, lambda: not x.menu_open(),
+               TIMEOUT_SECONDS)
     time.sleep(CLOSED_SECONDS)
     if x.menu_open() or x.held():
         raise Failed("the main menu opened again, or held the pointer or the keyboard, a moment "
