@@ -59,7 +59,7 @@ static gboolean outside(GtkWidget *popover, GdkEvent *event)
     GdkSurface *surface = gdk_event_get_surface(event);
     GtkWidget *picked, *contents;
     graphene_rect_t bounds;
-    double x, y, dx, dy;
+    double x, y, dx, dy, left, top;
 
     if (surface != own) {
         while (GDK_IS_POPUP(surface)) {
@@ -79,9 +79,29 @@ static gboolean outside(GtkWidget *popover, GdkEvent *event)
     contents = gtk_widget_get_first_child(popover);
     if (contents == NULL || !gtk_widget_compute_bounds(contents, popover, &bounds))
         return TRUE;
-    graphene_rect_inset(&bounds, -ARROW_PIXELS, -ARROW_PIXELS);
-    return !graphene_rect_contains_point(&bounds, &GRAPHENE_POINT_INIT((float)(x - dx),
-                                                                       (float)(y - dy)));
+    /* By the bounds' fields, not graphene's functions, which Tailspin doesn't link to. */
+    left = bounds.origin.x - ARROW_PIXELS;
+    top = bounds.origin.y - ARROW_PIXELS;
+    return x - dx < left || x - dx > left + bounds.size.width + 2 * ARROW_PIXELS ||
+           y - dy < top || y - dy > top + bounds.size.height + 2 * ARROW_PIXELS;
+}
+
+/*
+ * Hides the popover, then the popovers it's in that close on presses outside
+ * them, up to the one whose surface was pressed, if any, as GDK does: not
+ * gtk_popover_popdown, which would also close those that cascade, though the
+ * press was on them.
+ */
+static void hide_up_to(GtkWidget *popover, GdkSurface *pressed)
+{
+    GtkWidget *above;
+
+    while (GTK_IS_POPOVER(popover) && gtk_popover_get_autohide(GTK_POPOVER(popover)) &&
+           gtk_native_get_surface(GTK_NATIVE(popover)) != pressed) {
+        above = gtk_widget_get_parent(popover);
+        gtk_widget_set_visible(popover, FALSE);
+        popover = above != NULL ? GTK_WIDGET(gtk_widget_get_native(above)) : NULL;
+    }
 }
 
 static gboolean on_popover_event(GtkEventControllerLegacy *controller, GdkEvent *event,
@@ -89,6 +109,7 @@ static gboolean on_popover_event(GtkEventControllerLegacy *controller, GdkEvent 
 {
     GtkWidget *popover = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller));
     GdkEventType type = gdk_event_get_event_type(event);
+    GdkSurface *surface;
 
     (void)data;
     /* The events GDK's own check takes. */
@@ -96,7 +117,9 @@ static gboolean on_popover_event(GtkEventControllerLegacy *controller, GdkEvent 
          type != GDK_TOUCHPAD_PINCH) ||
         !gtk_popover_get_autohide(GTK_POPOVER(popover)) || !outside(popover, event))
         return GDK_EVENT_PROPAGATE;
-    gtk_popover_popdown(GTK_POPOVER(popover));
+    surface = gdk_event_get_surface(event);
+    /* A press on its own surface, away from its contents, is on none of them. */
+    hide_up_to(popover, surface != gtk_native_get_surface(GTK_NATIVE(popover)) ? surface : NULL);
     return GDK_EVENT_STOP;
 }
 
