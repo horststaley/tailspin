@@ -11,6 +11,13 @@
   under `_/`, not `/`. A folder's archive no longer leaves out an entry when memory runs out while
   it's sent, and takes each name in a folder once, though the folder changes while it's read.
 
+- **Menus:** a second click or tap on the window's menu button closes the main menu again, and no
+  menu holds the pointer and the keyboard once it's closed, on X11 with GTK before 4.16 where its
+  OpenGL fails to start: there GTK never took a click outside a menu for one, so the menu stayed
+  open, and the whole screen took no input till Escape
+  ([GTK's issue 6840](https://gitlab.gnome.org/GNOME/gtk/-/issues/6840)). Tailspin closes its
+  menus itself there.
+
 ## 0.3.0 - 2026-12-02
 
 The first public release of Tailspin, an unofficial app for the Tailscale daemon on the Linux

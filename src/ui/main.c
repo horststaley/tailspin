@@ -13,6 +13,7 @@
 #include "ui/command-line.h"
 #include "ui/mini-window.h"
 #include "ui/notifier.h"
+#include "ui/popover-grab.h"
 #ifdef TS_TEST_SCREENSHOTS
 #include "ui/screenshot.h"
 #endif
@@ -585,6 +586,7 @@ static void on_startup(GApplication *app, gpointer data)
     /* Started by the desktop's search, as its D-Bus service file has it, with no window. */
     if ((g_application_get_flags(app) & G_APPLICATION_IS_SERVICE) != 0)
         g_application_set_inactivity_timeout(app, SEARCH_SERVICE_MS);
+    ts_popover_grab_fix(gdk_display_get_default());
     actions = ts_actions_new(&daemon_addr);
     ts_actions_add_to(actions, G_ACTION_MAP(app));
     g_signal_connect(actions, "done", G_CALLBACK(on_action_done), app);
