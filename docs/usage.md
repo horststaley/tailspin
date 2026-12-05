@@ -111,9 +111,10 @@ Tailspin is not made by or affiliated with Tailscale.
 - Watches the devices you choose, with the Watch switch on their pages, and tells, in the desktop's
   notifications, when one comes online, goes offline, or its connection changes between direct,
   through a peer relay, and relayed by a DERP server, once the change has lasted a minute: one
-  undone sooner isn't told. It does while only the tray icon shows Tailspin, and while the mini
-  window is the active one, but not while the full window is. Each account keeps its own devices
-  watched.
+  undone sooner isn't told. A device that comes online with no traffic to it from this device is
+  told once it has stayed online 15 minutes, so a sleeping laptop's brief wakes aren't. It does
+  while only the tray icon shows Tailspin, and while the mini window is the active one, but not
+  while the full window is. Each account keeps its own devices watched.
 - Checks the network from this device's page, as `tailscale netcheck` does: whether UDP gets
   through, this device's public IPv4 and IPv6 addresses as the tailnet's DERP servers see it,
   whether that address, or its port, varies with the server, which port mapping protocols the
@@ -370,14 +371,19 @@ only while some goes, so the way told last stands while the device is idle or of
 that comes online again reached another way is told of with both, in one notification, and so is a
 way still awaited as its coming online was told, whose notification then takes that one's place. A
 change is told once it has lasted a minute, in every read of `tailscaled`'s state, so a device that
-goes offline and back within a minute isn't told at all. Another way must show in every read for
-that minute, so an idle read between starts the count again; and the first way known after Tailspin
-starts watching a device is taken without a word once it has lasted too, so that a moment relayed
-as traffic starts, before it goes straight, isn't taken for its way. Each notification comes a
-minute after its change: Tailspin sees a device come online or go offline as `tailscaled` tells it,
-and the way traffic to it goes as it reads each device's connection, every 5 seconds unless set
-otherwise, which `tailscaled` doesn't tell as it changes; and it reads `tailscaled`'s state again
-once a minute has gone by since the read that showed a change first, which tells it, if it lasted.
+goes offline and back within a minute isn't told at all. Coming online, a device is told after that
+minute only if a read meanwhile found traffic going to it, straight, through a peer relay or through
+DERP; otherwise once it has stayed online 15 minutes, as a sleeping laptop wakes now and then for a
+few minutes and reconnects to the control server with no traffic from here, which isn't told, nor
+its going offline again after. Another way must show in every read for that minute, so an idle read
+between starts the count again; and the first way known after Tailspin starts watching a device is
+taken without a word once it has lasted too, so that a moment relayed as traffic starts, before it
+goes straight, isn't taken for its way. Each notification comes a minute after its change, or 15
+minutes for a device online with no traffic to it: Tailspin sees a device come online or go offline
+as `tailscaled` tells it, and the way traffic to it goes as it reads each device's connection, every
+5 seconds unless set otherwise, which `tailscaled` doesn't tell as it changes; and it reads
+`tailscaled`'s state again once that minute, or those 15, have gone by since the read that showed a
+change first, which tells it, if it lasted.
 Tailspin follows the devices watched while this device is
 connected, and in touch with its tailnet's control server, as `tailscaled` says it is, with its
 window open or only its icon in the tray: without its own network, `tailscaled` sends what went

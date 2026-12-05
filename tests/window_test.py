@@ -56,8 +56,9 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   Openbox doesn't, where GDK takes every window for focused;
 - run a twelfth time hidden in the tray, the window taken for active, as in the sixth run, watching
   the laptop, exit-amsterdam and the phone, which tests/fake_tailscaled.py changes, the tests'
-  build telling a change once it has lasted 4 seconds: the laptop going offline is told; the phone
-  coming online for a second, then offline again, isn't; exit-amsterdam reached straight, no
+  build telling a change once it has lasted 4 seconds, or 20 for a device coming online with no
+  traffic to it: the laptop going offline is told; the phone coming online, idle, for longer than
+  the 4 seconds but not the 20, then offline again, isn't; exit-amsterdam reached straight, no
   longer relayed by DERP, is told; and the laptop coming online again, through a peer relay, is
   told with that; then, while this device is out of touch with the control server, as without its
   own network, exit-amsterdam relayed by DERP again isn't, nor reached straight once it's back; and
@@ -1700,7 +1701,8 @@ def main():
     # window active, the laptop offline and the file, alone; then, the mini window inactive, the
     # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
     # which the window says; then, hidden in the tray, the devices watched, but for the phone's
-    # change, undone too soon, and exit-amsterdam's while this device was out of touch; then,
+    # coming online idle, undone before the idle hold, and its going offline after, and
+    # exit-amsterdam's while this device was out of touch; then,
     # hidden in the tray again, the exit node turned off and on as the computer joins networks; then
     # the laptop offline and another app's disconnect, which the event stream told of; then another
     # app's disconnect, which a tailscaled without the stream didn't; then nothing, as home-router
