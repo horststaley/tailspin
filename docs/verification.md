@@ -853,8 +853,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_section_title`, which takes no outside input, and the one case of `ts_sidebar_group_rows`
   below, and `ts_pins_rank` in `src/core/pins.c`, in the sections on devices by person and on pins
   and the sidebar; `src/core/suggest.c` but for `ts_suggestion_parse`; each device's traffic, as
-  `src/core/traffic.c` samples it; `ts_peer_path`, `ts_watch_start`, `ts_watch_pause` and
-  `ts_watch_read`, with `lasted`, in `src/core/watch.c`; `ts_relay_cause_of`, with `regions_v4`, in
+  `src/core/traffic.c` samples it; `ts_peer_path`, with `lasted`, in `src/core/watch.c`;
+  `ts_relay_cause_of`, with `regions_v4`, in
   `src/core/relay.c`; `src/core/netrules.c`; `ts_prefix_contains` and `ts_prefixes_cover` in
   `src/core/prefix.c`; the sizes, rates and times of `src/core/format.c`; and the host, user and
   command lines of `src/core/ssh.c`, with `ts_ssh_command_free`, in the section on opening a
@@ -904,6 +904,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
   `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above; group 6's
   PR is to check it, and its run to prove it.
+- `ts_watch_start`, `ts_watch_pause` and `ts_watch_read` in `src/core/watch.c`: proved at #40's
+  3180e29, in the section on devices watched, on code that has changed since:
+  [#73](https://github.com/horststaley/tailspin/pull/73) has a device coming online with no traffic
+  to it told only once it has lasted a longer hold. To prove: #40's properties, with coming online
+  lasting that hold, or the hold once a read found the device in use.
 - `ts_watch_due`, `lasts_at`, `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in
   `src/core/watch.c`, and `ts_relay_address_varies` in `src/core/relay.c`: no run. To prove: no
   undefined behaviour, no overflow working out a time, and the results their headers state.
@@ -2245,6 +2250,12 @@ the run used it unchanged. It lists the five as Aristotle states them, all prove
 
 Its summary after the list stops partway; it lists the run's files as `watch.c`, `watch.h` and the
 Makefile, which #40 changed, with `status.h`, `format.h`, `prefs.h` and `taildrop.h` as context.
+
+[#73](https://github.com/horststaley/tailspin/pull/73), for CDT-86, has changed `ts_watch_start`,
+`ts_watch_pause` and `ts_watch_read` since, with `ts_watch_due`, so that a sleeping laptop's brief
+wakes aren't told: a device coming online is told once it has lasted `idle_hold`, or `hold` once a
+read since found it in use, with a way known; going offline and the ways still last `hold`. The
+proofs above are of #40's code, not this; `ts_peer_path` and `lasted` read the same.
 
 ## Why a connection is relayed
 
