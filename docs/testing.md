@@ -386,11 +386,13 @@ has the focus, not before; and, closed again, a connect from the tray's menu tha
 the window again to say why; and once more, the window manager not saying which window has the
 focus, as Openbox doesn't. Then, hidden in the tray again, its window taken for active, watching
 three devices the fake changes, `build/test/tailspin` telling a change once it has lasted 4 seconds,
-not a minute, it must tell of a device going offline, of another reached straight, no longer relayed
-by DERP, and of the first coming online again, through a peer relay, but not of one online for a
-moment only, nor of one relayed while this device is out of touch with the control server, as
-without its own network, but of it relayed once it's back. Then, hidden in the tray, a network
-called Home marked trusted and one called Cafe untrusted in its settings, as
+not a minute, or a device's coming online with no traffic to it once it has lasted 20 seconds, not
+15 minutes, it must tell of a device going offline, of another reached straight, no longer relayed
+by DERP, and of the first coming online again, through a peer relay, but not of one online, idle,
+past the 4 seconds but not the 20, then offline again, nor of one relayed while this device is out
+of touch with the control server, as without its own network, but of it relayed once it's back.
+Then, hidden in the tray, a network called Home marked trusted and one called Cafe untrusted in its
+settings, as
 `tests/networkmanager_main.c` stands in for NetworkManager on the bus: as the computer joins Home,
 Tailspin must turn the exit node in use off, and as it joins Cafe, turn Automatic on, telling of
 each in a notification. Then, hidden in the tray, watching the same devices, reading on its own only

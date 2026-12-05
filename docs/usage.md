@@ -378,12 +378,13 @@ few minutes and reconnects to the control server with no traffic from here, whic
 its going offline again after. Another way must show in every read for that minute, so an idle read
 between starts the count again; and the first way known after Tailspin starts watching a device is
 taken without a word once it has lasted too, so that a moment relayed as traffic starts, before it
-goes straight, isn't taken for its way. Each notification comes a minute after its change, or 15
-minutes for a device online with no traffic to it: Tailspin sees a device come online or go offline
-as `tailscaled` tells it, and the way traffic to it goes as it reads each device's connection, every
-5 seconds unless set otherwise, which `tailscaled` doesn't tell as it changes; and it reads
-`tailscaled`'s state again once that minute, or those 15, have gone by since the read that showed a
-change first, which tells it, if it lasted.
+goes straight, isn't taken for its way. Each notification comes a minute after its change, or, for a
+device online with no traffic to it, 15 minutes after, or at the first read after the minute that
+finds traffic going to it: Tailspin sees a device come online or go offline as `tailscaled` tells
+it, and the way traffic to it goes as it reads each device's connection, every 5 seconds unless set
+otherwise, which `tailscaled` doesn't tell as it changes; and it reads `tailscaled`'s state again
+once that minute, or those 15, have gone by since the read that showed a change first, which tells
+it, if it lasted.
 Tailspin follows the devices watched while this device is
 connected, and in touch with its tailnet's control server, as `tailscaled` says it is, with its
 window open or only its icon in the tray: without its own network, `tailscaled` sends what went
