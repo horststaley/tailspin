@@ -3075,7 +3075,8 @@ of the four files:
   `ts_dbus_menu_free` and after it: no undefined behaviour, and once `ts_dbus_menu_free` has
   returned, nothing reaches the freed menu; only an existing item's action runs, for a click, once
   the menu has rebuilt until current, at most once per click, with the item's target, only while
-  its group has it, enabled and taking that target; and every item has an ID of its own, the root 0
+  its group has it, enabled and taking that target, a click made while a rebuild reads the menu
+  activating nothing; and every item has an ID of its own, the root 0
   and every other a distinct positive one up to `TS_DBUS_MENU_MAX_ID`, which it keeps across a
   rebuild while the layout before had an item with its key. And, new since
   [#17](https://github.com/horststaley/tailspin/pull/17), a second `ts_dbus_menu_export` fails with
@@ -3083,13 +3084,13 @@ of the four files:
   it was.
 - Of `tray.c`, for any sequence of calls, property reads, name and watcher changes and signals in an
   icon's life, from `ts_tray_new` or `ts_tray_new_for_address` to `ts_tray_free` and after it: no
-  undefined behaviour and no leak; `Activate` is answered once, then calls the activate callback
-  once, with the token `ts_tray_take_token` gives then; `ts_tray_take_token` gives the last
-  `ProvideXdgActivationToken`'s token at most once, and only within `TS_TRAY_TOKEN_MS` of the later
-  of its arrival and the last click in the menu; each token is freed once; the other methods are
-  answered once and do nothing else; only the 16 declared properties are answered, each with a value
-  of its type; and once `ts_tray_free` has returned, no call, signal, reply or click reaches the
-  freed icon.
+  undefined behaviour and no leak; `Activate` is answered once, then calls the activate callback,
+  when there is one, once, with the token `ts_tray_take_token` gives then; `ts_tray_take_token`
+  gives the last `ProvideXdgActivationToken`'s token at most once, and only within
+  `TS_TRAY_TOKEN_MS` of the later of its arrival and the last click in the menu; each token is freed
+  once; `ContextMenu`, `SecondaryActivate` and `Scroll` are answered once and do nothing else; only
+  the 16 declared properties are answered, each with a value of its type; and once `ts_tray_free`
+  has returned, no call, signal, reply or click reaches the freed icon.
 - Of `search-provider.c`, #57's properties again, for any sequence of calls in a provider's life:
   no undefined behaviour and no leak; every call answered exactly once, a search waiting for the
   provider's read answered when it ends, or with an error if the provider is freed first; holds and
@@ -3097,9 +3098,12 @@ of the four files:
   each search gives, now in the order of the groups of devices by person
   ([#62](https://github.com/horststaley/tailspin/pull/62)), each followed, when it has an address,
   by a `copy:` result whose text is its first address holding a `.`, else its first; the metas of
-  the IDs asked, in the order asked; `ActivateResult` showing only the device or service an ID
+  the IDs asked, in the order asked, of those a search found since the last `GetInitialResultSet`
+  came, the others left out; `ActivateResult` showing only the device or service an ID
   names; `LaunchSearch` calling the search callback with the terms joined by spaces; and which state
-  a search is answered with, and when it reads `tailscaled`'s.
+  a search is answered with, and when it reads `tailscaled`'s, a search without a window using the
+  pins of the snapshot's account and the choice of showing offline devices as the settings have them
+  when it's answered.
 - Of `search.c`: no undefined behaviour and no leak for any valid UTF-8 terms and names; a match
   exactly when each word of the folded terms is in the folded text; for a device's row
   `ts_sidebar_build` gave, its device within the status's own device, peers or Mullvad's nodes; a
@@ -3127,11 +3131,14 @@ and which pass B of this group, on the window's code, is to check, as the code m
   no function of `dbusmenu.h` on the menu.
 - From the icon's activate and state callbacks, and the actions a click in its menu activates, the
   window calls on that icon only `ts_tray_get_state`, `ts_tray_take_token` and `ts_tray_set_status`,
-  with one of `ts_tray_icon`'s values and valid UTF-8 text; and none of the menu's click function,
-  the actions a click activates, the icon's callbacks or the search provider's six frees the menu,
-  the icon or the provider, or runs a nested main loop on the default main context, as `main.c`'s
-  `on_quit` only queues `quit_windows` from an idle.
+  with one of `ts_tray_icon`'s values and text that isn't NULL and is valid UTF-8; and none of the
+  menu's click function, the actions a click activates, the icon's callbacks or the search
+  provider's six frees the menu, the icon or the provider, or runs a nested main loop on the default
+  main context, as `main.c`'s `on_quit` only queues `quit_windows` from an idle.
 - `ts_search_row_device` is given devices' rows only, as `find` and `window.c` skip the others.
+- `ts_dbus_menu_export` is called at most once on a menu, and `ts_dbus_menu_free`, `ts_tray_free`
+  and `ts_search_provider_free` each exactly once on what they free; the window frees each token it
+  takes; and none of the search provider's six callbacks is NULL.
 
 It assumes too, as the ticket's thread agreed when the run asked: that the strings of a snapshot
 that `search.c` folds and matches are valid UTF-8, as `json.c` makes them, which no run has stated
@@ -3140,13 +3147,16 @@ as a property yet; that gettext's translation of "Copy Address" is valid UTF-8, 
 no catalogue yet; and, for the copy result, the code's own test, a `.` in the address, not a parse
 of it, which for the addresses `tailscaled` gives is its first IPv4 address. And, as the earlier
 runs on the menu and on GNOME's search did: x86-64 Linux and C11; GLib's, GIO's and GDBus's
-functions behaving as their documentation says, and as GLib 2.80 does where the code relies on
-more; allocation never failing, as GLib aborts instead; callbacks running on the main context, once
-each, after the call that queued them returns; and GDBus checking a call's arguments against the
+functions behaving as their documentation says, and as GLib 2.80 does where the code relies on more;
+allocation never failing, as GLib aborts instead; callbacks running on the main context, once each,
+after the call that queued them returns; and GDBus checking a call's arguments against the
 introspection data before a handler runs, and answering a call still queued for an object
-unregistered with an error. The proofs show partial correctness: they don't claim that any call
-returns. They cover the production build only, with `TS_TRAY_TOKEN_MS` 5000 and
-`TS_DBUS_MENU_MAX_ID` `G_MAXINT32`, not the tests' build, which sets 500 and 200.
+unregistered with an error; `g_steal_pointer` doing as documented, and `GVariantType` aligned on 1
+byte; fewer than 2^32 peers, Mullvad nodes, services and pins; and the functions of `src/core` and
+`client.h` doing as their headers state, and `ts_tray_icon_pixmaps` as `tray-icon.h` states it. The
+proofs show partial correctness: they don't claim that any call returns. They cover the production
+build only, with `TS_TRAY_TOKEN_MS` 5000 and `TS_DBUS_MENU_MAX_ID` `G_MAXINT32`, not the tests'
+build, which sets 500 and 200.
 
 The comment lists the run's files as `dbusmenu.c`, `tray.c`, `search-provider.c`, `search.c`, and
 `dbusmenu.h`, `tray.h`, `search-provider.h`, `search.h`, `tray-icon.h`, `client.h` and `settings.h`,
