@@ -1955,6 +1955,12 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "fake-tailscaled"
     daemon = None
 
+    def setup(self):
+        super().setup()
+        # As Go sets on every TCP connection: an answer's head and body don't wait on an ACK.
+        if self.request.family in (socket.AF_INET, socket.AF_INET6):
+            self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
     def log_message(self, format, *args):
         pass
 
