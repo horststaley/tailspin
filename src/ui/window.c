@@ -63,6 +63,12 @@
 #ifndef TS_WATCH_HOLD_SECONDS
 #define TS_WATCH_HOLD_SECONDS 60
 #endif
+/* How long a watched device stays online, with no traffic to it, before a notification tells it
+ * came online, so that a sleeping laptop's brief wakes aren't told; the tests' build makes it
+ * shorter. */
+#ifndef TS_WATCH_IDLE_HOLD_SECONDS
+#define TS_WATCH_IDLE_HOLD_SECONDS (15 * 60)
+#endif
 /* Taken off that, as reads a minute apart are timed by when tailscaled answers, which may come a
  * little sooner after a read's start than the read before's did: the read a minute on still tells
  * a change. */
@@ -3512,7 +3518,8 @@ static gboolean on_watch_due(gpointer data)
  * something changed. */
 static void schedule_watch_due(TsWindow *self)
 {
-    gint64 due = ts_watcher_due(self->watcher, (gint64)TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC);
+    gint64 due = ts_watcher_due(self->watcher, (gint64)TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC,
+                                (gint64)TS_WATCH_IDLE_HOLD_SECONDS * G_USEC_PER_SEC);
     gint64 wait_ms;
 
     g_clear_handle_id(&self->watch_due_id, g_source_remove);
@@ -3546,7 +3553,8 @@ static void watch_devices(TsWindow *self, const TsSnapshot *snapshot)
     notices = ts_watcher_read(self->watcher, account, &snapshot->status,
                               ts_settings_get_watched(self->settings, account),
                               g_get_monotonic_time(),
-                              TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC - WATCH_SLACK_US);
+                              TS_WATCH_HOLD_SECONDS * G_USEC_PER_SEC - WATCH_SLACK_US,
+                              (gint64)TS_WATCH_IDLE_HOLD_SECONDS * G_USEC_PER_SEC - WATCH_SLACK_US);
     schedule_watch_due(self);
     if (notices->len > 0 && bus != NULL && ts_settings_get_notifications(self->settings) &&
         (self->mini_in_use || !window_active(self))) {
