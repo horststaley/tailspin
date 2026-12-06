@@ -401,10 +401,14 @@ static void test_replaced(GDBusConnection *bus, const char *address)
 {
     Server old, next;
     Clicks clicks = {0, NULL, NULL, FALSE};
-    TsNotifier *n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+    TsNotifier *n;
 
-    /* A late answer to Notify: the first notification of a kind shows on the old server. */
+    /* A late answer to Notify: the first notification of a kind shows on the old server. The
+     * notifier comes after it, and its name watch's first report too, which would otherwise make
+     * it ask again: the server it watches would have seemed to go. */
     CHECK(server_start_owning(&old, address, TRUE, TRUE, G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT));
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+    settle();
     old.holds = "Notify";
     CHECK(shows(&old, n, "files", "File Received", "a & b"));
     CHECK(old.held != NULL);
@@ -428,8 +432,9 @@ static void test_replaced(GDBusConnection *bus, const char *address)
     ts_notifier_free(n);
 
     /* A late answer to GetCapabilities: the old server reads markup, the one after it doesn't. */
-    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
     CHECK(server_start_owning(&old, address, TRUE, TRUE, G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT));
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+    settle();
     old.holds = "GetCapabilities";
     ts_notifier_show(n, "files", "File Received", "a & b");
     settle();
@@ -457,9 +462,11 @@ static void test_refused(GDBusConnection *bus, const char *address)
 {
     Server s;
     Clicks clicks = {0, NULL, NULL, FALSE};
-    TsNotifier *n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+    TsNotifier *n;
 
     CHECK(server_start(&s, address, TRUE, TRUE));
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+    settle(); /* the name watch's first report in, as in test_replaced */
     s.refuses = CANCELLED_ERROR;
     ts_notifier_show(n, "files", "File Received", "a & b");
     settle();
