@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 """Saves the AppStream metainfo's screenshots, as GNOME shows the window, against the fake tailscaled.
 
-Run as `metainfo_screenshots.py TAILSPIN FOLDER POLICY [FONTS]` with an X display
-that no window manager or compositing manager runs on, as `make
-metainfo-screenshots` does under Xvfb,
-TAILSPIN being the tests' build, which reads the administrator's policy at
-POLICY. It runs the state of readme_images.py that shows the metainfo's pages,
-with its checks and its tidier fake tailnet, in libadwaita's light style, as
-GNOME's defaults have it: the title bar with close alone, and Adwaita Sans at
-11 points, from FONTS, a folder that has its files, or from the fonts installed.
-It stands in for GNOME Shell's compositing manager, which no window manager
-needs to run for: it takes the X screen's compositing manager selection and
-says the screen supports _GTK_FRAME_EXTENTS, so GTK draws the window's rounded
-corners and its shadow, as it does under GNOME Shell, and takes what it said
-back as it ends. It moves the pointer to the screen's far corner, off the
-window and its shadow. It writes each picture
-as FOLDER/NAME.png, compressed as readme_images.py's are, and removes the
-folder's other PNG files. It fails if fontconfig doesn't find Adwaita Sans, if
-Tailspin fails as screenshots.py has it, if a window manager or compositing
-manager runs on the screen, or if a picture is over 150 KiB. CI
-checks that the pictures committed are the ones it makes.
+Run as `metainfo_screenshots.py TAILSPIN FOLDER POLICY [FONTS]` with an X
+display that no window manager or compositing manager runs on, as `make
+metainfo-screenshots` does under Xvfb, TAILSPIN being the tests' build, which
+reads the administrator's policy at POLICY. It runs the state of
+readme_images.py that shows the metainfo's pages, with its checks and its
+tidier fake tailnet, in libadwaita's light style, as GNOME's defaults have it:
+the title bar with close alone, and Adwaita Sans at 11 points, from FONTS, a
+folder that has its files, or from the fonts installed. It stands in for GNOME
+Shell's compositing manager, which no window manager needs to run for: it takes
+the X screen's compositing manager selection and says the screen supports
+_GTK_FRAME_EXTENTS, so GTK draws the window's rounded corners and its shadow,
+as it does under GNOME Shell, and takes what it said back as it ends. It moves
+the pointer to the screen's far corner, off the window and its shadow. It
+writes each picture as FOLDER/NAME.png, compressed as readme_images.py's are,
+and removes the folder's other PNG files. It fails if fontconfig doesn't find
+Adwaita Sans, or finds it elsewhere than in FONTS, if given, if Tailspin fails
+as screenshots.py has it, if a window manager or compositing manager runs on
+the screen, if a picture is as wide or as high as the screen, which would put
+the pointer on it, or if a picture is over 150 KiB. CI checks that the pictures
+committed are the ones it makes.
 """
 
 import ctypes
@@ -58,8 +59,8 @@ gtk-xft-rgba=none
 FONTS_CONFIG = """<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
-  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
   <dir>%s</dir>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
   <cachedir>%s</cachedir>
 </fontconfig>
 """
@@ -136,12 +137,15 @@ class Screen:
         if x.XGetSelectionOwner(display, selection) != window:
             raise OSError("couldn't take the X display's compositing manager selection")
 
+    def size(self):
+        """The screen's width and height."""
+        return self.x.XDisplayWidth(self.display, self.screen), self.x.XDisplayHeight(self.display, self.screen)
+
     def pointer_to_corner(self):
         """Moves the pointer to the screen's bottom right corner."""
-        x = self.x
-        x.XWarpPointer(self.display, 0, self.root, 0, 0, 0, 0, x.XDisplayWidth(self.display, self.screen) - 1,
-                       x.XDisplayHeight(self.display, self.screen) - 1)
-        x.XSync(self.display, 0)
+        width, height = self.size()
+        self.x.XWarpPointer(self.display, 0, self.root, 0, 0, 0, 0, width - 1, height - 1)
+        self.x.XSync(self.display, 0)
 
     def close(self):
         """Takes back what the stand-in said of the screen, and closes the display, which lets the
@@ -152,17 +156,15 @@ class Screen:
         self.x.XCloseDisplay(self.display)
 
 
-def font_family(config_file, name):
-    """The family fontconfig gives for name, with the configuration at config_file, or the
-    system's if None; None if fontconfig gives none."""
+def font_match(name):
+    """The family and the file fontconfig gives for name, as the environment configures it; None
+    for each it doesn't give."""
     library = ctypes.util.find_library("fontconfig")
     if library is None:
-        return None
+        return None, None
     fc = ctypes.CDLL(library)
-    for function in ("FcInitLoadConfigAndFonts", "FcConfigCreate", "FcNameParse", "FcFontMatch"):
+    for function in ("FcInitLoadConfigAndFonts", "FcNameParse", "FcFontMatch"):
         getattr(fc, function).restype = ctypes.c_void_p
-    fc.FcConfigParseAndLoad.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    fc.FcConfigBuildFonts.argtypes = [ctypes.c_void_p]
     fc.FcConfigDestroy.argtypes = [ctypes.c_void_p]
     fc.FcNameParse.argtypes = [ctypes.c_char_p]
     fc.FcConfigSubstitute.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
@@ -171,29 +173,24 @@ def font_family(config_file, name):
     fc.FcPatternGetString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int,
                                       ctypes.POINTER(ctypes.c_char_p)]
     fc.FcPatternDestroy.argtypes = [ctypes.c_void_p]
-    if config_file is None:
-        config = fc.FcInitLoadConfigAndFonts()
-    else:
-        config = fc.FcConfigCreate()
-        if config and not (fc.FcConfigParseAndLoad(config, config_file.encode(), 1) and fc.FcConfigBuildFonts(config)):
-            fc.FcConfigDestroy(config)
-            config = None
+    config = fc.FcInitLoadConfigAndFonts()
     if not config:
-        return None
+        return None, None
     pattern = fc.FcNameParse(name.encode())
     fc.FcConfigSubstitute(config, pattern, 0)  # FcMatchPattern
     fc.FcDefaultSubstitute(pattern)
     result = ctypes.c_int()
     match = fc.FcFontMatch(config, pattern, ctypes.byref(result))
-    family = ctypes.c_char_p()
-    found = None
-    if match and fc.FcPatternGetString(match, b"family", 0, ctypes.byref(family)) == 0:
-        found = family.value.decode()
+    found = []
+    for key in (b"family", b"file"):
+        value = ctypes.c_char_p()
+        ok = match and fc.FcPatternGetString(match, key, 0, ctypes.byref(value)) == 0
+        found.append(os.fsdecode(value.value) if ok else None)
     if match:
         fc.FcPatternDestroy(match)
     fc.FcPatternDestroy(pattern)
     fc.FcConfigDestroy(config)
-    return found
+    return tuple(found)
 
 
 def environment(folder, fonts):
@@ -229,10 +226,14 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="tailspin-metainfo-") as scratch:
             variables = environment(scratch, fonts)
-            family = font_family(variables.get("FONTCONFIG_FILE"), "Adwaita Sans")
+            # Fontconfig here, as for Tailspin, reads the environment Tailspin runs with.
+            os.environ.update(variables)
+            family, file = font_match("Adwaita Sans")
             if family != "Adwaita Sans":
                 sys.exit("metainfo_screenshots: fontconfig gives %s for Adwaita Sans: set ADWAITA_FONTS to a folder "
                          "that has its files" % (family or "nothing"))
+            if fonts and os.path.dirname(os.path.realpath(file)) != os.path.realpath(fonts):
+                sys.exit("metainfo_screenshots: fontconfig gives Adwaita Sans from %s, not from %s" % (file, fonts))
             try:
                 screen.stand_in()
             except OSError as e:
@@ -241,6 +242,13 @@ def main():
             pages = os.path.join(scratch, "pages")
             os.makedirs(pages)
             problems = screenshots.run_states(tailspin, pages, policy, STATES, variables)
+            if not problems:
+                width, height = screen.size()
+                for name, page in PICTURES:
+                    size = screenshots.png_size(os.path.join(pages, page + ".png"))
+                    if size[0] >= width or size[1] >= height:
+                        problems.append("%s.png is %dx%d, too large for the pointer in the %dx%d screen's corner "
+                                        "to be off it" % (page, size[0], size[1], width, height))
             if not problems:
                 for name, page in PICTURES:
                     path = os.path.join(folder, name + ".png")

@@ -181,8 +181,9 @@ waits answers it with an error; and that choosing a result shows its page, Copy 
 the provider's own icon searches in Tailspin. It skips without `dbus-daemon` too.
 `build/test/tailspin` is Tailspin built to read the administrator's policy
 from `build/test/policy.ini`, not `/etc`, which the tests never touch, and with the screenshot
-mode, `--screenshot` and its options, which `make screenshots` and `make readme-images` run, and
-which `make` builds `./tailspin` without; the policy's own test reads
+mode, `--screenshot` and its options, which `make screenshots`, `make readme-images` and
+`make metainfo-screenshots` run, and which `make` builds `./tailspin` without; the policy's
+own test reads
 missing, unreadable and malformed policies among valid ones in a folder of its own. It reads its
 translations from `build/test/locale`, not where `make install` puts them, and there the
 translations' test puts its own, from `tests/xx.po`, of a language that's none: it checks that
@@ -369,9 +370,11 @@ manager runs, as GNOME Shell's does, so the script stands in for one: it takes t
 compositing manager selection, through Xlib, and says the screen supports `_GTK_FRAME_EXTENTS`,
 which it takes back as it ends. It needs an X display that no window manager or compositing manager
 runs on, and fails if one does. It compresses the pictures as `make readme-images` does, removes the
-folder's other PNG files, and fails if fontconfig gives another font for Adwaita Sans, or if a
-picture is over 150 KiB. CI makes them again, with the `adwaita-fonts` release that `ci.yml` names, and
-fails if they aren't the ones committed: commit the ones in its `metainfo-screenshots` artifact.
+folder's other PNG files, and fails if fontconfig gives another font for Adwaita Sans, or gives it
+from elsewhere than `FOLDER`, if a picture is as wide or as high as the screen, whose corner the
+pointer is moved to, or if a picture is over 150 KiB. CI makes them again, with the `adwaita-fonts`
+release that `ci.yml` names, and fails if they aren't the ones committed: commit the ones in its
+`metainfo-screenshots` artifact.
 
 ```sh
 make check-window
