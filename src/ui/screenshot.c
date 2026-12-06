@@ -321,6 +321,19 @@ static gboolean save_png(GtkWidget *widget, const char *path, GError **error)
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_FAILED, "The window drew nothing.");
         return FALSE;
     }
+    /* A window drawn past its bounds, with the shadow GTK draws where a compositing manager runs,
+     * is saved whole, as its surface has it. */
+    if (GTK_IS_WINDOW(widget) && gsk_render_node_get_node_type(node) == GSK_CLIP_NODE) {
+        GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(widget));
+        GskRenderNode *child = gsk_render_node_ref(gsk_clip_node_get_child(node));
+        double x, y;
+
+        gtk_native_get_surface_transform(GTK_NATIVE(widget), &x, &y);
+        gsk_render_node_unref(node);
+        node = child;
+        viewport = GRAPHENE_RECT_INIT((float)-x, (float)-y, (float)gdk_surface_get_width(surface),
+                                      (float)gdk_surface_get_height(surface));
+    }
     texture = gsk_renderer_render_texture(renderer, node, &viewport);
     gsk_render_node_unref(node);
     png = gdk_texture_save_to_png_bytes(texture);

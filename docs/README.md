@@ -16,3 +16,5 @@
 - [Changelog](../CHANGELOG.md): what each release brings, and its known limits.
 
 The pictures in [`images`](images) are the ones `README.md` shows, which `make readme-images` makes.
+Those in [`screenshots`](screenshots) are the AppStream metainfo's, as GNOME shows the window, which
+`make metainfo-screenshots` makes.
