@@ -71,12 +71,17 @@ typedef struct {
     char *kind;
     guint32 number;
     guint server; /* the notifier's count of servers gone as it was sent */
+    /* Through the portal, the notifier's cancellable, which tells whether it's gone, as an
+     * error, whatever the portal sends, doesn't. */
+    GCancellable *cancellable;
 } Sent;
 
-/* The server asked what it reads, as the notifier counted the servers gone. */
+/* The server asked what it reads, as the notifier counted the servers gone; the notifier's
+ * cancellable tells whether it's gone, which an error, whatever the server sends, doesn't. */
 typedef struct {
     TsNotifier *notifier;
     guint server;
+    GCancellable *cancellable;
 } Asked;
 
 static void on_notified(GObject *source, GAsyncResult *result, gpointer data)
@@ -132,13 +137,14 @@ static void on_portal_added(GObject *source, GAsyncResult *result, gpointer data
 
     if (reply != NULL) {
         g_variant_unref(reply);
-    } else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED) &&
+    } else if (!g_cancellable_is_cancelled(sent->cancellable) &&
                GPOINTER_TO_UINT(g_hash_table_lookup(sent->notifier->shown, sent->kind)) ==
                    sent->number) {
         /* Refused, or no portal: none of its kind shows, unless one sent since does. */
         g_hash_table_remove(sent->notifier->shown, sent->kind);
     }
     g_clear_error(&error);
+    g_object_unref(sent->cancellable);
     g_free(sent->kind);
     g_free(sent);
 }
@@ -159,6 +165,7 @@ static void notify_portal(TsNotifier *n, const char *kind, const char *summary, 
     sent->notifier = n;
     sent->kind = g_strdup(kind);
     sent->number = ++n->sent;
+    sent->cancellable = g_object_ref(n->cancellable);
     g_hash_table_replace(n->shown, g_strdup(kind), GUINT_TO_POINTER(sent->number));
     g_dbus_connection_call(n->bus, TS_PORTAL_NAME, TS_PORTAL_PATH, TS_PORTAL_NOTIFICATION,
                            "AddNotification",
@@ -176,6 +183,7 @@ static void ask_capabilities(TsNotifier *n)
 
     asked->notifier = n;
     asked->server = n->server;
+    asked->cancellable = g_object_ref(n->cancellable);
     n->markup = MARKUP_ASKING;
     g_dbus_connection_call(n->bus, NAME, PATH, NAME, "GetCapabilities", NULL,
                            G_VARIANT_TYPE("(as)"), G_DBUS_CALL_FLAGS_NONE, TIMEOUT_MS,
@@ -189,15 +197,15 @@ static void on_capabilities(GObject *source, GAsyncResult *result, gpointer data
     Asked *asked = data;
     TsNotifier *n = asked->notifier;
     guint server = asked->server;
+    gboolean gone = g_cancellable_is_cancelled(asked->cancellable);
     const char **capabilities;
 
+    g_object_unref(asked->cancellable);
     g_free(asked);
-    if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) { /* the notifier is gone */
-        g_error_free(error);
-        return;
-    }
     g_clear_error(&error);
-    if (server != n->server) { /* a server since gone, or replaced: the next was asked anew */
+    /* The notifier freed; or an answer of a server since gone, or replaced, whose successor the
+     * notifier asked anew. */
+    if (gone || server != n->server) {
         g_clear_pointer(&reply, g_variant_unref);
         return;
     }

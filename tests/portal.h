@@ -10,6 +10,7 @@ typedef struct {
     GDBusConnection *connection;
     guint registration;
     gboolean refuses; /* each notification, as one whose desktop shows none does */
+    const char *refusal; /* the D-Bus error it refuses with, if not the portal's NotAllowed */
     guint added;      /* AddNotification calls */
     gboolean got;     /* one came since the test last cleared it */
     char *id, *title, *body, *action, *target;

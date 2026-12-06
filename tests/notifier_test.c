@@ -14,6 +14,8 @@
 
 #define WAIT_SECONDS 10
 #define ENTRY "io.github.horststaley.Tailspin"
+/* The D-Bus error GDBus reads as G_IO_ERROR_CANCELLED, which any program can send. */
+#define CANCELLED_ERROR "org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code19"
 
 static gboolean timed_out;
 
@@ -70,6 +72,8 @@ typedef struct {
      * it holds and the answer it will give. */
     const char *holds;
     gboolean replaced; /* another server took the name from it */
+    /* Answering GetCapabilities with this D-Bus error, rather than its capabilities. */
+    const char *refuses;
     GDBusMethodInvocation *held;
     GVariant *held_answer;
 } Server;
@@ -117,6 +121,10 @@ static void on_call(GDBusConnection *connection, const char *sender, const char 
             capabilities[k++] = "body-markup";
 
         s->asked++;
+        if (s->refuses != NULL) {
+            g_dbus_method_invocation_return_dbus_error(invocation, s->refuses, "Refused");
+            return;
+        }
         answer(s, invocation, method, g_variant_new("(^as)", (const char *const *)capabilities));
         return;
     }
@@ -443,6 +451,29 @@ static void test_replaced(GDBusConnection *bus, const char *address)
     g_free(clicks.token);
 }
 
+/* A server that answers GetCapabilities with an error, even one GDBus reads as
+ * G_IO_ERROR_CANCELLED: nothing shows, and the next notification asks again, as with no server. */
+static void test_refused(GDBusConnection *bus, const char *address)
+{
+    Server s;
+    Clicks clicks = {0, NULL, NULL, FALSE};
+    TsNotifier *n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+
+    CHECK(server_start(&s, address, TRUE, TRUE));
+    s.refuses = CANCELLED_ERROR;
+    ts_notifier_show(n, "files", "File Received", "a & b");
+    settle();
+    CHECK(s.asked == 1 && s.shown == 0);
+    s.refuses = NULL;
+    CHECK(shows(&s, n, "files", "File Received", "b & c"));
+    CHECK(s.asked == 2 && s.shown == 1);
+    CHECK_STR(s.body, "b &amp; c");
+    ts_notifier_free(n);
+    server_stop(&s);
+    g_free(clicks.kind);
+    g_free(clicks.token);
+}
+
 /* A server that reads no markup, and shows no actions, gets the body as it is and no action; with
  * none, nothing shows, and the next notification asks again; one that reads markup but shows no
  * actions gets the body as markup and no action. */
@@ -531,6 +562,12 @@ static void test_portal(GDBusConnection *bus, const char *address)
     CHECK(portal_shows(&p, n, "files", "File Received", "c.txt"));
     settle();
     CHECK(!ts_notifier_is_shown(n, "files"));
+    /* Refused with an error GDBus reads as G_IO_ERROR_CANCELLED, which isn't the notifier's. */
+    p.refusal = CANCELLED_ERROR;
+    CHECK(portal_shows(&p, n, "files", "File Received", "c.txt"));
+    settle();
+    CHECK(!ts_notifier_is_shown(n, "files"));
+    p.refusal = NULL;
     p.refuses = FALSE;
 
     /* No portal at all: nothing shows, and the next asks again. */
@@ -583,6 +620,7 @@ int main(int argc, char **argv)
         test_show(bus, address);
         test_restart(bus, address);
         test_replaced(bus, address);
+        test_refused(bus, address);
         test_servers(bus, address);
         test_portal(bus, address);
         g_dbus_connection_close_sync(bus, NULL, NULL);

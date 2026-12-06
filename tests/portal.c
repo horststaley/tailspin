@@ -39,9 +39,9 @@ static void on_call(GDBusConnection *connection, const char *sender, const char 
     p->added++;
     p->got = TRUE;
     if (p->refuses) {
-        g_dbus_method_invocation_return_dbus_error(invocation,
-                                                   "org.freedesktop.portal.Error.NotAllowed",
-                                                   "Showing notifications is not allowed");
+        g_dbus_method_invocation_return_dbus_error(
+            invocation, p->refusal != NULL ? p->refusal : "org.freedesktop.portal.Error.NotAllowed",
+            "Showing notifications is not allowed");
         return;
     }
     forget(p);
