@@ -366,10 +366,11 @@ its checks and its fake tailnet, with GTK's settings for GNOME's defaults, and A
 `FOLDER`, the `sans` folder of GNOME's `adwaita-fonts` release, or from the fonts installed if
 `ADWAITA_FONTS` isn't set. GTK draws a window's shadow and rounded corners only where a compositing
 manager runs, as GNOME Shell's does, so the script stands in for one: it takes the X screen's
-compositing manager selection, through Xlib, and says the screen supports `_GTK_FRAME_EXTENTS`. It
-needs an X display that no window manager or compositing manager runs on. It compresses the
-pictures as `make readme-images` does, removes the folder's other PNG files, and fails if a picture
-is over 150 KiB. CI makes them again, with the `adwaita-fonts` release that `ci.yml` names, and
+compositing manager selection, through Xlib, and says the screen supports `_GTK_FRAME_EXTENTS`,
+which it takes back as it ends. It needs an X display that no window manager or compositing manager
+runs on, and fails if one does. It compresses the pictures as `make readme-images` does, removes the
+folder's other PNG files, and fails if fontconfig gives another font for Adwaita Sans, or if a
+picture is over 150 KiB. CI makes them again, with the `adwaita-fonts` release that `ci.yml` names, and
 fails if they aren't the ones committed: commit the ones in its `metainfo-screenshots` artifact.
 
 ```sh
