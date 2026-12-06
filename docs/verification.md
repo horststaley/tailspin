@@ -3305,23 +3305,23 @@ asked, and which pass B of this group, on the window's code, is to check:
   it, as GTask's check of the cancellable does, which no call that reads `tailscaled` turns off but
   the transfers'.
 
-They assume, too, as the summaries list: x86-64 Linux and C11, in the production build;
-GLib's, GIO's and GDBus's functions behaving as their documentation says, and as GLib 2.80 does
-where the code relies on more; allocation never failing; callbacks running on the main context,
-once each, after the call that queued them returns, a cancelled call's seeing
-`G_IO_ERROR_CANCELLED`, and each getting its own call's data and result; GLib's watch of a name
-reporting a new owner as the old one vanishing, then the new appearing; GObject's own `dispose` and
-`finalize` using only GLib's part of a `TsNetworks`; the functions of `src/core`, `actions.h`,
-`client.h`, `settings.h`, `policy-file.h` and `netrules.h` doing as their headers state; and fewer
-than 2^32 rises of `networks.c`'s `reading` and `listing` counts while one read is out, of its
-`hand_chosen` while one rule runs, and of the notifier's count of servers while one call is out. The
-fix adds three about cancellables: `g_cancellable_is_cancelled` gives TRUE once the cancellable is
-cancelled and FALSE before; `g_object_ref` and `g_object_unref` add and drop a reference to it; and
-a reference to it points to a live object, whose `struct _GCancellable` needs no more alignment
-than its `GTypeInstance`, as the cast in GLib's `g_object_ref` macro relies on. Any other program
-may send any signal the code subscribes to, and a server may answer any call late, with any value
-or error, or vanish or be replaced at any time. The proofs show partial correctness: they don't
-claim that any call returns.
+They assume, too, as the summaries list: x86-64 Linux and C11, in the production build, with
+behaviour the C standard leaves to the implementation as GCC and Clang give it there; GLib's, GIO's
+and GDBus's functions behaving as their documentation says, and as GLib 2.80 does where the code
+relies on more; allocation never failing; callbacks running on the main context, once each, after
+the call that queued them returns, a cancelled call's seeing `G_IO_ERROR_CANCELLED`, and each
+getting its own call's data and result; GLib's watch of a name reporting a new owner as the old one
+vanishing, then the new appearing; GObject's own `dispose` and `finalize` using only GLib's part of
+a `TsNetworks`; the functions of `src/core`, `actions.h`, `client.h`, `settings.h`, `policy-file.h`
+and `netrules.h` doing as their headers state; and fewer than 2^32 rises of `networks.c`'s `reading`
+and `listing` counts while one read is out, of its `hand_chosen` while one rule runs, and of the
+notifier's count of servers while one call is out. The fix adds three about cancellables:
+`g_cancellable_is_cancelled` gives TRUE once the cancellable is cancelled and FALSE before;
+`g_object_ref` and `g_object_unref` add and drop a reference to it; and a reference to it points to
+a live object, whose `struct _GCancellable` needs no more alignment than its `GTypeInstance`, as the
+cast in GLib's `g_object_ref` macro relies on. Any other program may send any signal the code
+subscribes to, and a server may answer any call late, with any value or error, or vanish or be
+replaced at any time. The proofs show partial correctness: they don't claim that any call returns.
 
 The runs' files: the first had `command-line.c`, `notifier.c`, `networks.c`, `command-line.h`,
 `client.h`, `notifier.h`, `networks.h` and `settings.h`, with the Makefile and eleven of
