@@ -56,8 +56,9 @@ Tailspin for actions over D-Bus, as `gapplication action` does:
   Openbox doesn't, where GDK takes every window for focused;
 - run a twelfth time hidden in the tray, the window taken for active, as in the sixth run, watching
   the laptop, exit-amsterdam and the phone, which tests/fake_tailscaled.py changes, the tests'
-  build telling a change once it has lasted 4 seconds: the laptop going offline is told; the phone
-  coming online for a second, then offline again, isn't; exit-amsterdam reached straight, no
+  build telling a change once it has lasted 4 seconds, or 20 for a device coming online with no
+  traffic to it: the laptop going offline is told; the phone coming online, idle, for longer than
+  the 4 seconds but not the 20, then offline again, isn't; exit-amsterdam reached straight, no
   longer relayed by DERP, is told; and the laptop coming online again, through a peer relay, is
   told with that; then, while this device is out of touch with the control server, as without its
   own network, exit-amsterdam relayed by DERP again isn't, nor reached straight once it's back; and
@@ -161,7 +162,8 @@ SETTINGS_NETWORKS = ("[General]\nTrayIcon=true\nRefreshSeconds=1\n"
 SETTINGS_LIVE = "[General]\nTrayIcon=true\nRefreshSeconds=60\n"
 # How soon a read comes after a message of the stream that calls for one, with room to spare.
 LIVE_SECONDS = 3
-# The tests' build's watch hold, which a watched device's change lasts before it's told.
+# The tests' build's watch hold, which a watched device's change lasts before it's told. A device
+# coming online with no traffic to it lasts 20 seconds before it's told, which no step here reaches.
 WATCH_HOLD_SECONDS = 4
 # For the fifteenth, with the tray icon on, reading every 10 seconds, longer than the hold, so that
 # the watched devices' timer reads as a change has lasted, before the poll, whose first read comes 9
@@ -967,7 +969,8 @@ def check_tray_closed(bus, address, start_tailspin, tells_focus):
 def check_watched(bus, address, tailspin):
     """The test, Tailspin run a twelfth time, hidden in the tray, its window taken for active as GTK
     before 4.18 has it, watching the laptop, exit-amsterdam and the phone: the laptop going offline
-    is told of; the phone online for a moment, then offline again, isn't; exit-amsterdam reached
+    is told of; the phone online past the hold, with no traffic to it, as a sleeping laptop wakes
+    for a while, then offline again, isn't; exit-amsterdam reached
     straight is; and the laptop online again, through a peer relay, is, with the way; then
     exit-amsterdam relayed while this device is out of touch with the control server isn't, nor
     reached straight once it's back; and relayed once it's back, it is."""
@@ -975,10 +978,9 @@ def check_watched(bus, address, tailspin):
     # The way traffic goes to each device is taken as told once it has lasted, with nothing told.
     wait_for_reads(address, "the window's first reads, as the devices' ways last", WATCH_HOLD_READS)
     watched_change(address, {"id": "nLaptop2CNTRL", "online": False})
-    # Online for the read that shows it, which starts the change, and then offline again, far
-    # sooner than the change would be told.
-    change_peer(address, {"id": "nPhone6CNTRL", "online": True})
-    wait_for_reads(address, "the read that shows the phone online", 1)
+    # Online, idle, for longer than the hold, though not the idle one, and then offline again: as a
+    # sleeping device wakes a while, neither is told.
+    watched_change(address, {"id": "nPhone6CNTRL", "online": True})
     watched_change(address, {"id": "nPhone6CNTRL", "online": False})
     watched_change(address, {"id": "nExit3CNTRL", "cur_addr": "203.0.113.30:41641"})
     watched_change(address, {"id": "nLaptop2CNTRL", "online": True, "cur_addr": "",
@@ -1699,7 +1701,8 @@ def main():
     # window active, the laptop offline and the file, alone; then, the mini window inactive, the
     # disconnect; then nothing, the full window active, nor for the tray's connects that failed,
     # which the window says; then, hidden in the tray, the devices watched, but for the phone's
-    # change, undone too soon, and exit-amsterdam's while this device was out of touch; then,
+    # coming online idle, undone before the idle hold, and its going offline after, and
+    # exit-amsterdam's while this device was out of touch; then,
     # hidden in the tray again, the exit node turned off and on as the computer joins networks; then
     # the laptop offline and another app's disconnect, which the event stream told of; then another
     # app's disconnect, which a tailscaled without the stream didn't; then nothing, as home-router

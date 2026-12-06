@@ -845,10 +845,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_section_title`, which takes no outside input, and the one case of `ts_sidebar_group_rows`
   below, and `ts_pins_rank` in `src/core/pins.c`, in the sections on devices by person and on pins
   and the sidebar; `src/core/suggest.c` but for `ts_suggestion_parse`; each device's traffic, as
-  `src/core/traffic.c` samples it; `ts_peer_path`, `ts_watch_start`, `ts_watch_pause` and
-  `ts_watch_read`, with `lasted`, in `src/core/watch.c`; `ts_relay_cause_of`, with `regions_v4`, in
-  `src/core/relay.c`; `src/core/netrules.c`; `ts_prefix_contains` and `ts_prefixes_cover` in
-  `src/core/prefix.c`; the sizes, rates and times of `src/core/format.c`; and the host, user and
+  `src/core/traffic.c` samples it; `ts_peer_path`, with `lasted`, in `src/core/watch.c`;
+  `ts_relay_cause_of`, with `regions_v4`, in `src/core/relay.c`; `src/core/netrules.c`;
+  `ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`; the sizes, rates and times
+  of `src/core/format.c`; and the host, user and
   command lines of `src/core/ssh.c`, with `ts_ssh_command_free`, in the section on opening a
   terminal over SSH, and `ts_terminal_find`, which picks the terminal Tailspin starts, and
   `ts_terminals_missing`, which says what to install, in the narrower forms CDT-75 asked for, in the
@@ -896,9 +896,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
   `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above; group 6's
   PR is to check it, and its run to prove it.
-- `ts_watch_due`, `lasts_at`, `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in
-  `src/core/watch.c`, and `ts_relay_address_varies` in `src/core/relay.c`: no run. To prove: no
-  undefined behaviour, no overflow working out a time, and the results their headers state.
+- `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
+  with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
+- `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
+  `ts_relay_address_varies` in `src/core/relay.c`: no run. To prove: no undefined behaviour, and the
+  results their headers state.
 - The commands and labels made from names `tailscaled` gives: `ts_shell_word`,
   `ts_operator_command`, `ts_add_account_command`, `ts_menu_escape`, `ts_account_title` and
   `ts_account_label` in `src/ui/accounts.c`: no run. To prove: a POSIX shell reads `ts_shell_word`'s
@@ -2237,6 +2239,35 @@ the run used it unchanged. It lists the five as Aristotle states them, all prove
 
 Its summary after the list stops partway; it lists the run's files as `watch.c`, `watch.h` and the
 Makefile, which #40 changed, with `status.h`, `format.h`, `prefs.h` and `taildrop.h` as context.
+
+[#73](https://github.com/horststaley/tailspin/pull/73), for CDT-86, has changed `ts_watch_start`,
+`ts_watch_pause`, `ts_watch_read` and `ts_watch_due` since, so that a sleeping laptop's brief wakes
+aren't told: a device coming online is told once it has lasted `idle_hold`, or `hold` once a read
+since found it in use, with a way known; going offline and the ways still last `hold`.
+`ts_peer_path`, `lasted` and `lasts_at` read the same. #73's run for CDT-86, at cbfda2a, checked
+them: 143 of 155 properties proved, 12 unresolved, none refuted; #73's commits after cbfda2a change
+only this document. It checked the 11 properties of `src/core`'s spec stated for this change, rows
+139 to 149 of the spec run that `src/core/aristotle-spec.md` names: all 11 held. The 12 unresolved
+are CDT-77's and CDT-81's rows on `status.c`, `sidebar.c`, `taildrop.c` and `tar.c`, which #73
+doesn't change.
+
+The [comment that reports the
+run](https://github.com/horststaley/tailspin/pull/73#issuecomment-7448293928) labels it COMPLETE,
+and says each of the 11 has a machine-checked proof about `watch.c`'s code, for calls that return:
+the functions have no loops or recursion, but their ending wasn't proved apart. They state that
+`ts_watch` gains `online_used`, and `ts_watch_read` and `ts_watch_due` `idle_hold`, with the rest of
+the interface as on `main`. `ts_watch_read` has no undefined behaviour for any `now`, `hold` and
+`idle_hold`, on any watch reached from `ts_watch_start` through its calls and `ts_watch_pause`, and
+never tells online and offline together, nor a way with offline. It tells going offline, and the
+ways, as #40's properties have them. It tells coming online once the device has been read online for
+`idle_hold`, or for `hold` once a read of that wait found it in use, whichever comes first. A wake
+read online but never in use, ended before `idle_hold`, tells nothing, nor does its going offline
+after, however many there are. Every end of a wait clears `online_used`. `ts_watch_due` gives the
+time a read then tells the change awaited, a read before it telling nothing but at the first read to
+find the device in use. `ts_watch_start` and `ts_watch_pause` await nothing. And the ticket's edge
+cases go as those say. `watch.c`'s functions CDT-86 doesn't change, `ts_watch_shows`,
+`ts_watch_find` and `ts_watch_listed`, were taken to meet contracts that describe `main`'s code, not
+checked again.
 
 ## Why a connection is relayed
 

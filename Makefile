@@ -312,8 +312,9 @@ check-flatpak:
 # Tailspin again, for the tests: it reads its policy from TEST_POLICY, and its translations from
 # TEST_LOCALEDIR, and its window, while shown, takes itself for active or not as
 # TAILSPIN_TEST_ACTIVE says, 1 or 0, as the window's test needs for notifications, and tells a
-# watched device's change once it has lasted 4 seconds, not a minute; and it takes itself to run
-# in a Flatpak's sandbox, or not, as TAILSPIN_TEST_FLATPAK says, 1 or not. It alone has the
+# watched device's change once it has lasted 4 seconds, not a minute, or its coming online with no
+# traffic to it once that has lasted 20 seconds, not 15 minutes; and it takes itself to run in a
+# Flatpak's sandbox, or not, as TAILSPIN_TEST_FLATPAK says, 1 or not. It alone has the
 # screenshot mode, --screenshot and its options, which make screenshots and make readme-images run
 # against the fake tailscaled, and which refuses any other.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
@@ -323,7 +324,7 @@ $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 $(BUILD)/test-app/ui/window.o: src/ui/window.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) -DTS_TEST_ACTIVE_ENV='"TAILSPIN_TEST_ACTIVE"' \
-		-DTS_WATCH_HOLD_SECONDS=4 $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+		-DTS_WATCH_HOLD_SECONDS=4 -DTS_WATCH_IDLE_HOLD_SECONDS=20 $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/test-app/ui/translations.o: src/ui/translations.c
 	@mkdir -p $(@D)

@@ -116,7 +116,8 @@ static gboolean unwatched(gpointer key, gpointer value, gpointer data)
 }
 
 GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_status *status,
-                           const char *const *watched, gint64 now, gint64 hold)
+                           const char *const *watched, gint64 now, gint64 hold,
+                           gint64 idle_hold)
 {
     GPtrArray *notices = g_ptr_array_new_with_free_func(notice_free);
 
@@ -146,7 +147,7 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
             ts_watch_start(&w->watch, peer);
             g_hash_table_insert(watcher->watches, g_strdup(*id), w);
         }
-        changes = ts_watch_read(&w->watch, peer, now, hold);
+        changes = ts_watch_read(&w->watch, peer, now, hold, idle_hold);
         if ((changes & TS_WATCH_ONLINE) != 0) {
             w->came_online = TRUE;
             w->came_online_at = now;
@@ -168,7 +169,7 @@ GPtrArray *ts_watcher_read(TsWatcher *watcher, const char *account, const ts_sta
     return notices;
 }
 
-gint64 ts_watcher_due(TsWatcher *watcher, gint64 hold)
+gint64 ts_watcher_due(TsWatcher *watcher, gint64 hold, gint64 idle_hold)
 {
     GHashTableIter iter;
     gpointer value;
@@ -176,7 +177,7 @@ gint64 ts_watcher_due(TsWatcher *watcher, gint64 hold)
 
     g_hash_table_iter_init(&iter, watcher->watches);
     while (g_hash_table_iter_next(&iter, NULL, &value)) {
-        gint64 when = ts_watch_due(&((Watched *)value)->watch, hold);
+        gint64 when = ts_watch_due(&((Watched *)value)->watch, hold, idle_hold);
 
         if (when < due)
             due = when;
