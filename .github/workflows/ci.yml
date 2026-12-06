@@ -23,6 +23,10 @@ env:
   # The throwaway tailscaled's release, and the SHA-256 that pkgs.tailscale.com gives for it.
   TAILSCALE_VERSION: 1.104.7
   TAILSCALE_SHA256: e56693ff74a64f2591b7e819c280635a100aae1ddfb0ef058fcd052b7cd8d16c
+  # GNOME's fonts for the metainfo's screenshots, which Ubuntu 24.04 doesn't package, and the
+  # SHA-256 that download.gnome.org gives for their release.
+  ADWAITA_FONTS_VERSION: "51.0"
+  ADWAITA_FONTS_SHA256: fa104ae2c1b96580d322f563ffe8b2dfca5296b0eca4971efd2d8011405123d2
 
 jobs:
   test:
@@ -181,6 +185,26 @@ jobs:
             exit 1
           fi
 
+      - name: Download GNOME's Adwaita fonts
+        run: |
+          tarball="adwaita-fonts-$ADWAITA_FONTS_VERSION.tar.xz"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/$tarball" \
+            "https://download.gnome.org/sources/adwaita-fonts/${ADWAITA_FONTS_VERSION%%.*}/$tarball"
+          echo "$ADWAITA_FONTS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar --extract --xz --file "$RUNNER_TEMP/$tarball" --directory "$RUNNER_TEMP"
+
+      # The metainfo's screenshots, made again, must be the ones committed; when they aren't, this
+      # run's metainfo-screenshots artifact has the ones to commit.
+      - name: Check that the metainfo's screenshots are up to date
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" make metainfo-screenshots \
+            ADWAITA_FONTS="$RUNNER_TEMP/adwaita-fonts-$ADWAITA_FONTS_VERSION/sans"
+          if [ -n "$(git status --porcelain --untracked-files=all -- docs/screenshots)" ]; then
+            git status --short --untracked-files=all -- docs/screenshots
+            echo "::error::docs/screenshots doesn't have the pictures make metainfo-screenshots makes: commit those in this run's metainfo-screenshots artifact."
+            exit 1
+          fi
+
       - name: Upload the pages
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,6 +219,14 @@ jobs:
         with:
           name: readme-images
           path: docs/images
+          if-no-files-found: error
+
+      - name: Upload the metainfo's screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metainfo-screenshots
+          path: docs/screenshots
           if-no-files-found: error
 
   aur:

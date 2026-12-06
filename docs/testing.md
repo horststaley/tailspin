@@ -355,6 +355,24 @@ commit of `main` rather than a branch, as Flathub asks: a release whose pictures
 later commit that has them.
 
 ```sh
+make metainfo-screenshots ADWAITA_FONTS=FOLDER
+```
+
+This saves six of those pictures in `docs/screenshots`, as GNOME shows the window, for the AppStream
+metainfo, as Flathub's quality guidelines ask: with its title bar's close button alone, Adwaita Sans
+at 11 points, its rounded corners and its shadow, in libadwaita's light style. It runs
+`tests/metainfo_screenshots.py`, which runs the state of `make readme-images` that shows them, with
+its checks and its fake tailnet, with GTK's settings for GNOME's defaults, and Adwaita Sans from
+`FOLDER`, the `sans` folder of GNOME's `adwaita-fonts` release, or from the fonts installed if
+`ADWAITA_FONTS` isn't set. GTK draws a window's shadow and rounded corners only where a compositing
+manager runs, as GNOME Shell's does, so the script stands in for one: it takes the X screen's
+compositing manager selection, through Xlib, and says the screen supports `_GTK_FRAME_EXTENTS`. It
+needs an X display that no window manager or compositing manager runs on. It compresses the
+pictures as `make readme-images` does, removes the folder's other PNG files, and fails if a picture
+is over 150 KiB. CI makes them again, with the `adwaita-fonts` release that `ci.yml` names, and
+fails if they aren't the ones committed: commit the ones in its `metainfo-screenshots` artifact.
+
+```sh
 make check-window
 ```
 
@@ -484,8 +502,8 @@ string for translation, and no other, that `po/LINGUAS` names each `po/LANGUAGE.
 compiles with `msgfmt --check`. [Translating Tailspin](TRANSLATING.md) has the rest.
 
 GitHub Actions runs all of these but `make pot` on pull requests and pushes to `main`, with a
-throwaway `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots` and
-`readme-images` artifacts; it builds and tests the AUR's packages in Arch Linux's container, as
+throwaway `tailscaled` and Xvfb, and keeps each run's pictures as its `screenshots`,
+`readme-images` and `metainfo-screenshots` artifacts; it builds and tests the AUR's packages in Arch Linux's container, as
 [`packaging/README.md`](../packaging/README.md) says; and it builds the Flatpak, as below.
 Each job stops after 30 minutes, and its install of Ubuntu's packages after 20, as a slow
 mirror has taken 13 minutes to send them, or each of Arch Linux's after 15. Each job on Ubuntu

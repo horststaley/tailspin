@@ -31,6 +31,13 @@
 #                     saves the pictures README.md shows in docs/images, in the light style and
 #                     the dark one, against the fake tailscaled, with build/test/tailspin too;
 #                     it needs an X display, such as Xvfb's, where its window can take the focus
+#   make metainfo-screenshots
+#                     saves the AppStream metainfo's screenshots in docs/screenshots, as GNOME
+#                     shows the window, with its shadow, its title bar with close alone and
+#                     Adwaita Sans, from ADWAITA_FONTS=FOLDER, if set, or from the fonts
+#                     installed, against the fake tailscaled, with build/test/tailspin too; it
+#                     needs an X display that no window manager or compositing manager runs on,
+#                     such as Xvfb's
 #   make check-window closes the window while an action is under way, and checks the
 #                     notification that says why one failed then, and those that tell of
 #                     changes while no window is active, or files while the mini one is, and
@@ -71,6 +78,8 @@ APP_ID := io.github.horststaley.Tailspin
 
 BUILD := build
 SCREENSHOTS ?= $(BUILD)/screenshots
+# A folder that has Adwaita Sans's files, for make metainfo-screenshots, if they aren't installed.
+ADWAITA_FONTS ?=
 
 # -Werror=implicit-function-declaration: a function a header leaves out under COMMON's feature
 # macros is an error, as in GCC 14, not a pointer cut to an int.
@@ -132,7 +141,7 @@ XGETTEXT_FLAGS := --from-code=UTF-8 --add-comments=Translators: --add-location=f
 	--flag=g_printerr:1:c-format --flag=g_print:1:c-format
 
 .PHONY: all install uninstall check-install check declarations pot check-po check-daemon \
-	screenshots readme-images check-window check-menu check-flatpak clean FORCE
+	screenshots readme-images metainfo-screenshots check-window check-menu check-flatpak clean FORCE
 
 all: tailspin $(MO) $(DESKTOP) $(METAINFO)
 
@@ -315,8 +324,8 @@ check-flatpak:
 # watched device's change once it has lasted 4 seconds, not a minute, or its coming online with no
 # traffic to it once that has lasted 20 seconds, not 15 minutes; and it takes itself to run in a
 # Flatpak's sandbox, or not, as TAILSPIN_TEST_FLATPAK says, 1 or not. It alone has the
-# screenshot mode, --screenshot and its options, which make screenshots and make readme-images run
-# against the fake tailscaled, and which refuses any other.
+# screenshot mode, --screenshot and its options, which make screenshots, make readme-images and make
+# metainfo-screenshots run against the fake tailscaled, and which refuses any other.
 $(BUILD)/test-app/ui/policy-file.o: src/ui/policy-file.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(TEST_POLICY_DEFINE) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
@@ -600,6 +609,10 @@ screenshots: $(BUILD)/test/tailspin
 
 readme-images: $(BUILD)/test/tailspin
 	$(PYTHON) tests/readme_images.py $(BUILD)/test/tailspin docs/images "$(TEST_POLICY)"
+
+metainfo-screenshots: $(BUILD)/test/tailspin
+	$(PYTHON) tests/metainfo_screenshots.py $(BUILD)/test/tailspin docs/screenshots "$(TEST_POLICY)" \
+		"$(ADWAITA_FONTS)"
 
 check-window: $(BUILD)/test/tailspin $(BUILD)/test/notifications $(BUILD)/test/networkmanager
 	$(PYTHON) tests/window_test.py $(BUILD)/test/tailspin tests/dbus.conf \
