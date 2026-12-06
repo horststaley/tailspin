@@ -853,11 +853,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_section_title`, which takes no outside input, and the one case of `ts_sidebar_group_rows`
   below, and `ts_pins_rank` in `src/core/pins.c`, in the sections on devices by person and on pins
   and the sidebar; `src/core/suggest.c` but for `ts_suggestion_parse`; each device's traffic, as
-  `src/core/traffic.c` samples it; `ts_peer_path`, `ts_watch_start`, `ts_watch_pause`,
-  `ts_watch_read` and `ts_watch_due`, with `lasted` and `lasts_at`, in `src/core/watch.c`, in the
-  section on devices watched; `ts_relay_cause_of`, with `regions_v4`, in `src/core/relay.c`;
-  `src/core/netrules.c`; `ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`;
-  the sizes, rates and times of `src/core/format.c`; and the host, user and
+  `src/core/traffic.c` samples it; `ts_peer_path`, with `lasted`, in `src/core/watch.c`;
+  `ts_relay_cause_of`, with `regions_v4`, in `src/core/relay.c`; `src/core/netrules.c`;
+  `ts_prefix_contains` and `ts_prefixes_cover` in `src/core/prefix.c`; the sizes, rates and times
+  of `src/core/format.c`; and the host, user and
   command lines of `src/core/ssh.c`, with `ts_ssh_command_free`, in the section on opening a
   terminal over SSH, and `ts_terminal_find`, which picks the terminal Tailspin starts, and
   `ts_terminals_missing`, which says what to install, in the narrower forms CDT-75 asked for, in the
@@ -905,6 +904,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
   `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above; group 6's
   PR is to check it, and its run to prove it.
+- `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
+  with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
   `ts_relay_address_varies` in `src/core/relay.c`: no run. To prove: no undefined behaviour, and the
   results their headers state.
