@@ -66,7 +66,34 @@ typedef struct {
     guint32 replaces;
     gint32 timeout;
     char **actions;
+    /* Holding back its first answer to this method, as a server busy or being replaced: the call
+     * it holds and the answer it will give. */
+    const char *holds;
+    gboolean replaced; /* another server took the name from it */
+    GDBusMethodInvocation *held;
+    GVariant *held_answer;
 } Server;
+
+/* Answers the call, or holds the answer back till server_answer_held. */
+static void answer(Server *s, GDBusMethodInvocation *invocation, const char *method,
+                   GVariant *value)
+{
+    if (s->holds != NULL && strcmp(s->holds, method) == 0 && s->held == NULL) {
+        s->held = invocation;
+        s->held_answer = g_variant_ref_sink(value);
+        return;
+    }
+    g_dbus_method_invocation_return_value(invocation, value);
+}
+
+static void server_answer_held(Server *s)
+{
+    if (s->held == NULL)
+        return;
+    g_dbus_method_invocation_return_value(g_steal_pointer(&s->held), s->held_answer);
+    g_clear_pointer(&s->held_answer, g_variant_unref);
+    g_dbus_connection_flush_sync(s->connection, NULL, NULL);
+}
 
 static void on_call(GDBusConnection *connection, const char *sender, const char *path,
                     const char *interface, const char *method, GVariant *parameters,
@@ -90,8 +117,7 @@ static void on_call(GDBusConnection *connection, const char *sender, const char 
             capabilities[k++] = "body-markup";
 
         s->asked++;
-        g_dbus_method_invocation_return_value(
-            invocation, g_variant_new("(^as)", (const char *const *)capabilities));
+        answer(s, invocation, method, g_variant_new("(^as)", (const char *const *)capabilities));
         return;
     }
     g_free(s->app_name);
@@ -112,7 +138,7 @@ static void on_call(GDBusConnection *connection, const char *sender, const char 
     s->got = TRUE;
     /* The notification it replaces keeps its ID, as the specification has it. */
     s->last_id = s->replaces != 0 ? s->replaces : ++s->next_id;
-    g_dbus_method_invocation_return_value(invocation, g_variant_new("(u)", s->last_id));
+    answer(s, invocation, method, g_variant_new("(u)", s->last_id));
 }
 
 static void on_name_acquired(GDBusConnection *connection, const char *name, gpointer data)
@@ -122,8 +148,22 @@ static void on_name_acquired(GDBusConnection *connection, const char *name, gpoi
     ((Server *)data)->owned = TRUE;
 }
 
-static gboolean server_start(Server *s, const char *address, gboolean markup,
-                             gboolean shows_actions)
+/* Replaced by another server: GLib would still release the name as it stops. */
+static void on_name_lost(GDBusConnection *connection, const char *name, gpointer data)
+{
+    Server *s = data;
+
+    (void)connection;
+    (void)name;
+    if (s->owned)
+        s->replaced = TRUE;
+    s->owned = FALSE;
+}
+
+/* Starts a server owning the name with flags: G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT for one
+ * another can replace, G_BUS_NAME_OWNER_FLAGS_REPLACE for one that replaces it. */
+static gboolean server_start_owning(Server *s, const char *address, gboolean markup,
+                                    gboolean shows_actions, GBusNameOwnerFlags flags)
 {
     static const char xml[] =
         "<node><interface name='org.freedesktop.Notifications'>"
@@ -153,13 +193,22 @@ static gboolean server_start(Server *s, const char *address, gboolean markup,
     if (s->registration == 0)
         return FALSE;
     s->owner = g_bus_own_name_on_connection(s->connection, "org.freedesktop.Notifications",
-                                            G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE, on_name_acquired,
-                                            NULL, s, NULL);
+                                            G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE | flags,
+                                            on_name_acquired, on_name_lost, s, NULL);
     return wait_for(&s->owned);
+}
+
+static gboolean server_start(Server *s, const char *address, gboolean markup,
+                             gboolean shows_actions)
+{
+    return server_start_owning(s, address, markup, shows_actions, G_BUS_NAME_OWNER_FLAGS_NONE);
 }
 
 static void server_stop(Server *s)
 {
+    server_answer_held(s);
+    if (s->replaced) /* closed first, so that GLib doesn't release a name it no longer has */
+        g_dbus_connection_close_sync(s->connection, NULL, NULL);
     if (s->owner != 0)
         g_bus_unown_name(s->owner);
     if (s->registration != 0)
@@ -335,6 +384,65 @@ static void test_restart(GDBusConnection *bus, const char *address)
     server_stop(&s);
 }
 
+/* A server replaced while it holds an answer back, and answering once the notifier has seen it
+ * replaced: the answer counts for nothing. The ID it gives for a notification is another's to the
+ * server after it, whose clicks on it, and tokens for it, aren't ours, and whose next notification
+ * of that kind doesn't replace it. What it reads isn't what the server after it reads: the
+ * notifications waiting for it ask that one. */
+static void test_replaced(GDBusConnection *bus, const char *address)
+{
+    Server old, next;
+    Clicks clicks = {0, NULL, NULL, FALSE};
+    TsNotifier *n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+
+    /* A late answer to Notify: the first notification of a kind shows on the old server. */
+    CHECK(server_start_owning(&old, address, TRUE, TRUE, G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT));
+    old.holds = "Notify";
+    CHECK(shows(&old, n, "files", "File Received", "a & b"));
+    CHECK(old.held != NULL);
+    CHECK(server_start_owning(&next, address, FALSE, TRUE, G_BUS_NAME_OWNER_FLAGS_REPLACE));
+    settle();
+    server_answer_held(&old);
+    settle();
+    CHECK(old.last_id == 1);
+    CHECK(!ts_notifier_is_shown(n, "files"));
+    server_emit(&next, "ActivationToken", g_variant_new("(us)", 1, "token"));
+    server_emit(&next, "ActionInvoked", g_variant_new("(us)", 1, "default"));
+    settle();
+    CHECK(clicks.count == 0);
+    CHECK(shows(&next, n, "files", "File Received", "b & c"));
+    CHECK(next.replaces == 0);
+    CHECK_STR(next.body, "b & c");
+    CHECK(next.asked == 1);
+    server_stop(&next);
+    server_stop(&old);
+    settle();
+    ts_notifier_free(n);
+
+    /* A late answer to GetCapabilities: the old server reads markup, the one after it doesn't. */
+    n = ts_notifier_new(bus, ENTRY, FALSE, on_activated, &clicks);
+    CHECK(server_start_owning(&old, address, TRUE, TRUE, G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT));
+    old.holds = "GetCapabilities";
+    ts_notifier_show(n, "files", "File Received", "a & b");
+    settle();
+    CHECK(old.asked == 1 && old.held != NULL);
+    CHECK(server_start_owning(&next, address, FALSE, TRUE, G_BUS_NAME_OWNER_FLAGS_REPLACE));
+    CHECK(wait_for(&next.got));
+    CHECK(next.asked == 1 && next.shown == 1);
+    CHECK_STR(next.body, "a & b");
+    server_answer_held(&old);
+    settle();
+    CHECK(old.shown == 0 && next.shown == 1);
+    CHECK(shows(&next, n, "files", "File Received", "b & c"));
+    CHECK_STR(next.body, "b & c");
+    CHECK(next.asked == 1);
+    ts_notifier_free(n);
+    server_stop(&next);
+    server_stop(&old);
+    g_free(clicks.kind);
+    g_free(clicks.token);
+}
+
 /* A server that reads no markup, and shows no actions, gets the body as it is and no action; with
  * none, nothing shows, and the next notification asks again; one that reads markup but shows no
  * actions gets the body as markup and no action. */
@@ -474,6 +582,7 @@ int main(int argc, char **argv)
     if (bus != NULL) {
         test_show(bus, address);
         test_restart(bus, address);
+        test_replaced(bus, address);
         test_servers(bus, address);
         test_portal(bus, address);
         g_dbus_connection_close_sync(bus, NULL, NULL);
