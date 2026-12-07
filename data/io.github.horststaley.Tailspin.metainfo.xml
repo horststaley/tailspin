@@ -50,31 +50,31 @@
   <url type="bugtracker">https://github.com/horststaley/tailspin/issues</url>
   <url type="vcs-browser">https://github.com/horststaley/tailspin</url>
 
-  <!-- docs/images at a commit of main, not a branch, as Flathub asks of a repository's images: a
-       release whose pictures changed names a later commit that has them. -->
+  <!-- docs/screenshots at a commit of main, not a branch, as Flathub asks of a repository's
+       images: a release whose pictures changed names a later commit that has them. -->
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/main-window-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/039747189f3609748f004597f6f9df948c7880cb/docs/screenshots/main-window.png</image>
       <caption>This device's addresses and settings, beside the tailnet's exit nodes, services and devices</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/exit-nodes-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/039747189f3609748f004597f6f9df948c7880cb/docs/screenshots/exit-nodes.png</image>
       <caption>The exit nodes, with Automatic first and the recommended one under it</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/mini-window-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/039747189f3609748f004597f6f9df948c7880cb/docs/screenshots/mini-window.png</image>
       <caption>The mini window: the connection, this device's address, the exit node and the account</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/services-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/039747189f3609748f004597f6f9df948c7880cb/docs/screenshots/services.png</image>
       <caption>A Tailscale Service, with its addresses, its ports and the device that hosts it</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/ping-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/039747189f3609748f004597f6f9df948c7880cb/docs/screenshots/ping.png</image>
       <caption>A device's replies to a ping, and how each came</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/horststaley/tailspin/21b7e7b033a10e7d388980844b8cd3eda500fd39/docs/images/send-files-light.png</image>
+      <image>https://raw.githubusercontent.com/horststaley/tailspin/039747189f3609748f004597f6f9df948c7880cb/docs/screenshots/send-files.png</image>
       <caption>Choosing the device to send a file to</caption>
     </screenshot>
   </screenshots>
@@ -95,6 +95,17 @@
   </branding>
 
   <releases>
+    <release version="0.3.1" date="2026-12-07">
+      <description>
+        <p>
+          Fixes: a watched device that sleeps and wakes now and then, as a laptop does, no longer
+          tells it came online and went offline again and again; Taildrop sends, saves and deletes
+          files only on the account they're for; the window's menus close on a click outside them
+          on X11 with GTK before 4.16; and notifications no longer go astray, or stop, when the
+          desktop's notification server restarts or answers with an error.
+        </p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-02">
       <description>
         <p>

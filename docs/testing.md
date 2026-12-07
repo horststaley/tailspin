@@ -351,9 +351,7 @@ read the same whenever it runs, should a picture show it. It compresses each pic
 tightly as zlib can, its pixels the same, removes the folder's other PNG files, and fails if a
 picture is over 150 KiB. It needs an X display. CI makes them again, and fails if they aren't the
 ones committed: as fonts and libraries change how they look, commit the ones in its `readme-images`
-artifact rather than your own. The AppStream metainfo's screenshots are six of the light ones, at a
-commit of `main` rather than a branch, as Flathub asks: a release whose pictures changed names a
-later commit that has them.
+artifact rather than your own.
 
 ```sh
 make metainfo-screenshots ADWAITA_FONTS=FOLDER
@@ -374,7 +372,8 @@ folder's other PNG files, and fails if fontconfig gives another font for Adwaita
 from elsewhere than `FOLDER`, if a picture is as wide or as high as the screen, whose corner the
 pointer is moved to, or if a picture is over 150 KiB. CI makes them again, with the `adwaita-fonts`
 release that `ci.yml` names, and fails if they aren't the ones committed: commit the ones in its
-`metainfo-screenshots` artifact.
+`metainfo-screenshots` artifact. The metainfo names them at a commit of `main` rather than a branch,
+as Flathub asks: a release whose pictures changed names a later commit that has them.
 
 ```sh
 make check-window
