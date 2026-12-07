@@ -103,7 +103,9 @@ struct _TsActions {
     ts_localapi_addr addr;
     GQueue runs;      /* the actions asked for, as GTasks: the first runs while running is set */
     gboolean running;
-    GApplication *app; /* held while the action runs, or NULL */
+    gboolean starting; /* the first waiting starts from the main loop, as start_waiting */
+    /* held while the action runs, or NULL; while starting, that held by the one that ended */
+    GApplication *app;
 };
 
 G_DEFINE_FINAL_TYPE(TsActions, ts_actions, G_TYPE_OBJECT)
@@ -136,6 +138,22 @@ static const char *what(const Run *run)
 
 static void start_next(TsActions *self);
 
+/* Starts the first action waiting, then lets go of the hold of the one that ended before it, once
+ * the next holds the application in turn. */
+static gboolean start_waiting(gpointer data)
+{
+    TsActions *self = data;
+    GApplication *app = g_steal_pointer(&self->app);
+
+    self->starting = FALSE;
+    start_next(self);
+    if (app != NULL) {
+        g_application_release(app);
+        g_object_unref(app);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 /* Ends the action running: error, which it takes, says why it couldn't be done, else NULL. */
 static void finish(TsActions *self, GTask *task, GError *error)
 {
@@ -144,14 +162,20 @@ static void finish(TsActions *self, GTask *task, GError *error)
 
     g_queue_pop_head(&self->runs);
     self->running = FALSE;
+    /* The next starts from the main loop, not from here: else actions that end as they start,
+     * refused, would end in one chain of calls as deep as the queue is long. */
+    if (!g_queue_is_empty(&self->runs)) {
+        self->starting = TRUE;
+        self->app = g_steal_pointer(&app);
+        g_idle_add_full(G_PRIORITY_DEFAULT, start_waiting, g_object_ref(self), g_object_unref);
+    }
     g_signal_emit(self, signals[DONE], 0, run->action, run->sent, error, run->platform_data);
     if (error != NULL)
         g_task_return_error(task, error);
     else
         g_task_return_boolean(task, TRUE);
     g_object_unref(task);
-    start_next(self);
-    if (app != NULL) { /* once the next action, if any, holds it in turn */
+    if (app != NULL) {
         g_application_release(app);
         g_object_unref(app);
     }
@@ -638,7 +662,7 @@ static void start_next(TsActions *self)
     GTask *task;
     Run *run;
 
-    if (self->running || g_queue_is_empty(&self->runs))
+    if (self->running || self->starting || g_queue_is_empty(&self->runs))
         return;
     self->running = TRUE;
     /* Tailspin runs on till the action ends, though its last window closes meanwhile. */
