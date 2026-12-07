@@ -23,9 +23,10 @@
   menus itself there.
 - **Notifications:** an answer from a notification server that has since gone, or been replaced,
   as when the desktop's shell restarts, no longer counts for the server after it, where a click on
-  another app's notification could run Tailspin's action, and Tailspin's next notification could replace
-  another app's. A notification server, or the notification portal, that answers with an error
-  GDBus reads as cancelled no longer holds back every later notification, or counts one as shown.
+  another app's notification could run Tailspin's action, and Tailspin's next notification could
+  replace another app's. A notification server, or the notification portal, that answers with an
+  error GDBus reads as cancelled no longer holds back every later notification, or counts one as
+  shown.
 
 ## 0.3.0 - 2026-12-02
 
