@@ -590,33 +590,33 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   for the socket read, follows NetworkManager and adds the tray on the session bus, with
   `ts_window_new`, which keeps the socket's address and starts the first read and the event stream,
   and `make_tray` and `ts_window_add_tray` in `src/ui/window.c`, which make the tray's icon at the
-  bus's address under the application's ID; and `ts_command_line_add_options`,
-  `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`, `run_here`, `on_ran_here`,
-  `object_path`, `platform_data`, `nobody_answers` and `report` in `src/ui/command-line.c`, and its
-  D-Bus service, through which a Tailspin started with an action hands it to the one running:
-  `on_method_call`, `on_request_done`, `ts_command_line_service_new` and
-  `ts_command_line_service_free`: no run; its notification of a failed action is proved at `main`'s
-  code, in the section on notifying a failed action. And `ts_localapi_addr_parse` and
-  `ts_localapi_addr_format` in `src/core/localapi.c`, with the static `copy_bounded` and
-  `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run. To prove: `Run` is answered
-  once for each call: with an error, running nothing, for an action Tailspin doesn't have or
-  arguments it doesn't take; else after the action, run once with the target it was given, Tailspin
-  held till then; no undefined behaviour for any arguments; and `ts_localapi_addr_parse` takes
-  exactly the forms `localapi.h` lists, writing only within the address's fields, each
-  NUL-terminated.
+  bus's address under the application's ID: no run. To prove: no undefined behaviour for any
+  arguments. `ts_command_line_add_options`, `ts_command_line_get_action`, `ts_command_line_run`,
+  `hand_over`, `run_here`, `on_ran_here`, `object_path`, `platform_data`, `nobody_answers` and
+  `report` in `src/ui/command-line.c`, and its D-Bus service, through which a Tailspin started with
+  an action hands it to the one running: `on_method_call`, `on_request_done`,
+  `ts_command_line_service_new` and `ts_command_line_service_free`: proved at `main`'s code, in the
+  section on the command line's service, the desktop's notifications and NetworkManager's networks:
+  `Run` answered once for each call, with an error, running nothing, for an action Tailspin doesn't
+  have or arguments it doesn't take, else after the action, run once with the target it was given,
+  Tailspin held till then; no undefined behaviour and no leak; and nothing reaching a freed service;
+  under conditions on its callers that pass B of this group is to check. Its notification of a
+  failed action is proved at `main`'s code, in the section on notifying a failed action. And
+  `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
+  `copy_bounded` and `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run. To prove:
+  `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only within the
+  address's fields, each NUL-terminated.
 - The desktop's notification server's answers and signals, in `src/ui/notifier.c`:
   `on_action_invoked`, `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`,
   `on_portal_added`, `on_server_vanished` and `forget_server`, and the notifications Tailspin sends,
   with devices' names and files' in them, through `ts_notifier_show`, `notify` and `notify_portal`,
   with `ts_notifier_new`, `ts_notifier_is_shown`, `waiting_free` and `ts_notifier_free`, which
-  unsubscribes, stops watching the server and cancels what waits: no run. `ts_notifier_body_markup`:
-  proved as `body_markup` in `command-line.c` at #25's d8c3c8b, in the section on notifying a failed
-  action, before [#29](https://github.com/horststaley/tailspin/pull/29) moved it, with the same
-  body. To prove: for an answer or a signal with any values, no undefined behaviour; a click
-  activates only a notification Tailspin sent that the server hasn't closed or forgotten, with its
-  kind, and its token only with the click it came for, once; a body is escaped with
-  `ts_notifier_body_markup` exactly when the server says it takes markup, and sent to the portal as
-  text; and `ts_notifier_body_markup` again where it is.
+  unsubscribes, stops watching the server and cancels what waits, with `ts_notifier_body_markup`:
+  proved at #76's b8f330b, in the section on the command line's service, the desktop's notifications
+  and NetworkManager's networks, once #76 fixed a late answer from a server since gone counting for
+  the server after it, under a condition on its callers that pass B of this group is to check, and
+  with a limit stated there: a notification sent after another server took the name, but before
+  Tailspin's watch of the name reports it, goes out with the old server's markup and actions.
 - NetworkManager, on the system bus, which says which network the computer is on, a Wi-Fi network's
   name being whatever its access point sends, all of `src/ui/networks.c`: `id_name`,
   `on_manager_read`, `read_current`, `read_candidate`, `on_active_read`, `on_wifi_settings`,
@@ -630,21 +630,22 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `network_free`, `listed` and `compare_networks`, and the functions of `networks.h`,
   `ts_networks_get_current`, `ts_networks_has_manager`, `ts_networks_is_ruling`,
   `ts_networks_set_exit_node` and `ts_networks_set_trust` among them, with `ts_networks_init`,
-  `ts_networks_class_init`, `ts_networks_dispose` and `ts_networks_finalize`: no run;
-  `src/core/netrules.c`, which makes a network's key and decides, is proved at `main`'s code, in the
-  section on exit node by network. To prove: for any answers and signals, no undefined behaviour and
-  no leak; the current network's key comes only from an activated wired connection's UUID, or an
-  activated Wi-Fi connection's SSID whose mode isn't `ap`, as `ts_network_key` writes it; rules run
-  one at a time, each for a network the computer joined, as `ts_netrule_decide` says and the policy
-  allows, and the rule of the network joined last runs after any begun before it, so that its choice
-  stands, though one begun for a network may still act once the computer has left it, as
-  `on_rule_fetched` doesn't check that its network is still current; and once a `TsNetworks` is
-  disposed, no answer or signal of NetworkManager's reaches it and no rule starts, a rule still out
-  holding a reference till it ends, starting no action. And the window's side,
-  `ts_window_follow_networks`, `on_system_bus`, `on_networks_changed`, `on_network_ruled`,
-  `ts_window_set_network_trust` and `ts_window_set_untrusted_exit_node` in `src/ui/window.c`: no
-  run. To prove: no undefined behaviour; nothing reaches a window once it's gone; and a rule's
-  notification holds the network's name as text.
+  `ts_networks_class_init`, `ts_networks_dispose` and `ts_networks_finalize`: proved at `main`'s
+  code, in the section on the command line's service, the desktop's notifications and
+  NetworkManager's networks, under conditions on its callers that pass B of this group is to check:
+  for any answers and signals, no undefined behaviour and no leak; the current network's key only
+  from an activated wired connection's UUID, or an activated Wi-Fi connection's SSID whose mode
+  isn't `ap`, as `ts_network_key` writes it; rules one at a time, each for a network the computer
+  joined, as `ts_netrule_decide` says and the policy allows, and the rule of the network joined last
+  running after any begun before it, so that its choice stands, though one begun for a network may
+  still act once the computer has left it, as `on_rule_fetched` doesn't check that its network is
+  still current, a limit the run states too; and once a `TsNetworks` is disposed, no answer or
+  signal of NetworkManager's reaching it and no rule starting. `src/core/netrules.c`, which makes a
+  network's key and decides, is proved at `main`'s code, in the section on exit node by network. And
+  the window's side, `ts_window_follow_networks`, `on_system_bus`, `on_networks_changed`,
+  `on_network_ruled`, `ts_window_set_network_trust` and `ts_window_set_untrusted_exit_node` in
+  `src/ui/window.c`: no run. To prove: no undefined behaviour; nothing reaches a window once it's
+  gone; and a rule's notification holds the network's name as text.
 
 ### Network replies
 
@@ -3195,3 +3196,170 @@ with the Makefile and fifteen of `src/core`'s headers as context: `localapi.h`, 
 `taildrop.h`, `netrules.h`, `sidebar.h`, `ipnbus.h` and `http.h`. A run's context takes 16 files, so
 the request gave five more, `profiles.h`, `format.h`, `prefix.h`, `ping.h` and `derpmap.h`, in its
 text, as they are at e18ab9e but for their comments.
+
+## The command line's service, the desktop's notifications and NetworkManager's networks
+
+`src/ui/command-line.c`, which hands an action to the Tailspin running and is its D-Bus service for
+that, `src/ui/notifier.c`, which sends the desktop's notifications and takes their clicks, and
+`src/ui/networks.c`, which follows NetworkManager and runs a network's rule, in
+[#76](https://github.com/horststaley/tailspin/pull/76), group 2's second pass, three runs for
+CDT-81. They checked the 14 properties of `src/ui`'s spec stated for this pass, items 148 to 161 of
+the spec run that `src/ui/aristotle-spec.md` names, which #76 brings in: 148 to 150 on the command
+line, 151 to 156 on the notifications, 157 to 161 on NetworkManager. The first run refuted three of
+the notifier's, #76 fixed `notifier.c`, and the third proved all six at #76's b8f330b. All 14 hold,
+the command line's and NetworkManager's at `main`'s code, the notifier's at #76's. The 32 properties
+each run left unresolved are rows on files it didn't have: group 1's on `client.c` and `files.c`,
+and, as the second and third runs' comments list, the row on the tray's registration that the first
+pass's run proposed, in the section on the tray's menu and icon and GNOME's search, on `main`.
+
+The first run, at 5c13afe, before #76 changed any code, so that the three files and their headers
+read as on `main` at 5f121a9: 220 of 255 properties proved, 3 refuted, 32 unresolved. The [comment
+that reports it](https://github.com/horststaley/tailspin/pull/76#issuecomment-7459836898) labels it
+COMPLETE. Of the 14, 11 held, and each function of the three files has a row of memory safety
+proved:
+
+- Of `command-line.c`'s service: every `Run` call is answered exactly once, with
+  `G_DBUS_ERROR_NOT_SUPPORTED` for an action Tailspin doesn't have and `G_DBUS_ERROR_INVALID_ARGS`
+  for a parameter of the wrong shape, exactly one string for `exit-node` and `switch-account` and
+  none for the others, running nothing and holding nothing in either case; else after
+  `ts_actions_run_for` has run the action once, with its target and the call's platform data, the
+  application held till the answer, with the action's error if it failed. An empty target goes to
+  the action, which refuses it before it asks `tailscaled` anything. Once
+  `ts_command_line_service_free` has returned, no call and no action's answer reaches the freed
+  service, and a second service for an application already served fails, leaving the first as it
+  was. And no undefined behaviour and no leak, for any arguments of the declared types, in the
+  service and in the side that hands an action over, `ts_command_line_add_options`,
+  `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`, `run_here`, `on_ran_here`,
+  `object_path`, `platform_data`, `nobody_answers` and `report`.
+- Of `notifier.c`: no undefined behaviour and no leak for any answers and signals, with any values,
+  and the server appearing, vanishing and being replaced at any point; `ts_notifier_body_markup`
+  escaping `&`, `<` and `>`, as its contract in the spec states; and, once `ts_notifier_free` has
+  returned, no answer or signal reaching the freed notifier.
+- Of `networks.c`: no undefined behaviour and no leak, for any answers and signals of
+  NetworkManager's, with any values, an SSID of any length or bytes among them, and any of
+  `tailscaled`'s and the actions'; the current network's key only from the latest read of an
+  activated wired connection's UUID, or an activated Wi-Fi connection's SSID whose mode isn't `ap`,
+  as `ts_network_key` writes it, its name valid UTF-8; rules one at a time, each for a network the
+  computer joined, beginning only while it's marked and the administrator's policy neither hides the
+  marks nor stops the user choosing exit nodes, and running at most the action `ts_netrule_decide`
+  gives, and none while `tailscaled`'s own policy sets the exit node, after a failed read, once the
+  network was marked anew or an exit node chosen by hand, or for a node not in `tailscaled`'s
+  status; the rule of the network joined last running after any begun before it; and, once a
+  `TsNetworks` is disposed, no answer or signal of NetworkManager's reaching it and no rule
+  beginning, a rule still out starting no action. The known limit the section on
+  security-critical code states stands, and the run states it as one: a rule begun for a network may
+  still act once the computer has left it.
+
+It refuted the other three, 152 to 154, that a click activates only one of Tailspin's notifications
+still shown, that an activation token goes only with the click it came for, and that a body is
+escaped exactly when the server it goes to takes markup, with a program that runs `notifier.c`
+against two fake notification servers. A server's answer counted for the server after it once
+Tailspin had seen it vanish or be replaced: a late answer to `Notify` put its ID among Tailspin's
+shown notifications, so that a click on another program's notification with that ID on the new
+server ran Tailspin's action and took the token given for it, and Tailspin's next notification of
+that kind asked the new server to replace it; and a late answer to `GetCapabilities` decided markup
+and actions for the notifications waiting, which went to the new server. The ticket's thread had
+asked the owner, during the spec's run, whether to require it; the owner chose to require it, and to
+fix the code if a run refuted it.
+
+3722edf fixes it as the run's summary proposed. The notifier counts the servers it has seen go,
+`forget_server` adding one; each `Notify` and `GetCapabilities` call keeps the count it was sent
+with; `on_notified` and `on_capabilities` ignore an answer whose count no longer matches; and when
+the server goes while the capabilities are asked, `forget_server` asks again, so that the waiting
+notifications go out with what the next server says, or are dropped if none answers. A second run,
+at 3722edf, labelled COMPLETE_WITH_ERRORS, Review Suggested, in the [comment that reports
+it](https://github.com/horststaley/tailspin/pull/76#issuecomment-7462948507): 223 of 256 properties
+proved, 1 refuted, 32 unresolved. It proved 151, 152, 153, 155 and 156 at 3722edf, and refuted 154
+another way: a live server can answer `GetCapabilities` with the D-Bus error
+`org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code19`, which GDBus gives as
+`G_IO_ERROR_CANCELLED`, and `on_capabilities` took that for Tailspin's own cancel, so that the
+notifications waiting were never sent while that server stayed. The owner chose to require this too,
+and to fix the code if refuted. f7428b4 has `on_capabilities` tell the notifier's own cancel by its
+cancellable, a reference to which each `GetCapabilities` call keeps, not by the error's code, so
+that any error from a live server counts as no server; and `on_portal_added` likewise, which had the
+same test, and left a notification a portal refused with that error counted as shown.
+`tests/notifier_test.c` tests both fixes, after the runs' programs, and fails against the code
+before each; b8f330b changes only those tests, which made the notifier before the fake server took
+the name.
+
+The third run, at b8f330b, on `notifier.c` and `notifier.h` with the Makefile as context: 224 of 256
+properties proved, none refuted, 32 unresolved. The [comment that reports
+it](https://github.com/horststaley/tailspin/pull/76#issuecomment-7466589792) labels it COMPLETE, and
+its summary says all six of the notifier's hold, with a row of memory safety for each of the file's
+18 functions:
+
+- 151: no undefined behaviour and no leak, each `Sent` and each `Asked` freed exactly once,
+  cancellation included, and each reference to the cancellable they keep dropped exactly once.
+- 152 and 153: a click activates only one of Tailspin's notifications that is still shown, with its
+  kind, an answer from a server Tailspin has seen vanish or be replaced making no ID count as shown,
+  however many replacements come while it is out; and a token goes only with the first click on its
+  notification after it, as the ticket's thread chose, a token that comes after its click going with
+  the next click on that notification, and once.
+- 154, with no exception but the limit below: a body is escaped, and the action offered, exactly as
+  the capabilities of the server the `Notify` goes to say, and an answer from a server since gone,
+  an error included, never decides them for the server after it; any error from a live server
+  counts as no server, so that the waiting notifications are dropped and the next asks again; and a
+  body goes to the portal as text.
+- 155: `ts_notifier_body_markup`, unchanged, meets its contract.
+- 156: once `ts_notifier_free` has returned, nothing reaches the freed notifier, though a second ask
+  or a portal's call is still out: its callback sees the cancel through its own reference to the
+  cancellable, drops it and touches only its own record.
+
+The two programs with which the runs refuted 152 to 154, run again at b8f330b under AddressSanitizer
+and UndefinedBehaviorSanitizer, the summary says, report nothing and exit 0: a test, not a proof.
+Aristotle's formal contracts for `notifier.c`'s functions, which the second run couldn't deliver for
+3722edf, so that until the third its contracts for `ts_notifier_show`'s side and the callbacks
+described `main`'s code, now describe b8f330b; this repository doesn't keep them.
+
+A known limit, which the runs state on 154's row, not as a property, and which no fix of this kind
+can meet: a `Notify` sent after the bus has handed `org.freedesktop.Notifications` to another
+server, but before Tailspin's watch of the name reports it, still goes out with the old server's
+markup and actions, and its answer counts only until the watch reports the change. Meeting it would
+mean sending each call to the server's unique name. The fix errs the other way too: an answer the
+new server gives to a call sent before the watch reports the change is ignored, so that
+notification shows, but Tailspin takes no click on it and doesn't replace it.
+
+The proofs take as conditions on their callers, which the ticket's thread chose when the spec's run
+asked, and which pass B of this group, on the window's code, is to check:
+
+- `ts_networks_set_trust` is given a `key` that neither the list of networks nor the settings own,
+  valid till it returns, its `changed` handlers included, as Preferences, its one caller through
+  `ts_window_set_network_trust`, passes a copy.
+- The notifier's `activated` callback never frees the notifier, and the `changed` and `ruled`
+  handlers of a `TsNetworks` never dispose it or drop its last reference; none of them runs a nested
+  main loop on the default main context. The window's are `on_notification_clicked`,
+  `on_networks_changed` and `on_network_ruled`.
+- `actions.h` as the command line uses it: the actions' names, which take a target, that
+  `ts_actions_run_for` copies its arguments and calls back exactly once, and the signatures of the
+  `started` and `done` signals, which pass B's first half proves of `actions.c`.
+- `ts_client_fetch_finish` gives NULL when the cancellable given to the fetch was cancelled before
+  it, as GTask's check of the cancellable does, which no call that reads `tailscaled` turns off but
+  the transfers'.
+
+They assume, too, as the summaries list: x86-64 Linux and C11, in the production build, with
+behaviour the C standard leaves to the implementation as GCC and Clang give it there; GLib's, GIO's
+and GDBus's functions behaving as their documentation says, and as GLib 2.80 does where the code
+relies on more; allocation never failing; callbacks running on the main context, once each, after
+the call that queued them returns, a cancelled call's seeing `G_IO_ERROR_CANCELLED`, and each
+getting its own call's data and result; GLib's watch of a name reporting a new owner as the old one
+vanishing, then the new appearing; GObject's own `dispose` and `finalize` using only GLib's part of
+a `TsNetworks`; the functions of `src/core`, `actions.h`, `client.h`, `settings.h`, `policy-file.h`
+and `netrules.h` doing as their headers state; and fewer than 2^32 rises of `networks.c`'s `reading`
+and `listing` counts while one read is out, of its `hand_chosen` while one rule runs, and of the
+notifier's count of servers while one call is out. The fix adds three about cancellables:
+`g_cancellable_is_cancelled` gives TRUE once the cancellable is cancelled and FALSE before;
+`g_object_ref` and `g_object_unref` add and drop a reference to it; and a reference to it points to
+a live object, whose `struct _GCancellable` needs no more alignment than its `GTypeInstance`, as the
+cast in GLib's `g_object_ref` macro relies on. Any other program may send any signal the code
+subscribes to, and a server may answer any call late, with any value or error, or vanish or be
+replaced at any time. The proofs show partial correctness: they don't claim that any call returns.
+
+The runs' files: the first had `command-line.c`, `notifier.c`, `networks.c`, `command-line.h`,
+`client.h`, `notifier.h`, `networks.h` and `settings.h`, with the Makefile and eleven of
+`src/core`'s headers as context, `localapi.h`, `drive.h`, `netcheck.h`, `policy.h`, `prefs.h`,
+`serve.h`, `services.h`, `status.h`, `suggest.h`, `taildrop.h` and `netrules.h`, and the request
+gave nine more in its text, as they are at 5c13afe but for their comments: `actions.h`,
+`accounts.h`, `flatpak.h` and `policy-file.h` of `src/ui`, and `profiles.h`, `format.h`, `prefix.h`,
+`ping.h` and `derpmap.h` of `src/core`. The second and third had `notifier.c` and `notifier.h`, with
+the Makefile as context. Since 5c13afe, `main` has changed the Makefile only in the tests' build and
+in targets it adds, and none of the runs' other files.
