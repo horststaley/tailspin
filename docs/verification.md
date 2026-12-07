@@ -471,83 +471,92 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `group_person`, `ts_search_group_name`, `ts_search_group_login` and `ts_search_group_title`:
   proved at `main`'s code, in the same section.
 - What GNOME's search and the application's own D-Bus calls reach in `src/ui/main.c`:
-  `search_state`, which gives the search provider the window's snapshot, pins and choice of showing
-  offline devices through `ts_window_get_snapshot`, `ts_window_get_pins` and
-  `ts_window_shows_offline` in `src/ui/window.c`, `search_hold`, `search_release`,
-  `search_show_device`, `search_show_service`, `search_in_window`, `ts_application_dbus_register`
-  and `ts_application_dbus_unregister`; `ts_window_show_peer`, `ts_window_show_service` and
-  `ts_window_search` in `src/ui/window.c`, which they call with the ID, the name or the terms a
-  search gave; and the platform data any caller sends, which `ts_application_before_emit` reads for
-  `tailspin-hidden`, the key a start with `--hidden` sends, with `on_activate`, which shows the
-  window or keeps it hidden, `find_window` and `main.c`'s own `present`, and
-  `ts_window_start_hidden`, `on_start_timeout` and `on_tray_state_changed` in `window.c`, which keep
-  it hidden till no tray shows the icon within 10 seconds, and `on_action_done` for
-  `reports-failures`: no run, the search provider's proof taking the callbacks as given. To prove:
-  for any ID, name or terms, no undefined behaviour and no leak; `search_state` gives the snapshot
-  the window shows, the pins of the account it shows, and whether it shows offline devices, or
-  nothing without a window; a device's or a service's page shown only for one the snapshot lists,
-  or, before a snapshot, once one lists it; `tailspin-hidden` only keeps hidden the window that
-  activation makes, one there already being presented, as a second start presents it; and a failed
-  action is told in a notification only when no window is open, which tells it itself, and its
-  caller doesn't say it reports failures itself.
+  `search_state`, `search_hold`, `search_release`, `search_show_device`, `search_show_service`,
+  `search_in_window`, `ts_application_dbus_register` and `ts_application_dbus_unregister`; and the
+  platform data any caller sends, which `ts_application_before_emit` reads for `tailspin-hidden`,
+  the key a start with `--hidden` sends through `ts_application_add_platform_data`, with
+  `on_activate`, which shows the window or keeps it hidden, `find_window` and `main.c`'s own
+  `present`, and `on_action_done` for `reports-failures`: proved at `main`'s code, in the section on
+  the actions and the application's start: for any ID, name, terms or platform data, no undefined
+  behaviour and no leak; `search_state` gives the snapshot the window shows, the pins of the account
+  it shows, and whether it shows offline devices, or nothing without a window; the three that show a
+  device, a service or the terms pass them, unchanged, only to the full window; `tailspin-hidden`
+  only keeps hidden the window that activation makes, one there already being presented, as a second
+  start presents it; and a failed action is told in a notification only when no window is open,
+  which tells it itself, and its caller doesn't say it reports failures itself. What they reach in
+  `src/ui/window.c`: `ts_window_get_snapshot`, `ts_window_get_pins` and `ts_window_shows_offline`,
+  which `search_state` reads, `ts_window_show_peer`, `ts_window_show_service` and
+  `ts_window_search`, which take the ID, the name or the terms a search gave, and
+  `ts_window_start_hidden`, `on_start_timeout` and `on_tray_state_changed`, which keep the window
+  hidden till no tray shows the icon within 10 seconds: no run. To prove: for any ID, name or terms,
+  no undefined behaviour and no leak; and a device's or a service's page shown only for one the
+  snapshot lists, or, before a snapshot, once one lists it.
 - The application's actions, which GLib and GTK export over D-Bus, so that any program can activate
-  them, a target with them if they take one: `ts_actions_add_to`, `on_action_activated`,
-  `ts_action_from_name`, `ts_action_takes_target`, `ts_action_get_name`, `ts_action_get_failure`,
-  `ts_action_failure_reason` and `ts_actions_run_finish` in `src/ui/actions.c`: no run. The actions
-  they run: sixteen of `actions.c`'s functions proved at #36's 9a7e197, in the section on holding
-  Tailspin while an action runs on main, and `find_exit_node` with its seven helpers at #16's
-  98557da, in the section on exit nodes by name, on code that has changed since, as those sections
-  say; and `what`, `what_and_why`, `run_free`, `ts_actions_error_quark`, `find_account`,
-  `account_matches` and `several_accounts`: no run at `main`'s code. To prove: #36's and #16's
-  properties again; that an action name Tailspin doesn't have, or a target of the wrong type, runs
-  nothing; that `find_account` gives the one account the target names, or an error; and what each
-  action sends `tailscaled`, which no run has covered, as the owner left it, at CDT-41, for a later
-  ticket, this one: each edit goes by PATCH to `/localapi/v0/prefs`, and none when memory runs out;
-  connect, using the exit node and changing it fail while this device isn't logged in or waits for
-  approval; connect and disconnect send `ts_prefs_edit_flag` of `TS_PREF_WANT_RUNNING`, on and off;
-  using the exit node sends nothing when one is in use, fails when Automatic was in use and none is
-  recommended, else POSTs `ts_prefs_use_exit_node_path(true)` when `tailscaled` remembers a node,
-  else sends `ts_prefs_edit_exit_node` of the node `ts_suggestion_find` recommends, else fails;
-  stopping it POSTs `ts_prefs_use_exit_node_path(false)` and, on a 404, sends
-  `ts_prefs_edit_exit_node(NULL)` instead; the exit node's change by name sends
-  `ts_prefs_edit_exit_node` of the node `find_exit_node` found, or, for the Automatic choice,
-  `ts_prefs_edit_auto_exit_node`, nothing when Automatic is in use already, and fails before
-  `tailscaled` 1.86, while this device offers to be an exit node, or when none is recommended; and
-  the account's switch POSTs to `ts_profile_switch_path` of the account `find_account` found,
-  nothing when it's the account current, and fails when the accounts are refused or couldn't be
-  read.
+  them, a target with them if they take one, and all of `src/ui/actions.c`, which runs them:
+  `ts_actions_add_to`, `on_action_activated`, `ts_action_from_name`, `ts_action_takes_target`,
+  `ts_action_get_name`, `ts_action_get_failure`, `ts_action_failure_reason`,
+  `ts_actions_run_finish`, `what`, `what_and_why`, `run_free`, `ts_actions_error_quark`,
+  `find_account`, `account_matches`, `several_accounts`, `ts_actions_new`, `ts_actions_init`,
+  `ts_actions_class_init` and `ts_actions_finalize`, the sixteen of its functions #36 proved, in the
+  section on holding Tailspin while an action runs on main, `find_exit_node` with the seven helpers
+  #16 proved, in the section on exit nodes by name, and `start_waiting`, which #78 adds: proved at
+  #78's 66b0b65, in the section on the actions and the application's start, once #78 made each
+  action that waits start from the main loop, not nested in the call that ended the one before it,
+  under conditions on their callers that pass B of this group is to check: no undefined behaviour
+  and no leak; #36's and #16's properties again; that an action name Tailspin doesn't have, or a
+  target of the wrong type, runs nothing; that `find_account` gives the one account the target
+  names, or an error; and what each action sends `tailscaled`, which no run had covered before, as
+  the owner left it, at CDT-41, for a later ticket, this one: each edit goes by PATCH to
+  `/localapi/v0/prefs`; connect, using the exit node and changing it fail while this device isn't
+  logged in or waits for approval; connect and disconnect send `ts_prefs_edit_flag` of
+  `TS_PREF_WANT_RUNNING`, on and off; using the exit node sends nothing when one is in use, fails
+  when Automatic was in use and none is recommended, else POSTs `ts_prefs_use_exit_node_path(true)`
+  when `tailscaled` remembers a node, else sends `ts_prefs_edit_exit_node` of the node
+  `ts_suggestion_find` recommends, else fails; stopping it POSTs
+  `ts_prefs_use_exit_node_path(false)` and, on a 404, sends `ts_prefs_edit_exit_node(NULL)` instead;
+  the exit node's change by name sends `ts_prefs_edit_exit_node` of the node `find_exit_node` found,
+  or, for the Automatic choice, `ts_prefs_edit_auto_exit_node`, nothing when Automatic is in use
+  already, and fails before `tailscaled` 1.86, while this device offers to be an exit node, or when
+  none is recommended; and the account's switch POSTs to `ts_profile_switch_path` of the account
+  `find_account` found, nothing when it's the account current, and fails when the accounts are
+  refused or couldn't be read. The proofs assume that allocation never fails, so they don't cover
+  what an action sends when memory runs out.
 - The actions' export: `ts_application_class_init` in `src/ui/main.c`, which installs the
-  application's registration, unregistration and platform data callbacks; `update_accounts` in
-  `src/ui/window.c`, which sets the account action's state and makes each account's target from its
-  profile's ID; `ts_window_init` in `src/ui/window.c`, whose table names the window's actions, their
-  handlers, their targets' types and their first states, with `on_close_request` and `on_hidden`,
-  which it connects; and `on_startup` in `src/ui/main.c`, which adds the application's actions,
-  connects `on_action_done` and starts the command line's D-Bus service, and `on_shutdown`, which
-  frees it: no run. To prove: each exported name reaches only its handler, with the target type and
-  first state the table declares; the action that says why an item is locked is never enabled; and
-  each account's target is its profile's ID as `tailscaled` gave it. `ts_exit_node_can_pick`, which
-  enables the exit node's action, and `ts_exit_node_choice`, against which `on_exit_node_changed`
-  checks a caller's target, in `src/ui/exit-node-menu.c`: proved at `main`'s code, in the section on
-  the mini window's exit node picker, as `exit-node-menu.c` has changed since #22's a02c2db only in
-  an include and other functions' texts.
+  application's registration, unregistration and platform data callbacks, `on_startup`, which adds
+  the application's actions, connects `on_action_done` and starts the command line's D-Bus service,
+  and `on_shutdown`, which frees it: proved at `main`'s code, in the section on the actions and the
+  application's start: each action `main.c` and `actions.c` export as the application's reaches only
+  its own handler, with the target type declared, and any other name or type none. `update_accounts`
+  in `src/ui/window.c`, which sets the account action's state and makes each account's target from
+  its profile's ID, and `ts_window_init` in `src/ui/window.c`, whose table names the window's
+  actions, their handlers, their targets' types and their first states, with `on_close_request` and
+  `on_hidden`, which it connects: no run. To prove: each of the window's exported names reaches only
+  its handler, with the target type and first state the table declares; the action that says why an
+  item is locked is never enabled; and each account's target is its profile's ID as `tailscaled`
+  gave it. `ts_exit_node_can_pick`, which enables the exit node's action, and `ts_exit_node_choice`,
+  against which `on_exit_node_changed` checks a caller's target, in `src/ui/exit-node-menu.c`:
+  proved at `main`'s code, in the section on the mini window's exit node picker, as
+  `exit-node-menu.c` has changed since #22's a02c2db only in an include and other functions' texts.
 - The window's actions that take what a caller gives, in `src/ui/window.c`: `on_account_changed`,
   `on_exit_node_changed`, `on_pin_changed`, `on_connected_changed`, with `set_connected`, which runs
   the connect or disconnect action, and `on_use_exit_node_changed`, with `ts_window_use_exit_node`;
-  and in `src/ui/main.c`, `on_open_notification`, with `ts_window_open_notification` and
-  `on_notification_clicked` in `window.c`, which show the page a notification's kind names, and
-  `ts_notifier_clicked` in `src/ui/notifier.c`, and `on_open`, which hands files to
-  `ts_window_send_opened` in `window.c`, then to `ts_files_send_opened` and `ask_where` in
-  `src/ui/files.c`, whose `on_chooser_activated`, `on_chooser_response` and `on_chooser_closed` take
-  the device the user picks, with `ask_new`, `ask_free` and `ask_closure_free`, which keep the
-  files, the device and the account across those choices, and `on_drop` in `src/ui/peer-page.c`,
-  which sends a device files another program drops on its page: no run. To prove: for any target, no
-  undefined behaviour; the account changes only to one the snapshot lists, other than the current
-  one, and not while a logout or a switch waits; the exit node changes only while the action is
-  enabled, and only through the actions above; a notification's kind Tailspin doesn't send only
-  presents the window, and a watched device's kind shows only a device's page the window lists, or,
-  before a snapshot, once one lists it; files named with `Open` are sent only to a device the user
-  then picks, and files dropped on a device's page only to that device, while it can take them. The
-  actions without a target, which a caller can activate too: `on_refresh_action`,
+  `ts_window_open_notification` and `on_notification_clicked`, which show the page a notification's
+  kind names, and `ts_notifier_clicked` in `src/ui/notifier.c`, and `ts_window_send_opened`, which
+  hands the files opened to `ts_files_send_opened` and `ask_where` in `src/ui/files.c`, whose
+  `on_chooser_activated`, `on_chooser_response` and `on_chooser_closed` take the device the user
+  picks, with `ask_new`, `ask_free` and `ask_closure_free`, which keep the files, the device and the
+  account across those choices, and `on_drop` in `src/ui/peer-page.c`, which sends a device files
+  another program drops on its page: no run. To prove: for any target, no undefined behaviour; the
+  account changes only to one the snapshot lists, other than the current one, and not while a logout
+  or a switch waits; the exit node changes only while the action is enabled, and only through the
+  actions above; a notification's kind Tailspin doesn't send only presents the window, and a watched
+  device's kind shows only a device's page the window lists, or, before a snapshot, once one lists
+  it; files named with `Open` are sent only to a device the user then picks, and files dropped on a
+  device's page only to that device, while it can take them. `on_open_notification` in
+  `src/ui/main.c`, which passes a notification's kind only to `ts_window_open_notification`,
+  unchanged, and `on_open`, which hands the files opened only to `ts_window_send_opened`, unchanged
+  and in order: proved at `main`'s code, in the section on the actions and the application's start.
+  The actions without a target, which a caller can activate too: `on_refresh_action`,
   `on_preferences_action`, `on_control_server_action`, `on_about_action`, `on_search_action`,
   `on_show_offline_changed`, `on_admin_console_action`, `on_logout_action`, with
   `on_logout_response`, which sends the logout once the user confirms it, `on_add_account_action`,
@@ -556,30 +565,32 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `on_mini_window_action` and `on_copy_address_action` in `src/ui/window.c`, with `logout_body` and
   `has_other_accounts`, which put in the logout's dialog the command that makes the user Tailscale's
   operator again, from the operator `tailscaled` names, and the control server's URL, and
-  `ts_window_quit`, `close_hidden`, `on_mini_close_request` and `tray_shown`, which quitting runs,
-  and `on_quit`, `quit_windows` and `on_mini_window` in `src/ui/main.c`: no run. To prove: each does
-  only what its menu item does, under the policy's locks as when the user clicks it, a logout only
-  after the user confirms it, and none sends `tailscaled` anything else; the logout's dialog shows
-  `ts_operator_command`'s command only when the operator `tailscaled` names is the user running
-  Tailspin, and the server's URL as text; and quitting closes the windows, a window waiting for a
-  logout's answer only hidden till it comes, but for a dialog open in the window in use, which alone
-  closes. And what decides which of the window's actions are enabled, which GLib checks before it
-  activates one, and the pages read the locks through: `update_actions`, `set_action_enabled`,
-  `can_change_control_server`, `logged_out_idle`, `set_switches`, `update_pin`, `shown_pin`,
-  `show_message`, `show_peers`, `ts_window_get_item_state`, `ts_window_get_item_reason`,
-  `has_account`, which an account's change asks of the snapshot, `holds_login`,
-  `show_control_server`, which enables the control server's action too, `ts_window_is_updating`,
-  which keeps the window's own setting of a control from sending a change, `ts_window_get_snapshot`,
-  `ts_window_get_policy`, `ts_window_get_files` and `ts_window_get_ssh_user`, which give the
-  dialogs, the files and the pages what the window read last, in `src/ui/window.c`,
-  `ts_application_add_platform_data` in `src/ui/main.c`, which sends `tailspin-hidden` with an
-  action, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and `ts_file_sharing_unavailable`
-  in `src/ui/file-sharing-page.c`; `switch_window` in `window.c`, which keeps the mini window's
-  choice in the settings file, and `present` and `present_from_tray`, which present the window with
-  a notification's token or the tray's; and `ts_actions_new`, `ts_actions_init`,
-  `ts_actions_class_init` and `ts_actions_finalize` in `src/ui/actions.c`: no run. To prove: each
-  action is enabled exactly when its menu item would be, but `add-account`, enabled whenever the
-  policy shows the accounts, though its item shows only once a snapshot has the accounts and
+  `ts_window_quit`, `close_hidden`, `on_mini_close_request` and `tray_shown`, which quitting runs:
+  no run. To prove: each does only what its menu item does, under the policy's locks as when the
+  user clicks it, a logout only after the user confirms it, and none sends `tailscaled` anything
+  else; the logout's dialog shows `ts_operator_command`'s command only when the operator
+  `tailscaled` names is the user running Tailspin, and the server's URL as text; and quitting closes
+  the windows, a window waiting for a logout's answer only hidden till it comes, but for a dialog
+  open in the window in use, which alone closes. `on_quit`, `quit_windows` and `on_mini_window` in
+  `src/ui/main.c`: proved at `main`'s code, in the section on the actions and the application's
+  start: quitting closes the windows only from an idle, over a copy of their list, through
+  `ts_window_quit` for Tailspin's and `gtk_window_close` for any other but the mini windows; and, as
+  pass A1's proofs require, none frees the tray, its menu or the search provider, or runs a nested
+  main loop on the default main context. And what decides which of the window's actions are enabled,
+  which GLib checks before it activates one, and the pages read the locks through: `update_actions`,
+  `set_action_enabled`, `can_change_control_server`, `logged_out_idle`, `set_switches`,
+  `update_pin`, `shown_pin`, `show_message`, `show_peers`, `ts_window_get_item_state`,
+  `ts_window_get_item_reason`, `has_account`, which an account's change asks of the snapshot,
+  `holds_login`, `show_control_server`, which enables the control server's action too,
+  `ts_window_is_updating`, which keeps the window's own setting of a control from sending a change,
+  `ts_window_get_snapshot`, `ts_window_get_policy`, `ts_window_get_files` and
+  `ts_window_get_ssh_user`, which give the dialogs, the files and the pages what the window read
+  last, in `src/ui/window.c`, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and
+  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`; `switch_window` in `window.c`,
+  which keeps the mini window's choice in the settings file, and `present` and `present_from_tray`,
+  which present the window with a notification's token or the tray's: no run. To prove: each action
+  is enabled exactly when its menu item would be, but `add-account`, enabled whenever the policy
+  shows the accounts, though its item shows only once a snapshot has the accounts and
   `ts_accounts_offer_add` offers it, under the policy as the window read it last, none the policy
   locks or hides; a logout, an account's change, using or changing the exit node, offering a route
   and sharing a port or a folder disabled while a logout or a switch waits; and the pin action pins
@@ -587,11 +598,16 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
   which read the options, the socket and the files named, and `show_window`, which makes the window
-  for the socket read, follows NetworkManager and adds the tray on the session bus, with
-  `ts_window_new`, which keeps the socket's address and starts the first read and the event stream,
-  and `make_tray` and `ts_window_add_tray` in `src/ui/window.c`, which make the tray's icon at the
-  bus's address under the application's ID: no run. To prove: no undefined behaviour for any
-  arguments. `ts_command_line_add_options`, `ts_command_line_get_action`, `ts_command_line_run`,
+  for the socket read, follows NetworkManager and adds the tray on the session bus: proved at
+  `main`'s code, in the section on the actions and the application's start: no undefined behaviour
+  and no leak for any arguments, options, `$TAILSPIN_SOCKET` and files named; the version, the
+  socket, the action and the files read as item 284 of `src/ui`'s spec states, an address that
+  doesn't parse ending the process with no action run and no window, an action run once, through
+  `ts_command_line_run`, with the application ID for that socket, and every window made talking to
+  that socket. `ts_window_new` in `src/ui/window.c`, which keeps the socket's address and starts the
+  first read and the event stream, and `make_tray` and `ts_window_add_tray`, which make the tray's
+  icon at the bus's address under the application's ID: no run. To prove: no undefined behaviour for
+  any arguments. `ts_command_line_add_options`, `ts_command_line_get_action`, `ts_command_line_run`,
   `hand_over`, `run_here`, `on_ran_here`, `object_path`, `platform_data`, `nobody_answers` and
   `report` in `src/ui/command-line.c`, and its D-Bus service, through which a Tailspin started with
   an action hands it to the one running: `on_method_call`, `on_request_done`,
@@ -600,12 +616,14 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `Run` answered once for each call, with an error, running nothing, for an action Tailspin doesn't
   have or arguments it doesn't take, else after the action, run once with the target it was given,
   Tailspin held till then; no undefined behaviour and no leak; and nothing reaching a freed service;
-  under conditions on its callers that pass B of this group is to check. Its notification of a
-  failed action is proved at `main`'s code, in the section on notifying a failed action. And
-  `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
-  `copy_bounded` and `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run. To prove:
-  `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only within the
-  address's fields, each NUL-terminated.
+  under conditions on its callers that pass B of this group is to check; and proved again at #78's
+  66b0b65, in the section on the actions and the application's start, where the earlier run had
+  taken the actions' names and failures as handed to the caller, not borrowed, as they are. Its
+  notification of a failed action is proved at `main`'s code, in the section on notifying a failed
+  action. And `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with
+  the static `copy_bounded` and `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run.
+  To prove: `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only within
+  the address's fields, each NUL-terminated.
 - The desktop's notification server's answers and signals, in `src/ui/notifier.c`:
   `on_action_invoked`, `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`,
   `on_portal_added`, `on_server_vanished` and `forget_server`, and the notifications Tailspin sends,
@@ -3363,3 +3381,136 @@ gave nine more in its text, as they are at 5c13afe but for their comments: `acti
 `ping.h` and `derpmap.h` of `src/core`. The second and third had `notifier.c` and `notifier.h`, with
 the Makefile as context. Since 5c13afe, `main` has changed the Makefile only in the tests' build and
 in targets it adds, and none of the runs' other files.
+
+## The actions and the application's start
+
+`src/ui/actions.c`, which runs Tailspin's actions one at a time for the window, the tray, GNOME's
+search, the command line and any program that activates the actions GLib exports, and
+`src/ui/main.c`, which reads the command line, starts the application and exports its actions and
+its D-Bus callbacks, in [#78](https://github.com/horststaley/tailspin/pull/78), the first half of
+group 2's pass B, two runs for CDT-81. They checked the 28 properties of `src/ui`'s spec stated for
+this pass, items 257 to 284 of the spec run that `src/ui/aristotle-spec.md` names, which #78 brings
+in: 257 to 274 on the actions, 275 to 284 on `main.c`. The first run refuted one of the actions',
+#78 fixed `actions.c`, and the second proved all 28 at #78's 66b0b65, with a row of memory safety
+for each function of the two files, and proved again pass A2's properties of `command-line.c` under
+a contract that run had stated wrongly. All 28 hold, the actions' at #78's code, `main.c`'s at
+`main`'s. The 32 properties the second run left unresolved are rows on files it didn't have: group
+1's on `client.c` and `files.c`, and the row on the tray's registration that the first pass's run
+proposed, in the section on the tray's menu and icon and GNOME's search, on `main`.
+
+The first run, at 92dc91e, before #78 changed any code, so that the two files and their headers read
+as on `main` at 5e60123: 287 of 363 properties proved, 1 refuted, 75 unresolved. The [comment that
+reports it](https://github.com/horststaley/tailspin/pull/78#issuecomment-7473865539) labels it
+COMPLETE_WITH_ERRORS, Review Suggested. It proved 17 of the actions' 18 properties, and each
+function of `actions.c` with its own row of memory safety, 46 in all: the actions' names and the
+targets they take; that `ts_actions_add_to` adds exactly the six actions, and an activation runs
+only the action activated, with the target of its declared type; `ts_actions_run_for` keeping its
+own copies and calling back once, after the action's `done`; `find_exit_node` and `find_account`; no
+undefined behaviour and no leak; #36's five properties, the application held exactly while an action
+runs and released once, the actions run one at a time in the order asked, the policy's refusal and
+consistent bookkeeping; and what each action sends `tailscaled`, as the inventory states it, and
+that no action changes anything else. It could check none of `main.c`'s 10 properties nor its 33
+rows: `main.c` includes `<adwaita.h>`, and GTK 4's headers through `window.h`, `mini-window.h` and
+`popover-grab.h`, and the run had neither.
+
+It refuted 266, that however many actions wait, the depth of nested calls doesn't grow with them,
+with a program that queues 400000 actions refused before any request and overflows the stack, at
+about 48 bytes a level: `finish` called `start_next`, which started the next action, whose own
+`finish` called `start_next` again. The ticket's thread had asked the owner, during the spec's run,
+whether to require it; the owner chose to require it, and to fix the code if a run refuted it.
+66b0b65 fixes it as the run's summary proposed: `finish` no longer starts the next action; when
+actions wait, it queues `start_waiting` on the main context, with a reference to the `TsActions`,
+and hands it the ended action's hold on the application, which `start_waiting` releases, with its
+reference, once the next action has taken its own; and `start_next` starts nothing while that start
+waits. `test_long_queue` in `tests/actions_test.c` queues 100000 such actions behind a connect and
+checks that they end in order and the stack grows by less than 64 KiB; against `main`'s code it
+overflows the stack.
+
+The run noted a conflict with pass A2's: its proofs of `command-line.c` had assumed that
+`ts_action_get_name` and `ts_action_get_failure` hand their string to the caller. They don't: each
+gives a borrowed `const char *`, a static string or gettext's translation, valid for the process's
+life, and `command-line.c` only borrows it, so its code was right and the assumption wrong.
+
+The second run, at 66b0b65, on `actions.c`, `main.c` and `command-line.c`: 332 of 364 properties
+proved, none refuted, 32 unresolved. The [comment that reports
+it](https://github.com/horststaley/tailspin/pull/78#issuecomment-7499613448) labels it COMPLETE, and
+its summary says every property asked about holds:
+
+- Of `actions.c`: 266, `finish` never starting the next action itself, so that the depth of nested
+  calls doesn't grow with the actions waiting, with nothing reaching freed actions and the ended
+  action's hold released only once the next has taken its own; and again 257 to 265 and 267 to 274,
+  the hold's and the order's among them, with a row of memory safety for each function,
+  `start_waiting` included.
+- Of `main.c`, in the production build, with all 33 of its rows of memory safety, one for each
+  function: no undefined behaviour and no leak, for any arguments, options, `$TAILSPIN_SOCKET`,
+  files named, search terms, IDs, platform data and activations; pass A1's obligation, that the
+  actions a tray click activates and the search provider's six callbacks free neither the tray, its
+  menu nor the provider, and run no nested main loop on the default main context, `on_quit` only
+  queueing `quit_windows`; what GNOME's search reaches, `search_state` giving the snapshot the
+  window shows, the pins of its account and its choice of offline devices, or nothing without a
+  window, `search_hold` and `search_release` only holding and releasing, and the three that show a
+  device, a service or the search's terms passing them, unchanged, only to the full window;
+  `tailspin-hidden`, sent only by a start with `--hidden` and read only as a boolean, keeping hidden
+  only the window its activation makes; a failed action told in a notification only when no window
+  is open and its caller doesn't say it reports failures itself; each exported action reaching only
+  its own handler, with the target type declared, and any other name or type none; a notification's
+  kind passed only to the window's `ts_window_open_notification`, unchanged; quitting closing the
+  windows only from an idle, over a copy of their list; files opened handed only to the window's
+  `ts_window_send_opened`, unchanged and in order; and `main` and `on_handle_local_options` reading
+  `--version`, the socket, the action, the files and the other options as item 284 states, an
+  address that doesn't parse or a malformed action ending the process with no action run and no
+  window, an action run once through `ts_command_line_run` with the application ID for that socket,
+  and every window made talking to that socket.
+- Of `command-line.c`: 148 to 150 and the rows of memory safety 179 to 198 again, under the contract
+  as it is, which the run proves follows from its proofs of `actions.c`.
+
+The proofs of the three files take each other's functions as their headers state them, each such
+contract matched to a property proved of the other file at 66b0b65, as the ticket's thread chose
+when the run asked, not one proof across the three. Two parts of them no run proves: that
+`ts_action_failure_reason` gives valid UTF-8 for a message in valid UTF-8, which follows if
+gettext's translations are, and that the target `ts_command_line_get_action` finds is valid UTF-8,
+which rests on GLib's documented guarantee for a string `GVariant`. The run found no condition on
+its callers that `main.c` fails to meet.
+
+The proofs take as conditions on their callers, as the first run stated them, which pass B's second
+half, on the window's code, is to check: `ts_actions_run_for` and `ts_actions_run` are given a live
+`TsActions`, a target NULL or a NUL-terminated string, and platform data NULL or a live `GVariant`
+of any type; they are called while no action runs, or from inside the running one's `started` or
+`sent`, while it waits for `tailscaled`, or from an ended action's `done` handler or callback; and
+there is one `TsActions` per process, finalized only while no action runs or waits.
+
+They assume, as the summaries list: x86-64 Linux and C11, in the production build, without
+`TS_TEST_SCREENSHOTS`; GLib's, GIO's and GDBus's functions behaving as their documentation says, and
+as GLib 2.80 does where the code relies on more, those that run `main.c`'s own code, such as
+`g_application_run` running its handlers, only as its proofs show that code behaves; allocation
+never failing; callbacks and signal handlers running on the main context, once each, after the call
+that queued them returns; another program's activation reaching an action's handler only through
+`g_simple_action_activate`, which does nothing for a disabled action or a target missing or of
+another type; GCC and Clang giving the incomplete `GVariantType` and `GAction` alignment 1;
+gettext's translations being valid UTF-8 and keeping their formats' conversions; and the functions
+of `window.h`, `mini-window.h`, `client.h`, `notifier.h`, `settings.h`, `search-provider.h`,
+`accounts.h`, `policy-file.h`, `search.h`, `popover-grab.h`, `translations.h` and `src/core` doing
+as their headers state, `ts_settings_free` accepting NULL. For `main.c`, the second run had, in
+place of GTK 4's and libadwaita's headers, two stand-ins declaring only the names `main.c` and the
+headers it includes use, and took the functions they declare to behave as GTK 4.14's and libadwaita
+1.5's documentation says: `gtk_application_get_windows` giving a list the application owns, valid
+till a window is added or removed; `gtk_application_set_accels_for_action` copying what it's given;
+`gtk_window_close` asking the window to close, which may free it; `gtk_disable_setlocale` only
+keeping GTK from calling `setlocale`; and `gdk_display_get_default` giving the default display or
+NULL. Any other program may activate any exported action, with any target of any type, in any order,
+any number of times, and send any platform data. The proofs show partial correctness: they don't
+claim that any call returns. Not proved: the build with `TS_TEST_SCREENSHOTS`, `window.c` and the
+window's own actions, which are pass B2's, and the code behind `client.h` and `src/core`'s headers.
+
+The runs' files: the first had `actions.c` and `main.c` with fourteen of `src/ui`'s headers, and the
+Makefile and fifteen of `src/core`'s headers as context, `localapi.h`, `prefs.h`, `profiles.h`,
+`status.h`, `suggest.h`, `policy.h`, `netcheck.h`, `serve.h`, `sidebar.h`, `traffic.h`,
+`taildrop.h`, `drive.h`, `netrules.h`, `services.h` and `derpmap.h`, and the request gave five more
+in its text, as they are at 92dc91e but for their comments: `translations.h` of `src/ui`, and
+`pins.h`, `relay.h`, `ping.h` and `notices.h` of `src/core`. The second had `actions.c`, `main.c`
+and `command-line.c` with thirteen of `src/ui`'s headers, `actions.h`, `client.h`, `command-line.h`,
+`window.h`, `notifier.h`, `search-provider.h`, `settings.h`, `accounts.h`, `policy-file.h`,
+`search.h`, `connection-check.h`, `ping-run.h` and `flatpak.h`, with the same context, and gave in
+its text those five, `popover-grab.h` and `mini-window.h`, as they are at 66b0b65 but for their
+comments, and the two stand-ins. Since 5e60123, `main` has changed, of the runs' files, only the
+Makefile's version, which `--version` prints.
