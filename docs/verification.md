@@ -573,11 +573,13 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the windows, a window waiting for a logout's answer only hidden till it comes, but for a dialog
   open in the window in use, which alone closes. `on_quit`, `quit_windows` and `on_mini_window` in
   `src/ui/main.c`: proved at `main`'s code, in the section on the actions and the application's
-  start: quitting closes the windows only from an idle, over a copy of their list, through
-  `ts_window_quit` for Tailspin's and `gtk_window_close` for any other but the mini windows; and, as
-  pass A1's proofs require, none frees the tray, its menu or the search provider, or runs a nested
-  main loop on the default main context. And what decides which of the window's actions are enabled,
-  which GLib checks before it activates one, and the pages read the locks through: `update_actions`,
+  start: no undefined behaviour and no leak; quitting closes the windows only from an idle, over a
+  copy of their list, through `ts_window_quit` for Tailspin's and `gtk_window_close` for any other
+  but the mini windows; and, as pass A1's proofs require, none of the three frees the tray, its menu
+  or the search provider, or runs a nested main loop on the default main context. What
+  `on_mini_window` does, showing the mini window through `show_window` and nothing else, nothing
+  sent `tailscaled`: no run. And what decides which of the window's actions are enabled, which GLib
+  checks before it activates one, and the pages read the locks through: `update_actions`,
   `set_action_enabled`, `can_change_control_server`, `logged_out_idle`, `set_switches`,
   `update_pin`, `shown_pin`, `show_message`, `show_peers`, `ts_window_get_item_state`,
   `ts_window_get_item_reason`, `has_account`, which an account's change asks of the snapshot,
