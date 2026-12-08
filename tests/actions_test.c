@@ -981,6 +981,75 @@ static void test_actions(const fake_daemon *fake)
     g_object_unref(actions);
 }
 
+/* ---- A long queue of actions that end as they start ---- */
+
+#define QUEUED 100000
+
+typedef struct {
+    guint done, failed, in_order; /* the queued actions ended, refused as asked, in order */
+    guintptr lowest, highest;     /* how deep each "done" came, by its frame's address */
+    gboolean ended;               /* the last has called back */
+} Queued;
+
+static void on_queued_done(TsActions *actions, int action, gboolean sent, const GError *error,
+                           GVariant *platform_data, gpointer data)
+{
+    Queued *q = data;
+    /* The frame's own address: ASan may keep locals off the stack. */
+    guintptr here = (guintptr)__builtin_frame_address(0);
+
+    (void)actions;
+    (void)sent;
+    (void)platform_data;
+    if (action != TS_ACTION_EXIT_NODE)
+        return;
+    q->lowest = q->lowest == 0 || here < q->lowest ? here : q->lowest;
+    q->highest = here > q->highest ? here : q->highest;
+    q->done++;
+    if (g_error_matches(error, TS_ACTIONS_ERROR, TS_ACTIONS_ERROR_NO_EXIT_NODE))
+        q->failed++;
+}
+
+static void on_queued_ran(GObject *source, GAsyncResult *result, gpointer data)
+{
+    Queued *q = g_object_get_data(source, "queued");
+
+    ts_actions_run_finish(TS_ACTIONS(source), result, NULL);
+    if (GPOINTER_TO_UINT(data) == q->in_order)
+        q->in_order++;
+    if (GPOINTER_TO_UINT(data) == QUEUED - 1)
+        q->ended = TRUE;
+}
+
+/*
+ * Any program on the session bus can queue actions that end as they start, an exit node with no
+ * name, behind one that waits for tailscaled. Each starts from the main loop once the one before
+ * it ended, not from the end of that one, so they end one after another, not in one chain of
+ * calls as deep as the queue is long, which would run out of stack.
+ */
+static void test_long_queue(const fake_daemon *fake)
+{
+    TsActions *actions = ts_actions_new(&fake->addr);
+    Queued q = {0, 0, 0, 0, 0, FALSE};
+    Ran connect = {FALSE, NULL};
+
+    scenario(fake, "{}");
+    g_object_set_data(G_OBJECT(actions), "queued", &q);
+    g_signal_connect(actions, "done", G_CALLBACK(on_queued_done), &q);
+    ts_actions_run(actions, TS_ACTION_CONNECT, NULL, on_ran, &connect);
+    for (guint i = 0; i < QUEUED; i++)
+        ts_actions_run(actions, TS_ACTION_EXIT_NODE, "", on_queued_ran, GUINT_TO_POINTER(i));
+    CHECK(wait_for(&connect.done) && connect.error == NULL);
+    CHECK(wait_for(&q.ended));
+    CHECK(q.done == QUEUED && q.failed == QUEUED && q.in_order == QUEUED);
+    if (q.highest - q.lowest >= 64 * 1024)
+        fprintf(stderr, "actions: the queue's ends came %zu bytes apart\n",
+                (size_t)(q.highest - q.lowest));
+    CHECK(q.highest - q.lowest < 64 * 1024); /* as deep, near enough, each time */
+    g_signal_handlers_disconnect_by_data(actions, &q);
+    g_object_unref(actions);
+}
+
 /* ---- The application, held while an action runs ---- */
 
 /* An application that stands in for Tailspin, and its actions. */
@@ -2461,6 +2530,7 @@ int main(int argc, char **argv)
         return 1;
     }
     test_actions(&fake);
+    test_long_queue(&fake);
     test_command_line(&fake, argv[4]);
     if (bus != NULL) {
         /* An application connects to the session bus as it starts: the test's. */
