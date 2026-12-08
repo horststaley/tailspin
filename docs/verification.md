@@ -3494,15 +3494,19 @@ of `window.h`, `mini-window.h`, `client.h`, `notifier.h`, `settings.h`, `search-
 `accounts.h`, `policy-file.h`, `search.h`, `popover-grab.h`, `translations.h` and `src/core` doing
 as their headers state, `ts_settings_free` accepting NULL. For `main.c`, the second run had, in
 place of GTK 4's and libadwaita's headers, two stand-ins declaring only the names `main.c` and the
-headers it includes use, and took the functions they declare to behave as GTK 4.14's and libadwaita
-1.5's documentation says: `gtk_application_get_windows` giving a list the application owns, valid
-till a window is added or removed; `gtk_application_set_accels_for_action` copying what it's given;
-`gtk_window_close` asking the window to close, which may free it; `gtk_disable_setlocale` only
-keeping GTK from calling `setlocale`; and `gdk_display_get_default` giving the default display or
-NULL. Any other program may activate any exported action, with any target of any type, in any order,
-any number of times, and send any platform data. The proofs show partial correctness: they don't
-claim that any call returns. Not proved: the build with `TS_TEST_SCREENSHOTS`, `window.c` and the
-window's own actions, which are pass B2's, and the code behind `client.h` and `src/core`'s headers.
+headers it includes use, which
+[`docs/verification/standin/gtk/gtk.h`](verification/standin/gtk/gtk.h) and
+[`docs/verification/standin/adwaita.h`](verification/standin/adwaita.h) keep, each of their
+declarations unchanged, with the names pass B2's files use added, and took the functions they
+declare to behave as GTK 4.14's and libadwaita 1.5's documentation says:
+`gtk_application_get_windows` giving a list the application owns, valid till a window is added or
+removed; `gtk_application_set_accels_for_action` copying what it's given; `gtk_window_close` asking
+the window to close, which may free it; `gtk_disable_setlocale` only keeping GTK from calling
+`setlocale`; and `gdk_display_get_default` giving the default display or NULL. Any other program may
+activate any exported action, with any target of any type, in any order, any number of times, and
+send any platform data. The proofs show partial correctness: they don't claim that any call returns.
+Not proved: the build with `TS_TEST_SCREENSHOTS`, `window.c` and the window's own actions, which are
+pass B2's, and the code behind `client.h` and `src/core`'s headers.
 
 The runs' files: the first had `actions.c` and `main.c` with fourteen of `src/ui`'s headers, and the
 Makefile and fifteen of `src/core`'s headers as context, `localapi.h`, `prefs.h`, `profiles.h`,
