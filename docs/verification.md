@@ -557,35 +557,34 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   sends a device files another program drops on its page: refuted at `main`'s code, in that section,
   for a drop of 2^32 - 1 files or more, and fixed in
   [#81](https://github.com/horststaley/tailspin/pull/81), with `ts_files_list_array` in `files.c`,
-  which no run has checked yet. To prove: files dropped on a device's page go only to that device,
-  while it can take them, and a drop of `G_MAXUINT` files or more is refused. `on_open_notification`
-  in `src/ui/main.c`, which passes a notification's kind only to `ts_window_open_notification`,
-  unchanged, and `on_open`, which hands the files opened only to `ts_window_send_opened`, unchanged
-  and in order: proved at `main`'s code, in the section on the actions and the application's start.
-  The actions without a target, which a caller can activate too: `on_refresh_action`,
-  `on_preferences_action`, `on_control_server_action`, `on_about_action`, `on_search_action`,
-  `on_show_offline_changed`, `on_admin_console_action`, `on_logout_action`, with
-  `on_logout_response`, which sends the logout once the user confirms it, `on_add_account_action`,
-  `on_offer_route_action`, `on_share_port_action`, `on_share_folder_action`,
-  `on_open_shared_folders_action`, `on_present_action`, `on_show_this_device_action`,
-  `on_mini_window_action` and `on_copy_address_action` in `src/ui/window.c`, with `logout_body` and
-  `has_other_accounts`, which put in the logout's dialog the command that makes the user Tailscale's
-  operator again, from the operator `tailscaled` names, and the control server's URL, and
-  `ts_window_quit`, `close_hidden`, `on_mini_close_request` and `tray_shown`, which quitting runs:
-  no run. To prove: each does only what its menu item does, under the policy's locks as when the
-  user clicks it, a logout only after the user confirms it, and none sends `tailscaled` anything
-  else; the logout's dialog shows `ts_operator_command`'s command only when the operator
-  `tailscaled` names is the user running Tailspin, and the server's URL as text; and quitting closes
-  the windows, a window waiting for a logout's answer only hidden till it comes, but for a dialog
-  open in the window in use, which alone closes. `on_quit`, `quit_windows` and `on_mini_window` in
-  `src/ui/main.c`: proved at `main`'s code, in the section on the actions and the application's
-  start: no undefined behaviour and no leak; quitting closes the windows only from an idle, over a
-  copy of their list, through `ts_window_quit` for Tailspin's and `gtk_window_close` for any other
-  but the mini windows; and, as pass A1's proofs require, none of the three frees the tray, its menu
-  or the search provider, or runs a nested main loop on the default main context. What
-  `on_mini_window` does, showing the mini window through `show_window` and nothing else, nothing
-  sent `tailscaled`: no run. And what decides which of the window's actions are enabled, which GLib
-  checks before it activates one, and the pages read the locks through: `update_actions`,
+  which refuses a drop of `G_MAXUINT` files or more: proved at #81's code, in that section, with
+  `ts_files_list_array`. `on_open_notification` in `src/ui/main.c`, which passes a notification's
+  kind only to `ts_window_open_notification`, unchanged, and `on_open`, which hands the files opened
+  only to `ts_window_send_opened`, unchanged and in order: proved at `main`'s code, in the section
+  on the actions and the application's start. The actions without a target, which a caller can
+  activate too: `on_refresh_action`, `on_preferences_action`, `on_control_server_action`,
+  `on_about_action`, `on_search_action`, `on_show_offline_changed`, `on_admin_console_action`,
+  `on_logout_action`, with `on_logout_response`, which sends the logout once the user confirms it,
+  `on_add_account_action`, `on_offer_route_action`, `on_share_port_action`,
+  `on_share_folder_action`, `on_open_shared_folders_action`, `on_present_action`,
+  `on_show_this_device_action`, `on_mini_window_action` and `on_copy_address_action` in
+  `src/ui/window.c`, with `logout_body` and `has_other_accounts`, which put in the logout's dialog
+  the command that makes the user Tailscale's operator again, from the operator `tailscaled` names,
+  and the control server's URL, and `ts_window_quit`, `close_hidden`, `on_mini_close_request` and
+  `tray_shown`, which quitting runs: no run. To prove: each does only what its menu item does, under
+  the policy's locks as when the user clicks it, a logout only after the user confirms it, and none
+  sends `tailscaled` anything else; the logout's dialog shows `ts_operator_command`'s command only
+  when the operator `tailscaled` names is the user running Tailspin, and the server's URL as text;
+  and quitting closes the windows, a window waiting for a logout's answer only hidden till it comes,
+  but for a dialog open in the window in use, which alone closes. `on_quit`, `quit_windows` and
+  `on_mini_window` in `src/ui/main.c`: proved at `main`'s code, in the section on the actions and
+  the application's start: no undefined behaviour and no leak; quitting closes the windows only from
+  an idle, over a copy of their list, through `ts_window_quit` for Tailspin's and `gtk_window_close`
+  for any other but the mini windows; and, as pass A1's proofs require, none of the three frees the
+  tray, its menu or the search provider, or runs a nested main loop on the default main context.
+  What `on_mini_window` does, showing the mini window through `show_window` and nothing else,
+  nothing sent `tailscaled`: no run. And what decides which of the window's actions are enabled,
+  which GLib checks before it activates one, and the pages read the locks through: `update_actions`,
   `set_action_enabled`, `can_change_control_server`, `logged_out_idle`, `set_switches`,
   `update_pin`, `shown_pin`, `show_message`, `show_peers`, `ts_window_get_item_state`,
   `ts_window_get_item_reason`, `has_account`, which an account's change asks of the snapshot,
@@ -3562,8 +3561,13 @@ allocation giving NULL for that count; the drop of 2^32 - 1 files, whose list ne
 run. The owner decided the limit on card 800: in #81, `on_drop` counts the list in a `gsize`, in
 `ts_files_list_array` in `files.c`, and refuses a drop of `G_MAXUINT` files or more, sending nothing
 and returning FALSE before any array is allocated, and item 369 says so. The files test checks
-`ts_files_list_array` with the limit set to 4 files in the tests' build. No run has checked the
-fixed `on_drop` yet.
+`ts_files_list_array` with the limit set to 4 files in the tests' build.
+
+The fourth run, at #81's 0c521b1, checked the fix: it proved item 369 whole, with the limit, for a
+drop of any length, `on_drop`'s row of memory safety, and a row for `ts_files_list_array`, which
+counts in a `gsize` that never wraps, and, for a list of `G_MAXUINT` files or more, allocates
+nothing and gives NULL. It checked the third run's other results again at 0c521b1, and they hold.
+That run had item 369's text from the request, which quoted the limit, not the spec file.
 
 The run assumed of `window.c` what item 381's first sentence says, that `ts_window_send_opened`
 hands the files opened to `ts_files_send_opened` only while the window has its files' state, and
