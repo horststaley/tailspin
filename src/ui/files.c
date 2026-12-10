@@ -10,6 +10,12 @@
 
 /* Sends, and saves, running at once; the rest wait their turn. */
 #define MAX_RUNNING 2
+/* A list holding this many files or more is refused (ts_files_list_array): their number, and one
+ * more for the array's NULL, must fit the guint that ts_files_send takes. The tests' build sets
+ * fewer. */
+#ifndef TS_FILES_MAX
+#define TS_FILES_MAX G_MAXUINT
+#endif
 
 typedef struct {
     TsFileTransfer info;
@@ -548,6 +554,23 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
     }
     g_ptr_array_add(files->transfers, t);
     return t;
+}
+
+GFile **ts_files_list_array(GSList *list, guint *n)
+{
+    gsize count = 0;
+    GFile **array;
+
+    *n = 0;
+    for (GSList *l = list; l != NULL; l = l->next)
+        if (++count >= TS_FILES_MAX)
+            return NULL;
+    array = g_new(GFile *, count + 1);
+    for (gsize i = 0; i < count; i++, list = list->next)
+        array[i] = list->data;
+    array[count] = NULL;
+    *n = (guint)count;
+    return array;
 }
 
 void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n)

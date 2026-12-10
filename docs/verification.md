@@ -542,18 +542,24 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the connect or disconnect action, and `on_use_exit_node_changed`, with `ts_window_use_exit_node`;
   `ts_window_open_notification` and `on_notification_clicked`, which show the page a notification's
   kind names, and `ts_notifier_clicked` in `src/ui/notifier.c`, and `ts_window_send_opened`, which
-  hands the files opened to `ts_files_send_opened` and `ask_where` in `src/ui/files.c`, whose
-  `on_chooser_activated`, `on_chooser_response` and `on_chooser_closed` take the device the user
-  picks, with `ask_new`, `ask_free` and `ask_closure_free`, which keep the files, the device and the
-  account across those choices, and `on_drop` in `src/ui/peer-page.c`, which sends a device files
-  another program drops on its page: no run. To prove: for any target, no undefined behaviour; the
+  hands the files opened to `files.c`: no run. To prove: for any target, no undefined behaviour; the
   account changes only to one the snapshot lists, other than the current one, and not while a logout
   or a switch waits; the exit node changes only while the action is enabled, and only through the
   actions above; a notification's kind Tailspin doesn't send only presents the window, and a watched
   device's kind shows only a device's page the window lists, or, before a snapshot, once one lists
-  it; files named with `Open` are sent only to a device the user then picks, and files dropped on a
-  device's page only to that device, while it can take them. `on_open_notification` in
-  `src/ui/main.c`, which passes a notification's kind only to `ts_window_open_notification`,
+  it; files named with `Open` go to `files.c` only while the window has its files' state.
+  `ts_files_send_opened` and `ask_where` in `src/ui/files.c`, whose `on_chooser_activated`,
+  `on_chooser_response` and `on_chooser_closed` take the device the user picks, with `ask_new`,
+  `ask_free` and `ask_closure_free`, which keep the files, the device and the account across those
+  choices: proved at `main`'s code, in the section on the window's Taildrop, under assumptions on
+  `window.c` that pass B2's runs on it are to prove. `on_drop_accept` in `src/ui/peer-page.c`, which
+  accepts a drag only while the page's device can take files: proved there too. `on_drop`, which
+  sends a device files another program drops on its page: refuted at `main`'s code, in that section,
+  for a drop of 2^32 - 1 files or more, and fixed in
+  [#81](https://github.com/horststaley/tailspin/pull/81), with `ts_files_list_array` in `files.c`,
+  which no run has checked yet. To prove: files dropped on a device's page go only to that device,
+  while it can take them, and a drop of `G_MAXUINT` files or more is refused. `on_open_notification`
+  in `src/ui/main.c`, which passes a notification's kind only to `ts_window_open_notification`,
   unchanged, and `on_open`, which hands the files opened only to `ts_window_send_opened`, unchanged
   and in order: proved at `main`'s code, in the section on the actions and the application's start.
   The actions without a target, which a caller can activate too: `on_refresh_action`,
@@ -588,15 +594,16 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_window_get_snapshot`, `ts_window_get_policy`, `ts_window_get_files` and
   `ts_window_get_ssh_user`, which give the dialogs, the files and the pages what the window read
   last, in `src/ui/window.c`, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and
-  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`; `switch_window` in `window.c`,
-  which keeps the mini window's choice in the settings file, and `present` and `present_from_tray`,
-  which present the window with a notification's token or the tray's: no run. To prove: each action
-  is enabled exactly when its menu item would be, but `add-account`, enabled whenever the policy
-  shows the accounts, though its item shows only once a snapshot has the accounts and
-  `ts_accounts_offer_add` offers it, under the policy as the window read it last, none the policy
-  locks or hides; a logout, an account's change, using or changing the exit node, offering a route
-  and sharing a port or a folder disabled while a logout or a switch waits; and the pin action pins
-  only the device or service the window shows.
+  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`, the latter two proved free of
+  undefined behaviour and leaks at `main`'s code, in the section on the window's Taildrop;
+  `switch_window` in `window.c`, which keeps the mini window's choice in the settings file, and
+  `present` and `present_from_tray`, which present the window with a notification's token or the
+  tray's: no run. To prove: each action is enabled exactly when its menu item would be, but
+  `add-account`, enabled whenever the policy shows the accounts, though its item shows only once a
+  snapshot has the accounts and `ts_accounts_offer_add` offers it, under the policy as the window
+  read it last, none the policy locks or hides; a logout, an account's change, using or changing the
+  exit node, offering a route and sharing a port or a folder disabled while a logout or a switch
+  waits; and the pin action pins only the device or service the window shows.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
   which read the options, the socket and the files named, and `show_window`, which makes the window
@@ -3520,3 +3527,66 @@ and `command-line.c` with thirteen of `src/ui`'s headers, `actions.h`, `client.h
 its text those five, `popover-grab.h` and `mini-window.h`, as they are at 66b0b65 but for their
 comments, and the two stand-ins. Since 5e60123, `main` has changed, of the runs' files, only the
 Makefile's version, which `--version` prints.
+
+## The window's Taildrop
+
+`ts_files_send_opened` and `ask_where` in `src/ui/files.c`, which ask which device to send the files
+opened with Tailspin to, and `on_drop` in `src/ui/peer-page.c`, which sends a device files another
+program drops on its page, in [#81](https://github.com/horststaley/tailspin/pull/81), the first part
+of group 2's pass B2 for CDT-81. Pass B2 states 22 properties of `src/ui`'s spec, items 365 to 386
+of the spec run that `src/ui/aristotle-spec.md` names, which #81 brings in, on `window.c`, `files.c`
+and the pages. Two runs asked for all 22 at #81's e489897 and settled none of them: the first
+stopped when the credits ran out, with 334 of its 472 properties proved and none refuted, and the
+second was cancelled at the same count. The owner chose to split the pass into runs of a few files
+each, `window.c` last.
+
+The third run, at e489897, checked item 369 on `on_drop`; item 381 on the files opened, but for its
+first sentence, which is `window.c`'s; and item 365's rows of memory safety for the functions of
+`files.c`, `peer-page.c`, `sharing-page.c` and `file-sharing-page.c` that it names. It proved item
+381's part: `ts_files_send_opened` refuses the files while the policy, read again, locks Taildrop,
+keeping none; the dialog lists only the devices that a read with `tailscaled` running shows
+`ts_taildrop_can_send` able to take files; Send is enabled only once the user picks a row;
+`on_chooser_response` calls `ts_files_send` once, with the picked device's stable ID and exactly the
+dialog's files, only for Send with a device chosen and while the window has its files' state; and
+one dialog asks at a time. It proved memory safety for `ts_files_send_opened`, `ask_where`,
+`on_chooser_activated`, `on_chooser_response`, `on_chooser_closed`, `ask_new`, `ask_free`,
+`ask_closure_free`, `on_drop_accept`, `ts_sharing_unavailable` and `ts_file_sharing_unavailable`.
+
+It refuted item 369 and `on_drop`'s row of memory safety: `on_drop` counted the dropped list in a
+`guint`, so for a drop of 2^32 - 1 files `n + 1` wrapped to 0 and it wrote through the NULL that
+`g_new0` gave, and for one of 2^32 or more it wrote past the array's end. For any drop of fewer
+files it proved both: exactly the dropped files go, in order, to the device the page shows, and only
+while it can take them, and `on_drop_accept` and `ts_peer_page_update_files` match the item. Its
+reproducer ran drops of 0, 3 and 1,000 files clean under AddressSanitizer and UBSan, and showed the
+allocation giving NULL for that count; the drop of 2^32 - 1 files, whose list needs 64 GiB, wasn't
+run. The owner decided the limit on card 800: in #81, `on_drop` counts the list in a `gsize`, in
+`ts_files_list_array` in `files.c`, and refuses a drop of `G_MAXUINT` files or more, sending nothing
+and returning FALSE before any array is allocated, and item 369 says so. The files test checks
+`ts_files_list_array` with the limit set to 4 files in the tests' build. No run has checked the
+fixed `on_drop` yet.
+
+The run assumed of `window.c` what item 381's first sentence says, that `ts_window_send_opened`
+hands the files opened to `ts_files_send_opened` only while the window has its files' state, and
+that the window's functions behave as `window.h` states, among them `ts_window_present_dialog`,
+which "one dialog at a time" relies on; pass B2's runs on `window.c` are to prove these. It took
+GLib's and GIO's functions to behave as GLib 2.80 documents them, and those of GTK 4.14 and
+libadwaita 1.5 as their documentation says, through the stand-ins
+[`docs/verification/standin/gtk/gtk.h`](verification/standin/gtk/gtk.h) and
+[`docs/verification/standin/adwaita.h`](verification/standin/adwaita.h), relying on no GTK or
+libadwaita struct's size or fields; allocations never failing; callbacks running on the main
+context, once each; a drop's value being any value GTK's drop target gives; and the functions of
+`client.h`, `settings.h`, the other headers of `src/ui` and `src/core` doing as their headers state.
+The proofs show partial correctness: they don't claim that any call returns. Not proved: the build
+with `TS_TEST_SCREENSHOTS`, `window.c`, and items 366 to 368, 370 to 380 and 382 to 386.
+
+The run's files were `files.c`, `peer-page.c`, `sharing-page.c` and `file-sharing-page.c`, with
+`src/ui`'s `files.h`, `peer-page.h`, `sharing-page.h`, `file-sharing-page.h`, `window.h`,
+`accounts.h`, `exit-node-menu.h`, `flatpak.h`, `traffic-graph.h`, `client.h` and `settings.h`, and
+as context the two stand-ins and `src/core`'s `taildrop.h`, `prefix.h`, `prefs.h`, `status.h`,
+`localapi.h`, `format.h`, `ping.h`, `pins.h`, `relay.h`, `services.h`, `ssh.h`, `serve.h`, `drive.h`
+and `notices.h`. It used from the module's project, where the run of
+[#78](https://github.com/horststaley/tailspin/pull/78) at 66b0b65 had put them, `src/core`'s
+`derpmap.h`, `netcheck.h`, `netrules.h`, `policy.h`, `profiles.h`, `suggest.h` and `traffic.h`,
+`src/ui`'s `connection-check.h`, `ping-run.h` and `policy-file.h`, each unchanged at e489897, and
+the Makefile, whose only change since is its version. #81 has changed, of the run's files,
+`peer-page.c`'s `on_drop`, and `files.c` and `files.h` only by adding `ts_files_list_array`.

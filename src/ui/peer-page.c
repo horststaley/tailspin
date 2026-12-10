@@ -696,7 +696,7 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
     TsFiles *files = page_files(page);
     GSList *list;
     GFile **array;
-    guint n, i = 0;
+    guint n;
 
     (void)target;
     (void)x;
@@ -704,13 +704,12 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
     if (files == NULL || !page->can_send || page->peer_id == NULL || !G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
         return FALSE;
     list = gdk_file_list_get_files(g_value_get_boxed(value));
-    n = g_slist_length(list);
-    array = g_new0(GFile *, n + 1);
-    for (GSList *l = list; l != NULL; l = l->next)
-        array[i++] = l->data;
+    array = ts_files_list_array(list, &n); /* the files stay the drop's */
+    g_slist_free(list);
+    if (array == NULL) /* too many to count: refused, nothing sent */
+        return FALSE;
     ts_files_send(files, page->peer_id, array, n);
     g_free(array);
-    g_slist_free(list);
     return TRUE;
 }
 

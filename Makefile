@@ -396,14 +396,16 @@ $(GLIB_TEST_OBJ): $(BUILD)/test/tests/%.o: tests/%.c
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 # The window's Taildrop is tested with a stand-in for its window: it builds with GTK's headers
-# and links GTK, but the test never starts GTK.
+# and links GTK, but the test never starts GTK. A list of 4 files is refused there, not one of
+# 2^32 - 1.
+FILES_TEST_DEFINES := -DTS_FILES_MAX=4
 $(BUILD)/test/ui/files.o: src/ui/files.c
 	@mkdir -p $(@D)
-	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(FILES_TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 $(BUILD)/test/tests/files_test.o: tests/files_test.c
 	@mkdir -p $(@D)
-	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
+	$(CC) $(COMMON) $(WARNINGS) $(GTK_CFLAGS) $(FILES_TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 # The tray test waits out an activation token's time: half a second there, not 5; and its
 # menus' item IDs start again from 1 after 200, not after 2^31 - 1.
