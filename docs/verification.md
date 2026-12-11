@@ -551,7 +551,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   undefined behaviour and leaks, switching only to an account the snapshot lists, other than the
   current one, and not while the flags say a logout or a switch waits. To prove, in pass B2's later
   runs: that the window's other functions leave the flags and the counts of changes alone, but as
-  that section states, so that they say when a logout or a switch waits. `on_pin_changed`,
+  that section states, so that they say when a logout or a switch waits. `on_pin_changed`: proved at
+  #81's code, in the section on what enables the window's actions: for any value, no undefined
+  behaviour and no leak, and the pin action pins or unpins only the device or service the window
+  shows, only while the action is enabled, sending `tailscaled` nothing.
   `ts_window_open_notification` and `on_notification_clicked`, which show the page a notification's
   kind names, and `ts_notifier_clicked` in `src/ui/notifier.c`, and `ts_window_send_opened`, which
   hands the files opened to `files.c`: no run. To prove: for any target, no undefined behaviour; a
@@ -602,23 +605,30 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   which of the window's actions are enabled, which GLib checks before it activates one, and the
   pages read the locks through: `update_actions`, `set_action_enabled`, `can_change_control_server`,
   `logged_out_idle`, `set_switches`, `update_pin`, `shown_pin`, `show_message`, `show_peers`,
-  `ts_window_get_item_state`, `ts_window_get_item_reason`, `has_account`, which an account's change
-  asks of the snapshot, proved free of undefined behaviour and leaks at #81's code, in the section
-  on the window's actions that change `tailscaled`, `holds_login`, `show_control_server`, which
+  `ts_window_get_item_state`, `ts_window_get_item_reason`, `holds_login` and `ts_window_get_policy`,
+  with `update_policy` and `ts_window_read_policy`, which read the policy again, proved free of
+  undefined behaviour and leaks at #81's code, in the section on what enables the window's actions,
+  where `ts_window_get_item_state`, `ts_window_get_item_reason` and `ts_window_get_policy` are
+  proved to give exactly the window's item states, reasons and policy, `has_account`, which an
+  account's change asks of the snapshot, proved free of undefined behaviour and leaks at #81's code,
+  in the section on the window's actions that change `tailscaled`, `show_control_server`, which
   enables the control server's action too, `ts_window_is_updating`, which keeps the window's own
-  setting of a control from sending a change, `ts_window_get_snapshot`, `ts_window_get_policy`,
-  `ts_window_get_files` and `ts_window_get_ssh_user`, which give the dialogs, the files and the
-  pages what the window read last, in `src/ui/window.c`, and `ts_sharing_unavailable` in
-  `src/ui/sharing-page.c` and `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`, the
-  latter two proved free of undefined behaviour and leaks at `main`'s code, in the section on the
-  window's Taildrop; `switch_window` in `window.c`, which keeps the mini window's choice in the
-  settings file, and `present` and `present_from_tray`, which present the window with a
-  notification's token or the tray's: no run. To prove: each action is enabled exactly when its menu
-  item would be, but `add-account`, enabled whenever the policy shows the accounts, though its item
-  shows only once a snapshot has the accounts and `ts_accounts_offer_add` offers it, under the
-  policy as the window read it last, none the policy locks or hides; a logout, an account's change,
-  using or changing the exit node, offering a route and sharing a port or a folder disabled while a
-  logout or a switch waits; and the pin action pins only the device or service the window shows.
+  setting of a control from sending a change, `ts_window_get_snapshot`, `ts_window_get_files` and
+  `ts_window_get_ssh_user`, which give the dialogs, the files and the pages what the window read
+  last, in `src/ui/window.c`, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and
+  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`, the latter two proved free of
+  undefined behaviour and leaks at `main`'s code, in the section on the window's Taildrop;
+  `switch_window` in `window.c`, which keeps the mini window's choice in the settings file, and
+  `present` and `present_from_tray`, which present the window with a notification's token or the
+  tray's: no run. To prove: each action is enabled exactly when its menu item would be, but
+  `add-account`, enabled whenever the policy shows the accounts, though its item shows only once a
+  snapshot has the accounts and `ts_accounts_offer_add` offers it, under the policy as the window
+  read it last, none the policy locks or hides; a logout, an account's change, using or changing the
+  exit node, offering a route and sharing a port or a folder disabled while a logout or a switch
+  waits. Proved in the section on what enables the window's actions, for each call of those
+  functions: that each keeps the actions enabled as their items would be, and that `update_actions`
+  enables no action the policy locks or hides; left for pass B2's later runs, as that section
+  states, that the rest of `window.c` keeps them so.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
   which read the options, the socket and the files named, and `show_window`, which makes the window
@@ -3706,3 +3716,68 @@ since the run that put it there: `src/core`'s `notices.h`, `ping.h`, `relay.h`, 
 `src/ui/tray-icon.h`, from group 2's first run, at e18ab9e. It used the Makefile of #78's run, whose
 only changes since are its version and the files test's `TS_FILES_MAX`, which the production build
 doesn't set.
+
+## What enables the window's actions
+
+What decides which of the actions in `src/ui/window.c` are enabled, and the policy's locks on them,
+in [#81](https://github.com/horststaley/tailspin/pull/81), the third part of group 2's pass B2 for
+CDT-81, after the actions that change `tailscaled`. One run at #81's bcceec9, whose code is that of
+0c521b1, checked items 373, 384 and 385 of `src/ui`'s spec, item 365's rows of memory safety for
+sixteen functions of `window.c`, and, for each of them, the conditions the run on the actions that
+change `tailscaled` left: that it leaves the menus, the logout's and switch's flags and the counts
+of changes alone, and that it pairs each answer with a change sent. It refuted nothing.
+
+It proved item 373 whole: `on_pin_changed` does nothing, leaving the window as it was, while the pin
+action is disabled or `shown_pin` gives no ID, and otherwise, with the list of devices shown, the
+account known and a service's page or another device's shown, writes only that ID's pin on that
+account, with the value asked for, as `ts_settings_set_pinned` does, shows a toast exactly when that
+write fails, keeping the pins, redraws the list and the Pin button, and sends `tailscaled` nothing.
+It proved item 365's rows for `update_actions`, `set_action_enabled`, `can_change_control_server`,
+`logged_out_idle`, `set_switches`, `update_pin`, `shown_pin`, `on_pin_changed`, `update_policy`,
+`ts_window_get_item_state`, `ts_window_get_item_reason`, `ts_window_get_policy`, `show_message`,
+`show_peers`, `holds_login` and `ts_window_read_policy`: no undefined behaviour and no leak. It
+proved that all sixteen leave `logout_pending`, `switch_pending`, `edit_changes` and `edits_pending`
+as they were; that fifteen leave the menus, `accounts_shown` and the accounts' reason as they were,
+and `update_policy`, which may change them, changes only the reasons, each from the policy it just
+read, so long as the menus are distinct, as `ts_window_init` leaves them; and that none calls
+`change_sent`, `change_answered` or `ts_window_changed`, directly or through any callee, so the
+pairing of answers with changes asks nothing of them.
+
+Items 384 and 385 stay open, with each call's part proved. For item 384, that each action is enabled
+exactly as its menu item would be, it proved that each of the sixteen keeps the item, and that the
+item holds along any run of these calls and of other code that keeps it. What is left, in the run's
+words: the other `window.c` functions must keep item 384; `drop_ping`, `update_pins`,
+`update_sidebar`, `update_content`, `toast_error`, `update_menus`, `set_banner`,
+`update_sidebar_banner`, `update_accounts` and `allowed` must keep the page the window's stack shows
+and both connect switches' sensitivity; and the Pin button must not be one of the stack's pages. For
+item 385, that no action the policy locks or hides is enabled, it proved that `update_actions`
+enables the ten actions the item lists only while their item is shown, and `open-shared-folders`
+only while Taildrive isn't hidden, that `why-locked` is never enabled, and that the getters give
+exactly the window's item states, reasons and policy, and `TS_ITEM_LOCKED` and NULL for an item out
+of range. What is left: `apply_snapshot` and `ts_window_init` must run `update_actions` after
+`update_policy`, and item 384's condition must hold. Items 367 and 370 stay open until later runs
+prove their conditions for the rest of `window.c`. The spec file in the repository cuts item 384's
+text short; the run proved it as the spec run states it whole.
+
+The run assumed what the run on the actions that change `tailscaled` did, the owner's two limits on
+the counts of changes and `apply_snapshot`'s contract among them, and two contracts more: that
+`ts_preferences_update` and `ts_mini_window_update` set only their own dialog's or mini window's
+widgets, so they change neither the page the window's stack shows nor the connect switches'
+sensitivity. It took GTK's stack and widgets to behave as GTK 4.14 documents them. The proofs show
+partial correctness: they don't claim that any call returns. Not proved: the build with
+`TS_TEST_SCREENSHOTS`, items 368, 372, 374 to 376, 378, 379's other bullets, 381's first sentence,
+382, 383 and item 365's other rows, and what remains of items 367, 370, 380, 384, 385 and 386.
+
+The run remarked, as no property, that `update_sidebar` sets `updating`, which keeps the pages'
+controls from sending a change while the window sets them, back to FALSE at its end, not to the
+value it had, as `sync_rows` does. Read at bcceec9, that loses nothing: no code that runs while
+`updating` is TRUE reaches `update_sidebar`, `update_content`, `set_switches` or
+`ts_window_files_changed`, the functions that set it FALSE. `update_sidebar` runs only from
+`show_peers`, which `apply_snapshot` calls, and from the pin action's handler; the window's handlers
+that reach those four return at once while `updating` is TRUE, but for `on_action_sent`, which runs
+from the main loop; and the pages' handlers of a control the window sets return while
+`ts_window_is_updating` holds. This is a reading of the code, not a proof.
+
+The run's files were those of the run on the actions that change `tailscaled`, `window.c` and twelve
+of `src/ui`'s headers, with the same sixteen files as context, and it used the same 31 headers and
+the Makefile from the module's project, each unchanged at bcceec9.
