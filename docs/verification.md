@@ -278,7 +278,13 @@ does with what it read.
   the count of changes sent as it began, the reads it makes no longer stale;
   `ts_window_shows_last_change` true exactly when no edit waits for its answer and the snapshot
   shown was fetched after the last change sent or counted; and nothing reaches a window once it's
-  disposed.
+  disposed. Of these, `apply_snapshot`, `on_fetched`, `on_change_sent`, `on_logout_sent`,
+  `on_control_server_read` and `ts_window_changed`: proved free of undefined behaviour and leaks at
+  #81's code, in the section on the window's reads and its counts of changes, with
+  `apply_snapshot`'s contract, that it clears the logout's and switch's flags and leaves the counts
+  of changes, and that `on_fetched` shows a read only while no change waits, when none was sent or
+  answered since it began, and when it isn't stale, under assumptions on the rest of `window.c` that
+  pass B2's last run is to prove.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -314,7 +320,11 @@ does with what it read.
   account is current then; and a routes edit carries the whole list of routes the window read last,
   as `send_routes_edit` sends it, so that a route another program added or removed since is undone.
   Group 6's PR is to refuse a dialog's change without its account and to state what's left, and its
-  run to prove it.
+  run to prove it. Of these, `send_change`, `change_sent`, `change_answered`, `on_control_url_set`,
+  `ts_window_share_port`, `ts_window_stop_share`, `on_share_changed`, `ts_window_share_folder`,
+  `on_folder_shared` and `drive_change_sent`: proved free of undefined behaviour and leaks at #81's
+  code, in the section on the window's reads and its counts of changes, with each answer counted
+  once, for one change counted before it.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
   sends it, with the constructors that keep the account, the share's name and the text the dialog
   opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
@@ -3781,3 +3791,52 @@ from the main loop; and the pages' handlers of a control the window sets return 
 The run's files were those of the run on the actions that change `tailscaled`, `window.c` and twelve
 of `src/ui`'s headers, with the same sixteen files as context, and it used the same 31 headers and
 the Makefile from the module's project, each unchanged at bcceec9.
+
+## The window's reads and its counts of changes
+
+How `src/ui/window.c` counts the changes it sends `tailscaled`, and which of its reads it shows, in
+[#81](https://github.com/horststaley/tailspin/pull/81), the fourth part of group 2's pass B2 for
+CDT-81, after what enables the window's actions. The runs on the actions that change `tailscaled`
+and on what enables the actions assumed `apply_snapshot`'s contract, as the ticket's thread gave it,
+and left the pairing of each answer with a change sent; one run at #81's cf3feea, whose code is that
+of 0c521b1, checked them for sixteen functions: `apply_snapshot`, `on_fetched`, `change_sent`,
+`change_answered`, `ts_window_changed`, `send_change`, `on_change_sent`, `on_logout_sent`,
+`drive_change_sent`, `on_share_changed`, `on_folder_shared`, `on_control_server_read`,
+`on_control_url_set`, `ts_window_share_folder`, `ts_window_share_port` and `ts_window_stop_share`.
+It refuted nothing.
+
+It proved `apply_snapshot`'s contract: it is reached only from `on_fetched`, for a read that isn't
+dropped; it sets `logout_pending` and `switch_pending` to FALSE and leaves `edit_changes` and
+`edits_pending` as they were; it doesn't finalize or dispose of the window, runs no action and sends
+no logout; and it calls `update_actions` before it returns. It proved, for item 385, that
+`apply_snapshot` and `ts_window_init` each run `update_actions` after `update_policy`, with nothing
+between that sets what `update_actions` reads back to an older state. It proved that each answer is
+counted once for one change counted before it: `change_answered` runs once for each request whose
+send `change_sent` counted, from `send_change`, `ts_window_share_port`, `ts_window_stop_share` or
+`ts_window_share_folder`, after its count, or once for each action, from `on_action_done` while an
+action runs; a request cancelled as the window closes, and a logout that worked after the window was
+hidden to close, leave their count in `edits_pending`, which nothing reads once the window is gone.
+It proved that `on_fetched` shows a read only while no change waits, when no change was sent or
+answered since the read began, and when the read isn't stale, and otherwise drops it, leaving
+`logout_pending` and `switch_pending` set. It proved item 365's rows for the sixteen functions, and
+for thirteen helpers they call: no undefined behaviour and no leak. And it proved, for each of the
+sixteen, the conditions the earlier runs left: that it changes the menus only through
+`update_accounts`, `update_policy`, `update_menus` and `update_tray`, exactly what it does to the
+flags and the counts of changes, and that it keeps item 384 whenever it returns to the main loop.
+
+These results hold under the owner's two limits, fewer than 2^32 counted changes during any one read
+(card 841) and fewer than 2^32 - 1 changes waiting for their answers at once (card 851). The run
+proved from `ts_window_init` what `apply_snapshot` needs when it is called, that the window's list
+of files told of exists and that no window function is running, given that the rest of `window.c`,
+`ts_window_new` after `ts_window_init` among it, keeps that between returns to the main loop. It
+assumed that the functions of `window.c` outside the run keep the page the window's stack shows and
+the connect switches' sensitivity; that `switch_window` and `ts_files_update` keep the list of files
+told of; and, of `src/core/status.c`, which no run has proved yet, that `ts_logged_out` holds only
+in `tailscaled`'s NeedsLogin state, as its code at cf3feea says. It assumed what the runs on the
+actions that change `tailscaled` and on what enables the actions did, and took each callback of
+`client.h`'s and GLib's to run once, on the main context. The proofs show partial correctness: they
+don't claim that any call returns. Items 367, 370, 380, 384, 385 and 386 stay open across the rest
+of `window.c`, for pass B2's last run.
+
+The run's files, context and headers from the module's project were those of the two runs before it,
+each unchanged at cf3feea.
