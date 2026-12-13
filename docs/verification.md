@@ -3930,6 +3930,13 @@ until the window's code is split. What is left of them isn't a fact the code's t
 proof for each of those functions, which a split into smaller files makes smaller. The owner chose
 this on card 896.
 
+A later run on `window.c`, at #81's 941d2a6, found one way a window started hidden was brought up
+without anyone asking: an automatic save of a received file that `tailscaled` refused for lack of
+the operator's rights showed the operator's dialog, through `reveal`, in `files.c`'s `on_saved`. The
+owner chose to fix it after that run (card 953). #81's 7000000 tells that refusal as it tells the
+other failed automatic saves, in a toast and on the file's row, without bringing the window up, and
+the files test checks it. Item 375 stays open on this case until a run proves the fixed code.
+
 ## The window's actions without a target
 
 What the actions without a target in `src/ui/window.c` do, in
