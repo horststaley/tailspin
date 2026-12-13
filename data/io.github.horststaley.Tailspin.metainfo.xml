@@ -101,8 +101,10 @@
           Fixes: a watched device that sleeps and wakes now and then, as a laptop does, no longer
           tells it came online and went offline again and again; Taildrop sends, saves and deletes
           files only on the account they're for; the window's menus close on a click outside them
-          on X11 with GTK before 4.16; and notifications no longer go astray, or stop, when the
-          desktop's notification server restarts or answers with an error.
+          on X11 with GTK before 4.16; notifications no longer go astray, or stop, when the
+          desktop's notification server restarts or answers with an error; and a long queue of
+          actions from another program, such as to connect or switch accounts, no longer crashes
+          Tailspin.
         </p>
       </description>
     </release>

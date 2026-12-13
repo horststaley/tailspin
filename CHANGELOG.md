@@ -27,6 +27,10 @@
   replace another app's. A notification server, or the notification portal, that answers with an
   error GDBus reads as cancelled no longer holds back every later notification, or counts one as
   shown.
+- **Actions:** a long queue of Tailspin's actions, to connect, disconnect, change the exit node or
+  switch accounts, which any program on the session bus can ask for, no longer crashes Tailspin when
+  they fail as they start, as those the policy locks do: each now starts from the main loop once the
+  one before has ended, not from inside its end, so the queue can't run out of stack.
 
 ## 0.3.0 - 2026-12-02
 
