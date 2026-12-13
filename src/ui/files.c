@@ -377,12 +377,17 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             toastf(files->window, _("%s: %s"), what, done->local_error);
         } else if (done->path == NULL) {
             char reason[512];
-            ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
+            if (t->automatic && ts_taildrop_access_denied(done->response.status, done->response.body,
+                                                          done->response.body_len))
+                g_strlcpy(reason, _("Only root and Tailscale's operator can receive files."),
+                          sizeof reason);
+            else
+                ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             retry = TRUE;
             row = g_strdup_printf(_("Not saved: %s"), reason);
-            if (t->automatic && !ts_taildrop_access_denied(done->response.status, done->response.body,
-                                                           done->response.body_len)) {
-                /* As it came, while the window may be hidden: told without bringing it up. */
+            if (t->automatic) {
+                /* As it came, while the window may be hidden: told without bringing it
+                 * up, a refusal too. Saved again by hand, it shows the operator's command. */
                 toastf(files->window, _("%s: %s"), what, reason);
             } else {
                 ts_window_report_failure(files->window, &done->response, what);

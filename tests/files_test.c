@@ -564,6 +564,23 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(text == NULL);
     g_free(text);
 
+    /* So is tailscaled refusing a save as it came, once the user is no longer
+     * its operator: the window isn't brought up, and the row says why. */
+    g_ptr_array_set_size(toasts, 0);
+    g_ptr_array_set_size(failures, 0);
+    refused = 0;
+    scenario("{\"deny_gets\":true,\"waiting\":[{\"name\":\"d.txt\",\"data\":\"d\"}]}");
+    reread();
+    run_transfers();
+    CHECK(failures->len == 0 && refused == 0);
+    CHECK(toasted("Couldn't save “d.txt”: Only root and Tailscale's operator can receive files."));
+    CHECK_STR(ts_files_get_save_failure(the_files, "d.txt"),
+              "Not saved: Only root and Tailscale's operator can receive files.");
+    CHECK(waiting("d.txt"));
+    scenario("{}");
+    reread();
+    CHECK(ts_files_get_save_failure(the_files, "d.txt") == NULL);
+
     /* A save as it came cancelled while it runs isn't saved as it came again
      * while its file waits, and leaves nothing. */
     scenario("{\"get_delay\":0.05,\"waiting\":[{\"name\":\"slow.bin\",\"size\":3000000}]}");
