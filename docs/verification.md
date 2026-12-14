@@ -4082,33 +4082,35 @@ The run found one way a window started hidden was brought up without anyone aski
 rights showed the operator's dialog, through `reveal`, in `files.c`'s `on_saved`. The owner chose to
 fix it after the run (card 953), and #81's 7000000 tells that refusal as it tells the other failed
 automatic saves, in a toast and on the file's row, without bringing the window up; the files test
-checks it. One run at #81's 3236e84, run 83, with a share of 150 credits from the reserve, used 271
-and refuted nothing, and Aristotle marked it for review. It proved that, for an automatic save and
-whatever its result, `on_saved` calls none of the window's functions that can present it. Its only
-calls that touch the window are `toastf`, `hold`, `tell_done`, `start_next`,
-`ts_window_files_changed` and `ts_window_changed`. A check of `window.c`'s text, not a proof, shows
-that the window's three of those reach no function that presents a window. It also proved item 365's
-rows for `on_saved`, for `count_done` and for `transfer_free` of a finished transfer: no undefined
-behaviour and no leak, for any result, while the files' state is alive and after `ts_files_free`.
-For `count_done`, its stated contract had to say that, without a device's ID, it hands back to the
-window the empty key it borrows. It proved that the refusal reaches the toast and the row the fix
-gives them, with the save held to be tried again, and that only a save by hand with no path and no
-local error reaches `ts_window_report_failure`, with its answer. It didn't prove that `on_saved`
-makes no other toast or hold on those paths, which would take a proof that records its calls to
-`files.c`'s own functions, beyond the share. Nor did it prove that the calls are made before
-`on_saved` returns, which, as the ticket's thread answered, is read from the code; the files test
-checks the refusal's case by running. The run took `on_saved`'s callers to give it a started
-transfer and its operation's result, and, while the files' state is alive, the transfer to be in
-that state's list on a window `ts_window_new` made, and the files' settings to be the window's. It
-took GLib, GIO, GTK 4.14 and libadwaita 1.5 to behave as documented, allocating memory never to
-fail, callbacks to run once each on the main context, `g_hash_table_lookup` on the finished saves to
-give the one stored, `strcmp` and `g_strlcpy` to behave as C and GLib define them,
+checks it. One run at #81's 3236e84, run 83, on the production build, without `TS_TEST_SCREENSHOTS`,
+with a share of 150 credits from the reserve, used 271 and refuted nothing, and Aristotle marked it
+for review. It proved that, for an automatic save and whatever its result, `on_saved` calls none of
+the window's functions that can present it. Its only calls that touch the window are `toastf`,
+`hold`, `tell_done`, `start_next`, `ts_window_files_changed` and `ts_window_changed`. A check of
+`window.c`'s text, not a proof, shows that the window's three of those reach no function that
+presents a window. It also proved item 365's rows for `on_saved`, for `count_done` and for
+`transfer_free` of a finished transfer: no undefined behaviour and no leak, for any result, while
+the files' state is alive and after `ts_files_free`. For `count_done`, its stated contract had to
+say that, without a device's ID, it hands back to the window the empty key it borrows. It proved
+that the refusal reaches the toast and the row the fix gives them, with the save held to be tried
+again, and that only a save by hand with no path and no local error reaches
+`ts_window_report_failure`, with its answer. It didn't prove that `on_saved` makes no other toast or
+hold on those paths, which would take a proof that records its calls to `files.c`'s own functions,
+beyond the share. Nor did it prove that the calls are made before `on_saved` returns, which, as the
+ticket's thread answered, is read from the code; the files test checks the refusal's case by
+running. The run took `on_saved`'s callers to give it a started transfer and its operation's result,
+and, while the files' state is alive, the transfer to be in that state's list on a window
+`ts_window_new` made, and the files' settings to be the window's. It took GLib, GIO, GTK 4.14 and
+libadwaita 1.5 to behave as documented, allocating memory never to fail, callbacks to run once each
+on the main context, `g_hash_table_lookup` on the finished saves to give the one stored, which the
+caller may change in place, `strcmp` and `g_strlcpy` to behave as C17 and GLib define them,
 `ts_client_transfer_finish`, `ts_transfer_free`, `ts_localapi_succeeded`,
 `ts_localapi_describe_failure`, `ts_taildrop_access_denied` and `window.h`'s functions to do as
-their headers state, `gettext`'s translations to keep the formats' conversions, as `msgfmt
---check-format` checks when the catalogues are built, and `files.c`'s `toastf`, `hold`, `tell_done`
-and `start_next` as the earlier runs proved them. The rest of item 375, that nothing else presents a
-window started hidden unless asked, is argued from the call graph, as above.
+their headers state, `gettext` to give the catalogue's translation, the translations to keep the
+formats' conversions, as `msgfmt --check-format` checks when the catalogues are built, and
+`files.c`'s `toastf`, `hold`, `tell_done` and `start_next` as the earlier runs proved them. The rest
+of item 375, that nothing else presents a window started hidden unless asked, is argued from the
+call graph, as above. The proofs show partial correctness: they don't claim that any call returns.
 
 What is left of all this is a proof, for each of `window.c`'s functions, that it keeps these facts,
 which a split of `window.c` into smaller files makes cheaper, as for items 384 and 385. The owner
