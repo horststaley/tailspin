@@ -870,7 +870,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   and `transfer_free` of a finished transfer: free of undefined behaviour and leaks, proved at #81's
   code, under the conditions on their callers and the assumptions that section states, in the
   section on what holds across the window's code, with `on_saved` telling a failed automatic save
-  without bringing the window up.
+  without bringing the window up. Known, for the run that proves the sends: `on_chosen_to_send`
+  counts the files chosen in a `guint`, so that a choice of `G_MAXUINT` files would wrap its `n + 1`
+  as `on_drop`'s count did before #81. As the owner decided for drops on card 800, it is to be
+  fixed, its limit stated, before that run.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: proved
   at `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
