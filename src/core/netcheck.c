@@ -771,9 +771,11 @@ static conn *generate_204(check *c, const ts_derp_node *n, conn_kind kind, size_
         "Cache-Control: no-cache, no-store, must-revalidate, no-transform, max-age=0\r\n"
         "X-Tailscale-Challenge: ts_%s\r\nConnection: close\r\n\r\n",
         (long long)time(NULL), host, host);
-    /* a request snprintf failed on, or cut, is never sent: nothing past its end goes */
+    /* a request snprintf failed on, or cut, is never sent: nothing past its end goes. Its
+     * connection, the last opened, gives its slot back, as one that can't open takes none. */
     if (n_request < 0 || (size_t)n_request >= sizeof k->request) {
         conn_close(k);
+        c->n_conns--;
         return NULL;
     }
     k->request_len = (size_t)n_request;

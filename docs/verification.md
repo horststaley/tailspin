@@ -779,11 +779,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   below does, and the unit test checks it. And `generate_204` took `snprintf`'s result as the
   request's length unchecked. The longest request is 227 bytes of its 256, and `snprintf` doesn't
   fail for its formats, but the owner chose to harden it (card 997): a request `snprintf` fails on
-  or cuts is now never sent, its connection closed, as one that can't open is. No test reaches
-  that, as no map makes the request too long. Run 86, at #85's d93f3b8, proved four of the 17
-  rows. It left the 13 on `ts_netcheck_run` unresolved, as the C model made the code's socket
-  address casts undefined; #85 has since removed them, and those 13 need a run again. The section on
-  the network check records both.
+  or cuts is now never sent, its connection closed and its slot given back, as one that can't open
+  takes none. No test reaches that, as no map makes the request too long. Run 86, at #85's
+  d93f3b8, proved four of the 17 rows. It left the 13 on `ts_netcheck_run` unresolved, as the C
+  model made the code's socket address casts undefined; #85 has since removed them, and those 13
+  need a run again. The section on the network check records both.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
   `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
@@ -4472,6 +4472,7 @@ During spec run 84 the ticket's thread gave these assumptions, which run 86 also
 Row 160 needs no assumption on `snprintf`, as `generate_204` now checks its result. The run's
 files were `netcheck.c` and `derpmap.c`, with `netcheck.h`, `derpmap.h`, `stun.h`, `stun.c`,
 `strbuf.h`, `strbuf.c`, `fields.h`, `fields.c`, `json.h`, `json.c`, `format.h`, `format.c`,
-`i18n.h` and the Makefile as context. Since d93f3b8, #85's e5e590a has changed only `netcheck.c`,
-in `parse_ip`, `set_port`, `is_loopback` and `bind_device` and the calls to `bind_device`. The
+`i18n.h` and the Makefile as context. Since d93f3b8, #85 has changed only `netcheck.c`: e5e590a in
+`parse_ip`, `set_port`, `is_loopback` and `bind_device` and the calls to `bind_device`, and review
+round 1's fix in `generate_204`, whose dropped request now gives its connection's slot back. The
 functions of the four rows proved read the same.
