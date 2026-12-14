@@ -54,6 +54,10 @@ jobs:
         timeout-minutes: 20
         run: |
           mkdir -p "$APT_ARCHIVES"
+          # Tailspin installs nothing from the runner's Microsoft apt repository, whose outages fail
+          # apt-get update: its source goes, found by its URL rather than its file's name.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \( -name '*.list' -o -name '*.sources' \) \
+            -exec grep -qF packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
             $BUILD_DEPENDENCIES dbus-daemon desktop-file-utils appstream
@@ -140,6 +144,10 @@ jobs:
         timeout-minutes: 20
         run: |
           mkdir -p "$APT_ARCHIVES"
+          # Tailspin installs nothing from the runner's Microsoft apt repository, whose outages fail
+          # apt-get update: its source goes, found by its URL rather than its file's name.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \( -name '*.list' -o -name '*.sources' \) \
+            -exec grep -qF packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends -o Dir::Cache::Archives="$APT_ARCHIVES" \
             $BUILD_DEPENDENCIES xvfb xauth librsvg2-common fonts-dejavu-core fonts-noto-cjk \
