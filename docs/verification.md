@@ -3845,11 +3845,11 @@ How `src/ui/window.c` counts the changes it sends `tailscaled`, and which of its
 CDT-81, after what enables the window's actions. The runs on the actions that change `tailscaled`
 and on what enables the actions assumed `apply_snapshot`'s contract, as the ticket's thread gave it,
 and left the pairing of each answer with a change sent; one run at #81's cf3feea, whose code is that
-of 0c521b1, checked them for sixteen functions: `apply_snapshot`, `on_fetched`, `change_sent`,
-`change_answered`, `ts_window_changed`, `send_change`, `on_change_sent`, `on_logout_sent`,
-`drive_change_sent`, `on_share_changed`, `on_folder_shared`, `on_control_server_read`,
-`on_control_url_set`, `ts_window_share_folder`, `ts_window_share_port` and `ts_window_stop_share`.
-It refuted nothing.
+of 0c521b1, on the production build, without `TS_TEST_SCREENSHOTS`, checked them for sixteen
+functions: `apply_snapshot`, `on_fetched`, `change_sent`, `change_answered`, `ts_window_changed`,
+`send_change`, `on_change_sent`, `on_logout_sent`, `drive_change_sent`, `on_share_changed`,
+`on_folder_shared`, `on_control_server_read`, `on_control_url_set`, `ts_window_share_folder`,
+`ts_window_share_port` and `ts_window_stop_share`. It refuted nothing.
 
 It proved `apply_snapshot`'s contract: it is reached only from `on_fetched`, for a read that isn't
 dropped; it sets `logout_pending` and `switch_pending` to FALSE and leaves `edit_changes` and
@@ -3894,11 +3894,12 @@ What in `src/ui/window.c` shows the window and its pages, puts its icon in the t
 CDT-81. The owner capped what was left of the pass at 3,000 credits (card 895), and set this run's
 share at 1,000, without the conditions on each function across `window.c` (card 896), which the
 section on what holds across the window's code takes up. One run at #81's bc7c047, whose code is
-that of 0c521b1, checked items 368, 372, 374, 375, 376, 378 and 383 of `src/ui`'s spec, item 379's
-bullets but the first, the first sentence of item 381, the contract on `ts_window_present_dialog`
-that the runs on the window's Taildrop assumed, and item 365's rows for sixteen functions. It
-refuted nothing, and used 287 credits. Aristotle marked it for review; its statements match the
-items as asked, with the conditions below added.
+that of 0c521b1, on the production build, without `TS_TEST_SCREENSHOTS`, checked items 368, 372,
+374, 375, 376, 378 and 383 of `src/ui`'s spec, item 379's bullets but the first, the first sentence
+of item 381, the contract on `ts_window_present_dialog` that the runs on the window's Taildrop
+assumed, and item 365's rows for sixteen functions. It refuted nothing, and used 287 credits.
+Aristotle marked it for review; its statements match the items as asked, with the conditions below
+added.
 
 It proved items 368, 372, 374, 376 and 383 whole: a notification's kind shows only what it names,
 after presenting the window with the click's or the tray's activation token: `"files"` this device's
@@ -3966,11 +3967,11 @@ What the actions without a target in `src/ui/window.c` do, in
 [#81](https://github.com/horststaley/tailspin/pull/81), the sixth part of group 2's pass B2 for
 CDT-81. The owner set this run's share of the 3,000 credits left for the pass (card 895) at 600,
 without the conditions on each function across `window.c` (card 896), which the section on what
-holds across the window's code takes up. One run at #81's 028c41d, whose code is that of 0c521b1,
-checked item 382 of `src/ui`'s spec, item 365's rows for the sixteen actions without a target but
-the logout, which the section on the window's actions that change `tailscaled` covers, and its rows
-for six static helpers they call. It refuted nothing, and used 334 credits. Nothing it found calls
-for a change to the code.
+holds across the window's code takes up. One run at #81's 028c41d, whose code is that of 0c521b1, on
+the production build, without `TS_TEST_SCREENSHOTS`, checked item 382 of `src/ui`'s spec, item 365's
+rows for the sixteen actions without a target but the logout, which the section on the window's
+actions that change `tailscaled` covers, and its rows for six static helpers they call. It refuted
+nothing, and used 334 credits. Nothing it found calls for a change to the code.
 
 It proved item 365's rows for `on_refresh_action`, `on_share_folder_action`,
 `on_open_shared_folders_action`, `on_admin_console_action`, `on_show_offline_changed`,
@@ -4039,12 +4040,13 @@ CDT-81. The owner had planned (card 855) that this run close items 367, 370, 380
 `src/ui`'s spec across `window.c` from a check of the code's text, assuming that every function of
 `window.c` has no undefined behaviour, and (card 912) settle the open parts of items 375, 378 and
 379 from the code's call graph, with run 78's condition on the list of files told of and the fact on
-the dialogs' handlers that run 81 left. One run at #81's 941d2a6, whose code is that of 0c521b1,
-with a share of 1,000 credits, used 90 and refuted nothing, but proved nothing new: Aristotle
-stopped early, as proving those facts over every run of the code would take far more than the share,
-and marked the run for review. On card 959 the owner chose to record them as open, each with what
-the run checked and the argument it gave, which replaces card 855's plan: what is left goes to the
-split of `window.c` (CDT-89), with items 384 and 385.
+the dialogs' handlers that run 81 left. One run at #81's 941d2a6, whose code is that of 0c521b1, on
+the production build, without `TS_TEST_SCREENSHOTS`, with a share of 1,000 credits, used 90 and
+refuted nothing, but proved nothing new: Aristotle stopped early, as proving those facts over every
+run of the code would take far more than the share, and marked the run for review. On card 959 the
+owner chose to record them as open, each with what the run checked and the argument it gave, which
+replaces card 855's plan: what is left goes to the split of `window.c` (CDT-89), with items 384 and
+385.
 
 What the run checked, by machine, on the compiled code of all 292 of `window.c`'s functions,
 assuming that none has undefined behaviour, an assumption no run has proved function by function:
