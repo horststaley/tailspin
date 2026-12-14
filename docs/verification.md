@@ -173,8 +173,10 @@ does with what it read.
   Services, sharing a port, Taildrive's shares and fields when memory runs out, `ts_derp_map_find`
   and `ts_derp_map_clear` among them, but for `parse_scores`, which
   [#85](https://github.com/horststaley/tailspin/pull/85) changes, as the network's replies below
-  say. To prove again, with group 4's run: the map's regions have IDs above 0, each once and in
-  ascending order, and each score is 0 or finite and above 0.
+  say. Run 86 proved, at #85's d93f3b8, in the section on the network check, that the map's
+  regions have IDs above 0, each once and in ascending order, and each score is 0 or finite and
+  above 0. The earlier runs' other rows on `parse_scores` and `ts_derp_map_parse`, of the code
+  before the change, haven't been run again.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -778,11 +780,16 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   request's length unchecked. The longest request is 227 bytes of its 256, and `snprintf` doesn't
   fail for its formats, but the owner chose to harden it (card 997): a request `snprintf` fails on
   or cuts is now never sent, its connection closed, as one that can't open is. No test reaches
-  that, as no map makes the request too long. No run has proved these functions yet.
+  that, as no map makes the request too long. Run 86, at #85's d93f3b8, proved four of the 17
+  rows. It left the 13 on `ts_netcheck_run` unresolved, as the C model made the code's socket
+  address casts undefined; #85 has since removed them, and those 13 need a run again. The section on
+  the network check records both.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
   `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
-  freed. Group 4's second part has asked for their spec run, on `main` at 0b4bb05.
+  freed. Spec run 85, on `main` at 0b4bb05, a run for CDT-81, group 4, stated these as rows 526
+  to 532 of the spec run that `src/ui/aristotle-spec.md` names, which #85 brings in, and refuted
+  none. No run has proved them yet.
 - The DERP map comes from `tailscaled`, under its replies above.
 
 ### Files Tailspin reads
@@ -2808,8 +2815,8 @@ not its rules that compile the core.
 [#85](https://github.com/horststaley/tailspin/pull/85) has since changed `parse_scores`: it ignores
 a score that isn't finite, such as one too large for a double, which `number_value` reads as
 infinity, as it ignores one of 0 or below. This run's rows on `parse_scores` and
-`ts_derp_map_parse` are of the code before that change, and group 4's run of CDT-81 is to prove
-them again.
+`ts_derp_map_parse` are of the code before that change. Run 86, in the section on the network
+check, proved the map's shape at #85's code, but not these rows again.
 
 ## Opening a terminal over SSH
 
@@ -4411,3 +4418,60 @@ file; 2 changed only their names; and 71 changed, 62 in `window.c` and 9 moved t
     `put_name` and `decimal_digits` changed, and `pax_record` was removed.
   - In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name`
     changed, and `append_escaped` was removed.
+
+## The network check
+
+`src/core/netcheck.c`, which checks the network from the replies of DERP servers and the router,
+and the DERP map's scores in `src/core/derpmap.c`, in
+[#85](https://github.com/horststaley/tailspin/pull/85), group 4's first part for CDT-81. Spec run
+84, at 182bf3e, stated rows 156 to 172 of `src/core`'s spec for them. It refuted row 162, as the
+inventory's network replies say, and its questions led to the changes to `parse_scores` and
+`generate_204`. One run at #85's d93f3b8, run 86, a run for CDT-81 on the production build,
+checked the 17 rows. It proved 4, left 13 unresolved and refuted none. Aristotle labels it
+COMPLETE_WITH_ERRORS, "Review Suggested". Against `src/core`'s whole spec it counts 147 held, none
+failed and 25 unresolved. The other 12 unresolved are earlier tickets' rows on code #85 doesn't
+change, as their sections record.
+
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/85#issuecomment-7715478201)
+says it proved row 171, `ts_derp_map_parse.map_shape`: when `ts_derp_map_parse` returns true, the
+regions' IDs are above 0, each once, in ascending order, every score is 0 or finite and above 0,
+and every string is non-NULL and NUL-terminated; when it returns false, `*out` is `{NULL, 0}`. That
+proof assumes that `qsort` sorts as C11 has it, that the contracts earlier runs proved of `json.c`
+and `fields.c` hold, and that the text is at most 2^63 - 2^17 bytes. The comment's summary is cut
+before it names the other three rows proved. During the run, Aristotle said it would still check
+rows 158, 169 and 170, the contracts of `ts_netcheck_report_clear`, `ts_netcheck_address_version`
+and `ts_netcheck_private_ipv4`.
+
+The 13 rows on `ts_netcheck_run`, 156, 157, 159 to 168 and 172, are unresolved: no result, not a
+bug. Aristotle found that `parse_ip` and `set_port` wrote a `struct sockaddr_storage` through casts
+to `struct sockaddr_in` and `struct sockaddr_in6`, and that `set_port`, `conn_open` and
+`is_loopback` read its family back through `struct sockaddr_storage` and `struct sockaddr`, as
+`is_loopback` also did of `port_map_start`'s `struct sockaddr_in`. The build uses `-O2`, which
+turns on strict aliasing. In the C model, as in ISO C's rule on it, accessing one object as two
+unrelated struct types is undefined behaviour. The ticket's thread had answered that POSIX defines
+`sockaddr_storage` for use through such casts. But the model can't take that contract as an
+assumption, or model a build with `-fno-strict-aliasing`, so a proof under it would be empty. No
+miscompilation is known. The owner chose, on card 1019, to have the run report the 13 unresolved
+and then fix the code. #85's e5e590a builds each address as its own type and copies its bytes into
+the storage, writes the port as bytes, and has `is_loopback` copy the address out before reading
+it. Only `ss_family` is read from the storage, as its own member, and the system calls still take
+it as a `struct sockaddr`, as POSIX declares them. Behaviour is unchanged. The network check's
+tests cover IPv4 and IPv6 probes and their ports, but `is_loopback` matters only where the system
+has a default route, which the tests' sandbox may lack. The 13 rows need a run at that code.
+
+During spec run 84 the ticket's thread gave these assumptions, which run 86 also had:
+- `clock_gettime(CLOCK_MONOTONIC)` succeeds, with 0 <= `tv_sec` < 2^62 / 10^6.
+- The map `ts_netcheck_run` is given has region IDs above 0, each once, in ascending order, and
+  finite scores, as row 171 proves of a map `ts_derp_map_parse` gives. `ts_derp_map_find` never
+  returns NULL for an ID the map has.
+- In `getifaddrs`' list, only `ifa_addr` may be NULL.
+- `TS_NETCHECK_NOMEM` comes only from `plan`'s allocations, and any other that fails is handled as
+  the code handles it.
+
+Row 160 needs no assumption on `snprintf`, as `generate_204` now checks its result. The run's
+files were `netcheck.c` and `derpmap.c`, with `netcheck.h`, `derpmap.h`, `stun.h`, `stun.c`,
+`strbuf.h`, `strbuf.c`, `fields.h`, `fields.c`, `json.h`, `json.c`, `format.h`, `format.c`,
+`i18n.h` and the Makefile as context. Since d93f3b8, #85's e5e590a has changed only `netcheck.c`,
+in `parse_ip`, `set_port`, `is_loopback` and `bind_device` and the calls to `bind_device`. The
+functions of the four rows proved read the same.
