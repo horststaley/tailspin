@@ -4128,3 +4128,258 @@ libadwaita 1.5 behave as documented, that allocating memory never fails, and the
 proofs as they proved them. Its files and context were those of the run before it; it read
 `files.c`, `peer-page.c`, `sharing-page.c` and `file-sharing-page.c` from the module's project, as
 uploaded at 0c521b1 and unchanged at 941d2a6.
+
+## The window's code split, and the archive's I/O kept apart
+
+The split of `src/ui/window.c` for CDT-89, and the deciding taken out of the I/O in
+`src/core/tar.c` and `src/core/taildrop.c`, change nothing Tailspin does. They move code so that
+runs on a few small files can settle two things: what pass B2 left open across `window.c`, and the
+clauses of #71's runs that the C model couldn't state. No run has checked this layout. The owner's
+ticket on card 894 says CDT-81's thread runs the affected properties again after this change
+merges, in the same projects, and card 983 puts CDT-81's groups 3 and 6 after it. This section
+says:
+
+- what each new file keeps to itself;
+- which open conditions that settles from C's scoping or makes local;
+- which results carry over unchanged;
+- and what to run again.
+
+### Where the window's state went
+
+Each part keeps its state in a struct defined only in its own `.c` file. `window.c` holds a pointer
+to it, made in `ts_window_init` and freed in `ts_window_finalize`, and reaches it only through the
+part's header. So only the functions of one file can change a field, and a frame condition on that
+field needs no other function of `window.c`.
+
+**`src/ui/window-changes.c`** holds the counts of changes and the waits. `edits_pending` is now
+`waiting`, `edit_changes` is now `count`, and `shown_changes` is now `shown`; `logout_pending`,
+`switch_pending` and `action_running` keep their names. Only its 15 functions read or write them.
+
+- Eight of `window.c`'s functions change them, each through one call, or two calls in
+  `on_action_sent`'s case:
+
+  | `window.c`'s function | Calls |
+  | --- | --- |
+  | `change_sent` | `ts_window_changes_sent` |
+  | `change_answered` | `ts_window_changes_answered` |
+  | `ts_window_changed` | `ts_window_changes_made` |
+  | `on_fetched` | `ts_window_changes_read_shown` |
+  | `ts_window_logout_confirmed` | `ts_window_changes_logout_sent` |
+  | `on_action_started` | `ts_window_changes_action_started` |
+  | `on_action_sent` | `ts_window_changes_action_sent` and `ts_window_changes_switch_sent` |
+  | `on_action_done` | `ts_window_changes_action_done` |
+
+- The rest of `window.c` only reads them, through `ts_window_changes_read_begun`,
+  `ts_window_changes_read_shows`, `ts_window_changes_shows_last` and
+  `ts_window_changes_logout_or_switch`.
+- An action's count used to be kept by `on_action_started`, `on_action_sent` and `on_action_done`,
+  through `change_sent`, `change_answered` and the window's `action_running`. It is now kept within
+  this file, so pairing an action's answer with its send concerns this file alone.
+- `ts_window_changes_read_shown` clears the flags. `on_fetched` calls it for a read it shows, just
+  before `apply_snapshot`, which no longer clears them. Nothing between the two calls reads the
+  flags.
+
+**`src/ui/window-policy.c`** holds the policy as last read: the `TsPolicy`, `item_states`,
+`item_reasons` and the banner. Only `ts_window_policy_read` writes them, and only `update_policy`
+calls it.
+
+- `ts_window_policy_enabled` decides which actions are enabled, and the two actions' states. Its
+  result depends only on what it's given: the policy, the snapshot, `login_pending`, and whether a
+  logout or a switch waits.
+- `update_actions` works all of that out first, then sets the actions from the result, in the order
+  it did before.
+- `logged_out_idle` and `can_change_control_server` call this file's `ts_window_logged_out_idle` and
+  `ts_window_policy_can_change_control_server`.
+
+**`src/ui/window-menus.c`** holds the menus and the tray's icon: the six menu pointers and the
+accounts section, `accounts_shown`, `menus_shown`, `device_label`, the icon, and the bus's address
+and ID the icon is made with.
+
+- `build_menu`, `build_tray_menu`, `append_item` and `ACCOUNTS_SECTION` moved here.
+- `update_menus` is now `ts_window_menus_update_items`.
+- `update_accounts`'s work is now `ts_window_menus_update_accounts`, which is given the snapshot,
+  the policy and the `account` action.
+- `update_tray`'s label of This Device is now `ts_window_menus_update_device`.
+- Three functions free the icon, each called from one place:
+  - `ts_window_menus_drop_tray`, called only by `ts_window_set_tray_icon`;
+  - `ts_window_menus_stop_tray`, called only by `stop_work`;
+  - `ts_window_menus_free`, called only by `ts_window_finalize`.
+
+**`src/ui/window-notify.c`** holds the notifications: the notifier, the list of files told of, and
+`login_told`.
+
+- `ts_window_notify_new` makes the list, `ts_window_notify_free` frees it, and only
+  `ts_window_notify_changes` changes it. That function holds what `notify_changes` did after its
+  first test.
+- Only `ts_window_notify_make`, formerly `make_notifier`, makes the notifier. It is freed only by
+  `ts_window_notify_stop`, which only `stop_work` calls, and by `ts_window_notify_free`.
+- `ts_window_connection_notice` and `ts_window_files_notice` moved here with their declarations,
+  unchanged.
+
+**`src/ui/window-dialogs.c`** holds the dialogs: the permission dialog, the About window, the
+preferences, and the dialogs that offer a route, share a port and change the control server. Each
+opens one at a time.
+
+- `command_label` is now `ts_window_command_label`.
+- `keep_about`, `on_permission_dialog_closed`, `on_about_closed` and the logout's question moved
+  here.
+- `ts_window_dialogs_free` removes the weak pointers of the dialogs still open, and disconnects the
+  About window's handler.
+
+**`src/ui/window-accounts.c`** holds what decides an account switch and a logout from a read alone.
+
+- `has_account` and `has_other_accounts` moved here unchanged.
+- `logout_body` was renamed `ts_window_accounts_logout_body`.
+- `ts_window_accounts_may_switch` and `ts_window_accounts_may_log_out` are the tests that
+  `on_account_changed` and `on_logout_response` used to make.
+- `on_logout_response` is now in `window-dialogs.c`. For the response `"logout"` alone, it calls
+  `window.c`'s `ts_window_logout_confirmed`, which does the rest of what it did.
+
+`window.c` keeps the widgets, `login_pending`, the reads and the rest, and calls these parts.
+`po/POTFILES` lists the four new files that hold strings; the catalogue's messages are unchanged.
+
+### What a run can now settle locally
+
+- **Items 370, 380 and 386.** Run 75 stated a condition: between a logout's or switch's send and
+  the read after its answer, every other function leaves `logout_pending`, `switch_pending`,
+  `edit_changes` and `edits_pending` alone. That condition now holds from scoping: only
+  `window-changes.c` names those fields, and `window.c` changes them only through the eight
+  functions above. Pairing each answer with a send is what's left:
+  - For requests, the pairing is at `change_sent`'s and `change_answered`'s call sites. The run on
+    the window's reads and its counts of changes proved it at 0c521b1, and this change doesn't
+    touch those sites.
+  - For actions, the pairing is within `window-changes.c`.
+- **Item 367.** The menus, `accounts_shown` and the accounts' reason can change only in
+  `window-menus.c` and in `ts_window_policy_read`. One condition is left. The getters give the
+  menus out as `GMenuModel`s, to the menu buttons, the mini window and the tray, which only read a
+  model. A run should state that no caller casts one back to a `GMenu` to change it.
+- **Items 384 and 385.** The item states change only in `ts_window_policy_read`, and the waits
+  change only as above. Each action's enabling is one function of its inputs. What's left for a run
+  on `window.c`: after each change to an input, `update_actions` runs before the window returns to
+  the main loop. The inputs are:
+  - the snapshot, changed by `apply_snapshot`;
+  - a wait, changed by the calls above;
+  - the policy, changed by `update_policy`;
+  - `login_pending`, which `window.c` still keeps.
+- **Run 78's condition on the list of files told of** is settled from scoping, as above.
+- **Run 81's fact on the dialogs' handlers**, which run 81's eight rows and item 382's parts rest
+  on. Of the window's files, only `window-dialogs.c` and `files.c` connect a handler to a `closed`
+  or `response` signal, so a run on those two files settles the fact. `window.c` adds only that it
+  connects no handler to either signal, which its text shows.
+
+  The fact's own text changes with the move. `on_permission_dialog_closed`, `on_about_closed` and
+  `on_logout_response` are now `window-dialogs.c`'s. The first two take the dialogs' struct as
+  data; `on_logout_response` takes the window.
+- **Items 378 and 379.** The tray and the notifier are freed only where the lists above say. So the
+  condition is now that no handler a click or a notification reaches can reach `stop_work`,
+  `ts_window_set_tray_icon` or `ts_window_finalize`.
+
+### The owner's limits
+
+- **Cards 841 and 851.** The counts of changes are now a `gsize`, as wide as the address space. The
+  limits stay. On the 64-bit systems the runs assume, they are now 2^64 changes during one read and
+  2^64 - 1 changes waiting at once. A 32-bit build keeps 2^32.
+- **Card 800.** The limit, `on_drop` refusing `G_MAXUINT` files or more, is in `files.c` and
+  `peer-page.c`. This change leaves both files as #81 made them.
+- **#71's second run.** It kept a condition on `tar.c`: a folder's name shorter than 2^31 - 8192
+  bytes. That condition is no longer needed. `join` copies names with `memcpy`, and neither
+  `ts_tar_open` nor `ts_tar_read` calls `snprintf`; the unit test checks this.
+
+### `tar.c` and `taildrop.c`
+
+The deciding is now in plain functions, given what the I/O read. They allocate, read and write
+nothing but the memory they're given. Only `walk`, `list_names`, `join`, `entry_head`, `add`,
+`ts_tar_open` and `ts_tar_read` call the file system or allocate.
+
+- **Entries.** `entry_from_stat` takes an entry's kind, mode, time and size from the
+  `struct stat` that `lstat` gave, and leaves out sockets, pipes and devices.
+- **Headers.** `put_head` writes an entry's headers from the entry alone, into `head_len(e)`
+  bytes.
+- **Links.** `link_cap` sizes a link's target from `lstat`'s result, and `link_result` judges what
+  `readlink` returned.
+- **Names.** `listed` and `keep_unique` choose which of `readdir`'s names to keep.
+- **Reading.** `next_step` decides `ts_tar_read`'s next step from the archive's state alone.
+  `opened` decides from what `open` and `fstat` found, and `data_read` from what `read` returned;
+  each is given the call's result and its `errno`.
+
+So #71's first run's clauses on what the calls reported can now be stated of these functions:
+
+- the archive ends early only for a file that shrank or stopped being a regular file;
+- it fails only for a failed `open`, `fstat`, `read` or allocation, with `ENOMEM` for the last;
+- the headers hold the time and size that `lstat` gave;
+- sockets, pipes and devices are left out;
+- a name that `readdir` gives twice is listed once.
+
+`ts_tar_open` now works out the archive's size from the headers' lengths, without building the
+headers. So when memory runs out, it no longer fails with `ENOMEM` for a header it built only to
+measure.
+
+In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name` each
+work out a length, allocate it, and call a function that writes into it. So each gives NULL only
+when `malloc` does, or when the length wouldn't fit a `size_t`. This is the clause #71's first run
+left.
+
+One clause still needs the model's view of descriptors: that every descriptor is closed.
+
+### What carries over, and what CDT-81 should run again
+
+This list comes from comparing each function's text at this change with `main` at 182bf3e, where
+#81 merged. Of `window.c`'s 292 functions, 219 read exactly as they did; 5 of those are now in a
+new file.
+
+**Results that carry over unchanged**, as their functions' text is the same:
+
+- every row of item 365 for a function of `window.c` not named below. Among them are run 75's rows
+  for `on_exit_node_changed`, `ts_window_use_exit_node`, `on_use_exit_node_changed`,
+  `on_connected_changed` and `set_connected`, and run 81's for `on_refresh_action`,
+  `on_share_folder_action`, `on_open_shared_folders_action`, `on_admin_console_action`,
+  `on_show_offline_changed`, `on_show_this_device_action` and `on_copy_address_action`;
+- the rows for `has_account` and `has_other_accounts`, which moved to `window-accounts.c`;
+- the rows for `logout_body` and `command_label`, which only changed their names, to
+  `ts_window_accounts_logout_body` and `ts_window_command_label`;
+- items 373, 374 and 377, the first sentence of item 381, and run 79's contract on
+  `ts_window_present_dialog`;
+- the results for `files.c` and the pages, including item 369 and run 83's, as this change leaves
+  those files alone. `window.h` lost only the declarations of `ts_window_connection_notice` and
+  `ts_window_files_notice`, which are now in `window-notify.h`;
+- in `tar.c`: `add`, `cancelled`, `compare_names`, `entry_clear`, `failed_at`, `free_names`,
+  `mtime_of`, `padding`, `put_checksum`, `put_magic`, `put_octal`, `smaller`, `ts_tar_failed`,
+  `ts_tar_free` and `ts_tar_size`;
+- in `taildrop.c`: every function but the three named below, among them `ts_taildrop_name_ok`,
+  `ts_taildrop_target_from_int`, `ts_taildrop_can_send` and `ts_taildrop_target_reason`.
+
+**What to run again**, as the code it describes changed:
+
+- On `window.c` and the six new files, with `window.h` and the new headers:
+  - items 366, 367, 368, 370, 371, 372, 375, 376, 378, 379, 380, 382, 383, 384, 385 and 386, with
+    the conditions above;
+  - `apply_snapshot`'s contract, which no longer has it clear the flags;
+  - run 81's fact on the dialogs' handlers, restated as above.
+- On those same files, item 365's rows for every function of the six new files, and for the 69
+  functions whose text changed. Most of the 69 changed only by reaching a field through a part's
+  function.
+  - In `window.c` (62): `allowed`, `apply_snapshot`, `can_change_control_server`,
+    `change_answered`, `change_sent`, `logged_out_idle`, `make_tray`, `menu_button`,
+    `notify_changes`, `on_about_action`, `on_account_changed`, `on_action_done`, `on_action_sent`,
+    `on_action_started`, `on_add_account_action`, `on_bus_changed`, `on_control_server_action`,
+    `on_fetched`, `on_logout_action`, `on_network_ruled`, `on_networks_changed`,
+    `on_notification_clicked`, `on_offer_route_action`, `on_preferences_action`,
+    `on_share_port_action`, `on_tray_state_changed`, `present_from_tray`, `read_parts`,
+    `show_control_server`, `show_logout_failure`, `show_operator_dialog`, `stop_work`,
+    `tray_shown`, `ts_window_add_tray`, `ts_window_changed`, `ts_window_files_changed`,
+    `ts_window_finalize`, `ts_window_get_accounts_menu`, `ts_window_get_item_reason`,
+    `ts_window_get_item_state`, `ts_window_get_policy`, `ts_window_get_tray_menu`,
+    `ts_window_init`, `ts_window_offer_route`, `ts_window_open_notification`,
+    `ts_window_read_policy`, `ts_window_rename_share`, `ts_window_set_tray_icon`,
+    `ts_window_share_folder`, `ts_window_share_port`, `ts_window_shows_last_change`,
+    `ts_window_start_hidden`, `ts_window_stop_share`, `ts_window_stop_sharing_folder`,
+    `ts_window_tells_of_files`, `update_accounts`, `update_actions`, `update_policy`,
+    `update_sidebar`, `update_sidebar_banner`, `update_tray` and `watch_devices`.
+  - Moved to a new file with changes (7): `append_item`, `build_menu`, `build_tray_menu`,
+    `keep_about`, `on_about_closed`, `on_logout_response` and `on_permission_dialog_closed`.
+- On `tar.c` and `taildrop.c`: #71's properties, with the clauses above now stated of the plain
+  functions.
+  - In `tar.c`, `ts_tar_open`, `ts_tar_read`, `walk`, `list_names`, `join`, `entry_head`,
+    `put_name` and `decimal_digits` changed, and `pax_record` was removed.
+  - In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name`
+    changed, and `append_escaped` was removed.
