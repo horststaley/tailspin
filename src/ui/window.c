@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "core/drive.h"
-#include "core/format.h"
 #include "core/notices.h"
 #include "core/pins.h"
 #include "core/sidebar.h"

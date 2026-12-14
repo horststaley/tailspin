@@ -125,12 +125,14 @@ static void keep_about(TsWindow *window, AdwDialog *about)
     g_ptr_array_add(abouts, g_object_ref_sink(about));
 }
 
+/* An About window is kept after it closes (see keep_about), but never shown again. */
 static void on_about_closed(AdwDialog *dialog, gpointer data)
 {
     TsWindowDialogs *dialogs = data;
 
     if (dialogs->about == dialog)
         dialogs->about = NULL;
+    g_signal_handlers_disconnect_by_data(dialog, dialogs);
 }
 
 AdwDialog *ts_window_dialogs_about(TsWindowDialogs *dialogs, TsWindow *window,

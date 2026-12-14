@@ -4225,7 +4225,9 @@ opens one at a time.
 - `keep_about`, `on_permission_dialog_closed`, `on_about_closed` and the logout's question moved
   here.
 - `ts_window_dialogs_free` removes the weak pointers of the dialogs still open, and disconnects the
-  About window's handler.
+  About window's handler if it's open; `on_about_closed` disconnects itself as it closes. The About
+  window outlives the window, kept by `keep_about`, where `g_signal_connect_object` used to
+  disconnect the handler as the window went.
 
 **`src/ui/window-accounts.c`** holds what decides an account switch and a logout from a read alone.
 
