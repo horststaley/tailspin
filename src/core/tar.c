@@ -11,7 +11,8 @@
 #include <unistd.h>
 
 /* The deciding is in plain functions given what the I/O read; only walk, list_names, join,
- * entry_head, add, ts_tar_open and ts_tar_read call the file system or allocate. */
+ * entry_head, add, failed_at, ts_tar_open, ts_tar_read and ts_tar_free call the file system or
+ * allocate. */
 
 #define BLOCK 512
 #define END_BYTES (2 * BLOCK) /* two zero blocks end an archive */

@@ -36,8 +36,6 @@ void ts_window_dialogs_free(TsWindowDialogs *dialogs)
     /* The About window outlives the window, kept as long as the application runs. */
     if (dialogs->about != NULL)
         g_signal_handlers_disconnect_by_data(dialogs->about, dialogs);
-    if (dialogs->permission_dialog != NULL)
-        g_signal_handlers_disconnect_by_data(dialogs->permission_dialog, dialogs);
     forget(&dialogs->preferences);
     forget(&dialogs->offer_route);
     forget(&dialogs->share_port);

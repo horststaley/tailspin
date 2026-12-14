@@ -4183,11 +4183,12 @@ field needs no other function of `window.c`.
 `item_reasons` and the banner. Only `ts_window_policy_read` writes them, and only `update_policy`
 calls it.
 
-- `ts_window_policy_enabled` decides which actions are enabled, and the two actions' states. Its
+- `ts_window_policy_enabled` decides which actions are enabled, and `use-exit-node`'s state. Its
   result depends only on what it's given: the policy, the snapshot, `login_pending`, and whether a
   logout or a switch waits.
 - `update_actions` works all of that out first, then sets the actions from the result, in the order
-  it did before.
+  it did before. `exit-node`'s state is still `ts_exit_node_choice` of the snapshot, set where it
+  was.
 - `logged_out_idle` and `can_change_control_server` call this file's `ts_window_logged_out_idle` and
   `ts_window_policy_can_change_control_server`.
 
@@ -4289,7 +4290,7 @@ opens one at a time.
 
 The deciding is now in plain functions, given what the I/O read. They allocate, read and write
 nothing but the memory they're given. Only `walk`, `list_names`, `join`, `entry_head`, `add`,
-`ts_tar_open` and `ts_tar_read` call the file system or allocate.
+`failed_at`, `ts_tar_open`, `ts_tar_read` and `ts_tar_free` call the file system or allocate.
 
 - **Entries.** `entry_from_stat` takes an entry's kind, mode, time and size from the
   `struct stat` that `lstat` gave, and leaves out sockets, pipes and devices.
@@ -4315,17 +4316,18 @@ headers. So when memory runs out, it no longer fails with `ENOMEM` for a header 
 measure.
 
 In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name` each
-work out a length, allocate it, and call a function that writes into it. So each gives NULL only
-when `malloc` does, or when the length wouldn't fit a `size_t`. This is the clause #71's first run
-left.
+work out a length, allocate it, and call a function that writes into it. So, besides
+`ts_taildrop_put_path` and `ts_taildrop_file_path` refusing a name `ts_taildrop_name_ok` refuses,
+as before, each gives NULL only when `malloc` does, or when the length wouldn't fit a `size_t`. This
+is the clause #71's first run left.
 
 One clause still needs the model's view of descriptors: that every descriptor is closed.
 
 ### What carries over, and what CDT-81 should run again
 
 This list comes from comparing each function's text at this change with `main` at 182bf3e, where
-#81 merged. Of `window.c`'s 292 functions, 219 read exactly as they did; 5 of those are now in a
-new file.
+#81 merged. Of `window.c`'s 292 functions, 219 read exactly as they did, 5 of them now in a new
+file; 2 changed only their names; and 71 changed, 62 in `window.c` and 9 moved to a new file.
 
 **Results that carry over unchanged**, as their functions' text is the same:
 
@@ -4355,9 +4357,10 @@ new file.
     the conditions above;
   - `apply_snapshot`'s contract, which no longer has it clear the flags;
   - run 81's fact on the dialogs' handlers, restated as above.
-- On those same files, item 365's rows for every function of the six new files, and for the 69
-  functions whose text changed. Most of the 69 changed only by reaching a field through a part's
-  function.
+- On those same files, item 365's rows for every function of the six new files, for
+  `ts_window_logout_confirmed`, new in `window.c` with what `on_logout_response` did after its test,
+  and for the 71 functions whose text changed. Most of the 71 changed only by reaching a field
+  through a part's function.
   - In `window.c` (62): `allowed`, `apply_snapshot`, `can_change_control_server`,
     `change_answered`, `change_sent`, `logged_out_idle`, `make_tray`, `menu_button`,
     `notify_changes`, `on_about_action`, `on_account_changed`, `on_action_done`, `on_action_sent`,
@@ -4375,8 +4378,10 @@ new file.
     `ts_window_start_hidden`, `ts_window_stop_share`, `ts_window_stop_sharing_folder`,
     `ts_window_tells_of_files`, `update_accounts`, `update_actions`, `update_policy`,
     `update_sidebar`, `update_sidebar_banner`, `update_tray` and `watch_devices`.
-  - Moved to a new file with changes (7): `append_item`, `build_menu`, `build_tray_menu`,
-    `keep_about`, `on_about_closed`, `on_logout_response` and `on_permission_dialog_closed`.
+  - Moved to a new file with changes (9): `append_item`, `build_menu`, `build_tray_menu`,
+    `keep_about`, `on_about_closed`, `on_logout_response` and `on_permission_dialog_closed`, and
+    `update_menus` and `make_notifier`, now `ts_window_menus_update_items` and
+    `ts_window_notify_make`.
 - On `tar.c` and `taildrop.c`: #71's properties, with the clauses above now stated of the plain
   functions.
   - In `tar.c`, `ts_tar_open`, `ts_tar_read`, `walk`, `list_names`, `join`, `entry_head`,
