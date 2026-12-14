@@ -9564,6 +9564,25 @@ static void test_tar_read_out_of_memory(void)
             alloc_fail_at = 0;
         }
     }
+    /* Its names and pax records, a long name's among them, are copied, never snprintf'd, which
+     * can't write more than INT_MAX bytes. */
+    {
+        char name[200];
+
+        memset(name, 'n', 150);
+        name[150] = '\0';
+        snprintf(path, sizeof path, "%s/%s", root, name);
+        write_file(path, "long", 4);
+        snprintf_calls = 0;
+        snprintf_fail_at = SIZE_MAX;
+        t = ts_tar_open(root, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0);
+        while (t != NULL && ts_tar_read(t, piece, sizeof piece) > 0)
+            ;
+        snprintf_fail_at = 0;
+        CHECK(snprintf_calls == 0);
+        ts_tar_free(t);
+    }
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
 

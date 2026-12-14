@@ -6,7 +6,6 @@
 #include "fields.h"
 #include "i18n.h"
 #include "json.h"
-#include "strbuf.h"
 
 /* tailscaled's limit on a name's length, in bytes. */
 #define MAX_NAME 255
@@ -50,22 +49,46 @@ const char *ts_taildrop_target_reason(ts_taildrop_target target)
     }
 }
 
-/* Appends s with every byte but an unreserved one (RFC 3986) as %XX. */
-static void append_escaped(ts_strbuf *b, const char *s)
+/* Whether c is unreserved (RFC 3986), which a path holds as it is. */
+static bool unreserved(unsigned char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
+           c == '.' || c == '_' || c == '~';
+}
+
+/* Adds s's length with every byte but an unreserved one as %XX to *len: false, leaving *len, if
+ * the sum wouldn't fit a size_t. */
+static bool add_escaped_len(size_t *len, const char *s)
+{
+    size_t sum = *len;
+
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
+        size_t step = unreserved(*p) ? 1 : 3;
+        if (sum > SIZE_MAX - step)
+            return false;
+        sum += step;
+    }
+    *len = sum;
+    return true;
+}
+
+/* Writes s at out with every byte but an unreserved one as %XX, with no NUL: how many bytes. */
+static size_t put_escaped(char *out, const char *s)
 {
     static const char hex[] = "0123456789ABCDEF";
+    size_t at = 0;
 
     for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
         unsigned char c = *p;
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-            c == '-' || c == '.' || c == '_' || c == '~') {
-            char one = (char)c;
-            ts_strbuf_append(b, &one, 1);
+        if (unreserved(c)) {
+            out[at++] = (char)c;
         } else {
-            char escaped[3] = {'%', hex[c >> 4], hex[c & 15]};
-            ts_strbuf_append(b, escaped, sizeof escaped);
+            out[at++] = '%';
+            out[at++] = hex[c >> 4];
+            out[at++] = hex[c & 15];
         }
     }
+    return at;
 }
 
 bool ts_taildrop_name_ok(const char *s)
@@ -73,30 +96,69 @@ bool ts_taildrop_name_ok(const char *s)
     return s[0] != '\0' && strcmp(s, ".") != 0 && strcmp(s, "..") != 0 && strchr(s, '/') == NULL;
 }
 
+#define PUT_PREFIX "/localapi/v0/file-put/"
+
+/* The length of ts_taildrop_put_path's path, with its NUL: false if it wouldn't fit a size_t. */
+static bool put_path_len(const char *stable_id, const char *name, size_t *len)
+{
+    *len = sizeof PUT_PREFIX + 1; /* and the '/' between */
+    return add_escaped_len(len, stable_id) && add_escaped_len(len, name);
+}
+
+/* Writes ts_taildrop_put_path's path at out, put_path_len's bytes. */
+static void put_put_path(char *out, const char *stable_id, const char *name)
+{
+    size_t at = sizeof PUT_PREFIX - 1;
+
+    memcpy(out, PUT_PREFIX, at);
+    at += put_escaped(out + at, stable_id);
+    out[at++] = '/';
+    at += put_escaped(out + at, name);
+    out[at] = '\0';
+}
+
 char *ts_taildrop_put_path(const char *stable_id, const char *name)
 {
-    ts_strbuf b;
+    size_t len;
+    char *path;
 
-    if (!ts_taildrop_name_ok(stable_id) || !ts_taildrop_name_ok(name))
+    if (!ts_taildrop_name_ok(stable_id) || !ts_taildrop_name_ok(name) ||
+        !put_path_len(stable_id, name, &len))
         return NULL;
-    ts_strbuf_init(&b);
-    ts_strbuf_append_str(&b, "/localapi/v0/file-put/");
-    append_escaped(&b, stable_id);
-    ts_strbuf_append_str(&b, "/");
-    append_escaped(&b, name);
-    return ts_strbuf_finish(&b, NULL);
+    path = malloc(len);
+    if (path != NULL)
+        put_put_path(path, stable_id, name);
+    return path;
+}
+
+/* The length of ts_taildrop_file_path's path, with its NUL: false if it wouldn't fit a size_t. */
+static bool file_path_len(const char *name, size_t *len)
+{
+    *len = sizeof TS_TAILDROP_FILES_PATH;
+    return add_escaped_len(len, name);
+}
+
+/* Writes ts_taildrop_file_path's path at out, file_path_len's bytes. */
+static void put_file_path(char *out, const char *name)
+{
+    size_t at = sizeof TS_TAILDROP_FILES_PATH - 1;
+
+    memcpy(out, TS_TAILDROP_FILES_PATH, at);
+    at += put_escaped(out + at, name);
+    out[at] = '\0';
 }
 
 char *ts_taildrop_file_path(const char *name)
 {
-    ts_strbuf b;
+    size_t len;
+    char *path;
 
-    if (!ts_taildrop_name_ok(name))
+    if (!ts_taildrop_name_ok(name) || !file_path_len(name, &len))
         return NULL;
-    ts_strbuf_init(&b);
-    ts_strbuf_append_str(&b, TS_TAILDROP_FILES_PATH);
-    append_escaped(&b, name);
-    return ts_strbuf_finish(&b, NULL);
+    path = malloc(len);
+    if (path != NULL)
+        put_file_path(path, name);
+    return path;
 }
 
 /*
@@ -272,31 +334,37 @@ static bool windows_device(const char *s, size_t n)
                        memcmp(s + 3, "\xC2\xB3", 2) == 0));
 }
 
-char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool to_windows)
+/* The bytes name_to_send may write for a name of n bytes, with its NUL: a '_' may come after a
+ * device's name, and another after ".partial" or ".deleted"; or "file". */
+static size_t name_to_send_cap(size_t n)
+{
+    return n + 3 > sizeof "file" ? n + 3 : sizeof "file";
+}
+
+/* Writes ts_taildrop_send_name's name, and a NUL, at out, which holds name_to_send_cap bytes of
+ * local_name's length: its length. */
+static size_t name_to_send(char *out, const char *local_name, const char *sender_id, bool to_windows)
 {
     const unsigned char *s = (const unsigned char *)local_name;
     /* The receiver keeps the file as "NAME.SENDER_ID.partial" till it's all there. */
     size_t partial = (sender_id[0] != '\0' ? 1 + strlen(sender_id) : 0) + strlen(".partial");
     size_t max = partial + MIN_NAME <= MAX_NAME ? MAX_NAME - partial : MIN_NAME;
-    size_t n = strlen(local_name), start = 0, end, len;
-    ts_strbuf b;
-    char *out;
+    size_t n = strlen(local_name), start = 0, end, len = 0;
 
     /* Characters tailscaled refuses become '_', and '?', which Windows refuses
      * where tailscaled doesn't, for a Windows device. */
-    ts_strbuf_init(&b);
     for (size_t i = 0; i < n;) {
         size_t step = 1;
         int32_t cp = decode_utf8(s + i, n - i, &step);
-        if (cp < 0 || refused_char(cp) || (to_windows && cp == '?'))
-            ts_strbuf_append(&b, "_", 1);
-        else
-            ts_strbuf_append(&b, local_name + i, step);
+        if (cp < 0 || refused_char(cp) || (to_windows && cp == '?')) {
+            out[len++] = '_';
+        } else {
+            memcpy(out + len, local_name + i, step);
+            len += step;
+        }
         i += step;
     }
-    out = ts_strbuf_finish(&b, &len);
-    if (out == NULL)
-        return NULL;
+    out[len] = '\0';
 
     /* Without spaces at either end. */
     for (;;) {
@@ -318,12 +386,6 @@ char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool 
     if (to_windows) {
         size_t device = trim_end(out, 0, strcspn(out, "."));
         if (windows_device(out, device)) {
-            char *longer = realloc(out, len + 2);
-            if (longer == NULL) {
-                free(out);
-                return NULL;
-            }
-            out = longer;
             memmove(out + device + 1, out + device, len - device + 1);
             out[device] = '_';
             len = cut(out, len + 1, max);
@@ -331,22 +393,28 @@ char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool 
     }
 
     if (len == 0 || strcmp(out, ".") == 0 || strcmp(out, "..") == 0) {
-        free(out);
-        return strdup("file");
+        memcpy(out, "file", sizeof "file");
+        return sizeof "file" - 1;
     }
     if (ends_with(out, len, ".partial") || ends_with(out, len, ".deleted")) {
-        char *longer;
         if (len == max) /* its last letter gives way */
             len--;
-        longer = realloc(out, len + 2);
-        if (longer == NULL) {
-            free(out);
-            return NULL;
-        }
-        out = longer;
-        out[len] = '_';
-        out[len + 1] = '\0';
+        out[len++] = '_';
+        out[len] = '\0';
     }
+    return len;
+}
+
+char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool to_windows)
+{
+    size_t n = strlen(local_name);
+    char *out;
+
+    if (n > SIZE_MAX - 3)
+        return NULL;
+    out = malloc(name_to_send_cap(n));
+    if (out != NULL)
+        name_to_send(out, local_name, sender_id, to_windows);
     return out;
 }
 
