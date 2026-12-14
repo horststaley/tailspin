@@ -726,6 +726,7 @@ static conn *generate_204(check *c, const ts_derp_node *n, conn_kind kind, size_
     socklen_t len;
     char host[INET_ADDRSTRLEN + 8];
     conn *k;
+    int n_request;
 
     if (!n->can_port80 || !parse_ip(n->ipv4, false, &sa, &len))
         return NULL;
@@ -740,12 +741,18 @@ static conn *generate_204(check *c, const ts_derp_node *n, conn_kind kind, size_
     k->kind = kind;
     k->slot = slot;
     snprintf(k->expect, sizeof k->expect, "response ts_%s", host);
-    k->request_len = (size_t)snprintf(
+    n_request = snprintf(
         k->request, sizeof k->request,
         "GET /generate_204?t=%lld HTTP/1.1\r\nHost: %s\r\n"
         "Cache-Control: no-cache, no-store, must-revalidate, no-transform, max-age=0\r\n"
         "X-Tailscale-Challenge: ts_%s\r\nConnection: close\r\n\r\n",
         (long long)time(NULL), host, host);
+    /* a request snprintf failed on, or cut, is never sent: nothing past its end goes */
+    if (n_request < 0 || (size_t)n_request >= sizeof k->request) {
+        conn_close(k);
+        return NULL;
+    }
+    k->request_len = (size_t)n_request;
     return k;
 }
 
