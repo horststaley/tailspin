@@ -669,6 +669,8 @@ class Netcheck:
                         else self.derp.getsockname()[1] if self.derp_tcp else self.closed_port
                     ),
                     "CanPort80": r.get("can_port80", True),
+                    # "stun_only": a STUN server alone, which a check asks nothing over TCP
+                    "STUNOnly": r.get("stun_only", False),
                 }
                 regions[str(r["id"])] = {
                     "RegionID": r["id"],

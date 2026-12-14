@@ -2321,6 +2321,17 @@ static void test_netcheck(const fake_daemon *fake)
     CHECK(where.http_requests == 0);
     netcheck_fake_clear(&where);
 
+    /* A STUN server alone, though the map says it answers plain HTTP, is asked nothing over TCP:
+     * the captive portal check asks no server, and finds nothing either way. */
+    scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\","
+                   "\"delay\":0.3,\"stun_only\":true}]}}");
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(report.udp && report.captive_portal == TS_FOUND_UNKNOWN);
+    ts_netcheck_report_clear(&report);
+    CHECK(fake_netcheck(fake, &where));
+    CHECK(where.http_requests == 0);
+    netcheck_fake_clear(&where);
+
     /* A server named without addresses isn't looked up by the check, its caller's job: nothing goes
      * to it, and the check ends at once. */
     scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\","

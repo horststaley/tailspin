@@ -770,7 +770,10 @@ static void captive_start(check *c)
         if (region->avoid || region->no_measure_no_home)
             continue;
         for (size_t i = 0; i < region->n_nodes && asked < CAPTIVE_MAX; i++) {
-            if (generate_204(c, &region->nodes[i], CONN_CAPTIVE, 0, since_start(c) + CAPTIVE_US) != NULL)
+            /* a STUN server alone answers no HTTP, as tcp_start has it too */
+            const ts_derp_node *node = &region->nodes[i];
+            if (!node->stun_only &&
+                generate_204(c, node, CONN_CAPTIVE, 0, since_start(c) + CAPTIVE_US) != NULL)
                 asked++;
         }
     }
