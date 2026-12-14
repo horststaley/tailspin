@@ -5,17 +5,19 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "strbuf.h"
+/* The deciding is in plain functions given what the I/O read; only walk, list_names, join,
+ * entry_head, add, failed_at, ts_tar_open, ts_tar_read and ts_tar_free call the file system or
+ * allocate. */
 
 #define BLOCK 512
 #define END_BYTES (2 * BLOCK) /* two zero blocks end an archive */
 #define MAX_OCTAL 077777777777ULL /* the largest number a 12-byte header field holds */
+#define MAX_DECIMAL 20            /* the digits of the largest uint64_t */
 
 /* Files of 2 GiB and more, which a 32-bit system's off_t can't hold without it. */
 _Static_assert(sizeof(off_t) == 8, "build with -D_FILE_OFFSET_BITS=64");
@@ -86,27 +88,47 @@ static void put_magic(char *h)
     memcpy(h + 263, "00", 2);
 }
 
-/* Puts path in the header's name and prefix fields, split at a '/': false when it doesn't fit. */
-static bool put_name(char *h, const char *path)
+/*
+ * Whether path fits the header's name and prefix fields, split at a '/': *prefix is then the
+ * prefix's length, 0 for none.
+ */
+static bool name_fits(const char *path, size_t *prefix)
 {
     size_t len = strlen(path);
 
-    if (len <= 100) {
-        memcpy(h, path, len);
+    *prefix = 0;
+    if (len <= 100)
         return true;
-    }
     for (size_t i = 1; i < len && i <= 155; i++) {
         size_t rest = len - i - 1;
         if (path[i] == '/' && rest > 0 && rest <= 100) {
-            memcpy(h + 345, path, i);
-            memcpy(h, path + i + 1, rest);
+            *prefix = i;
             return true;
         }
     }
     return false;
 }
 
-static size_t decimal_digits(size_t n)
+/* Puts path in the header's name and prefix fields, as name_fits splits it: false when it doesn't
+ * fit, with the name field its first 100 bytes. */
+static bool put_name(char *h, const char *path)
+{
+    size_t prefix;
+
+    if (!name_fits(path, &prefix)) {
+        memcpy(h, path, 100);
+        return false;
+    }
+    if (prefix == 0) {
+        memcpy(h, path, strlen(path));
+    } else {
+        memcpy(h + 345, path, prefix);
+        memcpy(h, path + prefix + 1, strlen(path) - prefix - 1);
+    }
+    return true;
+}
+
+static size_t decimal_digits(uint64_t n)
 {
     size_t digits = 1;
 
@@ -117,11 +139,22 @@ static size_t decimal_digits(size_t n)
     return digits;
 }
 
-/* Appends a pax record, "LENGTH key=value\n", its length counting itself. */
-static void pax_record(ts_strbuf *b, const char *key, const char *value)
+/* Writes n in decimal at out, with no NUL: how many digits. */
+static size_t put_decimal(char *out, uint64_t n)
+{
+    size_t len = decimal_digits(n);
+
+    for (size_t i = len; i > 0; i--) {
+        out[i - 1] = (char)('0' + n % 10);
+        n /= 10;
+    }
+    return len;
+}
+
+/* A pax record's length, "LENGTH key=value\n", which counts itself. */
+static size_t pax_record_len(const char *key, const char *value)
 {
     size_t base = strlen(key) + strlen(value) + 3, digits = 1, total;
-    char number[32];
 
     for (;;) {
         total = base + digits;
@@ -129,42 +162,103 @@ static void pax_record(ts_strbuf *b, const char *key, const char *value)
             break;
         digits = decimal_digits(total);
     }
-    snprintf(number, sizeof number, "%zu ", total);
-    ts_strbuf_append_str(b, number);
-    ts_strbuf_append_str(b, key);
-    ts_strbuf_append_str(b, "=");
-    ts_strbuf_append_str(b, value);
-    ts_strbuf_append_str(b, "\n");
+    return total;
 }
 
-/* An entry's headers: a pax header and its records if it needs them, then its ustar header. */
-static char *entry_head(const entry *e, size_t *len)
+/* Writes a pax record at out: its length, as pax_record_len gives it. */
+static size_t put_pax_record(char *out, const char *key, const char *value)
+{
+    size_t total = pax_record_len(key, value), at = put_decimal(out, total);
+    size_t key_len = strlen(key), value_len = strlen(value);
+
+    out[at++] = ' ';
+    memcpy(out + at, key, key_len);
+    at += key_len;
+    out[at++] = '=';
+    memcpy(out + at, value, value_len);
+    at += value_len;
+    out[at] = '\n';
+    return total;
+}
+
+/* Whether the entry's size needs a pax record, as its header's field can't hold it. */
+static bool size_needs_pax(const entry *e)
+{
+    return e->type == ENTRY_FILE && e->size > MAX_OCTAL;
+}
+
+/* Writes the entry's size in decimal into number, NUL-terminated: for its pax record. */
+static void size_text(const entry *e, char number[MAX_DECIMAL + 1])
+{
+    number[put_decimal(number, e->size)] = '\0';
+}
+
+/* The length of the entry's pax records: 0 when it needs none. */
+static size_t pax_len(const entry *e)
+{
+    size_t prefix, len = 0;
+    char number[MAX_DECIMAL + 1];
+
+    if (!name_fits(e->path, &prefix))
+        len += pax_record_len("path", e->path);
+    if (e->link != NULL && strlen(e->link) > 100)
+        len += pax_record_len("linkpath", e->link);
+    if (size_needs_pax(e)) {
+        size_text(e, number);
+        len += pax_record_len("size", number);
+    }
+    return len;
+}
+
+/* The length of the entry's headers: a pax header and its records if it needs them, then its ustar
+ * header. */
+static size_t head_len(const entry *e)
+{
+    size_t pax = pax_len(e);
+
+    return (pax > 0 ? BLOCK + pax + padding(pax) : 0) + BLOCK;
+}
+
+/* Writes the entry's headers at out, head_len(e) bytes, from the entry alone. */
+static void put_head(char *out, const entry *e)
 {
     char h[BLOCK];
-    ts_strbuf pax, out;
-    char *records;
-    size_t pax_len = 0;
+    size_t pax = pax_len(e), at = 0;
 
     memset(h, 0, sizeof h);
-    ts_strbuf_init(&pax);
-    if (!put_name(h, e->path)) {
-        pax_record(&pax, "path", e->path);
-        memcpy(h, e->path, 100);
+    if (pax > 0) {
+        char x[BLOCK], number[MAX_DECIMAL + 1];
+
+        memset(x, 0, sizeof x);
+        memcpy(x, "PaxHeader", 9);
+        put_octal(x + 100, 8, 0644);
+        put_octal(x + 108, 8, 0);
+        put_octal(x + 116, 8, 0);
+        put_octal(x + 124, 12, pax);
+        put_octal(x + 136, 12, e->mtime < MAX_OCTAL ? e->mtime : MAX_OCTAL);
+        x[156] = 'x';
+        put_magic(x);
+        put_checksum(x);
+        memcpy(out, x, BLOCK);
+        at = BLOCK;
+        if (!put_name(h, e->path))
+            at += put_pax_record(out + at, "path", e->path);
+        if (e->link != NULL && strlen(e->link) > 100)
+            at += put_pax_record(out + at, "linkpath", e->link);
+        if (size_needs_pax(e)) {
+            size_text(e, number);
+            at += put_pax_record(out + at, "size", number);
+        }
+        memset(out + at, 0, padding(pax));
+        at += padding(pax);
+    } else {
+        put_name(h, e->path);
     }
     if (e->link != NULL) {
         size_t link_len = strlen(e->link);
-        if (link_len > 100)
-            pax_record(&pax, "linkpath", e->link);
         memcpy(h + 157, e->link, link_len < 100 ? link_len : 100);
     }
-    if (e->type == ENTRY_FILE && e->size > MAX_OCTAL) {
-        char number[32];
-        snprintf(number, sizeof number, "%llu", (unsigned long long)e->size);
-        pax_record(&pax, "size", number);
-        put_octal(h + 124, 12, 0);
-    } else {
-        put_octal(h + 124, 12, e->type == ENTRY_FILE ? e->size : 0);
-    }
+    put_octal(h + 124, 12, e->type == ENTRY_FILE && !size_needs_pax(e) ? e->size : 0);
     /* Owned by no one in particular: so no setuid, setgid or sticky bit, which
      * tar run as root would give to root's files. */
     put_octal(h + 100, 8, e->mode & 0777);
@@ -174,32 +268,70 @@ static char *entry_head(const entry *e, size_t *len)
     h[156] = e->type == ENTRY_DIR ? '5' : e->type == ENTRY_LINK ? '2' : '0';
     put_magic(h);
     put_checksum(h);
+    memcpy(out + at, h, BLOCK);
+}
 
-    records = ts_strbuf_finish(&pax, &pax_len);
-    if (records == NULL)
-        return NULL;
-    ts_strbuf_init(&out);
-    if (pax_len > 0) {
-        char x[BLOCK];
-        static const char zeros[BLOCK];
+/* The bytes the entry takes in the archive: its headers, and a file's data and padding. */
+static uint64_t entry_bytes(const entry *e)
+{
+    uint64_t bytes = head_len(e);
 
-        memset(x, 0, sizeof x);
-        memcpy(x, "PaxHeader", 9);
-        put_octal(x + 100, 8, 0644);
-        put_octal(x + 108, 8, 0);
-        put_octal(x + 116, 8, 0);
-        put_octal(x + 124, 12, pax_len);
-        put_octal(x + 136, 12, e->mtime < MAX_OCTAL ? e->mtime : MAX_OCTAL);
-        x[156] = 'x';
-        put_magic(x);
-        put_checksum(x);
-        ts_strbuf_append(&out, x, BLOCK);
-        ts_strbuf_append(&out, records, pax_len);
-        ts_strbuf_append(&out, zeros, padding(pax_len));
+    if (e->type == ENTRY_FILE)
+        bytes += e->size + padding(e->size);
+    return bytes;
+}
+
+/* An entry's headers, malloc'd: NULL when memory ran out. */
+static char *entry_head(const entry *e, size_t *len)
+{
+    char *head;
+
+    *len = head_len(e);
+    head = malloc(*len);
+    if (head != NULL)
+        put_head(head, e);
+    return head;
+}
+
+static uint64_t mtime_of(const struct stat *st)
+{
+    return st->st_mtime > 0 ? (uint64_t)st->st_mtime : 0;
+}
+
+/*
+ * Sets the entry's kind, mode, time and a file's size from what lstat gave: false for sockets,
+ * pipes and devices, which aren't files to send.
+ */
+static bool entry_from_stat(entry *e, const struct stat *st)
+{
+    if (S_ISDIR(st->st_mode)) {
+        e->type = ENTRY_DIR;
+    } else if (S_ISREG(st->st_mode)) {
+        e->type = ENTRY_FILE;
+        e->size = (uint64_t)st->st_size;
+    } else if (S_ISLNK(st->st_mode)) {
+        e->type = ENTRY_LINK;
+    } else {
+        return false;
     }
-    free(records);
-    ts_strbuf_append(&out, h, BLOCK);
-    return ts_strbuf_finish(&out, len);
+    e->mode = (unsigned)st->st_mode;
+    e->mtime = mtime_of(st);
+    return true;
+}
+
+/* The bytes to read a link's target into, from what lstat gave: its size and a NUL. */
+static size_t link_cap(const struct stat *st)
+{
+    return st->st_size > 0 ? (size_t)st->st_size + 1 : 256;
+}
+
+/* What readlink's result, got bytes of cap, with errno err, means: 0 for a whole target, else an
+ * errno. */
+static int link_result(ssize_t got, size_t cap, int err)
+{
+    if (got < 0)
+        return err;
+    return (size_t)got >= cap ? ENAMETOOLONG : 0;
 }
 
 static void entry_clear(entry *e)
@@ -209,13 +341,29 @@ static void entry_clear(entry *e)
     free(e->link);
 }
 
+/* Writes "a/bsuffix" and a NUL at out, given each one's length. */
+static void put_joined(char *out, const char *a, size_t a_len, const char *b, size_t b_len,
+                       const char *suffix, size_t suffix_len)
+{
+    memcpy(out, a, a_len);
+    out[a_len] = '/';
+    memcpy(out + a_len + 1, b, b_len);
+    memcpy(out + a_len + 1 + b_len, suffix, suffix_len);
+    out[a_len + 1 + b_len + suffix_len] = '\0';
+}
+
+/* "a/bsuffix", malloc'd: NULL when memory ran out, or its length wouldn't fit a size_t. Copied, not
+ * snprintf'd, which can't write more than INT_MAX bytes. */
 static char *join(const char *a, const char *b, const char *suffix)
 {
-    size_t n = strlen(a) + strlen(b) + strlen(suffix) + 2;
-    char *s = malloc(n);
+    size_t a_len = strlen(a), b_len = strlen(b), suffix_len = strlen(suffix);
+    char *s;
 
+    if (b_len > SIZE_MAX - 2 - a_len || suffix_len > SIZE_MAX - 2 - a_len - b_len)
+        return NULL;
+    s = malloc(a_len + b_len + suffix_len + 2);
     if (s != NULL)
-        snprintf(s, n, "%s/%s%s", a, b, suffix);
+        put_joined(s, a, a_len, b, b_len, suffix, suffix_len);
     return s;
 }
 
@@ -247,13 +395,40 @@ static void free_names(char **names, size_t n)
     free(names);
 }
 
+/* Whether readdir's name is an entry's: not "." or "..". */
+static bool listed(const char *name)
+{
+    return strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
+}
+
+/*
+ * Keeps each of n names in byte order once, at the front: how many. The names given twice are
+ * moved after those, for their caller to free.
+ */
+static size_t keep_unique(char **names, size_t n)
+{
+    size_t kept = 1;
+
+    if (n == 0)
+        return 0;
+    for (size_t i = 1; i < n; i++) {
+        if (strcmp(names[i], names[kept - 1]) != 0) {
+            char *name = names[kept];
+
+            names[kept++] = names[i];
+            names[i] = name;
+        }
+    }
+    return kept;
+}
+
 /* A folder's entry names, but "." and "..", in byte order, each once, though readdir may give one
  * twice while the folder changes: else a name could be a link and a folder, with entries under it. */
 static int list_names(const char *source, char ***out, size_t *count)
 {
     DIR *dir = opendir(source);
     char **names = NULL;
-    size_t n = 0, cap = 0;
+    size_t n = 0, cap = 0, kept;
     struct dirent *d;
     int err = 0;
 
@@ -268,7 +443,7 @@ static int list_names(const char *source, char ***out, size_t *count)
             err = errno;
             break;
         }
-        if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0)
+        if (!listed(d->d_name))
             continue;
         if (n == cap) {
             size_t grown_cap = cap > 0 ? cap * 2 : 16;
@@ -292,26 +467,14 @@ static int list_names(const char *source, char ***out, size_t *count)
         free_names(names, n);
         return err;
     }
-    if (n > 1) {
-        size_t kept = 1;
-
+    if (n > 1)
         qsort(names, n, sizeof *names, compare_names);
-        for (size_t i = 1; i < n; i++) {
-            if (strcmp(names[i], names[kept - 1]) == 0)
-                free(names[i]);
-            else
-                names[kept++] = names[i];
-        }
-        n = kept;
-    }
+    kept = keep_unique(names, n);
+    for (size_t i = kept; i < n; i++)
+        free(names[i]);
     *out = names;
-    *count = n;
+    *count = kept;
     return 0;
-}
-
-static uint64_t mtime_of(const struct stat *st)
-{
-    return st->st_mtime > 0 ? (uint64_t)st->st_mtime : 0;
 }
 
 /* Whether cancel_fd, unless -1, is readable: the listing is to stop. */
@@ -363,12 +526,13 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
             entry_clear(&e);
             break;
         }
-        e.mode = (unsigned)st.st_mode;
-        e.mtime = mtime_of(&st);
-        if (S_ISDIR(st.st_mode)) {
-            e.type = ENTRY_DIR;
+        if (!entry_from_stat(&e, &st)) {
+            entry_clear(&e);
+            continue;
+        }
+        if (e.type == ENTRY_DIR) {
             e.path = join(path, names[i], "/");
-        } else if (S_ISREG(st.st_mode)) {
+        } else if (e.type == ENTRY_FILE) {
             int fd = open(e.source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
             if (fd < 0) {
                 err = failed_at(where, e.source, errno);
@@ -376,13 +540,10 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
                 break;
             }
             close(fd);
-            e.type = ENTRY_FILE;
-            e.size = (uint64_t)st.st_size;
             e.path = join(path, names[i], "");
-        } else if (S_ISLNK(st.st_mode)) {
-            size_t cap = st.st_size > 0 ? (size_t)st.st_size + 1 : 256;
+        } else {
+            size_t cap = link_cap(&st);
             ssize_t got;
-            e.type = ENTRY_LINK;
             e.path = join(path, names[i], "");
             e.link = malloc(cap);
             if (e.link == NULL) {
@@ -391,15 +552,13 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
                 break;
             }
             got = readlink(e.source, e.link, cap);
-            if (got < 0 || (size_t)got >= cap) {
-                err = failed_at(where, e.source, got < 0 ? errno : ENAMETOOLONG);
+            err = link_result(got, cap, errno);
+            if (err != 0) {
+                err = failed_at(where, e.source, err);
                 entry_clear(&e);
                 break;
             }
             e.link[got] = '\0';
-        } else { /* sockets, pipes and devices aren't files to send */
-            entry_clear(&e);
-            continue;
         }
         if (e.path == NULL) {
             err = ENOMEM;
@@ -448,9 +607,7 @@ ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err,
     } else if (!S_ISDIR(st.st_mode)) {
         *err = ENOTDIR;
     } else {
-        top.type = ENTRY_DIR;
-        top.mode = (unsigned)st.st_mode;
-        top.mtime = mtime_of(&st);
+        entry_from_stat(&top, &st);
         top.source = strdup(path);
         top.path = malloc(strlen(name) + 2);
         if (top.source == NULL || top.path == NULL) {
@@ -468,22 +625,12 @@ ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err,
         if (*err == 0)
             *err = walk(t, path, name, cancel_fd, where);
     }
-    for (size_t i = 0; *err == 0 && i < t->n; i++) {
-        size_t head_len = 0;
-        char *head = entry_head(&t->entries[i], &head_len);
-        if (head == NULL) {
-            *err = ENOMEM;
-            break;
-        }
-        free(head);
-        t->size += head_len;
-        if (t->entries[i].type == ENTRY_FILE)
-            t->size += t->entries[i].size + padding(t->entries[i].size);
-    }
     if (*err != 0) {
         ts_tar_free(t);
         return NULL;
     }
+    for (size_t i = 0; i < t->n; i++)
+        t->size += entry_bytes(&t->entries[i]);
     t->size += END_BYTES;
     t->end_left = END_BYTES;
     return t;
@@ -499,6 +646,126 @@ static size_t smaller(size_t a, uint64_t b)
     return b < a ? (size_t)b : a;
 }
 
+/* What ts_tar_read does next, from the archive's state alone. */
+typedef enum {
+    STEP_HEAD,  /* copy the current entry's headers */
+    STEP_OPEN,  /* open the current file, to read its data */
+    STEP_DATA,  /* read its data */
+    STEP_PAD,   /* the zeros after it */
+    STEP_ENTRY, /* start the next entry */
+    STEP_END,   /* the zeros that end the archive */
+    STEP_DONE,  /* nothing more */
+} read_step;
+
+static read_step next_step(const ts_tar *t)
+{
+    if (t->head != NULL && t->head_off < t->head_len)
+        return STEP_HEAD;
+    if (t->data_left > 0)
+        return t->fd < 0 ? STEP_OPEN : STEP_DATA;
+    if (t->pad_left > 0)
+        return STEP_PAD;
+    if (t->next < t->n)
+        return STEP_ENTRY;
+    if (t->end_left > 0)
+        return STEP_END;
+    return STEP_DONE;
+}
+
+/* Copies up to n bytes of the current entry's headers into buf: how many. */
+static size_t copy_head(ts_tar *t, char *buf, size_t n)
+{
+    size_t step = smaller(n, t->head_len - t->head_off);
+
+    memcpy(buf, t->head + t->head_off, step);
+    t->head_off += step;
+    return step;
+}
+
+/* Writes up to n of the *left zeros into buf: how many. */
+static size_t put_zeros(size_t *left, char *buf, size_t n)
+{
+    size_t step = smaller(n, *left);
+
+    memset(buf, 0, step);
+    *left -= step;
+    return step;
+}
+
+/* Starts the next entry, whose headers, head_len bytes, t->head now holds. */
+static void start_entry(ts_tar *t)
+{
+    t->head_off = 0;
+    t->current = &t->entries[t->next++];
+    t->data_left = t->current->type == ENTRY_FILE ? t->current->size : 0;
+    t->pad_left = t->current->type == ENTRY_FILE ? padding(t->current->size) : 0;
+}
+
+/* Fails the archive's reads, from now on, with err, an errno, the current file's. */
+static void fail(ts_tar *t, int err)
+{
+    t->failed = t->current->source;
+    t->error = err;
+}
+
+/* What opening the current file found. */
+typedef enum {
+    OPENED,      /* it's still a regular file: its data is read */
+    OPEN_FAILED, /* open or fstat failed: so does the read */
+    OPEN_ENDED,  /* it's no longer a regular file: the archive ends early */
+} open_result;
+
+/* Decides from open's or fstat's errno, err, 0 if both worked, and fstat's st then. */
+static open_result opened(ts_tar *t, int err, const struct stat *st)
+{
+    if (err != 0) {
+        fail(t, err);
+        return OPEN_FAILED;
+    }
+    if (!S_ISREG(st->st_mode)) {
+        t->shrank = true; /* not the file listed: the archive ends early */
+        t->failed = t->current->source;
+        return OPEN_ENDED;
+    }
+    return OPENED;
+}
+
+/* What a read of the current file's data found. */
+typedef enum {
+    READ_AGAIN,  /* interrupted: it's read again */
+    READ_FAILED, /* so does the archive's read */
+    READ_ENDED,  /* the file shrank: the archive ends early */
+    READ_SOME,   /* bytes, and more of the file to come */
+    READ_ALL,    /* its last bytes: it's closed */
+} read_result;
+
+/* Decides from read's result, got, and its errno, err, adding the bytes read to *done. */
+static read_result data_read(ts_tar *t, ssize_t got, int err, size_t *done)
+{
+    if (got < 0 && err == EINTR)
+        return READ_AGAIN;
+    if (got < 0) {
+        fail(t, err);
+        return READ_FAILED;
+    }
+    if (got == 0) {
+        t->shrank = true;
+        t->failed = t->current->source;
+        return READ_ENDED;
+    }
+    *done += (size_t)got;
+    t->data_left -= (uint64_t)got;
+    return t->data_left == 0 ? READ_ALL : READ_SOME;
+}
+
+/* What a read that failed returns: the bytes read before, if any, else -1, with errno the
+ * failure's. */
+static ssize_t failed_read(const ts_tar *t, size_t done)
+{
+    errno = t->error;
+    return done > 0 ? (ssize_t)done : -1;
+}
+
 ssize_t ts_tar_read(void *data, char *buf, size_t n)
 {
     ts_tar *t = data;
@@ -511,75 +778,63 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
         return -1;
     }
     while (done < n && !t->shrank) {
-        if (t->head != NULL && t->head_off < t->head_len) {
-            size_t step = smaller(n - done, t->head_len - t->head_off);
-            memcpy(buf + done, t->head + t->head_off, step);
-            t->head_off += step;
-            done += step;
-        } else if (t->data_left > 0) {
-            ssize_t got;
-            if (t->fd < 0) {
-                struct stat st;
-                /* Without waiting, should a pipe have taken the file's place. */
-                t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-                if (t->fd < 0) {
-                    t->failed = t->current->source;
-                    t->error = errno;
-                    return done > 0 ? (ssize_t)done : -1;
-                }
-                if (fstat(t->fd, &st) != 0) {
-                    t->failed = t->current->source;
-                    t->error = errno;
-                    return done > 0 ? (ssize_t)done : -1;
-                }
-                if (!S_ISREG(st.st_mode)) {
-                    t->shrank = true; /* not the file listed: the archive ends early */
-                    t->failed = t->current->source;
-                    break;
-                }
-            }
-            got = read(t->fd, buf + done, smaller(n - done, t->data_left));
-            if (got < 0 && errno == EINTR)
-                continue;
-            if (got < 0) {
-                t->failed = t->current->source;
-                t->error = errno;
-                return done > 0 ? (ssize_t)done : -1;
-            }
-            if (got == 0) {
-                t->shrank = true;
-                t->failed = t->current->source;
-                break;
-            }
-            done += (size_t)got;
-            t->data_left -= (uint64_t)got;
-            if (t->data_left == 0) {
+        read_step s = next_step(t);
+
+        if (s == STEP_DONE)
+            break;
+        switch (s) {
+        case STEP_HEAD:
+            done += copy_head(t, buf + done, n - done);
+            break;
+        case STEP_OPEN: {
+            struct stat st;
+            int err = 0;
+
+            /* Without waiting, should a pipe have taken the file's place. */
+            t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+            if (t->fd < 0)
+                err = errno;
+            else if (fstat(t->fd, &st) != 0)
+                err = errno;
+            if (opened(t, err, &st) == OPEN_FAILED)
+                return failed_read(t, done);
+            break;
+        }
+        case STEP_DATA: {
+            ssize_t got = read(t->fd, buf + done, smaller(n - done, t->data_left));
+
+            switch (data_read(t, got, got < 0 ? errno : 0, &done)) {
+            case READ_FAILED:
+                return failed_read(t, done);
+            case READ_ALL:
                 close(t->fd);
                 t->fd = -1;
+                break;
+            case READ_AGAIN:
+            case READ_ENDED:
+            case READ_SOME:
+            default:
+                break;
             }
-        } else if (t->pad_left > 0) {
-            size_t step = smaller(n - done, t->pad_left);
-            memset(buf + done, 0, step);
-            t->pad_left -= step;
-            done += step;
-        } else if (t->next < t->n) {
+            break;
+        }
+        case STEP_PAD:
+            done += put_zeros(&t->pad_left, buf + done, n - done);
+            break;
+        case STEP_ENTRY:
             free(t->head);
             t->head = entry_head(&t->entries[t->next], &t->head_len);
-            t->head_off = 0;
             if (t->head == NULL) { /* the entry isn't skipped: the read fails */
                 t->error = ENOMEM;
-                errno = ENOMEM;
-                return done > 0 ? (ssize_t)done : -1;
+                return failed_read(t, done);
             }
-            t->current = &t->entries[t->next++];
-            t->data_left = t->current->type == ENTRY_FILE ? t->current->size : 0;
-            t->pad_left = t->current->type == ENTRY_FILE ? padding(t->current->size) : 0;
-        } else if (t->end_left > 0) {
-            size_t step = smaller(n - done, t->end_left);
-            memset(buf + done, 0, step);
-            t->end_left -= step;
-            done += step;
-        } else {
+            start_entry(t);
+            break;
+        case STEP_END:
+            done += put_zeros(&t->end_left, buf + done, n - done);
+            break;
+        case STEP_DONE:
+        default:
             break;
         }
     }

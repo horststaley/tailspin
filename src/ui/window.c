@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "core/drive.h"
-#include "core/format.h"
 #include "core/notices.h"
 #include "core/pins.h"
 #include "core/sidebar.h"
@@ -13,7 +12,6 @@
 #include "core/status.h"
 #include "core/taildrop.h"
 #include "core/watch.h"
-#include "ui/about.h"
 #include "ui/accounts.h"
 #include "ui/actions.h"
 #include "ui/automatic-page.h"
@@ -28,18 +26,21 @@
 #include "ui/mullvad-page.h"
 #include "ui/networks.h"
 #include "ui/notifier.h"
-#include "ui/offer-route.h"
 #include "ui/peer-page.h"
-#include "ui/preferences.h"
 #include "ui/rename-share.h"
 #include "ui/search.h"
 #include "ui/service-page.h"
 #include "ui/settings.h"
-#include "ui/share-port.h"
 #include "ui/sharing-page.h"
 #include "ui/tray-status.h"
 #include "ui/tray.h"
 #include "ui/watcher.h"
+#include "ui/window-accounts.h"
+#include "ui/window-changes.h"
+#include "ui/window-dialogs.h"
+#include "ui/window-menus.h"
+#include "ui/window-notify.h"
+#include "ui/window-policy.h"
 
 #define LOGIN_POLL_SECONDS 1
 #define LOGIN_WAIT_SECONDS 30
@@ -49,9 +50,6 @@
  * short can't be tried again until tailscaled restarts, so this is long;
  * tailscale's own command waits as long as it takes. */
 #define LOGOUT_TIMEOUT_MS (2 * 60 * 1000)
-/* The main menu's sections, in order: the view, the accounts while tailscaled
- * shows them, then this device's tailnet and the application. */
-#define ACCOUNTS_SECTION 1
 /* How long This Device waits for the window to have the focus, which a
  * Wayland desktop asks of an app that sets the clipboard, to copy the address. */
 #define COPY_WAIT_SECONDS 3
@@ -106,57 +104,30 @@ struct _TsWindow {
     gint64 unstreamed_at; /* when the last read of what the stream doesn't carry began */
     gint64 full_at;       /* when the last read of everything began */
     guint watch_due_id;   /* reads again as a watched device's change will have lasted */
-    guint edits_pending; /* changes sent to tailscaled and not yet answered */
-    guint edit_changes;  /* bumped as each change is sent and answered */
-    guint shown_changes; /* edit_changes as the fetch the window shows began */
-    gboolean action_running; /* one of the actions started, counted among the changes */
+    TsWindowChanges *changes; /* the changes sent and answered, and a logout's or switch's wait */
     /* Tailspin connected, disconnected, logged out or switched accounts since the last fetch
      * shown, which the notifications then don't tell of: see notify_changes. */
     gboolean tailspin_changed;
-    gboolean login_told;  /* the connection's notification shown last tells of a login needed */
-    TsNotifier *notifier; /* once one is to be shown, while the application has a bus */
-    GPtrArray *files_told; /* the names the notification of files tells of */
+    TsWindowNotify *notify; /* the desktop's notifications */
     TsWatcher *watcher;    /* the devices watched, followed from read to read */
     gboolean updating;
     gboolean login_pending;
-    gboolean logout_pending; /* until a fetch after the logout's answer shows its result */
     gboolean logout_sent;    /* until the logout's answer: closing the window waits for it */
-    gboolean switch_pending; /* until a fetch after an account switch's answer shows its result */
     gboolean switched;       /* tailscaled switched accounts, and no fetch has shown it yet */
     gint64 login_started; /* monotonic microseconds */
     char *login_url;      /* the login URL tailscaled had when the user asked to log in */
     TsSnapshot *snapshot;  /* the last successful fetch, or NULL */
     ts_suggestion_asked suggestion_asked; /* when a fetch last asked which exit node to recommend */
-    AdwDialog *permission_dialog;
+    TsWindowDialogs *dialogs; /* each one at a time */
 
     AdwToastOverlay *toasts;
-    GMenu *menu;          /* the main menu, which both menu buttons show */
-    GMenu *menu_view;     /* its first section: Use Exit Node, Show Offline Devices */
-    GMenu *menu_tailnet;  /* its tailnet's: the admin console, Log Out */
-    GMenu *accounts;      /* its accounts section, in it while tailscaled shows the accounts */
-    char *accounts_shown; /* what that section lists, or NULL while it's out of the menu */
-    GMenu *tray_menu;     /* the tray icon's menu */
-    GMenu *tray_state;    /* its section: Connected, Use Exit Node, and This Device last */
-    GMenu *tray_accounts; /* its section with the accounts as a submenu, while the main menu has them */
-    char *device_label;   /* the This Device item's label */
-    TsPolicy *policy;     /* the administrator's, as last read */
-    ts_item_state item_states[TS_POLICY_N_ITEMS]; /* by it, and tailscaled's, as last read */
-    char *item_reasons[TS_POLICY_N_ITEMS];        /* why each locked one is, or NULL */
-    char *menus_shown;    /* what the menus' sections the policies change show, or NULL before */
-    char *banner;         /* why everything is locked, when the policy can't be used, or NULL */
+    TsWindowMenus *menus;   /* the main menu, the tray's and the icon */
+    TsWindowPolicy *policy; /* the administrator's, as last read, and how each item shows */
     char *fetch_error;    /* why the last fetch shown failed, or NULL after one that didn't */
     GtkWidget *message_banner; /* says it over the messages */
     GtkWidget *content_banner; /* over the page shown */
     GtkWidget *sidebar_banner; /* and over the list, while the window is too narrow for both */
     TsSettings *settings; /* Tailspin's own, which outlive the window */
-    TsTray *tray;         /* the icon in the desktop's tray, or NULL without one */
-    char *tray_bus;       /* the session bus's address, or NULL without one or once the window has left */
-    char *tray_id;        /* the icon's ID */
-    AdwDialog *preferences; /* the preferences window, while it's open */
-    AdwDialog *about;       /* the About window, while it's open */
-    AdwDialog *offer_route; /* the dialog that offers a subnet route, while it's open */
-    AdwDialog *share_port;  /* the dialog that shares a port, while it's open */
-    AdwDialog *control_server_dialog; /* the dialog that changes the control server, while it's open */
     TsFiles *files;       /* Taildrop: NULL once the window left the application */
     TsNetworks *networks; /* exit node by network: see ts_window_follow_networks */
     TsNetcheck *netcheck; /* the last network check's result, or NULL */
@@ -257,19 +228,19 @@ const TsSnapshot *ts_window_get_snapshot(TsWindow *self)
 
 const TsPolicy *ts_window_get_policy(TsWindow *self)
 {
-    return self->policy;
+    return ts_window_policy_get(self->policy);
 }
 
 ts_item_state ts_window_get_item_state(TsWindow *self, ts_policy_item item)
 {
     g_return_val_if_fail((unsigned)item < TS_POLICY_N_ITEMS, TS_ITEM_LOCKED);
-    return self->item_states[item];
+    return ts_window_policy_state(self->policy, item);
 }
 
 const char *ts_window_get_item_reason(TsWindow *self, ts_policy_item item)
 {
     g_return_val_if_fail((unsigned)item < TS_POLICY_N_ITEMS, NULL);
-    return self->item_reasons[item];
+    return ts_window_policy_reason(self->policy, item);
 }
 
 /* The window in use, which Tailspin shows: the mini window, or this one. */
@@ -306,7 +277,9 @@ void ts_window_toast(TsWindow *self, const char *text)
 
 static gboolean tray_shown(TsWindow *self)
 {
-    return self->tray != NULL && ts_tray_get_state(self->tray) == TS_TRAY_SHOWN;
+    TsTray *tray = ts_window_menus_get_tray_icon(self->menus);
+
+    return tray != NULL && ts_tray_get_state(tray) == TS_TRAY_SHOWN;
 }
 
 /* Shows the window in use, the mini window or this one, raised with the activation token a tray
@@ -327,7 +300,8 @@ static void present(TsWindow *self, const char *token)
  * the tray gave for it, which a Wayland desktop needs to raise it. */
 static void present_from_tray(TsWindow *self)
 {
-    char *token = self->tray != NULL ? ts_tray_take_token(self->tray) : NULL;
+    TsTray *tray = ts_window_menus_get_tray_icon(self->menus);
+    char *token = tray != NULL ? ts_tray_take_token(tray) : NULL;
 
     present(self, token);
     g_free(token);
@@ -343,45 +317,12 @@ static void reveal(TsWindow *self)
         present_from_tray(self);
 }
 
-static void on_permission_dialog_closed(AdwDialog *dialog, gpointer data)
-{
-    TsWindow *self = data;
-
-    (void)dialog;
-    self->permission_dialog = NULL;
-}
-
-/* A command for the user to run, which they can select and copy. */
-static GtkWidget *command_label(const char *text)
-{
-    GtkWidget *label = gtk_label_new(text);
-
-    gtk_label_set_selectable(GTK_LABEL(label), TRUE);
-    gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-    gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
-    gtk_widget_add_css_class(label, "monospace");
-    return label;
-}
-
 /* tailscaled lets only root and the operator the current account's settings
  * name change them: says so, and gives the command that makes the user it. */
 static void show_operator_dialog(TsWindow *self, const char *heading, const char *body)
 {
-    char *text;
-
     reveal(self);
-    if (self->permission_dialog != NULL)
-        return;
-    self->permission_dialog = adw_alert_dialog_new(heading, NULL);
-    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(self->permission_dialog), body);
-    text = ts_operator_command(g_get_user_name());
-    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(self->permission_dialog),
-                                     command_label(text));
-    adw_alert_dialog_add_response(ADW_ALERT_DIALOG(self->permission_dialog), "close", _("_Close"));
-    g_signal_connect(self->permission_dialog, "closed", G_CALLBACK(on_permission_dialog_closed),
-                     self);
-    adw_dialog_present(self->permission_dialog, GTK_WIDGET(front(self)));
-    g_free(text);
+    ts_window_dialogs_show_operator(self->dialogs, GTK_WIDGET(front(self)), heading, body);
 }
 
 static void show_permission_dialog(TsWindow *self)
@@ -464,7 +405,7 @@ static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
     adw_alert_dialog_set_extra_child(
         ADW_ALERT_DIALOG(dialog),
-        command_label("sudo systemctl restart tailscaled && sudo tailscale logout"));
+        ts_window_command_label("sudo systemctl restart tailscaled && sudo tailscale logout"));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", _("_Close"));
     adw_dialog_present(dialog, GTK_WIDGET(self));
     g_free(body);
@@ -473,15 +414,13 @@ static void show_logout_failure(TsWindow *self, const ts_localapi_response *resp
 /* Counts a change as sent: see send_change. */
 static void change_sent(TsWindow *self)
 {
-    self->edits_pending++;
-    self->edit_changes++;
+    ts_window_changes_sent(self->changes);
 }
 
 /* Counts a change as answered, and fetches again: see send_change. */
 static void change_answered(TsWindow *self)
 {
-    self->edits_pending--;
-    self->edit_changes++;
+    ts_window_changes_answered(self->changes);
     ts_window_refresh(self);
 }
 
@@ -592,7 +531,7 @@ static gboolean allowed(TsWindow *self, ts_policy_item item, const char *what)
 
     if (ts_policy_allows(&ts_window_read_policy(self)->policy, item))
         return TRUE;
-    why = ts_policy_refusal(self->policy);
+    why = ts_policy_refusal(ts_window_policy_get(self->policy));
     text = g_strdup_printf(_("%s: %s"), what, why);
     ts_window_toast(self, text);
     g_free(text);
@@ -686,7 +625,7 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
 
     /* Tailscale may have switched accounts, begun logging out, or gone out of reach since the
      * dialog opened, and the route was meant for the account it showed then. */
-    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+    if (snapshot == NULL || ts_window_changes_logout_or_switch(self->changes) ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
         ts_window_toast(self, _("Didn't offer the route: Tailscale's state changed meanwhile."));
         return;
@@ -695,7 +634,8 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
         return;
     /* As the policy just read has Run as Exit Node, which may have come to lock it since the
      * dialog last checked. */
-    exit_node_locked = !ts_policy_allows(&self->policy->policy, TS_POLICY_RUN_EXIT_NODE);
+    exit_node_locked =
+        !ts_policy_allows(&ts_window_policy_get(self->policy)->policy, TS_POLICY_RUN_EXIT_NODE);
     verdict = ts_prefs_check_route(&snapshot->prefs, text, exit_node_locked, route);
     if (verdict == TS_ROUTE_OFFERED) {
         what = g_strdup_printf(_("Didn't offer %s: this device offers it already."), route);
@@ -704,7 +644,7 @@ void ts_window_offer_route(TsWindow *self, const char *text, const char *account
         return;
     }
     if (verdict == TS_ROUTE_EXIT_LOCKED) {
-        char *why = ts_policy_refusal(self->policy);
+        char *why = ts_policy_refusal(ts_window_policy_get(self->policy));
 
         what = g_strdup_printf(_("Couldn't offer %s, which would make this device an exit node: %s"),
                                route, why);
@@ -753,12 +693,7 @@ static void on_offer_route_action(GSimpleAction *action, GVariant *parameter, gp
     /* The policy may lock it since the action was last enabled: see allowed. */
     if (!allowed(self, TS_POLICY_OFFER_ROUTES, _("Couldn't offer a route")))
         return;
-    /* One at a time: asked again while it's open, it stays as it is. */
-    if (self->offer_route == NULL) {
-        self->offer_route = ts_offer_route_dialog_new(self);
-        g_object_add_weak_pointer(G_OBJECT(self->offer_route), (gpointer *)&self->offer_route);
-    }
-    ts_window_present_dialog(self, self->offer_route);
+    ts_window_present_dialog(self, ts_window_dialogs_offer_route(self->dialogs, self));
 }
 
 /* Says why a change to what this device shares didn't happen, what being what didn't: tailscaled's
@@ -838,7 +773,7 @@ void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboo
 
     /* Tailscale may have switched accounts, begun logging out, or gone out of reach since the
      * dialog opened, and the port was meant for the account it showed then. */
-    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+    if (snapshot == NULL || ts_window_changes_logout_or_switch(self->changes) ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
         ts_window_toast(self, _("Didn't share the port: Tailscale's state changed meanwhile."));
         return;
@@ -860,7 +795,7 @@ void ts_window_stop_share(TsWindow *self, const ts_share *share)
 
     /* The page listed the share as the account it read had it, which a logout or a switch under
      * way, or done but not yet shown, changes: another account's share at the port would go. */
-    if (self->snapshot == NULL || self->logout_pending || self->switch_pending) {
+    if (self->snapshot == NULL || ts_window_changes_logout_or_switch(self->changes)) {
         ts_window_toast(self, _("Didn't stop sharing: Tailscale's state changed meanwhile."));
         return;
     }
@@ -888,12 +823,7 @@ static void on_share_port_action(GSimpleAction *action, GVariant *parameter, gpo
     /* The policy may lock it since the action was last enabled: see allowed. */
     if (!allowed(self, TS_POLICY_SERVE, _("Couldn't share a port")))
         return;
-    /* One at a time: asked again while it's open, it stays as it is. */
-    if (self->share_port == NULL) {
-        self->share_port = ts_share_port_dialog_new(self);
-        g_object_add_weak_pointer(G_OBJECT(self->share_port), (gpointer *)&self->share_port);
-    }
-    ts_window_present_dialog(self, self->share_port);
+    ts_window_present_dialog(self, ts_window_dialogs_share_port(self->dialogs, self));
 }
 
 static void on_uri_launched(GObject *source, GAsyncResult *result, gpointer data)
@@ -988,7 +918,7 @@ void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account)
     const TsSnapshot *snapshot = self->snapshot;
     char *name, *shown, *path, *what;
 
-    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+    if (snapshot == NULL || ts_window_changes_logout_or_switch(self->changes) ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
         ts_window_toast(self, _("Didn't share the folder: Tailscale's state changed meanwhile."));
         return;
@@ -1117,7 +1047,7 @@ void ts_window_rename_share(TsWindow *self, const char *from, const char *to,
     char *what, *body;
 
     /* Renamed on another account, another share of that name would be. */
-    if (snapshot == NULL || self->logout_pending || self->switch_pending ||
+    if (snapshot == NULL || ts_window_changes_logout_or_switch(self->changes) ||
         !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
         ts_window_toast(self, _("Didn't rename the share: Tailscale's state changed meanwhile."));
         return;
@@ -1145,7 +1075,7 @@ void ts_window_stop_sharing_folder(TsWindow *self, const char *name)
 
     /* The page listed the share as the account it read had it, which a logout or a switch under
      * way, or done but not yet shown, changes: another account's share of that name would go. */
-    if (self->snapshot == NULL || self->logout_pending || self->switch_pending) {
+    if (self->snapshot == NULL || ts_window_changes_logout_or_switch(self->changes)) {
         ts_window_toast(self, _("Didn't stop sharing: Tailscale's state changed meanwhile."));
         return;
     }
@@ -1355,9 +1285,8 @@ static void show_message(TsWindow *self, const char *icon, const char *title,
  * or switch: as the control server may be changed, the policies aside. */
 static gboolean logged_out_idle(TsWindow *self)
 {
-    return self->snapshot != NULL &&
-           ts_logged_out(self->snapshot->status.backend_state, &self->snapshot->prefs) &&
-           !self->login_pending && !self->logout_pending && !self->switch_pending;
+    return ts_window_logged_out_idle(self->snapshot, self->login_pending,
+                                     ts_window_changes_logout_or_switch(self->changes));
 }
 
 /* Whether the snapshot shows this device holding a login (ts_logged_in), as one waiting for a
@@ -1374,16 +1303,18 @@ static gboolean holds_login(const TsSnapshot *snapshot)
  */
 static gboolean can_change_control_server(TsWindow *self)
 {
-    return logged_out_idle(self) && self->item_states[TS_POLICY_CONTROL_SERVER] == TS_ITEM_SHOWN;
+    return ts_window_policy_can_change_control_server(
+        self->policy, self->snapshot, self->login_pending,
+        ts_window_changes_logout_or_switch(self->changes));
 }
 
 /* The login page's control server: which Log In uses, and Change… as the policies have it. */
 static void show_control_server(TsWindow *self)
 {
     const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : NULL;
-    ts_item_state state = self->item_states[TS_POLICY_CONTROL_SERVER];
+    ts_item_state state = ts_window_policy_state(self->policy, TS_POLICY_CONTROL_SERVER);
     /* Why either policy locks it, if one does; else why a login held keeps its server. */
-    const char *why = self->item_reasons[TS_POLICY_CONTROL_SERVER];
+    const char *why = ts_window_policy_reason(self->policy, TS_POLICY_CONTROL_SERVER);
     char *uses;
 
     if (prefs == NULL || ts_prefs_tailscale_control(prefs))
@@ -2512,8 +2443,7 @@ static void on_split_changed(GObject *split, GParamSpec *pspec, gpointer data)
 
 void ts_window_files_changed(TsWindow *self)
 {
-    if (self->preferences != NULL)
-        ts_preferences_update(self->preferences);
+    ts_window_dialogs_update_preferences(self->dialogs);
     if (self->snapshot == NULL || self->files == NULL)
         return;
     self->updating = TRUE;
@@ -2531,8 +2461,8 @@ static void update_sidebar(TsWindow *self)
     const ts_status *status = &self->snapshot->status;
     const ts_services *services = &self->snapshot->services;
     const ts_peer *recommended = ts_suggestion_find(&self->snapshot->suggestion, status);
-    ts_item_state exit_nodes = self->item_states[TS_POLICY_EXIT_NODES];
-    const char *exit_why = self->item_reasons[TS_POLICY_EXIT_NODES];
+    ts_item_state exit_nodes = ts_window_policy_state(self->policy, TS_POLICY_EXIT_NODES);
+    const char *exit_why = ts_window_policy_reason(self->policy, TS_POLICY_EXIT_NODES);
     /* And the Web Sharing and File Sharing rows. */
     size_t cap = status->n_peers + services->n_services + TS_SIDEBAR_EXTRA_ROWS + 2;
     ts_sidebar_entry *entries = g_new(ts_sidebar_entry, cap);
@@ -2562,14 +2492,14 @@ static void update_sidebar(TsWindow *self)
     /* The Web Sharing row, under this device's, unless the policies hide sharing, then the File
      * Sharing row, unless they hide Taildrive. */
     if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
-        self->item_states[TS_POLICY_SERVE] != TS_ITEM_HIDDEN) {
+        ts_window_policy_state(self->policy, TS_POLICY_SERVE) != TS_ITEM_HIDDEN) {
         memmove(&entries[under_self + 1], &entries[under_self], (n - under_self) * sizeof *entries);
         entries[under_self++] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_SHARING, 0,
                                                    TS_PINS_NONE, 0, false};
         n++;
     }
     if (n > 0 && entries[0].peer == TS_SIDEBAR_SELF &&
-        self->item_states[TS_POLICY_TAILDRIVE] != TS_ITEM_HIDDEN) {
+        ts_window_policy_state(self->policy, TS_POLICY_TAILDRIVE) != TS_ITEM_HIDDEN) {
         memmove(&entries[under_self + 1], &entries[under_self], (n - under_self) * sizeof *entries);
         entries[under_self++] = (ts_sidebar_entry){TS_SECTION_SELF, TS_SIDEBAR_FILE_SHARING, 0,
                                                    TS_PINS_NONE, 0, false};
@@ -3012,194 +2942,57 @@ static void show_peers(TsWindow *self)
 
 static void schedule_poll(TsWindow *self, gboolean again);
 
-/* Enables the menu's actions that apply to what the last fetch found. */
+/* Enables the menu's actions that apply to what the last fetch found, as the policy decides
+ * (ts_window_policy_enabled). */
 static void update_actions(TsWindow *self)
 {
-    const TsSnapshot *snapshot = self->snapshot;
-    gboolean changing = self->logout_pending || self->switch_pending;
-    const ts_item_state *states = self->item_states;
+    TsWindowEnabled on;
 
-    /* What the policies lock, or hide, can't be done. */
-    set_action_enabled(self, "logout",
-                       snapshot != NULL && !changing &&
-                           states[TS_POLICY_LOG_OUT] == TS_ITEM_SHOWN &&
-                           ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs));
-    set_action_enabled(self, "account", snapshot != NULL && snapshot->have_profiles && !changing &&
-                                            states[TS_POLICY_ACCOUNTS] == TS_ITEM_SHOWN);
-    set_action_enabled(self, "add-account", states[TS_POLICY_ACCOUNTS] == TS_ITEM_SHOWN);
-    set_action_enabled(self, "admin-console",
-                       snapshot != NULL && states[TS_POLICY_ADMIN_CONSOLE] == TS_ITEM_SHOWN &&
-                           ts_prefs_admin_console_url(&snapshot->prefs) != NULL);
-    set_action_enabled(self, "use-exit-node",
-                       snapshot != NULL && !changing &&
-                           states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN &&
-                           ts_use_exit_node_available(&snapshot->prefs, &snapshot->status,
-                                                      &snapshot->suggestion));
+    ts_window_policy_enabled(self->policy, self->snapshot, self->login_pending,
+                             ts_window_changes_logout_or_switch(self->changes), &on);
+    set_action_enabled(self, "logout", on.logout);
+    set_action_enabled(self, "account", on.account);
+    set_action_enabled(self, "add-account", on.add_account);
+    set_action_enabled(self, "admin-console", on.admin_console);
+    set_action_enabled(self, "use-exit-node", on.use_exit_node);
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "use-exit-node")),
-        g_variant_new_boolean(snapshot != NULL && ts_prefs_uses_exit_node(&snapshot->prefs)));
-    set_action_enabled(self, "show-this-device", ts_tray_device_address(snapshot) != NULL);
-    set_action_enabled(self, "copy-address", ts_tray_device_address(snapshot) != NULL);
-    set_action_enabled(self, "exit-node", ts_exit_node_can_pick(snapshot) && !changing &&
-                                              states[TS_POLICY_EXIT_NODES] == TS_ITEM_SHOWN);
+        g_variant_new_boolean(on.uses_exit_node));
+    set_action_enabled(self, "show-this-device", on.show_this_device);
+    set_action_enabled(self, "copy-address", on.copy_address);
+    set_action_enabled(self, "exit-node", on.exit_node);
     g_simple_action_set_state(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "exit-node")),
-        g_variant_new_string(ts_exit_node_choice(snapshot)));
-    set_action_enabled(self, "offer-route", snapshot != NULL && !changing &&
-                                                states[TS_POLICY_OFFER_ROUTES] == TS_ITEM_SHOWN);
-    set_action_enabled(self, "share-port", snapshot != NULL && !changing &&
-                                               states[TS_POLICY_SERVE] == TS_ITEM_SHOWN &&
-                                               ts_sharing_unavailable(snapshot) ==
-                                                   TS_SHARING_AVAILABLE);
-    set_action_enabled(self, "share-folder", snapshot != NULL && !changing &&
-                                                 states[TS_POLICY_TAILDRIVE] == TS_ITEM_SHOWN &&
-                                                 ts_file_sharing_unavailable(snapshot) ==
-                                                     TS_FILE_SHARING_AVAILABLE);
-    set_action_enabled(self, "open-shared-folders",
-                       snapshot != NULL && states[TS_POLICY_TAILDRIVE] != TS_ITEM_HIDDEN &&
-                           ts_drive_access_problem(snapshot) == NULL);
-    set_action_enabled(self, "control-server", can_change_control_server(self));
+        g_variant_new_string(ts_exit_node_choice(self->snapshot)));
+    set_action_enabled(self, "offer-route", on.offer_route);
+    set_action_enabled(self, "share-port", on.share_port);
+    set_action_enabled(self, "share-folder", on.share_folder);
+    set_action_enabled(self, "open-shared-folders", on.open_shared_folders);
+    set_action_enabled(self, "control-server", on.control_server);
 }
 
 /* Shows in the tray's icon and menu what the window shows; snapshot is NULL
  * before the first fetch. */
 static void update_tray(TsWindow *self, const TsSnapshot *snapshot)
 {
-    char *label = ts_tray_device_label(snapshot);
+    TsTray *tray = ts_window_menus_get_tray_icon(self->menus);
 
-    if (g_strcmp0(label, self->device_label) != 0) {
-        if (self->device_label != NULL) /* This Device, the section's last */
-            g_menu_remove(self->tray_state,
-                          g_menu_model_get_n_items(G_MENU_MODEL(self->tray_state)) - 1);
-        g_menu_append(self->tray_state, label, "win.show-this-device");
-        g_free(self->device_label);
-        self->device_label = label;
-    } else {
-        g_free(label);
-    }
-    if (self->tray != NULL) {
+    ts_window_menus_update_device(self->menus, snapshot);
+    if (tray != NULL) {
         char *text = ts_tray_status_text(snapshot);
 
-        ts_tray_set_status(self->tray, ts_tray_status_icon(snapshot), text);
+        ts_tray_set_status(tray, ts_tray_status_icon(snapshot), text);
         g_free(text);
     }
 }
 
-/*
- * Lists the accounts in the main menu, the current one checked, while
- * tailscaled shows them, which it does only to root and its operator, and
- * offers to add one while a saved one is current: on a new one, the login
- * page adds it. The section is rebuilt only when what it lists changes, as an
- * open menu redraws its items then.
- */
+/* Lists the accounts in the menus as the last read shows them: see
+ * ts_window_menus_update_accounts. */
 static void update_accounts(TsWindow *self)
 {
-    const TsSnapshot *snapshot = self->snapshot;
-    GAction *action = g_action_map_lookup_action(G_ACTION_MAP(self), "account");
-    gboolean add = snapshot != NULL && snapshot->have_profiles &&
-                   ts_accounts_offer_add(&snapshot->profile);
-    const char *locked = self->item_reasons[TS_POLICY_ACCOUNTS];
-    GString *shown;
-
-    if (snapshot == NULL || !snapshot->have_profiles || (snapshot->n_profiles == 0 && !add) ||
-        self->item_states[TS_POLICY_ACCOUNTS] == TS_ITEM_HIDDEN) {
-        if (self->accounts_shown != NULL) {
-            g_menu_remove(self->menu, ACCOUNTS_SECTION);
-            g_menu_remove_all(self->tray_accounts);
-            g_clear_pointer(&self->accounts_shown, g_free);
-        }
-        return;
-    }
-    g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(snapshot->profile.id));
-    shown = g_string_new(add ? "+" : "-");
-    /* Why they're locked, after its length, so no two lists read the same. */
-    g_string_append_printf(shown, "%zu:%s", locked != NULL ? strlen(locked) : 0,
-                           locked != NULL ? locked : "");
-    for (size_t i = 0; i < snapshot->n_profiles; i++) {
-        const ts_profile *p = &snapshot->profiles[i];
-        /* Each string after its length, so no two lists read the same. */
-        g_string_append_printf(shown, "%zu:%s%zu:%s%zu:%s", strlen(p->id), p->id, strlen(p->name),
-                               p->name, strlen(p->tailnet), p->tailnet);
-    }
-    if (self->accounts_shown != NULL && strcmp(shown->str, self->accounts_shown) == 0) {
-        g_string_free(shown, TRUE);
-        return;
-    }
-    g_menu_remove_all(self->accounts);
-    for (size_t i = 0; i < snapshot->n_profiles; i++) {
-        char *label = ts_account_label(&snapshot->profiles[i]);
-        GMenuItem *item = g_menu_item_new(label, NULL);
-
-        g_menu_item_set_action_and_target_value(item, "win.account",
-                                                g_variant_new_string(snapshot->profiles[i].id));
-        g_menu_append_item(self->accounts, item);
-        g_object_unref(item);
-        g_free(label);
-    }
-    if (add)
-        g_menu_append(self->accounts, TS_ADD_ACCOUNT_LABEL, "win.add-account");
-    if (locked != NULL) /* a line that says why, which can't be picked */
-        g_menu_append(self->accounts, locked, "win." TS_WINDOW_WHY_LOCKED);
-    if (self->accounts_shown == NULL) {
-        g_menu_insert_section(self->menu, ACCOUNTS_SECTION, _("Accounts"),
-                              G_MENU_MODEL(self->accounts));
-        g_menu_append_submenu(self->tray_accounts, _("_Accounts"), G_MENU_MODEL(self->accounts));
-    }
-    g_free(self->accounts_shown);
-    self->accounts_shown = g_string_free(shown, FALSE);
-}
-
-/* Adds an item, unless the policies hide it, and, while they lock it, a line after it that says
- * why, whose action is never enabled, so that the menus show it greyed, and it can't be picked. */
-static void append_item(TsWindow *self, GMenu *menu, const char *label, const char *action,
-                        ts_policy_item item)
-{
-    if (self->item_states[item] == TS_ITEM_HIDDEN)
-        return;
-    g_menu_append(menu, label, action);
-    if (self->item_reasons[item] != NULL)
-        g_menu_append(menu, self->item_reasons[item], "win." TS_WINDOW_WHY_LOCKED);
-}
-
-/*
- * Fills the menus' sections whose items the policies may hide or lock: the
- * main menu's view and tailnet, and the tray's state, whose This Device keeps
- * its label. They're made again only when what they show changes, as an open
- * menu redraws its items then.
- */
-static void update_menus(TsWindow *self)
-{
-    static const ts_policy_item items[] = {TS_POLICY_EXIT_NODES, TS_POLICY_ADMIN_CONSOLE,
-                                           TS_POLICY_LOG_OUT};
-    GString *shown = g_string_new(NULL);
-
-    for (size_t i = 0; i < G_N_ELEMENTS(items); i++) {
-        const char *why = self->item_reasons[items[i]];
-
-        /* Each reason after its length, so no two read the same. */
-        g_string_append_printf(shown, "%d%zu:%s", (int)self->item_states[items[i]],
-                               why != NULL ? strlen(why) : 0, why != NULL ? why : "");
-    }
-    if (self->menus_shown != NULL && strcmp(shown->str, self->menus_shown) == 0) {
-        g_string_free(shown, TRUE);
-        return;
-    }
-    g_free(self->menus_shown);
-    self->menus_shown = g_string_free(shown, FALSE);
-    g_menu_remove_all(self->menu_view);
-    append_item(self, self->menu_view, _("Use _Exit Node"), "win.use-exit-node", TS_POLICY_EXIT_NODES);
-    g_menu_append(self->menu_view, _("Show _Offline Devices"), "win.show-offline");
-    g_menu_append(self->menu_view, _("_Mini Window"), "win.mini-window");
-    g_menu_remove_all(self->menu_tailnet);
-    append_item(self, self->menu_tailnet, _("Open the _Admin Console"), "win.admin-console",
-                TS_POLICY_ADMIN_CONSOLE);
-    append_item(self, self->menu_tailnet, _("_Log Out…"), "win.logout", TS_POLICY_LOG_OUT);
-    g_menu_remove_all(self->tray_state);
-    g_menu_append(self->tray_state, _("_Connected"), "win.connected");
-    append_item(self, self->tray_state, _("Use _Exit Node"), "win.use-exit-node",
-                TS_POLICY_EXIT_NODES);
-    if (self->device_label != NULL)
-        g_menu_append(self->tray_state, self->device_label, "win.show-this-device");
+    ts_window_menus_update_accounts(
+        self->menus, self->snapshot, self->policy,
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(self), "account")));
 }
 
 static void set_banner(GtkWidget *banner, const char *text)
@@ -3212,7 +3005,9 @@ static void set_banner(GtkWidget *banner, const char *text)
 static void update_sidebar_banner(TsWindow *self)
 {
     set_banner(self->sidebar_banner,
-               adw_navigation_split_view_get_collapsed(self->split) ? self->banner : NULL);
+               adw_navigation_split_view_get_collapsed(self->split)
+                   ? ts_window_policy_banner(self->policy)
+                   : NULL);
 }
 
 /*
@@ -3224,30 +3019,11 @@ static void update_sidebar_banner(TsWindow *self)
  */
 static void update_policy(TsWindow *self)
 {
-    static const ts_prefs no_prefs;
-    const ts_daemon_policy *daemon = self->snapshot != NULL ? &self->snapshot->daemon_policy : NULL;
-    const ts_prefs *prefs = self->snapshot != NULL ? &self->snapshot->prefs : &no_prefs;
-
-    ts_policy_free(self->policy);
-    self->policy = ts_policy_read(ts_policy_file_path());
-    for (int i = 0; i < TS_POLICY_N_ITEMS; i++) {
-        ts_policy_item item = (ts_policy_item)i;
-        const char *key = daemon != NULL ? ts_daemon_policy_sets(daemon, item, prefs) : NULL;
-
-        self->item_states[i] = ts_policy_item_state(&self->policy->policy, daemon, item, prefs);
-        g_clear_pointer(&self->item_reasons[i], g_free);
-        if (self->item_states[i] == TS_ITEM_LOCKED)
-            self->item_reasons[i] = g_strdup(ts_policy_lock_reason(self->policy));
-        else if (self->item_states[i] == TS_ITEM_ENFORCED && key != NULL)
-            self->item_reasons[i] = ts_policy_enforced_reason(item, key);
-    }
-    update_menus(self);
-    if (self->preferences != NULL)
-        ts_preferences_update(self->preferences);
-    g_free(self->banner);
-    self->banner = ts_policy_banner(self->policy);
-    set_banner(self->message_banner, self->banner);
-    set_banner(self->content_banner, self->banner);
+    ts_window_policy_read(self->policy, self->snapshot);
+    ts_window_menus_update_items(self->menus, self->policy);
+    ts_window_dialogs_update_preferences(self->dialogs);
+    set_banner(self->message_banner, ts_window_policy_banner(self->policy));
+    set_banner(self->content_banner, ts_window_policy_banner(self->policy));
     update_sidebar_banner(self);
 }
 
@@ -3259,12 +3035,12 @@ const TsPolicy *ts_window_read_policy(TsWindow *self)
     /* The mini window's menus too, shown after a read that worked: see apply_snapshot. */
     if (self->mini != NULL && self->snapshot != NULL)
         ts_mini_window_update(self->mini, self->snapshot);
-    return self->policy;
+    return ts_window_policy_get(self->policy);
 }
 
 GMenuModel *ts_window_get_accounts_menu(TsWindow *self)
 {
-    return self->accounts_shown != NULL ? G_MENU_MODEL(self->accounts) : NULL;
+    return ts_window_menus_get_accounts(self->menus);
 }
 
 /* The pins of the last read's account, for the sidebar and the mini window's picker alike: not
@@ -3300,7 +3076,8 @@ static void on_notification_clicked(const char *kind, const char *token, gpointe
     const char *watched = g_str_has_prefix(kind, WATCH_KIND) ? kind + strlen(WATCH_KIND) : NULL;
     /* What the mini window doesn't show: the files, logging in, and the devices' pages. */
     gboolean full =
-        files || watched != NULL || (strcmp(kind, "connection") == 0 && self->login_told);
+        files || watched != NULL ||
+        (strcmp(kind, "connection") == 0 && ts_window_notify_login_told(self->notify));
 
     if (full && self->mini_in_use && !self->quitting)
         switch_window(self, FALSE);
@@ -3321,31 +3098,14 @@ static void on_notification_clicked(const char *kind, const char *token, gpointe
     }
 }
 
-/* The window's notifications, as first needed: through the desktop's portal in a Flatpak. */
-static void make_notifier(TsWindow *self, GDBusConnection *bus)
-{
-    if (self->notifier == NULL)
-        self->notifier = ts_notifier_new(bus, TS_APP_ID, ts_flatpak_sandboxed(),
-                                         on_notification_clicked, self);
-}
-
 void ts_window_open_notification(TsWindow *self, const char *kind)
 {
-    if (self->notifier != NULL)
-        ts_notifier_clicked(self->notifier, kind);
+    TsNotifier *notifier = ts_window_notify_get(self->notify);
+
+    if (notifier != NULL)
+        ts_notifier_clicked(notifier, kind);
     else /* one sent before Tailspin started, as a click starts it */
         on_notification_clicked(kind, NULL, self);
-}
-
-static void reading_of(const TsSnapshot *snapshot, ts_reading *r)
-{
-    r->account =
-        ts_notices_account(snapshot->have_profiles ? snapshot->profile.id : NULL, &snapshot->prefs);
-    r->status = &snapshot->status;
-    r->prefs = &snapshot->prefs;
-    r->have_files = snapshot->have_files;
-    r->files = snapshot->files;
-    r->n_files = snapshot->n_files;
 }
 
 /* Whether the desktop says the window's surface is focused. */
@@ -3409,41 +3169,6 @@ static gboolean window_active(TsWindow *self)
     return gtk_window_is_active(window);
 }
 
-gboolean ts_window_connection_notice(const ts_notices *notices, const char **summary,
-                                     const char **body)
-{
-    if (notices->connected) {
-        *summary = _("Tailscale Connected");
-        *body = _("Another app, or tailscaled itself, connected this device to its tailnet.");
-    } else if (notices->disconnected) {
-        *summary = _("Tailscale Disconnected");
-        *body = _("Another app, or tailscaled itself, disconnected this device from its tailnet.");
-    } else if (notices->login_needed) {
-        *summary = _("Tailscale Needs a Login");
-        *body = _("This device needs to log in to its tailnet again.");
-    } else {
-        return FALSE;
-    }
-    return TRUE;
-}
-
-void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body)
-{
-    if (n == 1) {
-        char size[TS_FORMAT_SIZE];
-
-        ts_format_bytes(first->size, size, sizeof size); /* as this device's page has it */
-        *summary = g_strdup(_("File Received"));
-        *body = g_strdup_printf(_("“%s” (%s) waits on this device's page."), first->name, size);
-    } else {
-        *summary = g_strdup_printf(ngettext("%zu File Received", "%zu Files Received", n), n);
-        /* Translators: a file's name, then how many more came with it. */
-        *body = g_strdup_printf(ngettext("“%s” and %zu more wait on this device's page.",
-                                         "“%s” and %zu more wait on this device's page.", n - 1),
-                                first->name, n - 1);
-    }
-}
-
 /*
  * Tells in the desktop's notifications what changed from before to after, the fetches shown, that
  * Tailspin didn't change itself (ts_notices_find), while the settings let it and no Tailspin window
@@ -3456,49 +3181,15 @@ static void notify_changes(TsWindow *self, const TsSnapshot *before, const TsSna
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
     GDBusConnection *bus =
         app != NULL ? g_application_get_dbus_connection(G_APPLICATION(app)) : NULL;
-    ts_reading b, a;
-    ts_notices n;
     gboolean active = window_active(self);
-    const char *connection_summary, *connection_body;
 
     /* The full window, active, shows it all; the mini window, the connection and a login needed,
      * but not the files. */
     if (before == NULL || bus == NULL || !ts_settings_get_notifications(self->settings) ||
         (active && !self->mini_in_use))
         return;
-    reading_of(before, &b);
-    reading_of(after, &a);
-    ts_notices_find(&b, &a, self->tailspin_changed, &n);
-    if (active)
-        n.connected = n.disconnected = n.login_needed = false;
-    if (!ts_window_tells_of_files(self))
-        n.n_received = 0;
-    if (!n.connected && !n.disconnected && !n.login_needed && n.n_received == 0)
-        return;
-    make_notifier(self, bus);
-    if (n.connected || n.disconnected || n.login_needed)
-        self->login_told = !n.connected && !n.disconnected;
-    if (ts_window_connection_notice(&n, &connection_summary, &connection_body))
-        ts_notifier_show(self->notifier, "connection", connection_summary, connection_body);
-    if (n.n_received > 0) {
-        size_t *told = g_new(size_t, a.n_files);
-        size_t n_told;
-        char *summary, *body;
-
-        /* While one shows already, it tells of these too, with those it told of that still wait. */
-        if (!ts_notifier_is_shown(self->notifier, "files"))
-            g_ptr_array_set_size(self->files_told, 0);
-        n_told = ts_notices_told((const char *const *)self->files_told->pdata,
-                                 self->files_told->len, &b, &a, told);
-        g_ptr_array_set_size(self->files_told, 0);
-        for (size_t i = 0; i < n_told; i++)
-            g_ptr_array_add(self->files_told, g_strdup(a.files[told[i]].name));
-        ts_window_files_notice(&a.files[told[0]], n_told, &summary, &body);
-        ts_notifier_show(self->notifier, "files", summary, body);
-        g_free(told);
-        g_free(body);
-        g_free(summary);
-    }
+    ts_window_notify_changes(self->notify, bus, before, after, self->tailspin_changed, active,
+                             ts_window_tells_of_files(self));
 }
 
 static void read_parts(TsWindow *self, unsigned reads);
@@ -3558,12 +3249,13 @@ static void watch_devices(TsWindow *self, const TsSnapshot *snapshot)
     schedule_watch_due(self);
     if (notices->len > 0 && bus != NULL && ts_settings_get_notifications(self->settings) &&
         (self->mini_in_use || !window_active(self))) {
-        make_notifier(self, bus);
+        TsNotifier *notifier = ts_window_notify_make(self->notify, bus);
+
         for (guint i = 0; i < notices->len; i++) {
             TsWatchNotice *notice = g_ptr_array_index(notices, i);
             char *kind = g_strconcat(WATCH_KIND, notice->id, NULL);
 
-            ts_notifier_show(self->notifier, kind, notice->summary, notice->body);
+            ts_notifier_show(notifier, kind, notice->summary, notice->body);
             g_free(kind);
         }
     }
@@ -3582,10 +3274,6 @@ static void apply_snapshot(TsWindow *self, TsSnapshot *snapshot)
     watch_devices(self, snapshot);
     self->tailspin_changed = FALSE;
     g_clear_pointer(&self->snapshot, ts_snapshot_free);
-    /* Fetches are only shown once every change is answered, so this one shows
-     * what a logout or an account switch did. */
-    self->logout_pending = FALSE;
-    self->switch_pending = FALSE;
     g_clear_pointer(&self->fetch_error, g_free);
     if (!snapshot->ok) {
         const char *hint = ts_flatpak_unreachable_hint(&self->addr);
@@ -3730,7 +3418,7 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
      * message called for comes soon, and reads what this one read again. The exit node
      * recommended is asked for only as it's due, and kept between. */
     stale = (self->stale_reads & ~snapshot->reads & ~(unsigned)TS_READ_SUGGESTION) != 0;
-    dropped = self->edits_pending > 0 || GPOINTER_TO_UINT(data) != self->edit_changes || stale;
+    dropped = !ts_window_changes_read_shows(self->changes, GPOINTER_TO_SIZE(data)) || stale;
     /* A read of some parts goes with the snapshot shown, which has the rest, and its prefs; one
      * dropped samples the traffic too: its counters were as it read them all the same. */
     if (snapshot->ok && self->traffic != NULL)
@@ -3748,7 +3436,9 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
     } else {
         if (self->snapshot != NULL)
             ts_snapshot_keep_unread(snapshot, self->snapshot);
-        self->shown_changes = GPOINTER_TO_UINT(data);
+        /* Fetches are only shown once every change is answered, so this one shows what a logout
+         * or an account switch did. */
+        ts_window_changes_read_shown(self->changes, GPOINTER_TO_SIZE(data));
         apply_snapshot(self, snapshot);
         g_signal_emit(self, updated_signal, 0);
     }
@@ -3822,7 +3512,7 @@ static void read_parts(TsWindow *self, unsigned reads)
         reads &= ~(unsigned)TS_READ_SUGGESTION;
     self->fetching = TRUE;
     ts_client_fetch_some_async(&self->addr, reads, self, self->cancellable, on_fetched,
-                               GUINT_TO_POINTER(self->edit_changes));
+                               GSIZE_TO_POINTER(ts_window_changes_read_begun(self->changes)));
 }
 
 static void ts_window_refresh(TsWindow *self)
@@ -3832,7 +3522,7 @@ static void ts_window_refresh(TsWindow *self)
 
 void ts_window_changed(TsWindow *self)
 {
-    self->edit_changes++;
+    ts_window_changes_made(self->changes);
     ts_window_refresh(self);
 }
 
@@ -3935,8 +3625,7 @@ static void on_bus_changed(gboolean up, const char *why, gpointer data)
         g_free(self->live_error);
         self->live_error = g_strdup(why);
     }
-    if (self->preferences != NULL)
-        ts_preferences_update(self->preferences);
+    ts_window_dialogs_update_preferences(self->dialogs);
     if (was_live && !up)
         ts_window_refresh(self);
 }
@@ -4050,24 +3739,16 @@ static void on_admin_console_action(GSimpleAction *action, GVariant *parameter, 
         open_web_page(self, url, _("Couldn't open the admin console"));
 }
 
-static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpointer data)
+void ts_window_logout_confirmed(TsWindow *self, const char *account)
 {
-    TsWindow *self = data;
-    const char *account = g_object_get_data(G_OBJECT(dialog), "account");
-    const TsSnapshot *snapshot = self->snapshot;
-
-    if (strcmp(response, "logout") != 0 || self->logout_pending || self->switch_pending ||
+    if (ts_window_changes_logout_or_switch(self->changes) ||
         !allowed(self, TS_POLICY_LOG_OUT, _("Didn't log out"))) /* locked while the dialog was open */
         return;
-    /* Another client may have begun a logout, or switched accounts, while the
-     * dialog was open; it spoke of the account current when it opened, and a
-     * logout ends whichever is current. */
-    if (snapshot == NULL || !ts_can_log_out(snapshot->status.backend_state, &snapshot->prefs) ||
-        !ts_account_is_current(account, snapshot->have_profiles ? &snapshot->profile : NULL)) {
+    if (!ts_window_accounts_may_log_out(self->snapshot, account)) {
         ts_window_toast(self, _("Didn't log out: Tailscale's state changed meanwhile."));
         return;
     }
-    self->logout_pending = TRUE;
+    ts_window_changes_logout_sent(self->changes);
     /* A login asked for before can't finish once tailscaled has logged out. */
     self->login_pending = FALSE;
     update_actions(self);
@@ -4085,88 +3766,19 @@ static void on_logout_response(AdwAlertDialog *dialog, const char *response, gpo
     send_change(self, "POST", "/localapi/v0/logout", NULL, LOGOUT_TIMEOUT_MS, on_logout_sent, NULL);
 }
 
-/* Whether tailscaled showed a saved profile other than the current one. */
-static gboolean has_other_accounts(const TsSnapshot *snapshot)
-{
-    for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
-        if (strcmp(snapshot->profiles[i].id, snapshot->profile.id) != 0)
-            return TRUE;
-    }
-    return FALSE;
-}
-
-/*
- * What logging out does. tailscaled deletes this device's profile as it logs
- * out, so every setting goes back to its default, the operator and the
- * control server too, and switches to a new profile, not to another account.
- */
-static char *logout_body(const TsSnapshot *snapshot)
-{
-    const ts_prefs *prefs = &snapshot->prefs;
-    gboolean others = has_other_accounts(snapshot);
-    GString *body = g_string_new(_("This device will leave your tailnet, and Tailscale will reset "
-                                   "its settings on this device."));
-
-    if (strcmp(prefs->operator_user, g_get_user_name()) == 0) {
-        char *command = ts_operator_command(prefs->operator_user);
-
-        g_string_append_printf(body,
-                               /* Translators: after a sentence, with its space; %s is a command. */
-                               others ? _(" That makes you no longer Tailscale's operator, so "
-                                          "before logging in again or switching accounts from "
-                                          "Tailspin, run %s again.")
-                                      /* Translators: as the sentence above. */
-                                      : _(" That makes you no longer Tailscale's operator, so "
-                                          "before logging in again from Tailspin, run %s again."),
-                               command);
-        g_free(command);
-    }
-    if (ts_prefs_admin_console_url(prefs) == NULL)
-        g_string_append_printf(body,
-                               /* Translators: after a sentence, with its space; %s is a URL. */
-                               _(" Logging in again from Tailspin will use Tailscale's control "
-                                 "server, not %s."),
-                               prefs->control_url);
-    if (others)
-        g_string_append(body, _(" Your other accounts stay on this device."));
-    return g_string_free(body, FALSE);
-}
-
 static void on_logout_action(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
     TsWindow *self = data;
-    AdwDialog *dialog;
     char *body;
 
     (void)action;
     (void)parameter;
     if (self->snapshot == NULL || !allowed(self, TS_POLICY_LOG_OUT, _("Couldn't log out")))
         return;
-    dialog = adw_alert_dialog_new(_("Log Out?"), NULL);
-    body = logout_body(self->snapshot);
-    adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialog), body); /* plain text, not markup */
+    body = ts_window_accounts_logout_body(self->snapshot);
+    ts_window_dialogs_ask_logout(self, body,
+                                 self->snapshot->have_profiles ? self->snapshot->profile.id : NULL);
     g_free(body);
-    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("_Cancel"), "logout",
-                                   _("_Log Out"), NULL);
-    adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "logout",
-                                             ADW_RESPONSE_DESTRUCTIVE);
-    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");
-    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
-    if (self->snapshot->have_profiles)
-        g_object_set_data_full(G_OBJECT(dialog), "account", g_strdup(self->snapshot->profile.id),
-                               g_free);
-    g_signal_connect_object(dialog, "response", G_CALLBACK(on_logout_response), self, 0);
-    ts_window_present_dialog(self, dialog);
-}
-
-/* Whether tailscaled showed a saved profile with this ID. */
-static gboolean has_account(const TsSnapshot *snapshot, const char *id)
-{
-    for (size_t i = 0; snapshot->have_profiles && i < snapshot->n_profiles; i++) {
-        if (strcmp(snapshot->profiles[i].id, id) == 0)
-            return TRUE;
-    }
-    return FALSE;
 }
 
 /*
@@ -4180,8 +3792,8 @@ static void on_account_changed(GSimpleAction *action, GVariant *value, gpointer 
     const char *id = g_variant_get_string(value, NULL);
 
     (void)action;
-    if (self->snapshot == NULL || self->logout_pending || self->switch_pending ||
-        !has_account(self->snapshot, id) || strcmp(id, self->snapshot->profile.id) == 0)
+    if (!ts_window_accounts_may_switch(self->snapshot,
+                                       ts_window_changes_logout_or_switch(self->changes), id))
         return;
     ts_actions_run(self->actions, TS_ACTION_SWITCH_ACCOUNT, id, NULL, NULL);
 }
@@ -4199,8 +3811,7 @@ static void on_action_started(TsActions *actions, int action, GVariant *platform
     (void)actions;
     (void)action;
     (void)platform_data;
-    self->action_running = TRUE; /* the actions run one at a time: "done" ends this one */
-    change_sent(self);
+    ts_window_changes_action_started(self->changes);
 }
 
 /* An action's change goes to tailscaled: counted from now if the window was made after the
@@ -4212,16 +3823,13 @@ static void on_action_sent(TsActions *actions, int action, gpointer data)
     TsWindow *self = data;
 
     (void)actions;
-    if (!self->action_running) {
-        self->action_running = TRUE;
-        change_sent(self);
-    }
+    ts_window_changes_action_sent(self->changes);
     if (action == TS_ACTION_CONNECT || action == TS_ACTION_DISCONNECT ||
         action == TS_ACTION_SWITCH_ACCOUNT)
         self->tailspin_changed = TRUE;
     if (action != TS_ACTION_SWITCH_ACCOUNT)
         return;
-    self->switch_pending = TRUE;
+    ts_window_changes_switch_sent(self->changes);
     /* A login asked for before can't finish under another account. */
     self->login_pending = FALSE;
     update_actions(self);
@@ -4262,12 +3870,8 @@ static void on_action_done(TsActions *actions, int action, gboolean sent, const 
             ts_window_toast(self, error->message);
         }
     }
-    if (self->action_running) {
-        self->action_running = FALSE;
-        change_answered(self);
-    } else {
-        ts_window_changed(self);
-    }
+    ts_window_changes_action_done(self->changes);
+    ts_window_refresh(self);
 }
 
 /*
@@ -4305,7 +3909,7 @@ static void on_add_account_action(GSimpleAction *action, GVariant *parameter, gp
                 "server this one uses and stay its operator, log in to it with this command in "
                 "a terminal, or leave out --login-server for Tailscale's; this device then "
                 "switches to it:"));
-    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), command_label(command));
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), ts_window_command_label(command));
     adw_alert_dialog_add_response(ADW_ALERT_DIALOG(dialog), "close", _("_Close"));
     adw_dialog_present(dialog, GTK_WIDGET(front(self)));
     g_free(command);
@@ -4601,7 +4205,7 @@ static void switch_window(TsWindow *self, gboolean mini)
 
 gboolean ts_window_shows_last_change(TsWindow *self)
 {
-    return self->edits_pending == 0 && self->shown_changes == self->edit_changes;
+    return ts_window_changes_shows_last(self->changes);
 }
 
 void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog)
@@ -4654,7 +4258,7 @@ static void on_tray_state_changed(gpointer data)
 {
     TsWindow *self = data;
 
-    if (ts_tray_get_state(self->tray) == TS_TRAY_SHOWN)
+    if (ts_tray_get_state(ts_window_menus_get_tray_icon(self->menus)) == TS_TRAY_SHOWN)
         g_clear_handle_id(&self->start_timeout, g_source_remove);
 }
 
@@ -4683,9 +4287,8 @@ static void stop_work(TsWindow *self)
     g_clear_handle_id(&self->watch_due_id, g_source_remove);
     g_clear_handle_id(&self->copy_timeout, g_source_remove);
     g_clear_handle_id(&self->start_timeout, g_source_remove);
-    g_clear_pointer(&self->tray, ts_tray_free);
-    g_clear_pointer(&self->tray_bus, g_free); /* not made again */
-    g_clear_pointer(&self->notifier, ts_notifier_free);
+    ts_window_menus_stop_tray(self->menus); /* not made again */
+    ts_window_notify_stop(self->notify);
     if (self->networks != NULL) {
         /* It stops following NetworkManager now, though a request of its own may hold it. */
         g_signal_handlers_disconnect_by_data(self->networks, self);
@@ -4716,24 +4319,17 @@ static void make_tray(TsWindow *self)
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(self));
     GError *error = NULL;
 
-    if (self->tray != NULL || self->tray_bus == NULL || app == NULL)
-        return;
-    self->tray = ts_tray_new_for_address(self->tray_bus, self->tray_id, "Tailspin",
-                                         G_MENU_MODEL(self->tray_menu), G_ACTION_GROUP(app),
-                                         G_ACTION_GROUP(self), !ts_flatpak_sandboxed(), &callbacks,
-                                         self, &error);
-    if (self->tray == NULL) {
+    if (ts_window_menus_make_tray(self->menus, app != NULL ? G_ACTION_GROUP(app) : NULL,
+                                  G_ACTION_GROUP(self), !ts_flatpak_sandboxed(), &callbacks, self,
+                                  &error))
+        update_tray(self, self->snapshot);
+    else if (error != NULL)
         toast_error(self, _("Couldn't put the icon in the tray"), error);
-        return;
-    }
-    update_tray(self, self->snapshot);
 }
 
 void ts_window_add_tray(TsWindow *self, const char *bus, const char *id)
 {
-    g_return_if_fail(self->tray_bus == NULL);
-    self->tray_bus = g_strdup(bus);
-    self->tray_id = g_strdup(id);
+    ts_window_menus_add_tray(self->menus, bus, id);
     if (ts_settings_get_tray_icon(self->settings))
         make_tray(self);
 }
@@ -4752,14 +4348,14 @@ void ts_window_set_tray_icon(TsWindow *self, gboolean shown)
          * follows the next read. */
         ts_window_refresh(self);
     } else {
-        g_clear_pointer(&self->tray, ts_tray_free);
+        ts_window_menus_drop_tray(self->menus);
     }
 }
 
 gboolean ts_window_tells_of_files(TsWindow *self)
 {
     return self->files != NULL && !ts_files_get_auto_save(self->files) &&
-           self->item_states[TS_POLICY_TAILDROP] != TS_ITEM_HIDDEN;
+           ts_window_policy_state(self->policy, TS_POLICY_TAILDROP) != TS_ITEM_HIDDEN;
 }
 
 /* Shows the page of the device shown again, while it shows, for its Watch switch. */
@@ -4994,8 +4590,7 @@ static void on_network_ruled(TsNetworks *networks, gboolean failed, const char *
     if (bus == NULL || window_active(self) ||
         (!failed && !ts_settings_get_notifications(self->settings)))
         return;
-    make_notifier(self, bus);
-    ts_notifier_show(self->notifier, "network", summary, body);
+    ts_notifier_show(ts_window_notify_make(self->notify, bus), "network", summary, body);
 }
 
 static void on_networks_changed(TsNetworks *networks, gpointer data)
@@ -5003,8 +4598,7 @@ static void on_networks_changed(TsNetworks *networks, gpointer data)
     TsWindow *self = data;
 
     (void)networks;
-    if (self->preferences != NULL)
-        ts_preferences_update(self->preferences);
+    ts_window_dialogs_update_preferences(self->dialogs);
 }
 
 static void on_system_bus(GObject *source, GAsyncResult *result, gpointer data)
@@ -5089,13 +4683,7 @@ static void on_control_server_action(GSimpleAction *action, GVariant *parameter,
     /* The policy, read again, may lock it since the window last read it. */
     if (!allowed(self, TS_POLICY_CONTROL_SERVER, SERVER_CHANGE_FAILED))
         return;
-    /* One at a time: asked again while it's open, it stays as it is. */
-    if (self->control_server_dialog == NULL) {
-        self->control_server_dialog = ts_control_server_dialog_new(self);
-        g_object_add_weak_pointer(G_OBJECT(self->control_server_dialog),
-                                  (gpointer *)&self->control_server_dialog);
-    }
-    ts_window_present_dialog(self, self->control_server_dialog);
+    ts_window_present_dialog(self, ts_window_dialogs_control_server(self->dialogs, self));
 }
 
 static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -5104,38 +4692,8 @@ static void on_preferences_action(GSimpleAction *action, GVariant *parameter, gp
 
     (void)action;
     (void)parameter;
-    if (self->preferences == NULL) {
-        self->preferences = ts_preferences_new(self, self->settings);
-        g_object_add_weak_pointer(G_OBJECT(self->preferences), (gpointer *)&self->preferences);
-    }
-    ts_window_present_dialog(self, self->preferences);
-}
-
-/*
- * Keeps an About window as long as the application runs: libadwaita's Save As… on its
- * troubleshooting page holds no reference to it while the file chooser is open, and the tray's
- * menu can close it meanwhile, and the window too, while an action keeps Tailspin running.
- */
-static void keep_about(TsWindow *self, AdwDialog *about)
-{
-    GApplication *app = g_application_get_default();
-    GObject *holder = app != NULL ? G_OBJECT(app) : G_OBJECT(self);
-    GPtrArray *abouts = g_object_get_data(holder, "tailspin-abouts");
-
-    if (abouts == NULL) {
-        abouts = g_ptr_array_new_with_free_func(g_object_unref);
-        g_object_set_data_full(holder, "tailspin-abouts", abouts,
-                               (GDestroyNotify)g_ptr_array_unref);
-    }
-    g_ptr_array_add(abouts, g_object_ref_sink(about));
-}
-
-static void on_about_closed(AdwDialog *dialog, gpointer data)
-{
-    TsWindow *self = data;
-
-    if (self->about == dialog)
-        self->about = NULL;
+    ts_window_present_dialog(self,
+                             ts_window_dialogs_preferences(self->dialogs, self, self->settings));
 }
 
 /* About Tailspin, its troubleshooting text from what the window read last, or why it couldn't. */
@@ -5145,74 +4703,26 @@ static void on_about_action(GSimpleAction *action, GVariant *parameter, gpointer
 
     (void)action;
     (void)parameter;
-    /* One at a time: asked again while it's open, it stays as it is. */
-    if (self->about == NULL) {
-        self->about = ts_about_dialog_new(self->snapshot, self->fetch_error);
-        keep_about(self, self->about);
-        g_signal_connect_object(self->about, "closed", G_CALLBACK(on_about_closed), self, 0);
-    }
-    ts_window_present_dialog(self, self->about);
+    ts_window_present_dialog(
+        self, ts_window_dialogs_about(self->dialogs, self, self->snapshot, self->fetch_error));
 }
 
 void ts_window_start_hidden(TsWindow *self)
 {
-    if (self->tray == NULL) {
+    TsTray *tray = ts_window_menus_get_tray_icon(self->menus);
+
+    if (tray == NULL) {
         present(self, NULL);
         return;
     }
-    if (ts_tray_get_state(self->tray) != TS_TRAY_SHOWN)
+    if (ts_tray_get_state(tray) != TS_TRAY_SHOWN)
         self->start_timeout =
             g_timeout_add_seconds(START_HIDDEN_WAIT_SECONDS, on_start_timeout, self);
 }
 
 GMenuModel *ts_window_get_tray_menu(TsWindow *self)
 {
-    return G_MENU_MODEL(self->tray_menu);
-}
-
-/* Builds the main menu, without its accounts section (see update_accounts), and its view and
- * tailnet sections empty (see update_menus). */
-static void build_menu(TsWindow *self)
-{
-    GMenu *app = g_menu_new();
-
-    self->menu = g_menu_new();
-    self->menu_view = g_menu_new();
-    self->menu_tailnet = g_menu_new();
-    self->accounts = g_menu_new();
-    g_menu_append(app, _("_Preferences"), "win.preferences");
-    g_menu_append(app, _("_Refresh"), "win.refresh");
-    /* B, as Open the Admin Console has A. */
-    g_menu_append(app, _("A_bout Tailspin"), "win.about");
-    g_menu_append(app, _("_Quit"), "app.quit");
-    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_view));
-    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(self->menu_tailnet));
-    g_menu_append_section(self->menu, NULL, G_MENU_MODEL(app));
-    g_object_unref(app);
-}
-
-/*
- * Builds the tray icon's menu: Open Tailspin and Mini Window; Connected, Use
- * Exit Node and This Device (see update_menus and update_tray); the accounts,
- * as in the main menu; Quit.
- */
-static void build_tray_menu(TsWindow *self)
-{
-    GMenu *open = g_menu_new();
-    GMenu *app = g_menu_new();
-
-    self->tray_menu = g_menu_new();
-    self->tray_state = g_menu_new();
-    self->tray_accounts = g_menu_new();
-    g_menu_append(open, _("_Open Tailspin"), "win.present");
-    g_menu_append(open, _("_Mini Window"), "win.mini-window");
-    g_menu_append(app, _("_Quit"), "app.quit");
-    g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(open));
-    g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(self->tray_state));
-    g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(self->tray_accounts));
-    g_menu_append_section(self->tray_menu, NULL, G_MENU_MODEL(app));
-    g_object_unref(app);
-    g_object_unref(open);
+    return ts_window_menus_get_tray(self->menus);
 }
 
 static GtkWidget *menu_button(TsWindow *self)
@@ -5220,7 +4730,7 @@ static GtkWidget *menu_button(TsWindow *self)
     GtkWidget *button = gtk_menu_button_new();
 
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), "open-menu-symbolic");
-    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), G_MENU_MODEL(self->menu));
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(button), ts_window_menus_get_main(self->menus));
     gtk_menu_button_set_primary(GTK_MENU_BUTTON(button), TRUE);
     gtk_widget_set_tooltip_text(button, _("Main Menu"));
     return button;
@@ -5520,34 +5030,22 @@ static void ts_window_finalize(GObject *object)
     ts_traffic_free(self->traffic);
     g_free(self->traffic_account);
     g_free(self->self_node);
-    g_free(self->tray_bus);
-    g_free(self->tray_id);
     g_free(self->selected_id);
     g_free(self->service_shown);
     g_free(self->pins_account);
     g_free(self->login_url);
     g_free(self->query);
-    g_free(self->accounts_shown);
-    ts_policy_free(self->policy);
-    for (int i = 0; i < TS_POLICY_N_ITEMS; i++)
-        g_free(self->item_reasons[i]);
-    g_free(self->menus_shown);
-    g_ptr_array_unref(self->files_told);
     ts_watcher_free(self->watcher);
-    g_free(self->banner);
     g_free(self->fetch_error);
     g_free(self->live_error);
-    g_clear_object(&self->accounts);
-    g_clear_object(&self->menu_view);
-    g_clear_object(&self->menu_tailnet);
-    g_clear_object(&self->menu);
-    g_free(self->device_label);
-    g_clear_object(&self->tray_accounts);
-    g_clear_object(&self->tray_state);
-    g_clear_object(&self->tray_menu);
     g_clear_pointer(&self->rows, g_hash_table_unref);
     g_clear_pointer(&self->service_rows, g_hash_table_unref);
     g_clear_pointer(&self->group_rows, g_hash_table_unref);
+    ts_window_changes_free(self->changes);
+    ts_window_policy_free(self->policy);
+    ts_window_menus_free(self->menus);
+    ts_window_notify_free(self->notify);
+    ts_window_dialogs_free(self->dialogs);
     G_OBJECT_CLASS(ts_window_parent_class)->finalize(object);
 }
 
@@ -5609,13 +5107,17 @@ static void ts_window_init(TsWindow *self)
     GValue collapsed = G_VALUE_INIT;
 
     self->cancellable = g_cancellable_new();
+    self->changes = ts_window_changes_new();
+    self->policy = ts_window_policy_new();
+    self->menus = ts_window_menus_new();
+    self->notify = ts_window_notify_new(on_notification_clicked, self);
+    self->dialogs = ts_window_dialogs_new();
     self->selected_id = g_strdup("");
     self->query = g_strdup("");
     self->show_offline = TRUE;
     self->rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->service_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     self->group_rows = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    self->files_told = g_ptr_array_new_with_free_func(g_free);
     self->watcher = ts_watcher_new();
     self->traffic = ts_traffic_new();
     gtk_window_set_title(GTK_WINDOW(self), "Tailspin");
@@ -5623,8 +5125,6 @@ static void ts_window_init(TsWindow *self)
     gtk_widget_set_size_request(GTK_WIDGET(self), 360, 360);
     g_action_map_add_action_entries(G_ACTION_MAP(self), actions, G_N_ELEMENTS(actions), self);
     set_action_enabled(self, TS_WINDOW_WHY_LOCKED, FALSE);
-    build_menu(self);
-    build_tray_menu(self);
     g_signal_connect(self, "close-request", G_CALLBACK(on_close_request), NULL);
     g_signal_connect(self, "realize", G_CALLBACK(on_realize), NULL);
     g_signal_connect(self, "hide", G_CALLBACK(on_hidden), NULL);

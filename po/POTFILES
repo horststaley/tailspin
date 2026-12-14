@@ -48,4 +48,8 @@ src/ui/sharing-page.c
 src/ui/traffic-graph.c
 src/ui/tray-status.c
 src/ui/watcher.c
+src/ui/window-accounts.c
+src/ui/window-dialogs.c
+src/ui/window-menus.c
+src/ui/window-notify.c
 src/ui/window.c
