@@ -10,6 +10,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -203,32 +204,39 @@ static bool os_has_ipv6(void)
     return ok;
 }
 
-/* text as an address of its version, into sa. */
+/*
+ * text as an address of its version, into sa. The address is built as its own
+ * type and its bytes copied in, and of sa only its own ss_family is read back:
+ * no object is read or written as another struct type, which strict aliasing
+ * makes undefined.
+ */
 static bool parse_ip(const char *text, bool v6, struct sockaddr_storage *sa, socklen_t *len)
 {
     memset(sa, 0, sizeof *sa);
     if (v6) {
-        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
-        if (inet_pton(AF_INET6, text, &sin6->sin6_addr) != 1)
+        struct sockaddr_in6 sin6 = {.sin6_family = AF_INET6};
+        if (inet_pton(AF_INET6, text, &sin6.sin6_addr) != 1)
             return false;
-        sin6->sin6_family = AF_INET6;
-        *len = sizeof *sin6;
+        memcpy(sa, &sin6, sizeof sin6);
+        *len = sizeof sin6;
     } else {
-        struct sockaddr_in *sin = (struct sockaddr_in *)sa;
-        if (inet_pton(AF_INET, text, &sin->sin_addr) != 1)
+        struct sockaddr_in sin = {.sin_family = AF_INET};
+        if (inet_pton(AF_INET, text, &sin.sin_addr) != 1)
             return false;
-        sin->sin_family = AF_INET;
-        *len = sizeof *sin;
+        memcpy(sa, &sin, sizeof sin);
+        *len = sizeof sin;
     }
     return true;
 }
 
+/* The port into sa, an address parse_ip gave, as bytes, as parse_ip writes it. */
 static void set_port(struct sockaddr_storage *sa, uint16_t port)
 {
-    if (sa->ss_family == AF_INET6)
-        ((struct sockaddr_in6 *)sa)->sin6_port = htons(port);
-    else
-        ((struct sockaddr_in *)sa)->sin_port = htons(port);
+    uint16_t net = htons(port);
+    size_t at = sa->ss_family == AF_INET6 ? offsetof(struct sockaddr_in6, sin6_port)
+                                          : offsetof(struct sockaddr_in, sin_port);
+
+    memcpy((unsigned char *)sa + at, &net, sizeof net);
 }
 
 /* A server's address over one IP version, its IPv4 or IPv6 field: none for "none", "", or another version's. */
@@ -540,12 +548,28 @@ static void default_route(check *c)
     }
 }
 
-static bool is_loopback(const struct sockaddr *sa)
+/*
+ * Whether sa, a sockaddr_in, or a sockaddr_storage parse_ip filled, is a
+ * loopback address. Read by copying its bytes out, as it may be of either
+ * type: never as a struct type it isn't.
+ */
+static bool is_loopback(const void *sa)
 {
-    if (sa->sa_family == AF_INET)
-        return ((const uint8_t *)&((const struct sockaddr_in *)(const void *)sa)->sin_addr)[0] == 127;
-    return sa->sa_family == AF_INET6 &&
-           IN6_IS_ADDR_LOOPBACK(&((const struct sockaddr_in6 *)(const void *)sa)->sin6_addr);
+    sa_family_t family;
+
+    memcpy(&family, (const unsigned char *)sa + offsetof(struct sockaddr, sa_family),
+           sizeof family);
+    if (family == AF_INET) {
+        struct sockaddr_in sin;
+        memcpy(&sin, sa, sizeof sin);
+        return ((const uint8_t *)&sin.sin_addr)[0] == 127;
+    }
+    if (family == AF_INET6) {
+        struct sockaddr_in6 sin6;
+        memcpy(&sin6, sa, sizeof sin6);
+        return IN6_IS_ADDR_LOOPBACK(&sin6.sin6_addr);
+    }
+    return false;
 }
 
 /*
@@ -556,7 +580,7 @@ static bool is_loopback(const struct sockaddr *sa)
  * are; a kernel that refuses (before Linux 5.7, without CAP_NET_RAW) leaves
  * the socket as it was.
  */
-static void bind_device(const check *c, int fd, const struct sockaddr *to)
+static void bind_device(const check *c, int fd, const void *to)
 {
     if (c->device[0] != '\0' && !is_loopback(to))
         (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, c->device, (socklen_t)strlen(c->device));
@@ -572,7 +596,7 @@ static bool own_address(const check *c, const struct sockaddr_in *gateway, struc
 
     if (fd < 0)
         return false;
-    bind_device(c, fd, (const struct sockaddr *)gateway);
+    bind_device(c, fd, gateway);
     ok = connect(fd, (const struct sockaddr *)gateway, sizeof *gateway) == 0 &&
          getsockname(fd, (struct sockaddr *)&self, &len) == 0 && self.sin_family == AF_INET;
     if (ok)
@@ -630,7 +654,7 @@ static void port_map_start(check *c, const ts_netcheck_options *o)
         return;
     /* Unknown till now: no router was asked. */
     c->report->upnp = c->report->nat_pmp = c->report->pcp = TS_FOUND_NO;
-    bind_device(c, c->pm_fd, (const struct sockaddr *)&router);
+    bind_device(c, c->pm_fd, &router);
     /* PCP's ANNOUNCE: version 2, its opcode 0, a lifetime of 0 and this device's address, IPv4 in IPv6. */
     memset(pcp_request, 0, sizeof pcp_request);
     pcp_request[0] = 2;
@@ -694,7 +718,7 @@ static conn *conn_open(check *c, const struct sockaddr_storage *sa, socklen_t le
     fd = socket(sa->ss_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0)
         return NULL;
-    bind_device(c, fd, (const struct sockaddr *)sa);
+    bind_device(c, fd, sa);
     if (connect(fd, (const struct sockaddr *)sa, len) != 0 && errno != EINPROGRESS) {
         close(fd);
         return NULL;
@@ -1128,7 +1152,7 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
             socklen_t len;
 
             if (planned_address(&c, r, attempt, c.sets[s].v6, &sa, &len))
-                bind_device(&c, fd, (const struct sockaddr *)&sa);
+                bind_device(&c, fd, &sa);
         }
     }
     if (cancelled(c.cancel_fd)) /* before anything goes out */
