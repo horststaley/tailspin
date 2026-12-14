@@ -171,7 +171,10 @@ does with what it read.
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
   Services, sharing a port, Taildrive's shares and fields when memory runs out, `ts_derp_map_find`
-  and `ts_derp_map_clear` among them.
+  and `ts_derp_map_clear` among them, but for `parse_scores`, which
+  [#85](https://github.com/horststaley/tailspin/pull/85) changes, as the network's replies below
+  say. To prove again, with group 4's run: the map's regions have IDs above 0, each once and in
+  ascending order, and each score is 0 or finite and above 0.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -762,11 +765,24 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   to that and to its group, 239.255.255.250, or to the router, group and ports the test's options
   name; a reply counts for NAT-PMP or PCP only from the gateway's port, though UPnP's counts from
   any sender, as the code has it; and the report's latencies, addresses and findings are what those
-  answers give.
+  answers give. Spec run 84, at 182bf3e, a run for CDT-81, group 4, stated these as rows 156 to 172
+  of the spec run that `src/core/aristotle-spec.md` names, which #85 brings in, with the plan's
+  arrays, each connection's buffers and the DERP map's shape. It refuted one on `main`, row 162:
+  the captive portal check asked every server the map says answers plain HTTP for
+  `/generate_204`, even one marked STUN-only, which runs no HTTP, though `tcp_start` skips those.
+  #85 skips them in `captive_start` too, and the integration test checks that such a server gets
+  no request. Two of the run's questions led to two more changes in #85. `parse_scores` in
+  `src/core/derpmap.c` kept a score too large for a double, such as `1e999`, as infinity, which made
+  the check's scaled latency of 0 NaN; a score that isn't finite now gives none, as one of 0 or
+  below does, and the unit test checks it. And `generate_204` took `snprintf`'s result as the
+  request's length unchecked. The longest request is 227 bytes of its 256, and `snprintf` doesn't
+  fail for its formats, but the owner chose to harden it (card 997): a request `snprintf` fails on
+  or cuts is now never sent, its connection closed, as one that can't open is. No test reaches
+  that, as no map makes the request too long. No run has proved these functions yet.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
   `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
-  freed.
+  freed. Group 4's second part has asked for their spec run, on `main` at 0b4bb05.
 - The DERP map comes from `tailscaled`, under its replies above.
 
 ### Files Tailspin reads
@@ -2789,6 +2805,11 @@ with, as it was; [#49](https://github.com/horststaley/tailspin/pull/49) and
 [#50](https://github.com/horststaley/tailspin/pull/50) have given `status.h` fields and a function,
 and #50 a `sidebar.h` constant, none of which the eleven read. The Makefile has changed since, but
 not its rules that compile the core.
+[#85](https://github.com/horststaley/tailspin/pull/85) has since changed `parse_scores`: it ignores
+a score that isn't finite, such as one too large for a double, which `number_value` reads as
+infinity, as it ignores one of 0 or below. This run's rows on `parse_scores` and
+`ts_derp_map_parse` are of the code before that change, and group 4's run of CDT-81 is to prove
+them again.
 
 ## Opening a terminal over SSH
 
