@@ -371,14 +371,6 @@ gboolean ts_window_copy_ssh_command(TsWindow *self, const char *id, const char *
 typedef void (*TsTerminalLaunch)(char *const *argv, gpointer data);
 void ts_window_set_terminal_launch(TsWindow *self, TsTerminalLaunch launch, gpointer data);
 
-/* What the notification that tells of a change of the connection says, the one of notices's
- * connected, disconnected and login_needed it tells of first: FALSE if it tells of none. */
-gboolean ts_window_connection_notice(const ts_notices *notices, const char **summary,
-                                     const char **body);
-
-/* What the notification of files received says, first among them, n in all; g_free both. */
-void ts_window_files_notice(const ts_waiting_file *first, size_t n, char **summary, char **body);
-
 /*
  * Follows the network the computer is on through NetworkManager, on the system
  * bus, while the window lives, hidden in the tray or not, for exit node by

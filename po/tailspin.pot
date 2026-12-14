@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-12-13 00:28-0800\n"
+"POT-Creation-Date: 2026-12-13 21:54-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1063,7 +1063,7 @@ msgid "Server address, such as https://headscale.example.com"
 msgstr ""
 
 #: src/ui/control-server.c src/ui/files.c src/ui/offer-route.c
-#: src/ui/rename-share.c src/ui/share-port.c src/ui/window.c
+#: src/ui/rename-share.c src/ui/share-port.c src/ui/window-dialogs.c
 msgid "_Cancel"
 msgstr ""
 
@@ -1421,7 +1421,7 @@ msgstr ""
 msgid "None of the devices in your tailnet can be sent files now."
 msgstr ""
 
-#: src/ui/files.c src/ui/window.c
+#: src/ui/files.c src/ui/window-dialogs.c src/ui/window.c
 msgid "_Close"
 msgstr ""
 
@@ -2996,6 +2996,149 @@ msgstr ""
 msgid "Relayed Connection to %s"
 msgstr ""
 
+#: src/ui/window-accounts.c
+msgid ""
+"This device will leave your tailnet, and Tailscale will reset its settings "
+"on this device."
+msgstr ""
+
+#. Translators: after a sentence, with its space; %s is a command.
+#: src/ui/window-accounts.c
+#, c-format
+msgid ""
+" That makes you no longer Tailscale's operator, so before logging in again "
+"or switching accounts from Tailspin, run %s again."
+msgstr ""
+
+#. Translators: as the sentence above.
+#: src/ui/window-accounts.c
+#, c-format
+msgid ""
+" That makes you no longer Tailscale's operator, so before logging in again "
+"from Tailspin, run %s again."
+msgstr ""
+
+#. Translators: after a sentence, with its space; %s is a URL.
+#: src/ui/window-accounts.c
+#, c-format
+msgid ""
+" Logging in again from Tailspin will use Tailscale's control server, not %s."
+msgstr ""
+
+#: src/ui/window-accounts.c
+msgid " Your other accounts stay on this device."
+msgstr ""
+
+#: src/ui/window-dialogs.c
+msgid "Log Out?"
+msgstr ""
+
+#: src/ui/window-dialogs.c
+msgid "_Log Out"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Preferences"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Refresh"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "A_bout Tailspin"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Quit"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Open Tailspin"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Mini Window"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "Accounts"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Accounts"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "Use _Exit Node"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "Show _Offline Devices"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "Open the _Admin Console"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Log Out…"
+msgstr ""
+
+#: src/ui/window-menus.c
+msgid "_Connected"
+msgstr ""
+
+#: src/ui/window-notify.c
+msgid "Tailscale Connected"
+msgstr ""
+
+#: src/ui/window-notify.c
+msgid ""
+"Another app, or tailscaled itself, connected this device to its tailnet."
+msgstr ""
+
+#: src/ui/window-notify.c
+msgid "Tailscale Disconnected"
+msgstr ""
+
+#: src/ui/window-notify.c
+msgid ""
+"Another app, or tailscaled itself, disconnected this device from its tailnet."
+msgstr ""
+
+#: src/ui/window-notify.c
+msgid "Tailscale Needs a Login"
+msgstr ""
+
+#: src/ui/window-notify.c src/ui/window.c
+msgid "This device needs to log in to its tailnet again."
+msgstr ""
+
+#: src/ui/window-notify.c
+msgid "File Received"
+msgstr ""
+
+#: src/ui/window-notify.c
+#, c-format
+msgid "“%s” (%s) waits on this device's page."
+msgstr ""
+
+#: src/ui/window-notify.c
+#, c-format
+msgid "%zu File Received"
+msgid_plural "%zu Files Received"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Translators: a file's name, then how many more came with it.
+#: src/ui/window-notify.c
+#, c-format
+msgid "“%s” and %zu more wait on this device's page."
+msgid_plural "“%s” and %zu more wait on this device's page."
+msgstr[0] ""
+msgstr[1] ""
+
 #: src/ui/window.c
 msgid "Permission Needed"
 msgstr ""
@@ -3262,10 +3405,6 @@ msgid ""
 msgstr ""
 
 #: src/ui/window.c
-msgid "This device needs to log in to its tailnet again."
-msgstr ""
-
-#: src/ui/window.c
 msgid "This device isn't logged in to a tailnet."
 msgstr ""
 
@@ -3393,84 +3532,6 @@ msgid "Couldn't expand it"
 msgstr ""
 
 #: src/ui/window.c
-msgid "Accounts"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Accounts"
-msgstr ""
-
-#: src/ui/window.c
-msgid "Use _Exit Node"
-msgstr ""
-
-#: src/ui/window.c
-msgid "Show _Offline Devices"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Mini Window"
-msgstr ""
-
-#: src/ui/window.c
-msgid "Open the _Admin Console"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Log Out…"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Connected"
-msgstr ""
-
-#: src/ui/window.c
-msgid "Tailscale Connected"
-msgstr ""
-
-#: src/ui/window.c
-msgid ""
-"Another app, or tailscaled itself, connected this device to its tailnet."
-msgstr ""
-
-#: src/ui/window.c
-msgid "Tailscale Disconnected"
-msgstr ""
-
-#: src/ui/window.c
-msgid ""
-"Another app, or tailscaled itself, disconnected this device from its tailnet."
-msgstr ""
-
-#: src/ui/window.c
-msgid "Tailscale Needs a Login"
-msgstr ""
-
-#: src/ui/window.c
-msgid "File Received"
-msgstr ""
-
-#: src/ui/window.c
-#, c-format
-msgid "“%s” (%s) waits on this device's page."
-msgstr ""
-
-#: src/ui/window.c
-#, c-format
-msgid "%zu File Received"
-msgid_plural "%zu Files Received"
-msgstr[0] ""
-msgstr[1] ""
-
-#. Translators: a file's name, then how many more came with it.
-#: src/ui/window.c
-#, c-format
-msgid "“%s” and %zu more wait on this device's page."
-msgid_plural "“%s” and %zu more wait on this device's page."
-msgstr[0] ""
-msgstr[1] ""
-
-#: src/ui/window.c
 msgid "Can't Reach Tailscale"
 msgstr ""
 
@@ -3543,48 +3604,7 @@ msgid "Waiting for tailscaled to log this device out."
 msgstr ""
 
 #: src/ui/window.c
-msgid ""
-"This device will leave your tailnet, and Tailscale will reset its settings "
-"on this device."
-msgstr ""
-
-#. Translators: after a sentence, with its space; %s is a command.
-#: src/ui/window.c
-#, c-format
-msgid ""
-" That makes you no longer Tailscale's operator, so before logging in again "
-"or switching accounts from Tailspin, run %s again."
-msgstr ""
-
-#. Translators: as the sentence above.
-#: src/ui/window.c
-#, c-format
-msgid ""
-" That makes you no longer Tailscale's operator, so before logging in again "
-"from Tailspin, run %s again."
-msgstr ""
-
-#. Translators: after a sentence, with its space; %s is a URL.
-#: src/ui/window.c
-#, c-format
-msgid ""
-" Logging in again from Tailspin will use Tailscale's control server, not %s."
-msgstr ""
-
-#: src/ui/window.c
-msgid " Your other accounts stay on this device."
-msgstr ""
-
-#: src/ui/window.c
 msgid "Couldn't log out"
-msgstr ""
-
-#: src/ui/window.c
-msgid "Log Out?"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Log Out"
 msgstr ""
 
 #: src/ui/window.c
@@ -3661,26 +3681,6 @@ msgstr ""
 
 #: src/ui/window.c
 msgid "Copied the command: paste it in a terminal."
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Preferences"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Refresh"
-msgstr ""
-
-#: src/ui/window.c
-msgid "A_bout Tailspin"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Quit"
-msgstr ""
-
-#: src/ui/window.c
-msgid "_Open Tailspin"
 msgstr ""
 
 #: src/ui/window.c

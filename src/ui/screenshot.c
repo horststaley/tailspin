@@ -25,6 +25,7 @@
 #include "ui/tray-icon.h"
 #include "ui/tray-status.h"
 #include "ui/watcher.h"
+#include "ui/window-notify.h"
 
 /* How long tailscaled's state and then every page may take to appear. */
 #define TIMEOUT_SECONDS 30
