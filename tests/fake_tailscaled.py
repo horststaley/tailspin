@@ -1079,6 +1079,9 @@ class Daemon:
         # A disk that fails tailscaled: fetching a waiting file, or deleting one.
         self.fail_gets = bool(options.get("fail_gets", False))
         self.fail_deletes = bool(options.get("fail_deletes", False))
+        # The user's operator rights taken away after the files were listed:
+        # fetching a waiting file is refused as tailscaled refuses a user it doesn't allow.
+        self.deny_gets = bool(options.get("deny_gets", False))
         # How long deleting a waiting file takes, as on a slow disk.
         self.delete_delay = float(options.get("delete_delay", 0))
         # How long fetching each 64 KiB of a waiting file takes, as on a slow disk.
@@ -2369,6 +2372,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if d.fail_gets:
             self.send_text(500, "open redacted: input/output error\n")
+            return
+        if d.deny_gets:
+            self.send_text(403, "file access denied\n")
             return
         if name not in d.waiting:
             self.send_text(500, "open %s: no such file or directory\n" % name)

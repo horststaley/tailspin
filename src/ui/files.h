@@ -33,6 +33,11 @@ void ts_files_free(TsFiles *files);
 /* Asks for files, or folders, then sends them to the peer. */
 void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders);
 
+/* The list's files, in order, in a new array ended by NULL, which holds no reference to them, and
+ * their number in n; or NULL, n 0, for a list of G_MAXUINT files or more (fewer in the tests'
+ * build), which is refused. */
+GFile **ts_files_list_array(GSList *list, guint *n);
+
 /* Sends each file, or folder, to the peer: a few at a time, the rest waiting their turn. */
 void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n);
 

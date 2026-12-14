@@ -564,6 +564,23 @@ static void test_auto_save(TsSettings *settings, const char *dir)
     CHECK(text == NULL);
     g_free(text);
 
+    /* So is tailscaled refusing a save as it came, once the user is no longer
+     * its operator: the window isn't brought up, and the row says why. */
+    g_ptr_array_set_size(toasts, 0);
+    g_ptr_array_set_size(failures, 0);
+    refused = 0;
+    scenario("{\"deny_gets\":true,\"waiting\":[{\"name\":\"d.txt\",\"data\":\"d\"}]}");
+    reread();
+    run_transfers();
+    CHECK(failures->len == 0 && refused == 0);
+    CHECK(toasted("Couldn't save “d.txt”: Only root and Tailscale's operator can receive files."));
+    CHECK_STR(ts_files_get_save_failure(the_files, "d.txt"),
+              "Not saved: Only root and Tailscale's operator can receive files.");
+    CHECK(waiting("d.txt"));
+    scenario("{}");
+    reread();
+    CHECK(ts_files_get_save_failure(the_files, "d.txt") == NULL);
+
     /* A save as it came cancelled while it runs isn't saved as it came again
      * while its file waits, and leaves nothing. */
     scenario("{\"get_delay\":0.05,\"waiting\":[{\"name\":\"slow.bin\",\"size\":3000000}]}");
@@ -921,6 +938,42 @@ static void test_opened_refused(const char *dir)
     g_object_unref(a);
 }
 
+/* A drop's list becomes the array ts_files_send takes, in order, ended by NULL; one of
+ * TS_FILES_MAX files or more (4 here, for 2^32 - 1) is refused, as on_drop then refuses the drop. */
+static void test_list_array(void)
+{
+    GFile *f[TS_FILES_MAX + 1];
+    GSList *list = NULL;
+    GFile **array;
+    guint n = 99;
+
+    array = ts_files_list_array(NULL, &n);
+    CHECK(array != NULL && n == 0 && array[0] == NULL);
+    g_free(array);
+    for (int i = TS_FILES_MAX; i >= 0; i--) {
+        char *path = g_strdup_printf("/dropped/%d", i);
+        f[i] = g_file_new_for_path(path);
+        g_free(path);
+    }
+    for (int i = TS_FILES_MAX - 2; i >= 0; i--)
+        list = g_slist_prepend(list, f[i]);
+    array = ts_files_list_array(list, &n); /* the most it takes */
+    CHECK(array != NULL && n == TS_FILES_MAX - 1);
+    for (guint i = 0; array != NULL && i < n; i++)
+        CHECK(array[i] == f[i]);
+    CHECK(array != NULL && array[n] == NULL);
+    g_free(array);
+    list = g_slist_append(list, f[TS_FILES_MAX - 1]);
+    n = 99;
+    CHECK(ts_files_list_array(list, &n) == NULL && n == 0);
+    list = g_slist_append(list, f[TS_FILES_MAX]);
+    n = 99;
+    CHECK(ts_files_list_array(list, &n) == NULL && n == 0);
+    g_slist_free(list);
+    for (int i = 0; i <= TS_FILES_MAX; i++)
+        g_object_unref(f[i]);
+}
+
 static void remove_tree(const char *path)
 {
     GDir *d = g_dir_open(path, 0, NULL);
@@ -973,6 +1026,7 @@ int main(int argc, char **argv)
         test_save_into(dir);
         test_opened_refused(dir);
         test_policy(settings, dir);
+        test_list_array();
         remove_tree(dir);
         g_free(dir);
     }

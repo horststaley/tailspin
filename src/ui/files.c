@@ -10,6 +10,12 @@
 
 /* Sends, and saves, running at once; the rest wait their turn. */
 #define MAX_RUNNING 2
+/* A list holding this many files or more is refused (ts_files_list_array): their number, and one
+ * more for the array's NULL, must fit the guint that ts_files_send takes. The tests' build sets
+ * fewer. */
+#ifndef TS_FILES_MAX
+#define TS_FILES_MAX G_MAXUINT
+#endif
 
 typedef struct {
     TsFileTransfer info;
@@ -371,12 +377,17 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             toastf(files->window, _("%s: %s"), what, done->local_error);
         } else if (done->path == NULL) {
             char reason[512];
-            ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
+            if (t->automatic && ts_taildrop_access_denied(done->response.status, done->response.body,
+                                                          done->response.body_len))
+                g_strlcpy(reason, _("Only root and Tailscale's operator can receive files."),
+                          sizeof reason);
+            else
+                ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
             retry = TRUE;
             row = g_strdup_printf(_("Not saved: %s"), reason);
-            if (t->automatic && !ts_taildrop_access_denied(done->response.status, done->response.body,
-                                                           done->response.body_len)) {
-                /* As it came, while the window may be hidden: told without bringing it up. */
+            if (t->automatic) {
+                /* As it came, while the window may be hidden: told without bringing it
+                 * up, a refusal too. Saved again by hand, it shows the operator's command. */
                 toastf(files->window, _("%s: %s"), what, reason);
             } else {
                 ts_window_report_failure(files->window, &done->response, what);
@@ -548,6 +559,23 @@ static Transfer *add(TsFiles *files, const char *peer_id, char *name, GFile *fil
     }
     g_ptr_array_add(files->transfers, t);
     return t;
+}
+
+GFile **ts_files_list_array(GSList *list, guint *n)
+{
+    gsize count = 0;
+    GFile **array;
+
+    *n = 0;
+    for (GSList *l = list; l != NULL; l = l->next)
+        if (++count >= TS_FILES_MAX)
+            return NULL;
+    array = g_new(GFile *, count + 1);
+    for (gsize i = 0; i < count; i++, list = list->next)
+        array[i] = list->data;
+    array[count] = NULL;
+    *n = (guint)count;
+    return array;
 }
 
 void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n)

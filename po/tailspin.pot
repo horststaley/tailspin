@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-12-07 16:59-0800\n"
+"POT-Creation-Date: 2026-12-13 00:28-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1295,6 +1295,10 @@ msgstr ""
 #: src/ui/files.c
 #, c-format
 msgid "Not saved: %s"
+msgstr ""
+
+#: src/ui/files.c
+msgid "Only root and Tailscale's operator can receive files."
 msgstr ""
 
 #: src/ui/files.c
