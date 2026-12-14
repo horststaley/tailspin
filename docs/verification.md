@@ -4001,23 +4001,24 @@ asked which exit node `tailscaled` recommends, and a read of `tailscaled`'s stat
 it. `preferences` and `about` open their dialog, one at a time, in the full window, through
 `ts_window_present_dialog`, given the fact. `control-server`, `offer-route` and `share-port` read
 the policy again, and say in a toast why if it locks the item, else open its dialog, one at a time,
-given the fact. `share-folder` opens the chooser with the account current then, and passes the
-folder chosen to `ts_window_share_folder` with that account, but not once the window has left the
-application. `open-shared-folders`, with access, mounts the folder, or asks the file manager in a
-Flatpak, and with a problem toasts exactly what `ts_drive_access_problem` returned; the mount's
-callback opens the folder on success or when it's already mounted, does nothing on a cancel or an
-error already handled, and brings the window forward with any other error's message. `admin-console`
-opens the console's URL only when it's known and the policy allows it. `search` shows the full
-window first, given the fact while the mini window is in use, then the list, the search bar and the
-focus in its entry. `show-offline` sets the state, redraws the list and keeps the setting.
-`add-account` brings the window forward, reads the policy again and, if accounts aren't locked,
-shows the dialog with exactly `ts_add_account_command`'s command for the user and the server.
-`present` and `mini-window` switch windows through `switch_window`, given the fact.
-`show-this-device` shows the window in use at this device's page, and copies this device's address
-at once exactly when `window_active` says the window is active, else on a focus within the three
-seconds' wait; `copy-address` copies the address `ts_tray_device_address` gives, then says so in a
-toast. `logout`'s part is that of item 294, proved in the section on the window's actions that
-change `tailscaled`.
+given the fact. `share-folder`, with a snapshot, and the policy, read again, not locking Taildrive,
+opens the chooser with the account current then, and passes the folder chosen to
+`ts_window_share_folder` with that account, but not once the window has left the application.
+`open-shared-folders`, with access, mounts the folder, or asks the file manager in a Flatpak, and
+with a problem toasts exactly what `ts_drive_access_problem` returned; the mount's callback opens
+the folder on success or when it's already mounted, does nothing on a cancel or an error already
+handled, and brings the window forward with any other error's message. `admin-console` opens the
+console's URL only when it's known and the policy allows it. `search` shows the full window first,
+given the fact while the mini window is in use, then the list, the search bar and the focus in its
+entry. `show-offline` sets the state, redraws the list and keeps the setting. `add-account` brings
+the window forward, reads the policy again and, if accounts aren't locked, shows the dialog with
+exactly `ts_add_account_command`'s command for the user and the server. `present` and `mini-window`
+switch windows through `switch_window`, given the fact. `show-this-device` shows the window in use
+at this device's page, and copies this device's address at once exactly when `window_active` says
+the window is active, else on a focus within the three seconds' wait; `copy-address` copies the
+address `ts_tray_device_address` gives, then says so in a toast. `logout`'s part, opening the
+confirmation dialog only, is item 370's, as the section on the window's actions that change
+`tailscaled` records it.
 
 The run assumed what the runs before it on `window.c` did; that `window.c`'s static data,
 `update_menus`'s table of items and three functions' `__func__` names, is set up before `main` and
