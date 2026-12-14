@@ -284,7 +284,8 @@ does with what it read.
   `apply_snapshot`'s contract, that it clears the logout's and switch's flags and leaves the counts
   of changes, and that `on_fetched` shows a read only while no change waits, when none was sent or
   answered since it began, and when it isn't stale, under assumptions on the rest of `window.c` that
-  pass B2's last run is to prove.
+  stay open until `window.c` is split (CDT-89), as the section on what holds across the window's
+  code states.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -547,12 +548,14 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   locked is never enabled. `update_accounts` in `src/ui/window.c`, which sets the account action's
   state and makes each account's target from its profile's ID: proved there for each call, free of
   undefined behaviour and leaks, with each account's target its profile's ID as `tailscaled` gave
-  it. To prove, in pass B2's later runs: that the window's other functions leave the accounts' menus
-  alone between its calls, but through the functions that section names. `ts_exit_node_can_pick`,
-  which enables the exit node's action, and `ts_exit_node_choice`, against which
-  `on_exit_node_changed` checks a caller's target, in `src/ui/exit-node-menu.c`: proved at `main`'s
-  code, in the section on the mini window's exit node picker, as `exit-node-menu.c` has changed
-  since #22's a02c2db only in an include and other functions' texts.
+  it. To prove, once `window.c` is split (CDT-89): that the window's other functions leave the
+  accounts' menus alone between its calls, but through the functions that section names; the section
+  on what holds across the window's code has the facts a run checked of the code's text and the
+  argument from them. `ts_exit_node_can_pick`, which enables the exit node's action, and
+  `ts_exit_node_choice`, against which `on_exit_node_changed` checks a caller's target, in
+  `src/ui/exit-node-menu.c`: proved at `main`'s code, in the section on the mini window's exit node
+  picker, as `exit-node-menu.c` has changed since #22's a02c2db only in an include and other
+  functions' texts.
 - The window's actions that take what a caller gives, in `src/ui/window.c`: `on_exit_node_changed`,
   `on_connected_changed`, with `set_connected`, which runs the connect or disconnect action, and
   `on_use_exit_node_changed`, with `ts_window_use_exit_node`: proved at
@@ -561,33 +564,35 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   node changes, and the device connects or disconnects, only while the action is enabled, and only
   through one action each. `on_account_changed`: proved there for each call, for any target, free of
   undefined behaviour and leaks, switching only to an account the snapshot lists, other than the
-  current one, and not while the flags say a logout or a switch waits. To prove, in pass B2's later
-  runs: that the window's other functions leave the flags and the counts of changes alone, but as
-  that section states, so that they say when a logout or a switch waits. `on_pin_changed`: proved at
-  #81's code, in the section on what enables the window's actions: for any value, no undefined
-  behaviour and no leak, and the pin action pins or unpins only the device or service the window
-  shows, only while the action is enabled, sending `tailscaled` nothing.
-  `ts_window_open_notification` and `on_notification_clicked`, which show the page a notification's
-  kind names, and `ts_window_send_opened`, which hands the files opened to `files.c`: proved at
-  #81's code, in the section on what shows the window: for any kind, no undefined behaviour and no
-  leak; a notification's kind Tailspin doesn't send only presents the window, and a watched device's
-  kind shows only a device's page the window lists, or, before a snapshot, once one lists it; files
-  named with `Open` go to `files.c` only while the window is in the application.
-  `ts_notifier_clicked` in `src/ui/notifier.c`: no run. `ts_files_send_opened` and `ask_where` in
-  `src/ui/files.c`, whose `on_chooser_activated`, `on_chooser_response` and `on_chooser_closed` take
-  the device the user picks, with `ask_new`, `ask_free` and `ask_closure_free`, which keep the
-  files, the device and the account across those choices: proved at `main`'s code, in the section on
-  the window's Taildrop, under assumptions on `window.c` that pass B2's runs on it are to prove.
-  `on_drop_accept` in `src/ui/peer-page.c`, which accepts a drag only while the page's device can
-  take files: proved there too. `on_drop`, which sends a device files another program drops on its
-  page: refuted at `main`'s code, in that section, for a drop of 2^32 - 1 files or more, and fixed
-  in [#81](https://github.com/horststaley/tailspin/pull/81), with `ts_files_list_array` in
-  `files.c`, which refuses a drop of `G_MAXUINT` files or more: proved at #81's code, in that
-  section, with `ts_files_list_array`. `on_open_notification` in `src/ui/main.c`, which passes a
-  notification's kind only to `ts_window_open_notification`, unchanged, and `on_open`, which hands
-  the files opened only to `ts_window_send_opened`, unchanged and in order: proved at `main`'s code,
-  in the section on the actions and the application's start. The actions without a target, which a
-  caller can activate too: `on_refresh_action`, `on_preferences_action`, `on_control_server_action`,
+  current one, and not while the flags say a logout or a switch waits. To prove, once `window.c` is
+  split (CDT-89), as the section on what holds across the window's code states: that the window's
+  other functions leave the flags and the counts of changes alone, but as that section states, so
+  that they say when a logout or a switch waits. `on_pin_changed`: proved at #81's code, in the
+  section on what enables the window's actions: for any value, no undefined behaviour and no leak,
+  and the pin action pins or unpins only the device or service the window shows, only while the
+  action is enabled, sending `tailscaled` nothing. `ts_window_open_notification` and
+  `on_notification_clicked`, which show the page a notification's kind names, and
+  `ts_window_send_opened`, which hands the files opened to `files.c`: proved at #81's code, in the
+  section on what shows the window: for any kind, no undefined behaviour and no leak; a
+  notification's kind Tailspin doesn't send only presents the window, and a watched device's kind
+  shows only a device's page the window lists, or, before a snapshot, once one lists it; files named
+  with `Open` go to `files.c` only while the window is in the application. `ts_notifier_clicked` in
+  `src/ui/notifier.c`: no run. `ts_files_send_opened` and `ask_where` in `src/ui/files.c`, whose
+  `on_chooser_activated`, `on_chooser_response` and `on_chooser_closed` take the device the user
+  picks, with `ask_new`, `ask_free` and `ask_closure_free`, which keep the files, the device and the
+  account across those choices: proved at `main`'s code, in the section on the window's Taildrop,
+  under assumptions on `window.c`, of which pass B2's runs proved item 381's first sentence and
+  `ts_window_present_dialog`'s contract, in the section on what shows the window. `on_drop_accept`
+  in `src/ui/peer-page.c`, which accepts a drag only while the page's device can take files: proved
+  there too. `on_drop`, which sends a device files another program drops on its page: refuted at
+  `main`'s code, in that section, for a drop of 2^32 - 1 files or more, and fixed in
+  [#81](https://github.com/horststaley/tailspin/pull/81), with `ts_files_list_array` in `files.c`,
+  which refuses a drop of `G_MAXUINT` files or more: proved at #81's code, in that section, with
+  `ts_files_list_array`. `on_open_notification` in `src/ui/main.c`, which passes a notification's
+  kind only to `ts_window_open_notification`, unchanged, and `on_open`, which hands the files opened
+  only to `ts_window_send_opened`, unchanged and in order: proved at `main`'s code, in the section
+  on the actions and the application's start. The actions without a target, which a caller can
+  activate too: `on_refresh_action`, `on_preferences_action`, `on_control_server_action`,
   `on_about_action`, `on_search_action`, `on_show_offline_changed`, `on_admin_console_action`,
   `on_logout_action`, with `on_logout_response`, which sends the logout once the user confirms it,
   `on_add_account_action`, `on_offer_route_action`, `on_share_port_action`,
@@ -614,43 +619,43 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   proved at #81's code, in the section on the window's actions without a target, free of undefined
   behaviour and leaks, each action doing what its item does, call by call, and none sending
   `tailscaled` a request, eight of the actions outright and eight given a fact on the dialogs'
-  handlers that pass B2's last run is to prove. `on_quit`, `quit_windows` and `on_mini_window` in
-  `src/ui/main.c`: proved at `main`'s code, in the section on the actions and the application's
-  start: no undefined behaviour and no leak; quitting closes the windows only from an idle, over a
-  copy of their list, through `ts_window_quit` for Tailspin's and `gtk_window_close` for any other
-  but the mini windows; and, as pass A1's proofs require, none of the three frees the tray, its menu
-  or the search provider, or runs a nested main loop on the default main context. What
-  `on_mini_window` does, showing the mini window through `show_window` and nothing else, nothing
-  sent `tailscaled`: no run. And what decides which of the window's actions are enabled, which GLib
-  checks before it activates one, and the pages read the locks through: `update_actions`,
-  `set_action_enabled`, `can_change_control_server`, `logged_out_idle`, `set_switches`,
-  `update_pin`, `shown_pin`, `show_message`, `show_peers`, `ts_window_get_item_state`,
-  `ts_window_get_item_reason`, `holds_login` and `ts_window_get_policy`, with `update_policy` and
-  `ts_window_read_policy`, which read the policy again, proved free of undefined behaviour and leaks
-  at #81's code, in the section on what enables the window's actions, where
-  `ts_window_get_item_state`, `ts_window_get_item_reason` and `ts_window_get_policy` are proved to
-  give exactly the window's item states, reasons and policy, `has_account`, which an account's
-  change asks of the snapshot, proved free of undefined behaviour and leaks at #81's code, in the
-  section on the window's actions that change `tailscaled`, `show_control_server`, which enables the
-  control server's action too, `ts_window_is_updating`, which keeps the window's own setting of a
-  control from sending a change, `ts_window_get_snapshot`, `ts_window_get_files` and
-  `ts_window_get_ssh_user`, which give the dialogs, the files and the pages what the window read
-  last, in `src/ui/window.c`, and `ts_sharing_unavailable` in `src/ui/sharing-page.c` and
-  `ts_file_sharing_unavailable` in `src/ui/file-sharing-page.c`, the latter two proved free of
-  undefined behaviour and leaks at `main`'s code, in the section on the window's Taildrop;
-  `switch_window` in `window.c`, which keeps the mini window's choice in the settings file, and
-  `present` and `present_from_tray`, which present the window with a notification's token or the
-  tray's: proved free of undefined behaviour and leaks at #81's code, in the section on what shows
-  the window, where showing the mini or the full window is proved only to switch between them. To
-  prove: each action is enabled exactly when its menu item would be, but `add-account`, enabled
-  whenever the policy shows the accounts, though its item shows only once a snapshot has the
-  accounts and `ts_accounts_offer_add` offers it, under the policy as the window read it last, none
-  the policy locks or hides; a logout, an account's change, using or changing the exit node,
-  offering a route and sharing a port or a folder disabled while a logout or a switch waits. Proved
-  in the section on what enables the window's actions, for each call of those functions: that each
-  keeps the actions enabled as their items would be, and that `update_actions` enables no action the
-  policy locks or hides; left for pass B2's later runs, as that section states, that the rest of
-  `window.c` keeps them so.
+  handlers that stays open until `window.c` is split (CDT-89), as the section on what holds across
+  the window's code states. `on_quit`, `quit_windows` and `on_mini_window` in `src/ui/main.c`:
+  proved at `main`'s code, in the section on the actions and the application's start: no undefined
+  behaviour and no leak; quitting closes the windows only from an idle, over a copy of their list,
+  through `ts_window_quit` for Tailspin's and `gtk_window_close` for any other but the mini windows;
+  and, as pass A1's proofs require, none of the three frees the tray, its menu or the search
+  provider, or runs a nested main loop on the default main context. What `on_mini_window` does,
+  showing the mini window through `show_window` and nothing else, nothing sent `tailscaled`: no run.
+  And what decides which of the window's actions are enabled, which GLib checks before it activates
+  one, and the pages read the locks through: `update_actions`, `set_action_enabled`,
+  `can_change_control_server`, `logged_out_idle`, `set_switches`, `update_pin`, `shown_pin`,
+  `show_message`, `show_peers`, `ts_window_get_item_state`, `ts_window_get_item_reason`,
+  `holds_login` and `ts_window_get_policy`, with `update_policy` and `ts_window_read_policy`, which
+  read the policy again, proved free of undefined behaviour and leaks at #81's code, in the section
+  on what enables the window's actions, where `ts_window_get_item_state`,
+  `ts_window_get_item_reason` and `ts_window_get_policy` are proved to give exactly the window's
+  item states, reasons and policy, `has_account`, which an account's change asks of the snapshot,
+  proved free of undefined behaviour and leaks at #81's code, in the section on the window's actions
+  that change `tailscaled`, `show_control_server`, which enables the control server's action too,
+  `ts_window_is_updating`, which keeps the window's own setting of a control from sending a change,
+  `ts_window_get_snapshot`, `ts_window_get_files` and `ts_window_get_ssh_user`, which give the
+  dialogs, the files and the pages what the window read last, in `src/ui/window.c`, and
+  `ts_sharing_unavailable` in `src/ui/sharing-page.c` and `ts_file_sharing_unavailable` in
+  `src/ui/file-sharing-page.c`, the latter two proved free of undefined behaviour and leaks at
+  `main`'s code, in the section on the window's Taildrop; `switch_window` in `window.c`, which keeps
+  the mini window's choice in the settings file, and `present` and `present_from_tray`, which
+  present the window with a notification's token or the tray's: proved free of undefined behaviour
+  and leaks at #81's code, in the section on what shows the window, where showing the mini or the
+  full window is proved only to switch between them. To prove: each action is enabled exactly when
+  its menu item would be, but `add-account`, enabled whenever the policy shows the accounts, though
+  its item shows only once a snapshot has the accounts and `ts_accounts_offer_add` offers it, under
+  the policy as the window read it last, none the policy locks or hides; a logout, an account's
+  change, using or changing the exit node, offering a route and sharing a port or a folder disabled
+  while a logout or a switch waits. Proved in the section on what enables the window's actions, for
+  each call of those functions: that each keeps the actions enabled as their items would be, and
+  that `update_actions` enables no action the policy locks or hides; left until `window.c` is split
+  (CDT-89), as the owner chose on card 896, that the rest of `window.c` keeps them so.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
   which read the options, the socket and the files named, and `show_window`, which makes the window
@@ -850,7 +855,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   without an account it reads none, and when `tailscaled` refuses to say which account it's on, it
   says that only root and Tailscale's operator can send and receive files, with `tailscaled`'s
   answer. What's left, as `docs/usage.md` says too: a switch between that check and the request goes
-  unseen, and a file is named by its name alone.
+  unseen, and a file is named by its name alone. Of the functions above, `on_saved`, `count_done`
+  and `transfer_free` of a finished transfer: free of undefined behaviour and leaks, proved at #81's
+  code, in the section on what holds across the window's code, with `on_saved` telling a failed
+  automatic save without bringing the window up.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: proved
   at `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
@@ -3625,10 +3633,10 @@ That run had item 369's text from the request, which quoted the limit, not the s
 The run assumed of `window.c` what item 381's first sentence says, that `ts_window_send_opened`
 hands the files opened to `ts_files_send_opened` only while the window has its files' state, and
 that the window's functions behave as `window.h` states, among them `ts_window_present_dialog`,
-which "one dialog at a time" relies on; pass B2's runs on `window.c` are to prove these. It took
-GLib's and GIO's functions to behave as GLib 2.80 documents them, and those of GTK 4.14 and
-libadwaita 1.5 as their documentation says, through the stand-ins
-[`docs/verification/standin/gtk/gtk.h`](verification/standin/gtk/gtk.h) and
+which "one dialog at a time" relies on; pass B2's runs on `window.c` proved the first and that
+contract, in the section on what shows the window. It took GLib's and GIO's functions to behave as
+GLib 2.80 documents them, and those of GTK 4.14 and libadwaita 1.5 as their documentation says,
+through the stand-ins [`docs/verification/standin/gtk/gtk.h`](verification/standin/gtk/gtk.h) and
 [`docs/verification/standin/adwaita.h`](verification/standin/adwaita.h), relying on no GTK or
 libadwaita struct's size or fields; allocations never failing; callbacks running on the main
 context, once each; a drop's value being any value GTK's drop target gives; and the functions of
@@ -3684,8 +3692,8 @@ proved what `on_logout_response` and `on_account_changed` do on each call, and t
 or a switch's send its flag stays set until `on_fetched` shows a read begun after the answer, a read
 it cancels or drops leaving the flag set. What C's semantics can't show from these functions alone
 is that the window's other functions leave the menus, the flags and the change counts alone between
-the calls. The run stated what is left, and runs B2c and B2d, on the rest of `window.c`, are to
-prove it for each of their functions:
+the calls. The run stated what is left, for the runs on the rest of `window.c`; the section on what
+holds across the window's code says how far they took it:
 
 - for item 367: every `window.c` function other than `update_accounts`, `update_policy`,
   `update_menus`, `update_tray`, `menu_button`, `build_menu`, `build_tray_menu` and
@@ -3712,8 +3720,9 @@ item 386 and the enabled checks of items 370, 377 and 380 rely on, and `window.c
 `apply_snapshot`, as the ticket's thread gave it: it is reached only from `on_fetched`, for a read
 that isn't dropped; it sets `logout_pending` and `switch_pending` to FALSE and leaves `edit_changes`
 and `edits_pending` as they were; it doesn't finalize or dispose of the window; it calls
-`update_actions` before it returns; and it runs no action and sends no logout. Run B2c is to prove
-item 384, and B2c or B2d the contract. It took `actions.h`'s functions as pass B1 proved them,
+`update_actions` before it returns; and it runs no action and sends no logout. The section on the
+window's reads and its counts of changes proves the contract; item 384 stays open, as the section on
+what enables the window's actions states. It took `actions.h`'s functions as pass B1 proved them,
 `notifier.h`'s and `networks.h`'s as pass A2 did, `tray.h`'s as pass A1 did, `files.h`'s as the runs
 on the window's Taildrop did, and the other headers' functions as they state; text to be UTF-8 where
 the headers say so; GLib's, GIO's and GDBus's functions to behave as their documentation says, and
@@ -3782,9 +3791,10 @@ enables the ten actions the item lists only while their item is shown, and `open
 only while Taildrive isn't hidden, that `why-locked` is never enabled, and that the getters give
 exactly the window's item states, reasons and policy, and `TS_ITEM_LOCKED` and NULL for an item out
 of range. What is left: `apply_snapshot` and `ts_window_init` must run `update_actions` after
-`update_policy`, and item 384's condition must hold. Items 367 and 370 stay open until later runs
-prove their conditions for the rest of `window.c`. The spec file in the repository cuts item 384's
-text short; the run proved it as the spec run states it whole.
+`update_policy`, and item 384's condition must hold. Items 367 and 370 stay open on their conditions
+for the rest of `window.c`, as the section on what holds across the window's code states. The spec
+file in the repository cuts item 384's text short; the run proved it as the spec run states it
+whole.
 
 The run assumed what the run on the actions that change `tailscaled` did, the owner's two limits on
 the counts of changes and `apply_snapshot`'s contract among them, and two contracts more: that
@@ -3853,7 +3863,7 @@ in `tailscaled`'s NeedsLogin state, as its code at cf3feea says. It assumed what
 actions that change `tailscaled` and on what enables the actions did, and took each callback of
 `client.h`'s and GLib's to run once, on the main context. The proofs show partial correctness: they
 don't claim that any call returns. Items 367, 370, 380, 384, 385 and 386 stay open across the rest
-of `window.c`, for pass B2's last run.
+of `window.c`, as the section on what holds across the window's code states.
 
 The run's files, context and headers from the module's project were those of the two runs before it,
 each unchanged at cf3feea.
@@ -3863,13 +3873,13 @@ each unchanged at cf3feea.
 What in `src/ui/window.c` shows the window and its pages, puts its icon in the tray and ends it, in
 [#81](https://github.com/horststaley/tailspin/pull/81), the fifth part of group 2's pass B2 for
 CDT-81. The owner capped what was left of the pass at 3,000 credits (card 895), and set this run's
-share at 1,000, without the conditions on each function that the pass's last run is to settle across
-`window.c` (card 896). One run at #81's bc7c047, whose code is that of 0c521b1, checked items 368,
-372, 374, 375, 376, 378 and 383 of `src/ui`'s spec, item 379's bullets but the first, the first
-sentence of item 381, the contract on `ts_window_present_dialog` that the runs on the window's
-Taildrop assumed, and item 365's rows for sixteen functions. It refuted nothing, and used 287
-credits. Aristotle marked it for review; its statements match the items as asked, with the
-conditions below added.
+share at 1,000, without the conditions on each function across `window.c` (card 896), which the
+section on what holds across the window's code takes up. One run at #81's bc7c047, whose code is
+that of 0c521b1, checked items 368, 372, 374, 375, 376, 378 and 383 of `src/ui`'s spec, item 379's
+bullets but the first, the first sentence of item 381, the contract on `ts_window_present_dialog`
+that the runs on the window's Taildrop assumed, and item 365's rows for sixteen functions. It
+refuted nothing, and used 287 credits. Aristotle marked it for review; its statements match the
+items as asked, with the conditions below added.
 
 It proved items 368, 372, 374, 376 and 383 whole: a notification's kind shows only what it names,
 after presenting the window with the click's or the tray's activation token: `"files"` this device's
@@ -3913,7 +3923,8 @@ item 379, it proved that `ts_window_set_network_trust` passes its key on unchang
 `g_application_activate`, and that the notifier's and the networks' handlers return with the window
 in its application; open, that nothing frees them during those calls, and that a click that switches
 windows keeps them. The run stopped there, at its share of the credits. The owner chose on card 912
-that pass B2's last run, across `window.c`, settle these from the code's call graph.
+that pass B2's last run, across `window.c`, settle these from the code's call graph; it argued them
+from the graph, and they stay open, as the section on what holds across the window's code states.
 
 The run assumed what the runs before it on `window.c` did, and that `gtk_window_set_startup_id`,
 `gtk_editable_set_text` and `gtk_editable_get_text`, `g_signal_connect` and
@@ -3930,23 +3941,17 @@ until the window's code is split. What is left of them isn't a fact the code's t
 proof for each of those functions, which a split into smaller files makes smaller. The owner chose
 this on card 896.
 
-A later run on `window.c`, at #81's 941d2a6, found one way a window started hidden was brought up
-without anyone asking: an automatic save of a received file that `tailscaled` refused for lack of
-the operator's rights showed the operator's dialog, through `reveal`, in `files.c`'s `on_saved`. The
-owner chose to fix it after that run (card 953). #81's 7000000 tells that refusal as it tells the
-other failed automatic saves, in a toast and on the file's row, without bringing the window up, and
-the files test checks it. Item 375 stays open on this case until a run proves the fixed code.
-
 ## The window's actions without a target
 
 What the actions without a target in `src/ui/window.c` do, in
 [#81](https://github.com/horststaley/tailspin/pull/81), the sixth part of group 2's pass B2 for
 CDT-81. The owner set this run's share of the 3,000 credits left for the pass (card 895) at 600,
-without the conditions on each function that the pass's last run is to settle across `window.c`
-(card 896). One run at #81's 028c41d, whose code is that of 0c521b1, checked item 382 of `src/ui`'s
-spec, item 365's rows for the sixteen actions without a target but the logout, which the section on
-the window's actions that change `tailscaled` covers, and its rows for six static helpers they call.
-It refuted nothing, and used 334 credits. Nothing it found calls for a change to the code.
+without the conditions on each function across `window.c` (card 896), which the section on what
+holds across the window's code takes up. One run at #81's 028c41d, whose code is that of 0c521b1,
+checked item 382 of `src/ui`'s spec, item 365's rows for the sixteen actions without a target but
+the logout, which the section on the window's actions that change `tailscaled` covers, and its rows
+for six static helpers they call. It refuted nothing, and used 334 credits. Nothing it found calls
+for a change to the code.
 
 It proved item 365's rows for `on_refresh_action`, `on_share_folder_action`,
 `on_open_shared_folders_action`, `on_admin_console_action`, `on_show_offline_changed`,
@@ -3966,7 +3971,9 @@ window as data, or its `on_delete_response`, with any data, or a function define
 dialogs already finalized aside. During the run, the ticket's thread answered Aristotle's question
 to keep to the run's share and leave this fact, which holds across `window.c`, for the pass's last
 run. The code's text agrees with it: those six are the only handlers those five files connect to
-either signal. But no run has proved it yet.
+either signal. But no run has proved it: pass B2's last run checked those connections by machine and
+argued the rest, and the fact stays open, as the section on what holds across the window's code
+states.
 
 Item 382 stays open, with each action's part proved, some given that fact. No action sends
 `tailscaled` a request, and the only reads are the window's own. `refresh` forgets when it last
@@ -4004,3 +4011,86 @@ for Taildrive's address. The proofs show partial correctness: they don't claim t
 returns. The run's files and context were those of the runs before it, but for four headers it read
 from the module's project, `peer-page.h`, `notifier.h`, `networks.h` and `tray.h`, each unchanged at
 028c41d.
+
+## What holds across the window's code
+
+What the runs on `src/ui/window.c` left to hold across all of it, in
+[#81](https://github.com/horststaley/tailspin/pull/81), the last part of group 2's pass B2 for
+CDT-81. The owner had planned (card 855) that this run close items 367, 370, 380 and 386 of
+`src/ui`'s spec across `window.c` from a check of the code's text, assuming that every function of
+`window.c` has no undefined behaviour, and (card 912) settle the open parts of items 375, 378 and
+379 from the code's call graph, with run 78's condition on the list of files told of and the fact on
+the dialogs' handlers that run 81 left. One run at #81's 941d2a6, whose code is that of 0c521b1,
+with a share of 1,000 credits, used 90 and refuted nothing, but proved nothing new: Aristotle
+stopped early, as proving those facts over every run of the code would take far more than the share,
+and marked the run for review. On card 959 the owner chose to record them as open, each with what
+the run checked and the argument it gave, which replaces card 855's plan: what is left goes to the
+split of `window.c` (CDT-89), with items 384 and 385.
+
+What the run checked, by machine, on the compiled code of all 292 of `window.c`'s functions,
+assuming that none has undefined behaviour, an assumption no run has proved function by function:
+that only the functions the request listed name the six menu pointers, `accounts_shown`,
+`item_reasons`, the logout's and switch's flags, the counts of changes and the list of files told
+of; that each menu pointer is written only by the function that builds it, `accounts_shown` only by
+`update_accounts` and `item_reasons` only by `update_policy`; that the flags are written only by
+`apply_snapshot`, which clears them, `on_logout_response` and `on_action_sent`, and the counts only
+by `change_sent`, `change_answered` and `ts_window_changed`; that the list of files told of is
+stored only by `ts_window_init`, and changed only in `notify_changes` and freed only in
+`ts_window_finalize`; that the fields' addresses are taken only to clear them, and none is kept;
+that in `window.c`, `files.c`, `peer-page.c`, `sharing-page.c` and `file-sharing-page.c` the only
+handlers connected to a `closed` or `response` signal are the six that run 81's fact names, by names
+written out in the code; and that no function outside those that end the window, `stop_work`,
+`on_window_removed`, `close_hidden`, `drop_mini`, `ts_window_quit`, `ts_window_dispose`,
+`ts_window_finalize`, `ts_window_set_tray_icon`, `on_mini_close_request` and `on_logout_sent`, can
+reach one of them, or destroy or close a window, quit the application, free the tray or the notifier
+or dispose of the networks, unless one of those runs within the call.
+
+What the run only argued from the code, and no run has proved: the step from those facts to every
+run of the code. That is, that every other function of `window.c` leaves the menus, the flags and
+the counts of changes as items 367, 370, 380 and 386 need, which run 75 stated; that the list of
+files told of is kept as run 78 assumed; that the fact on the dialogs' handlers holds from
+`ts_window_new` on, so that run 81's eight rows that rest on it, and item 382's parts that do, stay
+open; and that the tray, the notifier and the networks aren't freed during the calls items 378 and
+379 name, the handlers GTK runs within a call among them, and that switching windows keeps the
+notifier and the networks. For items 370 and 380, `apply_snapshot`'s other conditions between
+callbacks are argued too. Item 386 also rests on the open part of item 384: in `window.c` only
+`update_actions` enables the seven actions it names, but nothing shows that no other code does. Run
+79's contract on `ts_window_present_dialog` doesn't rest on the fact on the dialogs' handlers, and
+stays proved.
+
+The run found one way a window started hidden was brought up without anyone asking, against item
+375: an automatic save of a received file that `tailscaled` refused for lack of the operator's
+rights showed the operator's dialog, through `reveal`, in `files.c`'s `on_saved`. The owner chose to
+fix it after the run (card 953), and #81's 7000000 tells that refusal as it tells the other failed
+automatic saves, in a toast and on the file's row, without bringing the window up; the files test
+checks it. One run at #81's 3236e84, run 83, with a share of 150 credits from the reserve, used 271
+and refuted nothing. It proved that, for an automatic save and whatever its result, `on_saved` calls
+none of the window's functions that can present it. Its only calls that touch the window are
+`toastf`, `hold`, `tell_done`, `start_next`, `ts_window_files_changed` and `ts_window_changed`. A
+check of `window.c`'s text, not a proof, shows that the window's three of those reach no function
+that presents a window. It also proved item 365's rows for `on_saved`, for `count_done` and for
+`transfer_free` of a finished transfer: no undefined behaviour and no leak, for any result, while
+the files' state is alive and after `ts_files_free`. For `count_done`, its stated contract had to
+say that, without a device's ID, it hands back to the window the empty key it borrows. It proved
+that the refusal reaches the toast and the row the fix gives them, with the save held to be tried
+again, and that only a save by hand with no path and no local error reaches
+`ts_window_report_failure`, with its answer. It didn't prove that `on_saved` makes no other toast or
+hold on those paths, which would take a proof that records its calls to `files.c`'s own functions,
+beyond the share. Nor did it prove that the calls are made before `on_saved` returns, which, as the
+ticket's thread answered, is read from the code; the files test checks the refusal's case by
+running. The run took `on_saved`'s callers to give it a started transfer and its operation's result,
+`gettext`'s translations to keep the formats' conversions, as `msgfmt --check-format` checks when
+the catalogues are built, and `files.c`'s `toastf`, `hold`, `tell_done` and `start_next` as the
+earlier runs proved them. The rest of item 375, that nothing else presents a window started hidden
+unless asked, is argued from the call graph, as above.
+
+What is left of all this is a proof, for each of `window.c`'s functions, that it keeps these facts,
+which a split of `window.c` into smaller files makes cheaper, as for items 384 and 385. The owner
+chose to leave it to that split (CDT-89) on card 959. Pass B2's runs after the owner capped them
+(card 895) used 982 of the 3,000 credits: 287, 334, 90 and 271.
+
+Run 82 assumed what the runs before it on `window.c` did: that GLib 2.80, GIO, GTK 4.14 and
+libadwaita 1.5 behave as documented, that allocating memory never fails, and the earlier runs'
+proofs as they proved them. Its files and context were those of the run before it; it read
+`files.c`, `peer-page.c`, `sharing-page.c` and `file-sharing-page.c` from the module's project, as
+uploaded at 0c521b1 and unchanged at 941d2a6.
