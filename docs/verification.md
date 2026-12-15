@@ -804,7 +804,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
   freed. Spec run 85, on `main` at 0b4bb05, a run for CDT-81, group 4, stated these as rows 526
   to 532 of the spec run that `src/ui/aristotle-spec.md` names, which #85 brings in, and refuted
-  none. No run has proved them yet.
+  none. Run 91, at #85's 01a8406, whose `client.c` is `main`'s, proved all seven: six with a
+  published Lean statement, though one of those, row 528, has a part proved against a prose
+  statement only, and row 532 against a prose statement only. The section on the DERP servers'
+  lookups records them.
 - The DERP map comes from `tailscaled`, under its replies above.
 
 ### Files Tailspin reads
@@ -4569,3 +4572,95 @@ connection's slot back. Since 99d3df1, e29f570 has changed only `tcp_start` and 
 loop in `netcheck.c`, with the field of the check that carries the cancel between them, and, outside
 the run's files, the integration test and the Makefile's rule that links it. Run 90 checked that
 code.
+
+Run 90 added no properties: `src/core`'s spec had 221 before it and after it.
+
+## The DERP servers' lookups
+
+`netcheck_thread` in `src/ui/client.c` reads the DERP map from `tailscaled`, and before the check
+probes it, `look_up_servers` asks the system's resolver, through GLib, for the addresses the map
+leaves empty. All the lookups run at once on a main context of their own, for 2 seconds at most.
+`on_looked_up` writes each answer into its node's field, `cancel_lookups` passes on a cancel of the
+caller's `GCancellable`, and `on_lookups_late` cancels the lookups when their time is up. Spec run
+85, on `main` at 0b4bb05, a run for CDT-81, group 4, stated rows 526 to 532 of the spec run that
+`src/ui/aristotle-spec.md` names, and refuted none.
+
+One run at #85's 01a8406, run 91, a run for CDT-81, checked those rows. #85 doesn't change
+`client.c`, so the code it checked is `main`'s. Aristotle labels it COMPLETE: against `src/ui`'s
+whole spec it counts 459 held, none failed and 73 unresolved, none of them rows 526 to 532. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/85#issuecomment-7746077990)
+says that all seven rows hold, with no change to the code. Rows 526, 527 and 529 are three readings
+of one Lean statement, `ui_client.Spec.look_up_servers_spec`: the lookups asked for are exactly the
+map's, each field looked up holds its own lookup's answer or is as it was, and everything else is as
+it was, with the map, the caller's `cancellable` and the thread's contexts handed back.
+- Row 526: `look_up_servers`, `on_looked_up`, `cancel_lookups` and `on_lookups_late` have no
+  undefined behaviour and leak nothing, for any map and any resolver answers, cancelled or not.
+  Proved with a published Lean statement.
+- Row 527: `look_up_servers` asks for exactly the map's lookups, in order, each for IPv4 only or
+  IPv6 only. Proved with a published Lean statement.
+- Row 528: each answer goes to the field it was asked for. Proved with a published Lean statement,
+  `ui_client.Spec.on_looked_up_spec`, but for one part, proved against a prose statement only: a
+  field is left as it was only if its own callback's `strdup` returned NULL. The Lean statement
+  lets the field be as it was, but can't refer to what `strdup` returned, so it doesn't say that
+  happens only then.
+- Row 529: `look_up_servers` returns only once every lookup it began has called back, and the map
+  is the caller's again. Proved with a published Lean statement.
+- Rows 530 and 531: `cancel_lookups` and `on_lookups_late` are safe, and only cancel the lookups.
+  Proved with a published Lean statement, `ui_client.Spec.cancel_lookups_spec` and
+  `ui_client.Spec.on_lookups_late_spec`.
+- Row 532, `netcheck_thread.look_up_servers_call`: `netcheck_thread` calls `look_up_servers` only
+  as its caller conditions allow. Aristotle proved the whole of `netcheck_thread`'s body, checking
+  the call against `look_up_servers`' statement. Proved against a prose statement only, as Lean
+  statements of this kind can't express a zeroed C object or a struct's padding, which the proof
+  needs: it relies on `g_new0` zeroing the `Netchecked` and `TsNetcheck` it allocates, and on all
+  of `*done` going to `g_task_return_pointer`.
+- A row the run added, `get`'s safety: row 532's proof needed `get`, which `netcheck_thread` reads
+  the map with, so Aristotle proved it from its body and gave it a published Lean statement of its
+  own, `ui_client.Spec.get_spec`.
+
+The proofs show partial correctness: they don't claim that `look_up_servers` returns, only what
+holds when it does. The rows' Lean statement, as spec run 85 published it, couldn't be proved as it
+stood, and the run corrected it in five places, each of which the ticket's thread agreed to during
+the run. None changes what a row says in English: each makes the Lean statement say what the row
+already does. So the statement proved is not the one spec run 85 published; the run published it
+again.
+1. A share of the one reference to the lookups' `GCancellable` can be split and put back together.
+   `look_up_servers` owns that reference, and lends shares of it to `cancel_lookups`, to each
+   lookup and to the timeout, which take no reference of their own; row 530 says so.
+2. The ID that `g_cancellable_connect` returns is a `gulong`, from 0 to 2^64 - 1, as GLib declares
+   it. The statement had let it be any integer, which `look_up_servers`' `gulong` could turn into
+   0, and then skip disconnecting the handler.
+3. A caller's `cancellable` that isn't NULL is a live object, its header shared with
+   `look_up_servers` and handed back as it was. Row 526 says it's NULL or a `GCancellable`, and
+   `look_up_servers` compares it with NULL. `netcheck_thread`'s is its task's, which `g_task_new`
+   keeps a reference to for the task's life.
+4. When a lookup's callback returns, it hands the `GAsyncResult` and the resolver back to GLib, as
+   GIO documents. The statement had GLib give them to the code again, which left the code holding
+   them twice.
+5. Each region and node of the map is a whole element of its array, so `&map->regions[r]` and
+   `&map->regions[r].nodes[i]` are valid pointers. Row 526 says the map is as `derpmap.h` describes
+   it, and `ts_derp_map_parse` allocates both arrays.
+
+The run assumed the rows' caller conditions: that the map is the caller's, as `derpmap.h`
+describes it, with every node's `host_name`, `ipv4` and `ipv6` non-NULL and NUL-terminated and
+`ipv4` and `ipv6` malloc'd; that `cancellable` is NULL or a `GCancellable`, which another thread may
+cancel at any time; and that there are at most `G_MAXUINT` lookups to begin, so their count never
+wraps, which the ticket's thread answered during spec run 85 is a condition on the caller, not a
+change to the code. It also assumed:
+- that GLib and GIO 2.80 behave as documented, as the rows' Lean statement states them. Two of its
+  conditions are the code's to meet, and the run proved that it does: the lookups' main context is
+  unreferenced only once nothing is pending on it, and their `GCancellable` only once the share
+  lent to `cancel_lookups` is back;
+- that `strdup` and `free` behave as the C library's;
+- for row 532 and `get`'s row, that the core's functions and GLib's behave as their headers state;
+  that `ts_localapi_request` keeps a reply's body to `TS_LOCALAPI_MAX_RESPONSE`, 64 MiB; that a map
+  `ts_derp_map_parse` gives has no more lookups to begin than its reply has bytes, which follows
+  from JSON's form but wasn't proved of the parser, and with the 64 MiB limit meets the `G_MAXUINT`
+  condition; and that `netcheck_thread`'s job's address is one `ts_localapi_addr_parse` could make.
+
+The run's files were `client.c` and `client.h`, with the Makefile and the headers in `src/core` that
+`client.c` reaches as context: `derpmap.h`, `netcheck.h`, `localapi.h`, `drive.h`, `ipnbus.h`,
+`ping.h`, `policy.h`, `prefs.h`, `profiles.h`, `serve.h`, `services.h`, `status.h`, `suggest.h`,
+`taildrop.h` and `tar.h`. A run takes at most 16 context files, so four headers those include were
+left out: `format.h`, `http.h` and `prefix.h` in `src/core`, and `src/ui/flatpak.h`, none of which
+declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c` hasn't changed.
