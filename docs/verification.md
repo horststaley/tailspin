@@ -12,6 +12,18 @@ to the code needs a new run. Each section says how its run's files have changed 
 list the headers that later PRs have had those files include and that the run didn't have, such as
 the `i18n.h` that #51's translations brought in.
 
+A proved row is one of two kinds, and they aren't equally strong:
+- **Proved with a published Lean statement.** Aristotle gives the property Lean code, the formal
+  statement it proved, in the run's Lean files. What was proved can be read, and checked against
+  the English.
+- **Proved against a prose statement only.** The property has no public Lean statement; it's
+  stated in English, as Harmonic's documentation says such a property is. The proof is Aristotle's,
+  but how it turned the English into what it proved can't be inspected.
+
+A row's kind goes by whether its property has Lean code, not by its name. The sections mark each
+proved row's kind from CDT-81's group 4 on; earlier sections' rows are marked as those sections
+are next changed, and until then don't say which kind they are.
+
 ## Security-critical code
 
 This section lists every place Tailspin's own C code takes input it doesn't control, and where a bug
@@ -173,10 +185,10 @@ does with what it read.
   Services, sharing a port, Taildrive's shares and fields when memory runs out, `ts_derp_map_find`
   and `ts_derp_map_clear` among them, but for `parse_scores`, which
   [#85](https://github.com/horststaley/tailspin/pull/85) changes, as the network's replies below
-  say. Run 86 proved, at #85's d93f3b8, in the section on the network check, that the map's
-  regions have IDs above 0, each once and in ascending order, and each score is 0 or finite and
-  above 0. The earlier runs' other rows on `parse_scores` and `ts_derp_map_parse`, of the code
-  before the change, haven't been run again.
+  say. Run 86 proved, at #85's d93f3b8, in the section on the network check, with a published Lean
+  statement, that the map's regions have IDs above 0, each once and in ascending order, and each
+  score is 0 or finite and above 0. The earlier runs' other rows on `parse_scores` and
+  `ts_derp_map_parse`, of the code before the change, haven't been run again.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -769,22 +781,22 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   any sender, as the code has it; and the report's latencies, addresses and findings are what those
   answers give. Spec run 84, at 182bf3e, a run for CDT-81, group 4, stated these as rows 156 to 172
   of the spec run that `src/core/aristotle-spec.md` names, which #85 brings in, with the plan's
-  arrays, each connection's buffers and the DERP map's shape. It refuted one on `main`, row 162:
-  the captive portal check asked every server the map says answers plain HTTP for
-  `/generate_204`, even one marked STUN-only, which runs no HTTP, though `tcp_start` skips those.
-  #85 skips them in `captive_start` too, and the integration test checks that such a server gets
-  no request. Two of the run's questions led to two more changes in #85. `parse_scores` in
-  `src/core/derpmap.c` kept a score too large for a double, such as `1e999`, as infinity, which made
-  the check's scaled latency of 0 NaN; a score that isn't finite now gives none, as one of 0 or
-  below does, and the unit test checks it. And `generate_204` took `snprintf`'s result as the
-  request's length unchecked. The longest request is 227 bytes of its 256, and `snprintf` doesn't
-  fail for its formats, but the owner chose to harden it (card 997): a request `snprintf` fails on
-  or cuts is now never sent, its connection closed and its slot given back, as one that can't open
-  takes none. No test reaches that, as no map makes the request too long. Run 86, at #85's
-  d93f3b8, proved four of the 17 rows, and run 87, at #85's 99d3df1, once #85 had removed the
-  socket address casts that stopped the rest, twelve more. Run 87 refuted row 172 on one case, a
-  cancel that `tcp_start` sees, which #85 has since fixed; row 172 needs a run again. The section
-  on the network check records them.
+  arrays, each connection's buffers and the DERP map's shape. It refuted one on `main`, row 162: the
+  captive portal check asked every server the map says answers plain HTTP for `/generate_204`, even
+  one marked STUN-only, which runs no HTTP, though `tcp_start` skips those. #85 skips them in
+  `captive_start` too, and the integration test checks that such a server gets no request. Two of
+  the run's questions led to two more changes in #85. `parse_scores` in `src/core/derpmap.c` kept a
+  score too large for a double, such as `1e999`, as infinity, which made the check's scaled latency
+  of 0 NaN; a score that isn't finite now gives none, as one of 0 or below does, and the unit test
+  checks it. And `generate_204` took `snprintf`'s result as the request's length unchecked. The
+  longest request is 227 bytes of its 256, and `snprintf` doesn't fail for its formats, but the
+  owner chose to harden it (card 997): a request `snprintf` fails on or cuts is now never sent, its
+  connection closed and its slot given back, as one that can't open takes none. No test reaches
+  that, as no map makes the request too long. Run 86, at #85's d93f3b8, proved four of the 17 rows,
+  with a published Lean statement, and run 87, at #85's 99d3df1, once #85 had removed the socket
+  address casts that stopped the rest, twelve more, against a prose statement only. Run 87 refuted
+  row 172 on one case, a cancel that `tcp_start` sees, which #85 has since fixed; row 172 needs a
+  run again. The section on the network check records them.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
   `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
@@ -4435,14 +4447,17 @@ change, as their sections record.
 
 The
 [comment that reports the run](https://github.com/horststaley/tailspin/pull/85#issuecomment-7715478201)
-says it proved row 171, `ts_derp_map_parse.map_shape`: when `ts_derp_map_parse` returns true, the
-regions' IDs are above 0, each once, in ascending order, every score is 0 or finite and above 0,
-and every string is non-NULL and NUL-terminated; when it returns false, `*out` is `{NULL, 0}`. That
-proof assumes that `qsort` sorts as C11 has it, that the contracts earlier runs proved of `json.c`
-and `fields.c` hold, and that the text is at most 2^63 - 2^17 bytes. The comment's summary is cut
-before it names the other three rows proved. During the run, Aristotle said it would still check
-rows 158, 169 and 170, the contracts of `ts_netcheck_report_clear`, `ts_netcheck_address_version`
-and `ts_netcheck_private_ipv4`.
+says it proved row 171, `ts_derp_map_parse.map_shape`, which Aristotle now names
+`Tailspin.CDT81.DerpMapC.ts_derp_map_parse_spec`, its English the same, with a published Lean
+statement, in `Spec/DerpMapC.lean`: when `ts_derp_map_parse` returns true, the regions' IDs are
+above 0, each once, in ascending order, every score is 0 or finite and above 0, and every string is
+non-NULL and NUL-terminated; when it returns false, `*out` is `{NULL, 0}`. Its Lean statement
+assumes that `qsort` sorts as C11 has it (`qsort_sorts`), that the contracts earlier runs proved of
+`json.c` and `fields.c` hold (`JsonSpecs`, `JsonModelSpecs` and `FieldsSpecs`), and that the text is
+at most 2^63 - 2^17 bytes. The comment's summary is cut before it names the other three rows proved.
+During the run, Aristotle said it would still check rows 158, 169 and 170, the contracts of
+`ts_netcheck_report_clear`, `ts_netcheck_address_version` and `ts_netcheck_private_ipv4`, which are
+proved with a published Lean statement, in `Spec/NetcheckC.lean`, as run 87's summary says.
 
 The 13 rows on `ts_netcheck_run`, 156, 157, 159 to 168 and 172, are unresolved: no result, not a
 bug. Aristotle found that `parse_ip` and `set_port` wrote a `struct sockaddr_storage` through casts
@@ -4466,33 +4481,35 @@ Makefile builds the core, with `-O2`'s strict aliasing. Aristotle labels it COMP
 `src/core`'s whole spec it counts 159 held, 1 failed and 12 unresolved, the 12 being the earlier
 tickets' rows above. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/85#issuecomment-7725148992)
-says it proved rows 156, `ts_netcheck_run.memory_safety`, 157 and 159 to 168: that e5e590a removes
-what stopped run 86, and nothing else in `netcheck.c` stops these rows; and that row 160 holds
-without an assumption on the request's `snprintf`, a result below 0 or of 256 or more having its
-connection closed, its slot given back and nothing sent. It rechecked rows 158, 169, 170 and 171
-at that code, which still hold. It also proved a row of memory safety for each of the 49 functions
-`ts_netcheck_run` reaches, every static helper among them, with `ts_netcheck_default_route`,
-`ts_netcheck_default_route6` and `ts_netcheck_default_route_files`, each stating what its callers
-must give it, such as a check that `plan` set up, and which of its arguments mustn't overlap. The
-proofs show partial correctness: they don't claim that `ts_netcheck_run` returns.
+says it proved rows 156, `ts_netcheck_run.memory_safety`, 157 and 159 to 168, each against a prose
+statement only, as the public contract language has no model of sockets, datagrams, `poll`'s results
+or the clock: that e5e590a removes what stopped run 86, and nothing else in `netcheck.c` stops these
+rows; and that row 160 holds without an assumption on the request's `snprintf`, a result below 0 or
+of 256 or more having its connection closed, its slot given back and nothing sent. It rechecked rows
+158, 169, 170 and 171 at that code, which still hold. It also proved a row of memory safety for each
+of the 49 functions `ts_netcheck_run` reaches, every static helper among them, with
+`ts_netcheck_default_route`, `ts_netcheck_default_route6` and `ts_netcheck_default_route_files`,
+each stating what its callers must give it, such as a check that `plan` set up, and which of its
+arguments mustn't overlap, each against a prose statement only. The proofs show partial correctness:
+they don't claim that `ts_netcheck_run` returns.
 
 Run 87 refuted row 172, the ticket's edge cases, on one case: once a `poll` reports `cancel_fd`
 readable during the check, the result is `TS_NETCHECK_CANCELLED`, with the report all zeros. When
 `tcp_start`'s look at `cancel_fd` found it readable, `tcp_start` only stopped opening connections;
-with nothing else left to wait for, the main loop then ended before its own look at `cancel_fd`,
-and the check returned `TS_NETCHECK_OK` with a report. Aristotle's program shows it with a cancel
-that comes as the check's clock first reads 3 s, when it turns to TCP; in Tailspin, another thread
+with nothing else left to wait for, the main loop then ended before its own look at `cancel_fd`, and
+the check returned `TS_NETCHECK_OK` with a report. Aristotle's program shows it with a cancel that
+comes as the check's clock first reads 3 s, when it turns to TCP; in Tailspin, another thread
 cancelling at that moment would do it. #85's e29f570 fixes it: `tcp_start` records the cancel it
 sees, and the main loop then ends the check cancelled, the report cleared. The integration test,
-linked with `poll` wrapped, makes the cancel fd readable just as `tcp_start` looks at it, and
-checks that the check ends cancelled; its 2 checks fail without the fix. The rest of row 172 is
-proved: the map's, the addresses', the ports' and the system's cases; the four results, with the
-report all zeros for any but `TS_NETCHECK_OK`; `TS_NETCHECK_CANCELLED` only after a look at
-`cancel_fd` found it readable; and the cases of STUN, HTTP and port-mapping answers. Three of its
-cases aren't stated by the proof, and no counterexample is known for them: going on after a `poll`
-that `EINTR` interrupted, but stopping after any other failure of `poll`, as the proof doesn't
-follow `errno`; what sockets that can't be made lead to; and the generator used without
-`/dev/urandom`. Row 172 needs a run at e29f570.
+linked with `poll` wrapped, makes the cancel fd readable just as `tcp_start` looks at it, and checks
+that the check ends cancelled; its 2 checks fail without the fix. The rest of row 172 is proved: the
+map's, the addresses', the ports' and the system's cases; the four results, with the report all
+zeros for any but `TS_NETCHECK_OK`; `TS_NETCHECK_CANCELLED` only after a look at `cancel_fd` found
+it readable; and the cases of STUN, HTTP and port-mapping answers, against a prose statement only.
+Three of its cases aren't stated by the proof, and no counterexample is known for them: going on
+after a `poll` that `EINTR` interrupted, but stopping after any other failure of `poll`, as the
+proof doesn't follow `errno`; what sockets that can't be made lead to; and the generator used
+without `/dev/urandom`. Row 172 needs a run at e29f570.
 
 During spec run 84 the ticket's thread gave these assumptions, which runs 86 and 87 also had:
 - `clock_gettime(CLOCK_MONOTONIC)` succeeds, with 0 <= `tv_sec` < 2^62 / 10^6.
