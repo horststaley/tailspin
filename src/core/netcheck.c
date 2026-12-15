@@ -105,6 +105,7 @@ typedef struct {
     size_t n_conns, cap_conns;
     int64_t *connect_us; /* each latency's slot's connection time over TCP, or -1 */
     bool captive_decided;
+    bool cancel_seen; /* a poll found cancel_fd readable: the check ends cancelled */
     uint16_t http_port;
     struct pollfd *pfd; /* the sockets above, and the cancel fd */
     conn **polled;
@@ -951,9 +952,14 @@ static bool conn_step(check *c, conn *k)
 static void tcp_start(check *c)
 {
     c->report->over_tcp = true;
-    for (size_t slot = 0; slot < c->report->n_latencies && !cancelled(c->cancel_fd); slot++) {
-        const ts_derp_region *region = ts_derp_map_find(c->map, c->report->latencies[slot].region_id);
+    for (size_t slot = 0; slot < c->report->n_latencies; slot++) {
+        const ts_derp_region *region;
 
+        if (cancelled(c->cancel_fd)) { /* the check ends cancelled, as ts_netcheck_run sees */
+            c->cancel_seen = true;
+            return;
+        }
+        region = ts_derp_map_find(c->map, c->report->latencies[slot].region_id);
         if (region->avoid)
             continue;
         for (size_t i = 0; i < region->n_nodes; i++) {
@@ -1184,6 +1190,10 @@ ts_netcheck_error ts_netcheck_run(const ts_derp_map *map, const ts_netcheck_opti
         }
         if (stun_over && !report->udp && !report->over_tcp)
             tcp_start(&c);
+        if (c.cancel_seen) { /* by tcp_start, before the check could end as if it weren't */
+            result = TS_NETCHECK_CANCELLED;
+            break;
+        }
         pm_over = c.pm_fd < 0 || now >= c.pm_deadline_us ||
                   (report->upnp == TS_FOUND_YES && report->nat_pmp == TS_FOUND_YES &&
                    report->pcp == TS_FOUND_YES);
