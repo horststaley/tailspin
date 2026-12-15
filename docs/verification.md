@@ -795,8 +795,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   that, as no map makes the request too long. Run 86, at #85's d93f3b8, proved four of the 17 rows,
   with a published Lean statement, and run 87, at #85's 99d3df1, once #85 had removed the socket
   address casts that stopped the rest, twelve more, against a prose statement only. Run 87 refuted
-  row 172 on one case, a cancel that `tcp_start` sees, which #85 has since fixed; row 172 needs a
-  run again. The section on the network check records them.
+  row 172 on one case, a cancel that `tcp_start` sees, which #85 has since fixed. Run 90, at #85's
+  88452fa, proved that case at the fixed code, and the 16 other rows again; row 172 stays
+  unresolved only for three cases the proof can't state. The section on the network check records
+  them.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
   `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
@@ -4509,9 +4511,39 @@ it readable; and the cases of STUN, HTTP and port-mapping answers, against a pro
 Three of its cases aren't stated by the proof, and no counterexample is known for them: going on
 after a `poll` that `EINTR` interrupted, but stopping after any other failure of `poll`, as the
 proof doesn't follow `errno`; what sockets that can't be made lead to; and the generator used
-without `/dev/urandom`. Row 172 needs a run at e29f570.
+without `/dev/urandom`.
 
-During spec run 84 the ticket's thread gave these assumptions, which runs 86 and 87 also had:
+One run at #85's 88452fa, run 90, a run for CDT-81, checked row 172 at e29f570's code, and the
+rows of `tcp_start` and `ts_netcheck_run`, the two functions e29f570 changed. Aristotle labels it
+COMPLETE: against `src/core`'s whole spec it counts 159 held, none failed and 13 unresolved, row
+172 and the 12 earlier tickets' rows above. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/85#issuecomment-7727889062)
+says that row 172's case of a cancel during the check now holds, against a prose statement only,
+in two forms the ticket's thread agreed to during the run:
+- With no further assumption: once any `poll` of the call, a `cancelled()` check's or the main
+  loop's, reports `cancel_fd` readable, the result is `TS_NETCHECK_CANCELLED`, with the report all
+  zeros and everything closed and freed, but for one case. The main loop's `poll` reports it
+  readable, and the `cancelled()` check right after it, the next system call, doesn't: it finds
+  `cancel_fd` not readable, or its `poll` fails.
+- As the row words it, with no such case, given two assumptions: that nothing reads or drains
+  `cancel_fd` while `ts_netcheck_run` runs, which Tailspin meets, as `cancel_fd` is a
+  `GCancellable`'s, readable once it's cancelled until `g_cancellable_reset`, which Tailspin never
+  calls, and `netcheck.c` only polls it; and that once a `poll` has reported `cancel_fd` readable,
+  every later `poll` that includes it succeeds and reports it readable. The second doesn't follow
+  from the first: with `cancel_fd` readable, the `cancelled()` check's `poll` of it alone, without
+  a timeout, can fail only when the kernel runs out of memory, which the ticket leaves outside what
+  the check must handle.
+
+The main loop's `poll` is meant to wake it, and `cancelled()` to decide, so neither form calls for
+a change to the code. Aristotle's program for run 87's case now finds the check cancelled. Row 172
+stays unresolved, with no counterexample known, only for the three cases the proof can't state,
+above. Run 90 proved rows 156 to 171 again at 88452fa, and the 49 rows of memory safety,
+`tcp_start`'s among them, against a prose statement only. It changed the wording of `tcp_start`'s
+row to say that it sets `cancel_seen` and returns when its `cancelled()` check reports `cancel_fd`
+readable, though the run reports no property reopened. It used 77 credits, and assumed what run 87
+did.
+
+During spec run 84 the ticket's thread gave these assumptions, which runs 86, 87 and 90 also had:
 - `clock_gettime(CLOCK_MONOTONIC)` succeeds, with 0 <= `tv_sec` < 2^62 / 10^6.
 - The map `ts_netcheck_run` is given has region IDs above 0, each once, in ascending order, and
   finite scores, as row 171 proves of a map `ts_derp_map_parse` gives. `ts_derp_map_find` never
@@ -4520,20 +4552,20 @@ During spec run 84 the ticket's thread gave these assumptions, which runs 86 and
 - `TS_NETCHECK_NOMEM` comes only from `plan`'s allocations, and any other that fails is handled as
   the code handles it.
 
-Run 87 also assumed, as the ticket's thread answered it, that `cancel_fd`, unless -1, is open for
-the whole call, as `netcheck_thread` in `src/ui/client.c` keeps it from `g_cancellable_get_fd`
-until after the call, and that the kernel never gives a descriptor that's already open; that
-`clock_gettime(CLOCK_MONOTONIC)` never goes back; that the system calls read or write only the
-bytes of the object they're given, for the length given; that `stun.h`'s functions behave as it
-states; and that the C library behaves as documented, allocations allowed to fail.
+Runs 87 and 90 also assumed, as the ticket's thread answered it, that `cancel_fd`, unless -1, is
+open for the whole call, as `netcheck_thread` in `src/ui/client.c` keeps it from
+`g_cancellable_get_fd` until after the call, and that the kernel never gives a descriptor that's
+already open; that `clock_gettime(CLOCK_MONOTONIC)` never goes back; that the system calls read or
+write only the bytes of the object they're given, for the length given; that `stun.h`'s functions
+behave as it states; and that the C library behaves as documented, allocations allowed to fail.
 
-Row 160 needs no assumption on `snprintf`, as `generate_204` now checks its result. The run's
-files were `netcheck.c` and `derpmap.c`, with `netcheck.h`, `derpmap.h`, `stun.h`, `stun.c`,
-`strbuf.h`, `strbuf.c`, `fields.h`, `fields.c`, `json.h`, `json.c`, `format.h`, `format.c`,
-`i18n.h` and the Makefile as context, and run 87's the same. Between d93f3b8 and 99d3df1, #85
-changed only `netcheck.c`: e5e590a in `parse_ip`, `set_port`, `is_loopback` and `bind_device` and
-the calls to `bind_device`, and review round 1's fix in `generate_204`, whose dropped request now
-gives its connection's slot back. Since 99d3df1, e29f570 has changed only `tcp_start` and
-`ts_netcheck_run`'s loop in `netcheck.c`, with the field of the check that carries the cancel
-between them, and, outside the run's files, the integration test and the Makefile's rule that links
-it.
+Row 160 needs no assumption on `snprintf`, as `generate_204` now checks its result. The run's files
+were `netcheck.c` and `derpmap.c`, with `netcheck.h`, `derpmap.h`, `stun.h`, `stun.c`, `strbuf.h`,
+`strbuf.c`, `fields.h`, `fields.c`, `json.h`, `json.c`, `format.h`, `format.c`, `i18n.h` and the
+Makefile as context, and runs 87's and 90's the same. Between d93f3b8 and 99d3df1, #85 changed only
+`netcheck.c`: e5e590a in `parse_ip`, `set_port`, `is_loopback` and `bind_device` and the calls to
+`bind_device`, and review round 1's fix in `generate_204`, whose dropped request now gives its
+connection's slot back. Since 99d3df1, e29f570 has changed only `tcp_start` and `ts_netcheck_run`'s
+loop in `netcheck.c`, with the field of the check that carries the cancel between them, and, outside
+the run's files, the integration test and the Makefile's rule that links it. Run 90 checked that
+code.
