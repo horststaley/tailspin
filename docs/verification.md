@@ -822,7 +822,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   KiB and a byte; nothing on the path, up to a folder that's there, is no policy; anything else that
   isn't exactly a `[Policy]` group of known keys, each once, set to `show`, `lock` or `hide`, locks
   every item; and #23's decisions again, with the sixteen items and the keys, for buffers that don't
-  overlap.
+  overlap. Spec run 92, on `main` at c685831, a run for CDT-81, group 5, stated `policy-file.c`'s
+  properties as rows 534 to 538 and 540 of the spec run that `src/ui/aristotle-spec.md` names, which
+  #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
+  twice is one group, as GLib loads it, or isn't a policy; the owner chose one group (card 1066), as
+  the code reads it: every key still applies, and a key set under both headers still fails as set
+  twice. Row 537 states it so. No run has proved the rows yet.
 - Tailspin's settings file, `src/ui/settings.c`, at the path `ts_settings_default_path` makes from
   the user's configuration folder, which `get_settings` in `src/ui/main.c` opens:
   `ts_settings_default_path`, `ts_settings_new`, `read_general`, `read_boolean`, `clamp_refresh`,
@@ -841,14 +846,23 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   only its own keys, through a link to where the link leads, never over a file it can't read.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
-  `src/core/netcheck.c` read from `/proc`: no run. To prove: for any contents, no undefined
-  behaviour and no leak, and a default route found only from a line of the table's form.
+  `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
+  no undefined behaviour and no leak, and a default route found only from a line of the table's
+  form. Proof run 87, at #85's 99d3df1, proved a row of memory safety for each of the 49 functions
+  `ts_netcheck_run` reaches, which its report says are every static helper, with
+  `ts_netcheck_default_route`, `ts_netcheck_default_route6` and `ts_netcheck_default_route_files`;
+  each against a prose statement only, under the assumptions the section on the network check
+  records. Run 90, at #85's 88452fa, proved them again. #85 merged as c685831 and changed none of
+  these six. That a default route is found only from a line of the table's form has no run yet.
 - The paths a Flatpak's portal lends: `ts_flatpak_host_path` in `src/ui/flatpak.c`, with `lent`,
   proved at `main`'s code, in the section on a Flatpak's lent paths. `ts_flatpak_display_name`; and
   `ts_flatpak_sandboxed`, which reads whether `/.flatpak-info` is there, and
   `ts_flatpak_unreachable_hint`, which looks for the socket at the path given: no run. To prove: no
   undefined behaviour and no leak; the host's path, else the path, as text; and the hint only for a
-  Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states.
+  Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states. Spec run 92, on
+  `main` at c685831, a run for CDT-81, group 5, stated these as rows 539, 541 and 542 of the spec
+  run that `src/ui/aristotle-spec.md` names, which #86 brings in, and refuted none. No run has
+  proved them yet.
 
 ### Names and paths for Taildrop and Taildrive
 
