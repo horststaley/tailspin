@@ -827,7 +827,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
   twice is one group, as GLib loads it, or isn't a policy; the owner chose one group (card 1066), as
   the code reads it: every key still applies, and a key set under both headers still fails as set
-  twice. Row 537 states it so. No run has proved the rows yet.
+  twice. Row 537 states it so. No run has proved the rows yet. Spec run 93, on `main` at c685831,
+  stated `policy.c`'s decisions 1 to 8 as rows 225 to 229 of the spec run that
+  `src/core/aristotle-spec.md` names, which #86 brings in, and refuted none. No run has proved them
+  yet.
 - Tailspin's settings file, `src/ui/settings.c`, at the path `ts_settings_default_path` makes from
   the user's configuration folder, which `get_settings` in `src/ui/main.c` opens:
   `ts_settings_default_path`, `ts_settings_new`, `read_general`, `read_boolean`, `clamp_refresh`,
@@ -854,6 +857,19 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   each against a prose statement only, under the assumptions the section on the network check
   records. Run 90, at #85's 88452fa, proved them again. #85 merged as c685831 and changed none of
   these six. That a default route is found only from a line of the table's form has no run yet.
+  Spec run 93, on `main` at c685831, a run for CDT-81, group 5, stated it as rows 222 to 224 of the
+  spec run that `src/core/aristotle-spec.md` names, which #86 brings in, with group 5's edge cases in
+  row 230, and refuted none. It noted that run 87's rows of memory safety for
+  `ts_netcheck_default_route` and `ts_netcheck_default_route6` relied on glibc's result for a
+  `sscanf` number too large for its variable, which ISO C leaves undefined: glibc cut it short, so a
+  line with a refcount of 99999999999 read as a route. #86's a420c68 fixes it: both functions cut each
+  line into its whitespace-separated fields and read each number with `strtoul`, after checking that
+  it is digits alone, a minus sign allowed only where the kernel writes the field with `%d` (IPv4's
+  refcount and metric, read as before). A line with a number above its variable's range, a plus sign,
+  a `0x` or numbers run together is no route; the kernel's own text reads as it did. The unit tests'
+  new cases fail without the fix. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
+  the proof run restates them for the fixed code; rows 215 to 219 and 224 are on code it doesn't
+  change. No run has proved the fixed code yet.
 - The paths a Flatpak's portal lends: `ts_flatpak_host_path` in `src/ui/flatpak.c`, with `lent`,
   proved at `main`'s code, in the section on a Flatpak's lent paths. `ts_flatpak_display_name`; and
   `ts_flatpak_sandboxed`, which reads whether `/.flatpak-info` is there, and
