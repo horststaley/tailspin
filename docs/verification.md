@@ -12,6 +12,18 @@ to the code needs a new run. Each section says how its run's files have changed 
 list the headers that later PRs have had those files include and that the run didn't have, such as
 the `i18n.h` that #51's translations brought in.
 
+A proved row is one of two kinds, and they aren't equally strong:
+- **Proved with a published Lean statement.** Aristotle gives the property Lean code, the formal
+  statement it proved, in the run's Lean files. What was proved can be read, and checked against
+  the English.
+- **Proved against a prose statement only.** The property has no public Lean statement; it's
+  stated in English, as Harmonic's documentation says such a property is. The proof is Aristotle's,
+  but how it turned the English into what it proved can't be inspected.
+
+A row's kind goes by whether its property has Lean code, not by its name. The sections mark each
+proved row's kind from CDT-81's group 4 on; earlier sections' rows are marked as those sections
+are next changed, and until then don't say which kind they are.
+
 ## Security-critical code
 
 This section lists every place Tailspin's own C code takes input it doesn't control, and where a bug
@@ -171,7 +183,12 @@ does with what it read.
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
   Services, sharing a port, Taildrive's shares and fields when memory runs out, `ts_derp_map_find`
-  and `ts_derp_map_clear` among them.
+  and `ts_derp_map_clear` among them, but for `parse_scores`, which
+  [#85](https://github.com/horststaley/tailspin/pull/85) changes, as the network's replies below
+  say. Run 86 proved, at #85's d93f3b8, in the section on the network check, with a published Lean
+  statement, that the map's regions have IDs above 0, each once and in ascending order, and each
+  score is 0 or finite and above 0. The earlier runs' other rows on `parse_scores` and
+  `ts_derp_map_parse`, of the code before the change, haven't been run again.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -762,11 +779,35 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   to that and to its group, 239.255.255.250, or to the router, group and ports the test's options
   name; a reply counts for NAT-PMP or PCP only from the gateway's port, though UPnP's counts from
   any sender, as the code has it; and the report's latencies, addresses and findings are what those
-  answers give.
+  answers give. Spec run 84, at 182bf3e, a run for CDT-81, group 4, stated these as rows 156 to 172
+  of the spec run that `src/core/aristotle-spec.md` names, which #85 brings in, with the plan's
+  arrays, each connection's buffers and the DERP map's shape. It refuted one on `main`, row 162: the
+  captive portal check asked every server the map says answers plain HTTP for `/generate_204`, even
+  one marked STUN-only, which runs no HTTP, though `tcp_start` skips those. #85 skips them in
+  `captive_start` too, and the integration test checks that such a server gets no request. Two of
+  the run's questions led to two more changes in #85. `parse_scores` in `src/core/derpmap.c` kept a
+  score too large for a double, such as `1e999`, as infinity, which made the check's scaled latency
+  of 0 NaN; a score that isn't finite now gives none, as one of 0 or below does, and the unit test
+  checks it. And `generate_204` took `snprintf`'s result as the request's length unchecked. The
+  longest request is 227 bytes of its 256, and `snprintf` doesn't fail for its formats, but the
+  owner chose to harden it (card 997): a request `snprintf` fails on or cuts is now never sent, its
+  connection closed and its slot given back, as one that can't open takes none. No test reaches
+  that, as no map makes the request too long. Run 86, at #85's d93f3b8, proved four of the 17 rows,
+  with a published Lean statement, and run 87, at #85's 99d3df1, once #85 had removed the socket
+  address casts that stopped the rest, twelve more, against a prose statement only. Run 87 refuted
+  row 172 on one case, a cancel that `tcp_start` sees, which #85 has since fixed. Run 90, at #85's
+  88452fa, proved that case at the fixed code, and the 16 other rows again; row 172 stays
+  unresolved only for three cases the proof can't state. The section on the network check records
+  them.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
   `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
   prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
-  freed.
+  freed. Spec run 85, on `main` at 0b4bb05, a run for CDT-81, group 4, stated these as rows 526
+  to 532 of the spec run that `src/ui/aristotle-spec.md` names, which #85 brings in, and refuted
+  none. Run 91, at #85's 01a8406, whose `client.c` is `main`'s, proved all seven: six with a
+  published Lean statement, though one of those, row 528, has a part proved against a prose
+  statement only, and row 532 against a prose statement only. The section on the DERP servers'
+  lookups records them.
 - The DERP map comes from `tailscaled`, under its replies above.
 
 ### Files Tailspin reads
@@ -2789,6 +2830,11 @@ with, as it was; [#49](https://github.com/horststaley/tailspin/pull/49) and
 [#50](https://github.com/horststaley/tailspin/pull/50) have given `status.h` fields and a function,
 and #50 a `sidebar.h` constant, none of which the eleven read. The Makefile has changed since, but
 not its rules that compile the core.
+[#85](https://github.com/horststaley/tailspin/pull/85) has since changed `parse_scores`: it ignores
+a score that isn't finite, such as one too large for a double, which `number_value` reads as
+infinity, as it ignores one of 0 or below. This run's rows on `parse_scores` and
+`ts_derp_map_parse` are of the code before that change. Run 86, in the section on the network
+check, proved the map's shape at #85's code, but not these rows again.
 
 ## Opening a terminal over SSH
 
@@ -4390,3 +4436,231 @@ file; 2 changed only their names; and 71 changed, 62 in `window.c` and 9 moved t
     `put_name` and `decimal_digits` changed, and `pax_record` was removed.
   - In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name`
     changed, and `append_escaped` was removed.
+
+## The network check
+
+`src/core/netcheck.c`, which checks the network from the replies of DERP servers and the router,
+and the DERP map's scores in `src/core/derpmap.c`, in
+[#85](https://github.com/horststaley/tailspin/pull/85), group 4's first part for CDT-81. Spec run
+84, at 182bf3e, stated rows 156 to 172 of `src/core`'s spec for them. It refuted row 162, as the
+inventory's network replies say, and its questions led to the changes to `parse_scores` and
+`generate_204`. One run at #85's d93f3b8, run 86, a run for CDT-81 on the production build,
+checked the 17 rows. It proved 4, left 13 unresolved and refuted none. Aristotle labels it
+COMPLETE_WITH_ERRORS, "Review Suggested". Against `src/core`'s whole spec it counts 147 held, none
+failed and 25 unresolved. The other 12 unresolved are earlier tickets' rows on code #85 doesn't
+change, as their sections record.
+
+The
+[comment that reports the run](https://github.com/horststaley/tailspin/pull/85#issuecomment-7715478201)
+says it proved row 171, `ts_derp_map_parse.map_shape`, which Aristotle now names
+`Tailspin.CDT81.DerpMapC.ts_derp_map_parse_spec`, its English the same, with a published Lean
+statement, in `Spec/DerpMapC.lean`: when `ts_derp_map_parse` returns true, the regions' IDs are
+above 0, each once, in ascending order, every score is 0 or finite and above 0, and every string is
+non-NULL and NUL-terminated; when it returns false, `*out` is `{NULL, 0}`. Its Lean statement
+assumes that `qsort` sorts as C11 has it (`qsort_sorts`), that the contracts earlier runs proved of
+`json.c` and `fields.c` hold (`JsonSpecs`, `JsonModelSpecs` and `FieldsSpecs`), and that the text is
+at most 2^63 - 2^17 bytes. The comment's summary is cut before it names the other three rows proved.
+During the run, Aristotle said it would still check rows 158, 169 and 170, the contracts of
+`ts_netcheck_report_clear`, `ts_netcheck_address_version` and `ts_netcheck_private_ipv4`, which are
+proved with a published Lean statement, in `Spec/NetcheckC.lean`, as run 87's summary says.
+
+The 13 rows on `ts_netcheck_run`, 156, 157, 159 to 168 and 172, are unresolved: no result, not a
+bug. Aristotle found that `parse_ip` and `set_port` wrote a `struct sockaddr_storage` through casts
+to `struct sockaddr_in` and `struct sockaddr_in6`, and that `set_port`, `conn_open` and
+`is_loopback` read its family back through `struct sockaddr_storage` and `struct sockaddr`, as
+`is_loopback` also did of `port_map_start`'s `struct sockaddr_in`. The build uses `-O2`, which
+turns on strict aliasing. In the C model, as in ISO C's rule on it, accessing one object as two
+unrelated struct types is undefined behaviour. The ticket's thread had answered that POSIX defines
+`sockaddr_storage` for use through such casts. But the model can't take that contract as an
+assumption, or model a build with `-fno-strict-aliasing`, so a proof under it would be empty. No
+miscompilation is known. The owner chose, on card 1019, to have the run report the 13 unresolved
+and then fix the code. #85's e5e590a builds each address as its own type and copies its bytes into
+the storage, writes the port as bytes, and has `is_loopback` copy the address out before reading
+it. Only `ss_family` is read from the storage, as its own member, and the system calls still take
+it as a `struct sockaddr`, as POSIX declares them. Behaviour is unchanged. The network check's
+tests cover IPv4 and IPv6 probes and their ports, but `is_loopback` matters only where the system
+has a default route, which the tests' sandbox may lack.
+
+One run at #85's 99d3df1, run 87, a run for CDT-81, checked the 13 rows at that code, built as the
+Makefile builds the core, with `-O2`'s strict aliasing. Aristotle labels it COMPLETE; against
+`src/core`'s whole spec it counts 159 held, 1 failed and 12 unresolved, the 12 being the earlier
+tickets' rows above. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/85#issuecomment-7725148992)
+says it proved rows 156, `ts_netcheck_run.memory_safety`, 157 and 159 to 168, each against a prose
+statement only, as the public contract language has no model of sockets, datagrams, `poll`'s results
+or the clock: that e5e590a removes what stopped run 86, and nothing else in `netcheck.c` stops these
+rows; and that row 160 holds without an assumption on the request's `snprintf`, a result below 0 or
+of 256 or more having its connection closed, its slot given back and nothing sent. It rechecked rows
+158, 169, 170 and 171 at that code, which still hold. It also proved a row of memory safety for each
+of the 49 functions `ts_netcheck_run` reaches, every static helper among them, with
+`ts_netcheck_default_route`, `ts_netcheck_default_route6` and `ts_netcheck_default_route_files`,
+each stating what its callers must give it, such as a check that `plan` set up, and which of its
+arguments mustn't overlap, each against a prose statement only. The proofs show partial correctness:
+they don't claim that `ts_netcheck_run` returns.
+
+Run 87 refuted row 172, the ticket's edge cases, on one case: once a `poll` reports `cancel_fd`
+readable during the check, the result is `TS_NETCHECK_CANCELLED`, with the report all zeros. When
+`tcp_start`'s look at `cancel_fd` found it readable, `tcp_start` only stopped opening connections;
+with nothing else left to wait for, the main loop then ended before its own look at `cancel_fd`, and
+the check returned `TS_NETCHECK_OK` with a report. Aristotle's program shows it with a cancel that
+comes as the check's clock first reads 3 s, when it turns to TCP; in Tailspin, another thread
+cancelling at that moment would do it. #85's e29f570 fixes it: `tcp_start` records the cancel it
+sees, and the main loop then ends the check cancelled, the report cleared. The integration test,
+linked with `poll` wrapped, makes the cancel fd readable just as `tcp_start` looks at it, and checks
+that the check ends cancelled; its 2 checks fail without the fix. The rest of row 172 is proved: the
+map's, the addresses', the ports' and the system's cases; the four results, with the report all
+zeros for any but `TS_NETCHECK_OK`; `TS_NETCHECK_CANCELLED` only after a look at `cancel_fd` found
+it readable; and the cases of STUN, HTTP and port-mapping answers, against a prose statement only.
+Three of its cases aren't stated by the proof, and no counterexample is known for them: going on
+after a `poll` that `EINTR` interrupted, but stopping after any other failure of `poll`, as the
+proof doesn't follow `errno`; what sockets that can't be made lead to; and the generator used
+without `/dev/urandom`.
+
+One run at #85's 88452fa, run 90, a run for CDT-81, checked row 172 at e29f570's code, and the
+rows of `tcp_start` and `ts_netcheck_run`, the two functions e29f570 changed. Aristotle labels it
+COMPLETE: against `src/core`'s whole spec it counts 159 held, none failed and 13 unresolved, row
+172 and the 12 earlier tickets' rows above. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/85#issuecomment-7727889062)
+says that row 172's case of a cancel during the check now holds, against a prose statement only,
+in two forms the ticket's thread agreed to during the run:
+- With no further assumption: once any `poll` of the call, a `cancelled()` check's or the main
+  loop's, reports `cancel_fd` readable, the result is `TS_NETCHECK_CANCELLED`, with the report all
+  zeros and everything closed and freed, but for one case. The main loop's `poll` reports it
+  readable, and the `cancelled()` check right after it, the next system call, doesn't: it finds
+  `cancel_fd` not readable, or its `poll` fails.
+- As the row words it, with no such case, given two assumptions: that nothing reads or drains
+  `cancel_fd` while `ts_netcheck_run` runs, which Tailspin meets, as `cancel_fd` is a
+  `GCancellable`'s, readable once it's cancelled until `g_cancellable_reset`, which Tailspin never
+  calls, and `netcheck.c` only polls it; and that once a `poll` has reported `cancel_fd` readable,
+  every later `poll` that includes it succeeds and reports it readable. The second doesn't follow
+  from the first: with `cancel_fd` readable, the `cancelled()` check's `poll` of it alone, without
+  a timeout, can fail only when the kernel runs out of memory, which the ticket leaves outside what
+  the check must handle.
+
+The main loop's `poll` is meant to wake it, and `cancelled()` to decide, so neither form calls for
+a change to the code. Aristotle's program for run 87's case now finds the check cancelled. Row 172
+stays unresolved, with no counterexample known, only for the three cases the proof can't state,
+above. Run 90 proved rows 156 to 171 again at 88452fa, and the 49 rows of memory safety,
+`tcp_start`'s among them, against a prose statement only. It changed the wording of `tcp_start`'s
+row to say that it sets `cancel_seen` and returns when its `cancelled()` check reports `cancel_fd`
+readable, though the run reports no property reopened. It used 77 credits, and assumed what run 87
+did.
+
+During spec run 84 the ticket's thread gave these assumptions, which runs 86, 87 and 90 also had:
+- `clock_gettime(CLOCK_MONOTONIC)` succeeds, with 0 <= `tv_sec` < 2^62 / 10^6.
+- The map `ts_netcheck_run` is given has region IDs above 0, each once, in ascending order, and
+  finite scores, as row 171 proves of a map `ts_derp_map_parse` gives. `ts_derp_map_find` never
+  returns NULL for an ID the map has.
+- In `getifaddrs`' list, only `ifa_addr` may be NULL.
+- `TS_NETCHECK_NOMEM` comes only from `plan`'s allocations, and any other that fails is handled as
+  the code handles it.
+
+Runs 87 and 90 also assumed, as the ticket's thread answered it, that `cancel_fd`, unless -1, is
+open for the whole call, as `netcheck_thread` in `src/ui/client.c` keeps it from
+`g_cancellable_get_fd` until after the call, and that the kernel never gives a descriptor that's
+already open; that `clock_gettime(CLOCK_MONOTONIC)` never goes back; that the system calls read or
+write only the bytes of the object they're given, for the length given; that `stun.h`'s functions
+behave as it states; and that the C library behaves as documented, allocations allowed to fail.
+
+Row 160 needs no assumption on `snprintf`, as `generate_204` now checks its result. The run's files
+were `netcheck.c` and `derpmap.c`, with `netcheck.h`, `derpmap.h`, `stun.h`, `stun.c`, `strbuf.h`,
+`strbuf.c`, `fields.h`, `fields.c`, `json.h`, `json.c`, `format.h`, `format.c`, `i18n.h` and the
+Makefile as context, and runs 87's and 90's the same. Between d93f3b8 and 99d3df1, #85 changed only
+`netcheck.c`: e5e590a in `parse_ip`, `set_port`, `is_loopback` and `bind_device` and the calls to
+`bind_device`, and review round 1's fix in `generate_204`, whose dropped request now gives its
+connection's slot back. Since 99d3df1, e29f570 has changed only `tcp_start` and `ts_netcheck_run`'s
+loop in `netcheck.c`, with the field of the check that carries the cancel between them, and, outside
+the run's files, the integration test and the Makefile's rule that links it. Run 90 checked that
+code.
+
+Run 90 added no properties: `src/core`'s spec had 221 before it and after it.
+
+## The DERP servers' lookups
+
+`netcheck_thread` in `src/ui/client.c` reads the DERP map from `tailscaled`, and before the check
+probes it, `look_up_servers` asks the system's resolver, through GLib, for the addresses the map
+leaves empty. All the lookups run at once on a main context of their own, for 2 seconds at most.
+`on_looked_up` writes each answer into its node's field, `cancel_lookups` passes on a cancel of the
+caller's `GCancellable`, and `on_lookups_late` cancels the lookups when their time is up. Spec run
+85, on `main` at 0b4bb05, a run for CDT-81, group 4, stated rows 526 to 532 of the spec run that
+`src/ui/aristotle-spec.md` names, and refuted none.
+
+One run at #85's 01a8406, run 91, a run for CDT-81, checked those rows. #85 doesn't change
+`client.c`, so the code it checked is `main`'s. Aristotle labels it COMPLETE: against `src/ui`'s
+whole spec it counts 459 held, none failed and 73 unresolved, none of them rows 526 to 532. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/85#issuecomment-7746077990)
+says that all seven rows hold, with no change to the code. Rows 526, 527 and 529 are three readings
+of one Lean statement, `ui_client.Spec.look_up_servers_spec`: the lookups asked for are exactly the
+map's, each field looked up holds its own lookup's answer or is as it was, and everything else is as
+it was, with the map, the caller's `cancellable` and the thread's contexts handed back.
+- Row 526: `look_up_servers`, `on_looked_up`, `cancel_lookups` and `on_lookups_late` have no
+  undefined behaviour and leak nothing, for any map and any resolver answers, cancelled or not.
+  Proved with a published Lean statement.
+- Row 527: `look_up_servers` asks for exactly the map's lookups, in order, each for IPv4 only or
+  IPv6 only. Proved with a published Lean statement.
+- Row 528: each answer goes to the field it was asked for. Proved with a published Lean statement,
+  `ui_client.Spec.on_looked_up_spec`, but for one part, proved against a prose statement only: a
+  field is left as it was only if its own callback's `strdup` returned NULL. The Lean statement
+  lets the field be as it was, but can't refer to what `strdup` returned, so it doesn't say that
+  happens only then.
+- Row 529: `look_up_servers` returns only once every lookup it began has called back, and the map
+  is the caller's again. Proved with a published Lean statement.
+- Rows 530 and 531: `cancel_lookups` and `on_lookups_late` are safe, and only cancel the lookups.
+  Proved with a published Lean statement, `ui_client.Spec.cancel_lookups_spec` and
+  `ui_client.Spec.on_lookups_late_spec`.
+- Row 532, `netcheck_thread.look_up_servers_call`: `netcheck_thread` calls `look_up_servers` only
+  as its caller conditions allow. Aristotle proved the whole of `netcheck_thread`'s body, checking
+  the call against `look_up_servers`' statement. Proved against a prose statement only, as Lean
+  statements of this kind can't express a zeroed C object or a struct's padding, which the proof
+  needs: it relies on `g_new0` zeroing the `Netchecked` and `TsNetcheck` it allocates, and on all
+  of `*done` going to `g_task_return_pointer`.
+- A row the run added, `get`'s safety: row 532's proof needed `get`, which `netcheck_thread` reads
+  the map with, so Aristotle proved it from its body and gave it a published Lean statement of its
+  own, `ui_client.Spec.get_spec`.
+
+The proofs show partial correctness: they don't claim that `look_up_servers` returns, only what
+holds when it does. The rows' Lean statement, as spec run 85 published it, couldn't be proved as it
+stood, and the run corrected it in five places, each of which the ticket's thread agreed to during
+the run. None changes what a row says in English: each makes the Lean statement say what the row
+already does. So the statement proved is not the one spec run 85 published; the run published it
+again.
+1. A share of the one reference to the lookups' `GCancellable` can be split and put back together.
+   `look_up_servers` owns that reference, and lends shares of it to `cancel_lookups`, to each
+   lookup and to the timeout, which take no reference of their own; row 530 says so.
+2. The ID that `g_cancellable_connect` returns is a `gulong`, from 0 to 2^64 - 1, as GLib declares
+   it. The statement had let it be any integer, which `look_up_servers`' `gulong` could turn into
+   0, and then skip disconnecting the handler.
+3. A caller's `cancellable` that isn't NULL is a live object, its header shared with
+   `look_up_servers` and handed back as it was. Row 526 says it's NULL or a `GCancellable`, and
+   `look_up_servers` compares it with NULL. `netcheck_thread`'s is its task's, which `g_task_new`
+   keeps a reference to for the task's life.
+4. When a lookup's callback returns, it hands the `GAsyncResult` and the resolver back to GLib, as
+   GIO documents. The statement had GLib give them to the code again, which left the code holding
+   them twice.
+5. Each region and node of the map is a whole element of its array, so `&map->regions[r]` and
+   `&map->regions[r].nodes[i]` are valid pointers. Row 526 says the map is as `derpmap.h` describes
+   it, and `ts_derp_map_parse` allocates both arrays.
+
+The run assumed the rows' caller conditions: that the map is the caller's, as `derpmap.h`
+describes it, with every node's `host_name`, `ipv4` and `ipv6` non-NULL and NUL-terminated and
+`ipv4` and `ipv6` malloc'd; that `cancellable` is NULL or a `GCancellable`, which another thread may
+cancel at any time; and that there are at most `G_MAXUINT` lookups to begin, so their count never
+wraps, which the ticket's thread answered during spec run 85 is a condition on the caller, not a
+change to the code. It also assumed:
+- that GLib and GIO 2.80 behave as documented, as the rows' Lean statement states them. Two of its
+  conditions are the code's to meet, and the run proved that it does: the lookups' main context is
+  unreferenced only once nothing is pending on it, and their `GCancellable` only once the share
+  lent to `cancel_lookups` is back;
+- that `strdup` and `free` behave as the C library's;
+- for row 532 and `get`'s row, that the core's functions and GLib's behave as their headers state;
+  that `ts_localapi_request` keeps a reply's body to `TS_LOCALAPI_MAX_RESPONSE`, 64 MiB; that a map
+  `ts_derp_map_parse` gives has no more lookups to begin than its reply has bytes, which follows
+  from JSON's form but wasn't proved of the parser, and with the 64 MiB limit meets the `G_MAXUINT`
+  condition; and that `netcheck_thread`'s job's address is one `ts_localapi_addr_parse` could make.
+
+The run's files were `client.c` and `client.h`, with the Makefile and the headers in `src/core` that
+`client.c` reaches as context: `derpmap.h`, `netcheck.h`, `localapi.h`, `drive.h`, `ipnbus.h`,
+`ping.h`, `policy.h`, `prefs.h`, `profiles.h`, `serve.h`, `services.h`, `status.h`, `suggest.h`,
+`taildrop.h` and `tar.h`. A run takes at most 16 context files, so four headers those include were
+left out: `format.h`, `http.h` and `prefix.h` in `src/core`, and `src/ui/flatpak.h`, none of which
+declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c` hasn't changed.

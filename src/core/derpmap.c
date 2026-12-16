@@ -1,5 +1,6 @@
 #include "derpmap.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -175,7 +176,9 @@ static bool parse_scores(const ts_json_doc *doc, ts_derp_map *map)
         if (!region_id(doc, key, &id))
             return false;
         for (size_t r = 0; id > 0 && r < map->n_regions; r++) {
-            if (map->regions[r].id == id && number_value(doc, key + 1, &score) && score > 0)
+            /* not one so large it reads as infinite, which would make a latency of 0 NaN */
+            if (map->regions[r].id == id && number_value(doc, key + 1, &score) && score > 0 &&
+                isfinite(score))
                 map->regions[r].score = score;
         }
         key = ts_json_skip(doc, key + 1);

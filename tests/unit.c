@@ -5351,6 +5351,9 @@ static void test_derp_map(void)
     static const char nul_keys[] = "{\"Regions\":{\"1\\u0000\":{\"RegionCode\":\"nul\"},"
                                    "\"2\":{\"RegionCode\":\"fra\"}},"
                                    "\"HomeParams\":{\"RegionScore\":{\"2\\u0000\":3}}}";
+    static const char huge_score[] = "{\"Regions\":{\"1\":{\"RegionCode\":\"a\"},"
+                                     "\"2\":{\"RegionCode\":\"b\"}},"
+                                     "\"HomeParams\":{\"RegionScore\":{\"1\":1e999,\"2\":3}}}";
     ts_derp_map map;
     const ts_derp_region *r;
 
@@ -5393,6 +5396,13 @@ static void test_derp_map(void)
     CHECK(ts_derp_map_parse(nul_keys, sizeof nul_keys - 1, &map));
     CHECK(map.n_regions == 1 && map.regions != NULL && map.regions[0].id == 2 &&
           map.regions[0].score == 0);
+    ts_derp_map_clear(&map);
+
+    /* A score too large for a double gives none, as one of 0 or below does: an infinite one would
+     * make a latency of 0 NaN. */
+    CHECK(ts_derp_map_parse(huge_score, sizeof huge_score - 1, &map));
+    CHECK(map.n_regions == 2 && map.regions != NULL && map.regions[0].score == 0 &&
+          map.regions[1].score == 3);
     ts_derp_map_clear(&map);
 }
 

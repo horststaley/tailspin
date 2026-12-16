@@ -444,8 +444,10 @@ UNIT_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup,--wrap
 $(BUILD)/test/unit: $(BUILD)/test/tests/unit.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) $(UNIT_WRAP) -o $@ $^
 
+# The integration test makes the network check's cancel come at one moment: it's linked with poll
+# wrapped, and its wrapper passes it on to the C library's.
 $(BUILD)/test/integration: $(BUILD)/test/tests/integration.o $(BUILD)/test/tests/fake.o $(TEST_CORE_OBJ)
-	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -Wl,--wrap=poll -o $@ $^
 
 $(BUILD)/test/client: $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/fake.o \
 		$(BUILD)/test/ui/client.o $(BUILD)/test/ui/bus.o $(BUILD)/test/ui/settings.o \

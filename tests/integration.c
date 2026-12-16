@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -2149,6 +2150,72 @@ static ts_found captive_check(const fake_daemon *fake, const char *mode)
     return found;
 }
 
+/*
+ * poll, which this test is linked with wrapped: the C library's, but that, once armed by the test
+ * below, it makes the network check's cancel fd readable just as tcp_start looks at it. Only
+ * tcp_start polls the cancel fd alone, without a timeout, right after the main loop's own such
+ * poll, with no poll of the sockets between: that second poll in a row gets the byte first.
+ */
+int __real_poll(struct pollfd *fds, nfds_t n, int timeout);
+int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout);
+
+static int cancel_read = -1, cancel_write = -1;
+static bool cancel_polled_last, cancel_written;
+
+int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout)
+{
+    bool cancel_poll = cancel_read >= 0 && n == 1 && timeout == 0 && fds[0].fd == cancel_read;
+
+    if (cancel_poll && cancel_polled_last && !cancel_written) {
+        char b = 'x';
+        cancel_written = write(cancel_write, &b, 1) == 1;
+    }
+    if (cancel_read >= 0)
+        cancel_polled_last = cancel_poll;
+    return __real_poll(fds, n, timeout);
+}
+
+/*
+ * A cancel that comes as the check, with no STUN answer by its 3 s, turns to TCP: tcp_start sees
+ * it and opens nothing, and nothing else is left to wait for, yet the check ends cancelled, with
+ * the report cleared, as when the main loop sees it. Its STUN server is a socket that never
+ * answers; it has no server for plain HTTP, and asks no router.
+ */
+static void test_netcheck_cancel_in_tcp_start(void)
+{
+    int pipefd[2] = {-1, -1};
+    int stun = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    struct sockaddr_in at = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    socklen_t at_len = sizeof at;
+    char host[] = "local", v4[] = "127.0.0.1", v6[] = "none", test_ip[] = "";
+    char code[] = "loc", name[] = "Local";
+    ts_derp_node node = {.host_name = host, .ipv4 = v4, .ipv6 = v6, .stun_test_ip = test_ip};
+    ts_derp_region region = {.id = 1, .code = code, .name = name, .nodes = &node, .n_nodes = 1};
+    ts_derp_map map = {.regions = &region, .n_regions = 1};
+    ts_netcheck_options options = {
+        .system_v4 = TS_FOUND_YES, .system_v6 = TS_FOUND_NO, .no_router = true};
+    ts_netcheck_report report;
+    ts_netcheck_error result;
+
+    CHECK(stun >= 0 && pipe(pipefd) == 0);
+    CHECK(bind(stun, (struct sockaddr *)&at, sizeof at) == 0 &&
+          getsockname(stun, (struct sockaddr *)&at, &at_len) == 0);
+    node.stun_port = ntohs(at.sin_port);
+    cancel_read = pipefd[0];
+    cancel_write = pipefd[1];
+    cancel_polled_last = cancel_written = false;
+    result = ts_netcheck_run(&map, &options, pipefd[0], &report);
+    cancel_read = cancel_write = -1;
+    CHECK(cancel_written); /* tcp_start was reached, and saw the cancel */
+    CHECK(result == TS_NETCHECK_CANCELLED);
+    CHECK(report.n_latencies == 0 && report.latencies == NULL && !report.over_tcp);
+    if (result == TS_NETCHECK_OK)
+        ts_netcheck_report_clear(&report);
+    close(pipefd[0]);
+    close(pipefd[1]);
+    close(stun);
+}
+
 static void test_netcheck(const fake_daemon *fake)
 {
     ts_netcheck_report report;
@@ -2314,6 +2381,17 @@ static void test_netcheck(const fake_daemon *fake)
      * way: unknown. */
     scenario(fake, "{\"netcheck\":{\"regions\":["
                    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.3,\"can_port80\":false}]}}");
+    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(report.udp && report.captive_portal == TS_FOUND_UNKNOWN);
+    ts_netcheck_report_clear(&report);
+    CHECK(fake_netcheck(fake, &where));
+    CHECK(where.http_requests == 0);
+    netcheck_fake_clear(&where);
+
+    /* A STUN server alone, though the map says it answers plain HTTP, is asked nothing over TCP:
+     * the captive portal check asks no server, and finds nothing either way. */
+    scenario(fake, "{\"netcheck\":{\"regions\":[{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\","
+                   "\"delay\":0.3,\"stun_only\":true}]}}");
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
     CHECK(report.udp && report.captive_portal == TS_FOUND_UNKNOWN);
     ts_netcheck_report_clear(&report);
@@ -3392,6 +3470,7 @@ int main(int argc, char **argv)
     test_taildrop_send(&fake);
     test_taildrop_receive(&fake);
     test_netcheck(&fake);
+    test_netcheck_cancel_in_tcp_start();
     test_relay_reasons(&fake);
     test_ping(&fake);
     watch_setup();
