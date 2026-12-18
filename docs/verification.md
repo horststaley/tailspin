@@ -823,8 +823,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   isn't exactly a `[Policy]` group of known keys, each once, set to `show`, `lock` or `hide`, locks
   every item; and #23's decisions again, with the sixteen items and the keys, for buffers that don't
   overlap. Spec run 92, on `main` at c685831, a run for CDT-81, group 5, stated `policy-file.c`'s
-  properties as rows 534 to 538 and 540 of the spec run that `src/ui/aristotle-spec.md` names, which
-  #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
+  properties as rows 534 to 538 and 540 of its spec, which #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
   twice is one group, as GLib loads it, or isn't a policy; the owner chose one group (card 1066), as
   the code reads it: every key still applies, and a key set under both headers still fails as set
   twice. Row 537 states it so. Run 94, at #86's 11d076f, proved all six rows on `main`'s code, as
@@ -838,7 +837,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `read_all_pins`, `read_pins`, `has_pin`, `list_group`, `read_ssh_users`, `ssh_key`, `ssh_entry`,
   `ssh_key_id`, `read_both_networks`, `read_networks`, `network_key`, `read_untrusted_exit_node`,
   `ts_settings_free` and the getters that give what they read; and `write_target`, `save`,
-  `write_edit`, `edit_key`, `write_key`, `set_or_remove`, `group_pins`, `account_list`,
+  `write_edit`, `edit_key`, `write_key`, `set_or_remove`, `key_lines`, `reread`, `remove_lines`,
+  `one_line`, `group_pins`, `account_list`,
   `change_pins`, `edit_pins`, `change_account_pins`, `drop_gone`, `edit_remove_keys`,
   `edit_network_list`, `list_readable` and `edit_trust`, with the setters and droppers of
   `settings.h` that call them, which read the file again before each change and write it back, with
@@ -847,7 +847,18 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   by network. To prove: for any contents, no undefined behaviour and no leak; the refresh interval
   within its bounds; an SSH user kept only when `ts_ssh_user_problem` takes it; a network kept only
   as `ts_network_key` writes its key; and a change written over the file as it is then, changing
-  only its own keys, through a link to where the link leads, never over a file it can't read.
+  only its own keys, through a link to where the link leads, never over a file it can't read. Spec
+  run 106, on `main` at c685831, a run for CDT-81, group 5, stated these, with the account lists,
+  the drop functions, the receive folder and the exit node, as rows 554 to 561 of the spec run that
+  `src/ui/aristotle-spec.md` names, which #86 brings in. Running the code, it found two ways a change
+  could undo or replace what it shouldn't, which #86's c972f2a fixes, with tests that fail without
+  it. A file may set a key twice, and GLib reads the last line but writes every one back, and took
+  out only the last: so taking out a key the file set twice, as when the last pin goes, left the
+  earlier line, which the next read took. A change now leaves one line of its key, and taking a key
+  out leaves none. And when reading a link on the way to the file failed for any reason but "not a
+  link" or "nothing there", as with `EIO`, the link itself was replaced by a file; the change now
+  writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. No run has proved the
+  rows yet.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
   `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
@@ -877,8 +888,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_flatpak_unreachable_hint`, which looks for the socket at the path given: no run. To prove: no
   undefined behaviour and no leak; the host's path, else the path, as text; and the hint only for a
   Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states. Spec run 92, on
-  `main` at c685831, a run for CDT-81, group 5, stated these as rows 539, 541 and 542 of the spec
-  run that `src/ui/aristotle-spec.md` names, which #86 brings in, and refuted none. Run 94, at
+  `main` at c685831, a run for CDT-81, group 5, stated these as rows 539, 541 and 542 of its spec,
+  which #86 brings in, and refuted none. Run 94, at
   #86's 11d076f, proved all three on `main`'s code, as the section on the policy file and the
   Flatpak functions records.
 
@@ -4703,7 +4714,7 @@ declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c
 `ts_policy_file_path` gives, and its other functions word what the policy refuses, locks or
 enforces. `src/ui/flatpak.c` tells whether Tailspin runs in a Flatpak, names a path for people and
 gives the hint for an unreachable socket. Spec run 92, on `main` at c685831, a run for CDT-81, group
-5, stated rows 534 to 542 of the spec run that `src/ui/aristotle-spec.md` names, and refuted none.
+5, stated rows 534 to 542 of its spec, and refuted none.
 The owner chose, on card 1066, that a file with its `[Policy]` header twice is one group, as GLib
 loads it, and row 537 states it so.
 
@@ -4713,8 +4724,26 @@ file, so the code it checked is `main`'s, built as the release build is: `TS_POL
 against `src/ui`'s whole spec it counts 468 held, none failed and 74 unresolved, none of them rows
 534 to 542. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7851083021)
-says that all nine rows hold, with no change to the code. It made no correction to a row's
-statement.
+says that all nine rows hold, with no change to the code.
+
+Run 94 split row 540 into five rows, one for each function, and gave `ts_policy_free` and each
+static helper a row of its own, and so numbered the rows anew. Its summary lists no correction to a
+statement, but with the split it worded two rows anew, each saying more than before, not less. Row
+534 leaves `ts_policy_free` and the helpers to their own rows, and adds that `ts_policy_read` calls
+`open` once and closes a descriptor it gets as its last system call. Row 538 adds that when the
+message quotes a `g_strerror` text, that text is its whole reason. The spec that spec run 106
+published after it, which `src/ui/aristotle-spec.md` holds, has the rows so, numbered from spec run
+92's as follows, and the PR comments before it use spec run 92's:
+- rows 534 to 539: as before;
+- row 540, the five functions: rows 542 to 546, `ts_policy_file_path`, `ts_policy_lock_reason`,
+  `ts_policy_banner`, `ts_policy_refusal` and `ts_policy_enforced_reason`;
+- row 541, `ts_flatpak_display_name`: row 540;
+- row 542, `ts_flatpak_unreachable_hint`: row 541;
+- `ts_policy_free`'s part of row 534: row 547;
+- the static helpers `fail`, `nothing_there`, `read_contents`, `quoted`, `parse_error` and
+  `take_values`: rows 548 to 553.
+
+Below, the rows are as spec run 92 numbered them.
 - Row 534: `ts_policy_read`, with its static helpers `fail`, `nothing_there`, `read_contents`,
   `quoted`, `parse_error` and `take_values`, has no undefined behaviour, and leaves only the
   `TsPolicy` it returns, with its `error`, which `ts_policy_free` frees. Proved against a prose
