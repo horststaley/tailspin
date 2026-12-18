@@ -827,7 +827,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
   twice is one group, as GLib loads it, or isn't a policy; the owner chose one group (card 1066), as
   the code reads it: every key still applies, and a key set under both headers still fails as set
-  twice. Row 537 states it so. No run has proved the rows yet. Spec run 93, on `main` at c685831,
+  twice. Row 537 states it so. Run 94, at #86's 11d076f, proved all six rows on `main`'s code, as
+  the section on the policy file and the Flatpak functions records. Spec run 93, on `main` at c685831,
   stated `policy.c`'s decisions 1 to 8 as rows 225 to 229 of the spec run that
   `src/core/aristotle-spec.md` names, which #86 brings in, and refuted none. No run has proved them
   yet.
@@ -877,8 +878,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   undefined behaviour and no leak; the host's path, else the path, as text; and the hint only for a
   Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states. Spec run 92, on
   `main` at c685831, a run for CDT-81, group 5, stated these as rows 539, 541 and 542 of the spec
-  run that `src/ui/aristotle-spec.md` names, which #86 brings in, and refuted none. No run has
-  proved them yet.
+  run that `src/ui/aristotle-spec.md` names, which #86 brings in, and refuted none. Run 94, at
+  #86's 11d076f, proved all three on `main`'s code, as the section on the policy file and the
+  Flatpak functions records.
 
 ### Names and paths for Taildrop and Taildrive
 
@@ -4694,3 +4696,70 @@ The run's files were `client.c` and `client.h`, with the Makefile and the header
 `taildrop.h` and `tar.h`. A run takes at most 16 context files, so four headers those include were
 left out: `format.h`, `http.h` and `prefix.h` in `src/core`, and `src/ui/flatpak.h`, none of which
 declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c` hasn't changed.
+
+## The policy file and the Flatpak functions
+
+`ts_policy_read` in `src/ui/policy-file.c` reads the administrator's policy file, at the path
+`ts_policy_file_path` gives, and its other functions word what the policy refuses, locks or
+enforces. `src/ui/flatpak.c` tells whether Tailspin runs in a Flatpak, names a path for people and
+gives the hint for an unreachable socket. Spec run 92, on `main` at c685831, a run for CDT-81, group
+5, stated rows 534 to 542 of the spec run that `src/ui/aristotle-spec.md` names, and refuted none.
+The owner chose, on card 1066, that a file with its `[Policy]` header twice is one group, as GLib
+loads it, and row 537 states it so.
+
+One run at #86's 11d076f, run 94, a run for CDT-81, checked those rows. #86 doesn't change either
+file, so the code it checked is `main`'s, built as the release build is: `TS_POLICY_FILE` is
+`"/etc/tailspin/policy.ini"`, and `TS_TEST_FLATPAK_ENV` is undefined. Aristotle labels it COMPLETE:
+against `src/ui`'s whole spec it counts 468 held, none failed and 74 unresolved, none of them rows
+534 to 542. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7851083021)
+says that all nine rows hold, with no change to the code. It made no correction to a row's
+statement.
+- Row 534: `ts_policy_read`, with its static helpers `fail`, `nothing_there`, `read_contents`,
+  `quoted`, `parse_error` and `take_values`, has no undefined behaviour, and leaves only the
+  `TsPolicy` it returns, with its `error`, which `ts_policy_free` frees. Proved against a prose
+  statement only, but for `ts_policy_free`'s part, which the run gave a published Lean statement of
+  its own, `ui_policy_file.Spec.ts_policy_free_spec`, and proved with it. Each static helper has a
+  row of its own, proved against a prose statement only: `quoted` and `parse_error` use a string
+  literal that a published statement could name only by an identifier that can't be published.
+- Row 535: `ts_policy_read` calls `open` once, closes a descriptor it opens exactly once, and calls
+  `read` only after `fstat` finds a regular file of at most 64 KiB, reading at most 65537 bytes and
+  going on after `EINTR`. Proved against a prose statement only.
+- Row 536: the state is `TS_POLICY_NONE` exactly when nothing is on the path. Proved against a
+  prose statement only.
+- Row 537: the state is `TS_POLICY_READ` exactly for a file that is exactly a policy. Proved against
+  a prose statement only.
+- Row 538: the error message is valid UTF-8, at most 1024 + 6 × `strlen(path)` bytes, and when it
+  quotes a `g_strerror` text, that text is its whole reason, and only its length is added. Proved
+  against a prose statement only.
+- Row 539: `ts_flatpak_sandboxed` keeps its first answer, with any number of threads calling it at
+  once. Proved against a prose statement only.
+- Row 540: `ts_policy_refusal`, `ts_policy_lock_reason`, `ts_policy_enforced_reason`,
+  `ts_policy_banner` and `ts_policy_file_path`. The run split it into five rows, one for each, each
+  proved with a published Lean statement, `ui_policy_file.Spec.ts_policy_refusal_spec` and the like.
+- Rows 541 and 542: `ts_flatpak_display_name` and `ts_flatpak_unreachable_hint`. Proved with a
+  published Lean statement, `ui_flatpak.Spec.ts_flatpak_display_name_spec` and
+  `ui_flatpak.Spec.ts_flatpak_unreachable_hint_spec`.
+
+The proofs show partial correctness: each result holds for calls that return. The run assumed:
+- that GLib 2.80 behaves as documented, and that its allocating functions never return NULL;
+- that the key-file loader either fails or loads the file as its format reads it;
+- that the file system may change between calls, and that system calls may fail with any `errno`
+  POSIX allows;
+- that `_()` is the identity;
+- that `ts_flatpak_host_path`, `ts_policy_item_from_key` and `ts_policy_value_parse` behave as their
+  headers state: each key its own item, below `TS_POLICY_N_ITEMS`, and exactly `show`, `lock` and
+  `hide` taken as values;
+- that `errno` is the calling thread's, and that the GLib calls between a system call and the code's
+  read of `errno` don't change it;
+- that `g_utf8_make_valid` and `g_utf8_substring` give valid UTF-8; for row 538's count, that
+  `g_filename_display_name` gives at most 3 bytes for each byte, `g_utf8_substring` at most 4 for
+  each character, and `g_path_get_dirname` no more bytes than its argument has;
+- for row 539, that `g_once_init_enter` and `g_once_init_leave` work as documented across threads,
+  and that `g_file_test` returns exactly 0 or 1.
+
+It didn't check the bodies of GLib, the C library, `ts_flatpak_host_path`, or `src/core`'s
+`ts_policy_item_from_key` and `ts_policy_value_parse`; the proofs rely on their contracts above. The
+run's files were `policy-file.c`, `policy-file.h`, `flatpak.c` and `flatpak.h`, with `policy.h`,
+`policy.c`, `json.h`, `prefs.h`, `prefix.h` and `localapi.h` in `src/core` and the Makefile as
+context. It used 402 credits.
