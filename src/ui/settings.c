@@ -341,14 +341,68 @@ const char *ts_settings_get_receive_folder(TsSettings *settings)
     return settings->receive_folder;
 }
 
-/* Sets a key's value, or takes the key out. An emptied group stays, as GLib keeps a comment the user
- * wrote above the next group in it. */
-static void set_or_remove(GKeyFile *keys, const char *group, const char *key, const char *value)
+/* How the settings file is read, to be written back. */
+#define LOAD_FLAGS (G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS)
+
+/* The lines of the group that set key. A file may set a key twice: GLib reads the last, but keeps
+ * every one, and writes every one back. */
+static gsize key_lines(GKeyFile *keys, const char *group, const char *key)
 {
-    if (value != NULL)
-        g_key_file_set_string(keys, group, key, value);
-    else
+    gsize n = 0, count = 0;
+    char **all = g_key_file_get_keys(keys, group, &n, NULL);
+
+    for (gsize i = 0; all != NULL && i < n; i++)
+        count += strcmp(all[i], key) == 0;
+    g_strfreev(all);
+    return count;
+}
+
+/* keys as they'd be read from what they write: FALSE, with error set and keys as they were, if
+ * that can't be read. */
+static gboolean reread(GKeyFile *keys, GError **error)
+{
+    GKeyFile *check = g_key_file_new();
+    gsize length;
+    char *data = g_key_file_to_data(keys, &length, NULL);
+    gboolean ok = g_key_file_load_from_data(check, data, length, LOAD_FLAGS, error) &&
+                  g_key_file_load_from_data(keys, data, length, LOAD_FLAGS, error);
+
+    g_key_file_unref(check);
+    g_free(data);
+    return ok;
+}
+
+/* Takes out every line of the group that sets key, so that none comes back when the file is read
+ * again. g_key_file_remove_key takes out only the last, the one GLib reads, and then can't find an
+ * earlier one until the keys are read again. FALSE, with error set, if they can't be. */
+static gboolean remove_lines(GKeyFile *keys, const char *group, const char *key, GError **error)
+{
+    for (gsize n = key_lines(keys, group, key); n > 0; n--) {
+        if (!g_key_file_has_key(keys, group, key, NULL) && !reread(keys, error))
+            return FALSE;
         g_key_file_remove_key(keys, group, key, NULL);
+    }
+    return TRUE;
+}
+
+/* Leaves at most one line of the group setting key, which a set then changes in its place; with
+ * more, it takes them all out, and the set adds one at the group's end. */
+static gboolean one_line(GKeyFile *keys, const char *group, const char *key, GError **error)
+{
+    return key_lines(keys, group, key) < 2 || remove_lines(keys, group, key, error);
+}
+
+/* Sets a key's value, or takes the key out, leaving one line of it, or none. An emptied group
+ * stays, as GLib keeps a comment the user wrote above the next group in it. */
+static gboolean set_or_remove(GKeyFile *keys, const char *group, const char *key, const char *value,
+                              GError **error)
+{
+    if (value == NULL)
+        return remove_lines(keys, group, key, error);
+    if (!one_line(keys, group, key, error))
+        return FALSE;
+    g_key_file_set_string(keys, group, key, value);
+    return TRUE;
 }
 
 /* Links followed at most, as the system follows them. */
@@ -356,17 +410,28 @@ static void set_or_remove(GKeyFile *keys, const char *group, const char *key, co
 
 /* The file writing path writes: the last target of a chain of symbolic links, there yet or not,
  * each relative one from its link's folder, else path itself. Links that go round are left for the
- * system to refuse, as write_edit reads the file first. */
-static char *write_target(const char *path)
+ * system to refuse, as write_edit reads the file first. NULL, with error set, if a link can't be
+ * read, so that it's never written over as if it were the file. */
+static char *write_target(const char *path, GError **error)
 {
     char *target = g_strdup(path);
 
     for (int links = 0; links < MAX_LINKS; links++) {
-        char *link = g_file_read_link(target, NULL); /* NULL unless it's a symbolic link */
+        GError *unread = NULL;
+        char *link = g_file_read_link(target, &unread);
         char *dir;
 
-        if (link == NULL)
+        /* not a link, or nothing there: the file to write */
+        if (link == NULL && (g_error_matches(unread, G_FILE_ERROR, G_FILE_ERROR_INVAL) ||
+                             g_error_matches(unread, G_FILE_ERROR, G_FILE_ERROR_NOENT))) {
+            g_error_free(unread);
             break;
+        }
+        if (link == NULL) {
+            g_propagate_error(error, unread);
+            g_free(target);
+            return NULL;
+        }
         if (g_path_is_absolute(link)) {
             g_free(target);
             target = link;
@@ -388,12 +453,14 @@ static char *write_target(const char *path)
  */
 static gboolean save(GKeyFile *keys, const char *path, GError **error)
 {
-    char *target = write_target(path);
+    char *target = write_target(path, error);
     gsize length;
     char *data;
     GStatBuf st;
     gboolean had_mode, ok;
 
+    if (target == NULL)
+        return FALSE;
     data = g_key_file_to_data(keys, &length, NULL);
     had_mode = g_stat(target, &st) == 0;
     ok = g_file_set_contents_full(
@@ -424,8 +491,7 @@ static gboolean write_edit(TsSettings *settings, Edit edit, gpointer data, GErro
     char *dir;
     gboolean ok;
 
-    if (!g_key_file_load_from_file(keys, settings->path,
-                                   G_KEY_FILE_KEEP_COMMENTS | G_KEY_FILE_KEEP_TRANSLATIONS, &unreadable) &&
+    if (!g_key_file_load_from_file(keys, settings->path, LOAD_FLAGS, &unreadable) &&
         !g_error_matches(unreadable, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
         char *shown = g_filename_display_name(settings->path);
 
@@ -465,9 +531,7 @@ static gboolean edit_key(GKeyFile *keys, gpointer data, GError **error)
 {
     const KeyEdit *e = data;
 
-    (void)error;
-    set_or_remove(keys, e->group, e->key, e->value);
-    return TRUE;
+    return set_or_remove(keys, e->group, e->key, e->value, error);
 }
 
 /* Sets a key's value in the settings file, or takes the key out when value is NULL: see
@@ -626,16 +690,18 @@ static gboolean edit_pins(GKeyFile *keys, gpointer data, GError **error)
 {
     PinEdit *e = data;
     char **before = read_pins(keys, e->group, e->key);
+    gboolean ok;
 
-    (void)error;
     e->after = change_pins(before, e);
-    if (e->after[0] != NULL)
+    g_strfreev(before);
+    if (e->after[0] == NULL)
+        ok = remove_lines(keys, e->group, e->key, error);
+    else if ((ok = one_line(keys, e->group, e->key, error)))
         g_key_file_set_string_list(keys, e->group, e->key, (const char *const *)e->after,
                                    g_strv_length(e->after));
-    else
-        g_key_file_remove_key(keys, e->group, e->key, NULL);
-    g_strfreev(before);
-    return TRUE;
+    if (!ok)
+        g_clear_pointer(&e->after, g_strfreev);
+    return ok;
 }
 
 /* Makes the change to an account's list, and writes it: FALSE, with error set, if it couldn't be
@@ -765,9 +831,10 @@ static gboolean edit_remove_keys(GKeyFile *keys, gpointer data, GError **error)
 {
     const KeysEdit *e = data;
 
-    (void)error;
-    for (guint i = 0; i < e->keys->len; i++)
-        g_key_file_remove_key(keys, e->group, g_ptr_array_index(e->keys, i), NULL);
+    for (guint i = 0; i < e->keys->len; i++) {
+        if (!remove_lines(keys, e->group, g_ptr_array_index(e->keys, i), error))
+            return FALSE;
+    }
     return TRUE;
 }
 
@@ -855,11 +922,12 @@ typedef struct {
 /* A list as the file holds it, with key in it as listed says: the items as they are, those that
  * stand for the key gone, but the first, put in its place as ts_network_key writes it, if it's to
  * stay; else at the end. Items that can't be read stay, as they were written. */
-static void edit_network_list(GKeyFile *keys, const char *list, const char *key, gboolean listed)
+static gboolean edit_network_list(GKeyFile *keys, const char *list, const char *key, gboolean listed,
+                                  GError **error)
 {
     char **items = g_key_file_get_string_list(keys, NETWORKS, list, NULL, NULL);
     GPtrArray *after = g_ptr_array_new();
-    gboolean placed = FALSE;
+    gboolean placed = FALSE, ok;
 
     for (char **item = items; item != NULL && *item != NULL; item++) {
         char *as_key = network_key(*item);
@@ -873,12 +941,13 @@ static void edit_network_list(GKeyFile *keys, const char *list, const char *key,
     }
     if (listed && !placed)
         g_ptr_array_add(after, (gpointer)key);
-    if (after->len > 0)
+    if (after->len == 0)
+        ok = remove_lines(keys, NETWORKS, list, error);
+    else if ((ok = one_line(keys, NETWORKS, list, error)))
         g_key_file_set_string_list(keys, NETWORKS, list, (const char *const *)after->pdata, after->len);
-    else
-        g_key_file_remove_key(keys, NETWORKS, list, NULL);
     g_ptr_array_unref(after);
     g_strfreev(items);
+    return ok;
 }
 
 /* Whether a list of networks can be read, as GLib reads a list, or isn't there; else says why. One
@@ -909,8 +978,9 @@ static gboolean edit_trust(GKeyFile *keys, gpointer data, GError **error)
 
     if (!list_readable(keys, UNTRUSTED, error) || !list_readable(keys, TRUSTED, error))
         return FALSE;
-    edit_network_list(keys, UNTRUSTED, e->key, e->trust == TS_TRUST_UNTRUSTED);
-    edit_network_list(keys, TRUSTED, e->key, e->trust == TS_TRUST_TRUSTED);
+    if (!edit_network_list(keys, UNTRUSTED, e->key, e->trust == TS_TRUST_UNTRUSTED, error) ||
+        !edit_network_list(keys, TRUSTED, e->key, e->trust == TS_TRUST_TRUSTED, error))
+        return FALSE;
     read_both_networks(keys, &e->trusted, &e->untrusted);
     return TRUE;
 }

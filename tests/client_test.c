@@ -1,12 +1,15 @@
 /* The GLib client against the fake LocalAPI: run as `client PYTHON FAKE_SCRIPT`. */
 #include <arpa/inet.h>
+#include <errno.h>
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 #include <netinet/in.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -1474,6 +1477,19 @@ static void test_settings(void)
     g_free(file);
 }
 
+/* A symbolic link readlink can't read, as on a failing disk: GLib's g_file_read_link calls this
+ * readlink, the test's own, which fails with EIO for this path, and else is the system's. */
+static const char *readlink_fails;
+
+ssize_t readlink(const char *restrict link, char *restrict buf, size_t size)
+{
+    if (readlink_fails != NULL && strcmp(link, readlink_fails) == 0) {
+        errno = EIO;
+        return -1;
+    }
+    return readlinkat(AT_FDCWD, link, buf, size);
+}
+
 /* Whether the settings file at path has text in it. */
 static gboolean file_has(const char *path, const char *text)
 {
@@ -1708,6 +1724,47 @@ static void test_general_settings(void)
         g_free(hop);
         g_free(real);
     }
+
+    /* A link that can't be read, as on a failing disk, is never written over as if it were the
+     * file: the change fails, saying why, and the link and its target stay as they were. */
+    {
+        char *real = g_build_filename(dir, "dotfiles.ini", NULL);
+
+        CHECK(g_unlink(path) == 0 && g_file_set_contents(real, "[General]\n", -1, NULL));
+        CHECK(symlink(real, path) == 0);
+        s = ts_settings_new(path);
+        readlink_fails = path;
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) &&
+              g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_IO));
+        readlink_fails = NULL;
+        g_clear_error(&error);
+        CHECK(ts_settings_get_tray_icon(s));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && !file_has(real, "TrayIcon"));
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0 && g_file_set_contents(path, "", -1, NULL));
+        g_free(real);
+    }
+
+    /* A key the file sets twice, which GLib reads as the last: a change leaves one line of it, and
+     * taking it out leaves none, so that the earlier one doesn't come back. */
+    CHECK(g_file_set_contents(path,
+                              "[Taildrop]\nReceiveFolder=/srv/a\n# mine\nReceiveFolder=/srv/b\n"
+                              "[General]\nTrayIcon=false\nTrayIcon=true\n"
+                              "[Pins 1 a.example]\nPinned=nA;\nPinned=nB;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(g_strcmp0(ts_settings_get_receive_folder(s), "/srv/b") == 0 && ts_settings_get_tray_icon(s));
+    CHECK(ts_settings_set_receive_folder(s, NULL, NULL) && !file_has(path, "ReceiveFolder") &&
+          file_has(path, "# mine"));
+    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && file_has(path, "TrayIcon=false\n") &&
+          !file_has(path, "TrayIcon=true") && !file_has(path, "TrayIcon=false\nTrayIcon"));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nB", FALSE, NULL) && !file_has(path, "Pinned"));
+    ts_settings_free(s);
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_receive_folder(s) == NULL && !ts_settings_get_tray_icon(s) &&
+          ts_settings_get_pins(s, "1 a.example")[0] == NULL);
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(path, "", -1, NULL));
 
     /* In memory alone, as --screenshot keeps them. */
     s = ts_settings_new(NULL);
