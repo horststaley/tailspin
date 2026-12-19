@@ -4726,7 +4726,8 @@ One run at #86's 11d076f, run 94, a run for CDT-81, checked those rows. #86 does
 file, so the code it checked is `main`'s, built as the release build is: `TS_POLICY_FILE` is
 `"/etc/tailspin/policy.ini"`, and `TS_TEST_FLATPAK_ENV` is undefined. Aristotle labels it COMPLETE:
 against `src/ui`'s whole spec it counts 468 held, none failed and 74 unresolved, none of them rows
-534 to 542. The
+534 to 542, and over the whole project, 480 of 553 properties proved, none refuted and 73
+unresolved. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7851083021)
 says that all nine rows hold, with no change to the code.
 
@@ -4811,7 +4812,8 @@ replaces, as the inventory's routing tables entry says.
 One run at #86's c972f2a, run 107, a run for CDT-81, checked rows 215 to 230 at the fixed code,
 built for x86-64 with the Makefile's defines. Aristotle labels it COMPLETE: against `src/core`'s
 whole spec it counts 217 held, none failed and 13 unresolved, the same 13 as after run 90, none of
-them these rows. The
+them these rows, and over the whole project, 230 of 243 properties proved, none refuted and 13
+unresolved. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7858492902)
 says that every row asked for holds, with no change to the code.
 - Rows 215 to 219, the memory safety of `read_text`, `ts_netcheck_default_route_files`,
@@ -4904,7 +4906,9 @@ state the fixed code.
 
 One run at #86's 1fa5b53, run 108, a run for CDT-81, checked those rows, with a row of memory
 safety for each of the file's 66 functions. Aristotle labels it COMPLETE: against `src/ui`'s whole
-spec it counts 486 held, 2 failed and 73 unresolved, the 73 earlier tickets' rows. The
+spec it counts 486 held, 2 failed and 73 unresolved, the 73 earlier tickets' rows, and over the
+whole project, 552 of 629 properties proved, 4 refuted and 73 unresolved: rows 554 and 561 and the
+memory safety of the two setters below are the 4. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7867887386)
 says that rows 555 to 560 hold, with c972f2a's two fixes, and that rows 554 and 561 don't.
 
@@ -4991,7 +4995,8 @@ used 875 credits.
 
 One run at #86's 58f2a42, run 109, a run for CDT-81, checked the eight rows again at the fixed code.
 Aristotle labels it COMPLETE: against `src/ui`'s whole spec it counts 488 held, none failed and 73
-unresolved, the same 73. The
+unresolved, the same 73, and over the whole project, 556 of 629 properties proved, none refuted and
+73 unresolved. The
 [comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7875889209)
 says that all eight rows hold, with no further change to the code:
 - Rows 554 and 561, with the memory safety of `ts_settings_set_receive_folder` and
