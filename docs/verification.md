@@ -859,7 +859,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   link" or "nothing there", as with `EIO`, the link itself was replaced by a file; the change now
   writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. Run 108, at #86's
   1fa5b53, proved six of the eight rows and refuted two, as the section on the settings file
-  records; #86's 24cd4f6 fixes what it found.
+  records; #86's 24cd4f6 fixes what it found, and 80bdff4 leaves a list it can't read as it is, as
+  the owner chose on card 1130.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
   `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
@@ -4927,11 +4928,12 @@ which allows that call; a run has yet to prove them at the fixed code.
   proved with a published Lean statement in `Spec/UiSettings.lean`. Rows 554 and 561 themselves
   are stated in prose only.
 
-During the run the thread answered five questions. Row 558's clause on links reads "If reading a
-link fails for any reason but `EINVAL` or `ENOENT`, it writes nothing": the thread's answer during
-spec run 106 had named `EINVAL` alone, by mistake, as the code and the intent take `ENOENT` as
-nothing there yet. The rows hold under these caller conditions, each kept apart in its row, which
-the thread proposed and which go to the owner:
+During the run the thread answered five questions, and the owner then agreed, on card 1130, to
+what they led to. Row 558's clause on links reads "If reading a link fails for any reason but
+`EINVAL` or `ENOENT`, it writes nothing": the thread's answer during spec run 106 had named `EINVAL`
+alone, by mistake, as the code and the intent take `ENOENT` as nothing there yet. The rows hold
+under these caller conditions, each kept apart in its row so that it can be dropped, which the
+thread proposed and the owner accepted:
 - no white space around a setter's `id`, `group`, SSH `user` or exit node `id`;
 - `ts_settings_set_trust`'s `key` is one `ts_network_key` writes;
 - every value a setter writes is valid UTF-8; without it, a value that isn't reads back as unset,
@@ -4941,8 +4943,8 @@ the thread proposed and which go to the owner:
 - for row 558's second part, no other process changes the chain, the file or its folder during the
   call.
 
-Row 558 states these limits, each from another process running as the same user, which could write
-the file itself:
+Row 558 states these limits, which the owner accepted, each from another process running as the
+same user, which could write the file itself:
 - what another process writes between a change's read and its write is lost, an unreadable file
   included;
 - if the file is replaced by a link between `g_file_set_contents_full` and `g_chmod`, the mode goes
@@ -4952,9 +4954,14 @@ the file itself:
 - if the chain is made 40 links or longer, or made to loop, after the first read, the new file can
   replace a link already read.
 
-The thread also found what no row yet covers: a pin, watched or collapsed list in the file that GLib
-can't read, as with a byte that isn't UTF-8, reads as empty, and the next change writes it over, or
-a drop takes it out, losing every item in it. That goes to the owner.
+The thread also found what row 559 allowed: a pin, watched or collapsed list in the file that GLib
+can't read, as with a byte that isn't UTF-8 from a hand edit, an older Tailspin or a damaged file,
+read as empty, so the next change wrote it over, or a drop took it out, losing every item in it. The
+owner chose, on card 1130, to refuse such a list, as `ts_settings_set_trust` already refuses the
+networks' lists, rather than keep it so or save the items GLib can read. #86's 80bdff4 does: a pin,
+watch or collapse fails, saying the list couldn't be read and is left as it is, and a drop is made
+in memory alone. The client test's lists written by hand fail without it. Row 559's English is to
+say so; a run has yet to prove it.
 
 The proofs show partial correctness: each result holds for calls that return. The run assumed that
 GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
