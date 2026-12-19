@@ -1406,6 +1406,9 @@ static void test_settings(void)
     ts_settings_free(s);
     s = ts_settings_new(path);
     CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/Downloads");
+    /* The folder the getter gave, set again: kept, as the setter copies it before the old one goes. */
+    CHECK(ts_settings_set_receive_folder(s, ts_settings_get_receive_folder(s), NULL));
+    CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/Downloads");
     CHECK(g_file_get_contents(path, &text, NULL, NULL));
     CHECK(text != NULL && strstr(text, "[Taildrop]") != NULL &&
           strstr(text, "ReceiveFolder=/home/alex/Downloads") != NULL);
@@ -2440,6 +2443,8 @@ static void test_network_settings(void)
     CHECK(file_has(path, "UntrustedExitNode=nExit3CNTRL\n"));
     ts_settings_free(s);
     s = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
+    CHECK(ts_settings_set_untrusted_exit_node(s, ts_settings_get_untrusted_exit_node(s), NULL));
     CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
     CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
                    PINS("wifi:Cafe; Bar", "wifi:Home")));

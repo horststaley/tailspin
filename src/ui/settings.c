@@ -562,9 +562,11 @@ gboolean ts_settings_set_receive_folder(TsSettings *settings, const char *folder
         value = g_utf8_validate(folder, -1, NULL) ? g_strdup(folder) : g_filename_to_uri(folder, NULL, NULL);
     ok = write_key(settings, TAILDROP, RECEIVE_FOLDER, value, error);
     g_free(value);
-    if (ok) {
+    if (ok) { /* copied before the old one goes, as folder may be it, from the getter */
+        char *kept = g_strdup(folder);
+
         g_free(settings->receive_folder);
-        settings->receive_folder = g_strdup(folder);
+        settings->receive_folder = kept;
     }
     return ok;
 }
@@ -1028,11 +1030,13 @@ const char *ts_settings_get_untrusted_exit_node(TsSettings *settings)
 gboolean ts_settings_set_untrusted_exit_node(TsSettings *settings, const char *id, GError **error)
 {
     gboolean automatic = id == NULL || id[0] == '\0' || ts_is_auto_exit_node(id);
+    char *kept;
 
     if (!write_key(settings, NETWORKS, UNTRUSTED_EXIT_NODE, automatic ? TS_AUTO_EXIT_NODE : id,
                    error))
         return FALSE;
+    kept = automatic ? NULL : g_strdup(id); /* before the old one goes, as id may be it */
     g_free(settings->untrusted_exit_node);
-    settings->untrusted_exit_node = automatic ? NULL : g_strdup(id);
+    settings->untrusted_exit_node = kept;
     return TRUE;
 }
