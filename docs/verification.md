@@ -857,8 +857,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   earlier line, which the next read took. A change now leaves one line of its key, and taking a key
   out leaves none. And when reading a link on the way to the file failed for any reason but "not a
   link" or "nothing there", as with `EIO`, the link itself was replaced by a file; the change now
-  writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. No run has proved the
-  rows yet.
+  writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. Run 108, at #86's
+  1fa5b53, proved six of the eight rows and refuted two, as the section on the settings file
+  records; #86's 24cd4f6 fixes what it found.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
   `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
@@ -4873,3 +4874,91 @@ with `Spec/RouteModel.lean`, which isn't in this repository. The netcheck edge c
 4, row 172, stays unresolved, as three of its cases aren't stated yet. The run's files were
 `netcheck.c`, `netcheck.h` and `policy.c`, with `derpmap.h`, `strbuf.h`, `stun.h`, `policy.h`,
 `prefs.h`, `prefix.h` and `json.h` in `src/core` and the Makefile as context. It used 417 credits.
+
+## The settings file
+
+`src/ui/settings.c` reads Tailspin's settings file, at the path `ts_settings_default_path` makes in
+the user's configuration folder, and writes each change back over it. Spec run 106, on `main` at
+c685831, a run for CDT-81, group 5, stated rows 554 to 561 of the spec run that
+`src/ui/aristotle-spec.md` names. It found the two bugs #86's c972f2a fixes, and rows 558 and 559
+state the fixed code.
+
+One run at #86's 1fa5b53, run 108, a run for CDT-81, checked those rows, with a row of memory
+safety for each of the file's 66 functions. Aristotle labels it COMPLETE: against `src/ui`'s whole
+spec it counts 486 held, 2 failed and 73 unresolved, the 73 earlier tickets' rows. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7867887386)
+says that rows 555 to 560 hold, with c972f2a's two fixes, and that rows 554 and 561 don't.
+
+Rows 554 and 561 are refuted, with the memory safety of `ts_settings_set_receive_folder` and
+`ts_settings_set_untrusted_exit_node`. Each setter freed the value it held and then copied the one
+it was given. A caller may pass the string the matching getter returned, which `settings.h`
+allows, and the setter then read it after freeing it. Today's callers pass strings of their own: a
+path from the file chooser, and an ID from the preferences. #86's 24cd4f6 fixes it: each setter
+copies the new value before the old one goes. The client test sets each from its own getter, and
+AddressSanitizer reports the use after free without the fix. Rows 554 and 561 keep their wording,
+which allows that call; a run has yet to prove them at the fixed code.
+
+- Row 555: the refresh interval is always 1 to 60 seconds, from the file or a setter. Proved with a
+  published Lean statement, `ui_settings.Spec.ts_settings_get_refresh_seconds_spec`, for the getter,
+  and against a prose statement only for how the file's value and the setter's are read: mixed.
+- Row 556: an SSH user is kept only as `ts_ssh_user_problem` takes it, under a key `ssh_key` escapes
+  so that `ssh_key_id` gives the device's ID back. Proved against a prose statement only.
+- Row 557: a network is kept only by the key `ts_network_key` writes, never in both lists. Proved
+  with a published Lean statement, `ui_settings.Spec.settings_networks_getters_spec`, for
+  `ts_settings_get_networks` and `ts_settings_get_trust`, and against a prose statement only for
+  how the file's lists are read and what `ts_settings_set_trust` does: mixed.
+- Row 558: a change is written over the file as it is then, changing only its own keys, through
+  links to where they lead, never over a file it can't read, leaving one line of its key or none.
+  Proved in two parts, against a prose statement only. For any file system, whatever changes between calls, the calls the code
+  makes: the new file goes only where `write_target` ends, the first path whose read gave `EINVAL`
+  or `ENOENT`, or after 40 links read the 40th's target, unread; it gets the mode `g_stat` gave, and
+  `g_chmod` then sets that mode on the same path; and a link it can't read for another reason means
+  nothing is written. And on a model of the files, for a call during which no other process changes
+  the chain, the file or its folder: every link is kept, the new file has the old one's mode, and
+  nothing else changes but folders made where there were none.
+- Row 559: each account's pins, devices watched, groups collapsed and SSH users are kept apart, in
+  groups `list_group` names. Proved against a prose statement only.
+- Row 560: the drop functions take out exactly what `listed` says is gone. Proved against a prose
+  statement only, for a `listed` that returns any value, any nonzero one counting as TRUE.
+- Of the 66 rows of memory safety, 64 are proved, each against a prose statement only; the other
+  two are the setters above. The getters are proved even when given a string the settings own.
+- The getters' contracts, `ui_settings.Spec.settings_free_null_and_flags_spec` and
+  `ui_settings.Spec.settings_folder_exit_getters_spec`, for row 554's and row 561's getters, are
+  proved with a published Lean statement in `Spec/UiSettings.lean`. Rows 554 and 561 themselves
+  are stated in prose only.
+
+During the run the thread answered five questions. Row 558's clause on links reads "If reading a
+link fails for any reason but `EINVAL` or `ENOENT`, it writes nothing": the thread's answer during
+spec run 106 had named `EINVAL` alone, by mistake, as the code and the intent take `ENOENT` as
+nothing there yet. The rows hold under these caller conditions, each kept apart in its row, which
+the thread proposed and which go to the owner:
+- no white space around a setter's `id`, `group`, SSH `user` or exit node `id`;
+- `ts_settings_set_trust`'s `key` is one `ts_network_key` writes;
+- every value a setter writes is valid UTF-8; without it, a value that isn't reads back as unset,
+  or, in a list, as an empty list;
+- within one drop call, `listed` gives the same answer for the same `id`;
+- a setter's or drop function's strings don't point into memory the settings own;
+- for row 558's second part, no other process changes the chain, the file or its folder during the
+  call.
+
+Row 558 states these limits, each from another process running as the same user, which could write
+the file itself:
+- what another process writes between a change's read and its write is lost, an unreadable file
+  included;
+- if the file is replaced by a link between `g_file_set_contents_full` and `g_chmod`, the mode goes
+  to the file the link leads to;
+- if the file's folder is replaced by a link before the write, the file is written where that link
+  leads;
+- if the chain is made 40 links or longer, or made to loop, after the first read, the new file can
+  replace a link already read.
+
+The thread also found what no row yet covers: a pin, watched or collapsed list in the file that GLib
+can't read, as with a byte that isn't UTF-8, reads as empty, and the next change writes it over, or
+a drop takes it out, losing every item in it. That goes to the owner.
+
+The proofs show partial correctness: each result holds for calls that return. The run assumed that
+GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
+and the file system; that the headers in `src/core` it reaches behave as they state; that a
+`TsPinListed` callback returns and touches no `TsSettings`; and that a translation of a format
+`settings.c` passes to `g_set_error` keeps its `%s` conversions, as `msgfmt --check-format` checks.
+It used 875 credits.
