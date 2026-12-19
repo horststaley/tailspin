@@ -880,8 +880,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   line into its whitespace-separated fields and read each number with `strtoul`, after checking that
   it is digits alone, a minus sign allowed only where the kernel writes the field with `%d` (IPv4's
   refcount and metric, read as before). A line with a number above its variable's range, a plus sign,
-  a `0x` or numbers run together is no route; the kernel's own text reads as it did. The unit tests'
-  new cases fail without the fix. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
+  a `0x` or numbers run together is no route; the kernel's own text reads as it did. Ten of the unit
+  tests' 19 new cases fail without the fix; the rest check what it keeps, such as the kernel's own
+  lines and a negative metric. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
   the proof run restates them for the fixed code; rows 215 to 219 and 224 are on code it doesn't
   change. Run 107, at #86's c972f2a, proved them at the fixed code, as the section on the route
   tables and `policy.c`'s decisions records.
@@ -4866,6 +4867,23 @@ decisions:
    2^64 - 2^31, after every positive priority the kernel writes. A sign on any other field makes the
    line no route.
 
+The route rows hold for callers that meet their obligations, which the rows state:
+- `ts_netcheck_default_route`: `table` points to a NUL-terminated string, `ifname` to 16 writable
+  `char`s and `gateway` to 4 writable `uint8_t`s, and none of the three overlaps another.
+- `ts_netcheck_default_route6`: `table` points to a NUL-terminated string and `ifname` to 16
+  writable `char`s that don't overlap it.
+- `ts_netcheck_default_route_files`: `route` and `route6` are NUL-terminated strings, `ifname`
+  points to 16 writable `char`s and `gateway` to 4 writable `uint8_t`s, and none of the four
+  overlaps another.
+- `route_fields`: `line` points to a writable NUL-terminated string and `fields` to `n` writable
+  `char *`s that don't overlap it.
+- `route_number`: `field` points to a NUL-terminated string, `base` is 10 or 16, and `out` is
+  NULL or points to a writable `unsigned long`; it may write the thread's `errno`.
+
+The clarifications the thread gave during spec run 93 apply to all the rows: `ifname` and `gateway`
+don't overlap the inputs; JSON nested deeper than 64 levels, or a parse that runs out of memory,
+counts as unparseable; and a key given twice is read where it first appears.
+
 The proofs show partial correctness: each result holds for calls that return. The run assumed that
 the C library behaves as POSIX and C11 state, for `strtoul`, `strspn`, `strcspn`, `read` with
 `EINTR`, `open`, `close` and `memset`, and that `ts_strbuf` and `ts_json` behave as their headers
@@ -4965,9 +4983,11 @@ in memory alone. The client test's lists written by hand fail without it.
 The proofs show partial correctness: each result holds for calls that return. Run 108 assumed that
 GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
 and the file system; that the headers in `src/core` it reaches behave as they state; that a
-`TsPinListed` callback returns and touches no `TsSettings`; and that a translation of a format
-`settings.c` passes to `g_set_error` keeps its `%s` conversions, as `msgfmt --check-format` checks.
-Run 108 used 875 credits.
+`TsPinListed` callback returns and touches no `TsSettings`; that `g_set_error` and
+`g_propagate_prefixed_error` are relied on only with formats whose `%s` conversions match the
+strings passed, which the run proved of each format `settings.c` passes them; and that a
+translation of such a format keeps its `%s` conversions, as `msgfmt --check-format` checks. Run 108
+used 875 credits.
 
 One run at #86's 58f2a42, run 109, a run for CDT-81, checked the eight rows again at the fixed code.
 Aristotle labels it COMPLETE: against `src/ui`'s whole spec it counts 488 held, none failed and 73
