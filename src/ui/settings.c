@@ -688,12 +688,37 @@ static char **change_pins(char *const *before, const PinEdit *e)
     return (char **)g_ptr_array_free(after, FALSE);
 }
 
+/* Whether the group's list at key can be read, as GLib reads a list, or isn't there; else says why.
+ * One that can't be read, as with a byte that isn't UTF-8 or an escape GLib doesn't know, is never
+ * written over, as every item it holds would be lost. */
+static gboolean list_readable(GKeyFile *keys, const char *group, const char *key, GError **error)
+{
+    GError *unreadable = NULL;
+    char **items = g_key_file_get_string_list(keys, group, key, NULL, &unreadable);
+
+    g_strfreev(items);
+    if (unreadable == NULL ||
+        g_error_matches(unreadable, G_KEY_FILE_ERROR, G_KEY_FILE_ERROR_KEY_NOT_FOUND) ||
+        g_error_matches(unreadable, G_KEY_FILE_ERROR, G_KEY_FILE_ERROR_GROUP_NOT_FOUND)) {
+        g_clear_error(&unreadable);
+        return TRUE;
+    }
+    g_propagate_prefixed_error(error, unreadable,
+                               /* Translators: %s is a key of the settings file, as it is. */
+                               _("the settings' %s list couldn't be read, so it's left as it is: "),
+                               key);
+    return FALSE;
+}
+
 static gboolean edit_pins(GKeyFile *keys, gpointer data, GError **error)
 {
     PinEdit *e = data;
-    char **before = read_pins(keys, e->group, e->key);
+    char **before;
     gboolean ok;
 
+    if (!list_readable(keys, e->group, e->key, error))
+        return FALSE;
+    before = read_pins(keys, e->group, e->key);
     e->after = change_pins(before, e);
     g_strfreev(before);
     if (e->after[0] == NULL)
@@ -952,33 +977,12 @@ static gboolean edit_network_list(GKeyFile *keys, const char *list, const char *
     return ok;
 }
 
-/* Whether a list of networks can be read, as GLib reads a list, or isn't there; else says why. One
- * that can't be read, as with an escape GLib doesn't know, is never written over, as what it holds
- * would be lost. */
-static gboolean list_readable(GKeyFile *keys, const char *list, GError **error)
-{
-    GError *unreadable = NULL;
-    char **items = g_key_file_get_string_list(keys, NETWORKS, list, NULL, &unreadable);
-
-    g_strfreev(items);
-    if (unreadable == NULL ||
-        g_error_matches(unreadable, G_KEY_FILE_ERROR, G_KEY_FILE_ERROR_KEY_NOT_FOUND) ||
-        g_error_matches(unreadable, G_KEY_FILE_ERROR, G_KEY_FILE_ERROR_GROUP_NOT_FOUND)) {
-        g_clear_error(&unreadable);
-        return TRUE;
-    }
-    g_propagate_prefixed_error(error, unreadable,
-                               /* Translators: %s is a key of the settings file, as it is. */
-                               _("the settings' %s list couldn't be read, so it's left as it is: "),
-                               list);
-    return FALSE;
-}
-
 static gboolean edit_trust(GKeyFile *keys, gpointer data, GError **error)
 {
     TrustEdit *e = data;
 
-    if (!list_readable(keys, UNTRUSTED, error) || !list_readable(keys, TRUSTED, error))
+    if (!list_readable(keys, NETWORKS, UNTRUSTED, error) ||
+        !list_readable(keys, NETWORKS, TRUSTED, error))
         return FALSE;
     if (!edit_network_list(keys, UNTRUSTED, e->key, e->trust == TS_TRUST_UNTRUSTED, error) ||
         !edit_network_list(keys, TRUSTED, e->key, e->trust == TS_TRUST_TRUSTED, error))

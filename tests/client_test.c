@@ -1880,8 +1880,8 @@ static void test_pins_settings(void)
     ts_settings_free(s);
 
     /* Lists written by hand: each pin without the spaces around it, the empty ones and those listed
-     * before left out; a list that isn't UTF-8 is as if unset, and pinning writes over it; groups
-     * and keys that aren't an account's pins are left alone. */
+     * before left out; a list that isn't UTF-8 is as if unset, and left as it is: pinning fails;
+     * groups and keys that aren't an account's pins are left alone. */
     CHECK(g_file_set_contents(path,
                               "[Pins 1 a.example]\nPinned= nA ;;svc:b;nA; \nOther=x\n"
                               "[Pins 2 a.example]\nPinned=nC;\xff;\n"
@@ -1890,9 +1890,9 @@ static void test_pins_settings(void)
     s = ts_settings_new(path);
     CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "svc:b")));
     CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), none));
-    CHECK(ts_settings_set_pinned(s, "2 a.example", "nD", TRUE, NULL));
-    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), PINS("nD")) &&
-          file_has(path, "[Pins 2 a.example]\nPinned=nD;\n"));
+    CHECK(!ts_settings_set_pinned(s, "2 a.example", "nD", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), none) &&
+          file_has(path, "[Pins 2 a.example]\nPinned=nC;\xff;\n"));
     CHECK(file_has(path, "Other=x\n") && file_has(path, "[Pins]\nPinned=nX;\n") &&
           file_has(path, "[Other 1 a.example]\nPinned=nY;\n"));
     ts_settings_free(s);
@@ -1942,6 +1942,34 @@ static void test_pins_settings(void)
               file_has(path, "Pinned=nA;nH;\n"));
         ts_settings_free(s);
     }
+
+    /* A list GLib can't read, as one with a byte that isn't UTF-8, written by hand or damaged, is
+     * left as it is: a change to it fails, saying so, and a drop is made here alone, so that none of
+     * its items is lost. */
+    CHECK(g_file_set_contents(path,
+                              "[Pins 1 a.example]\nPinned=nA;nB;n\xFE;nC;\n"
+                              "[Groups 1 a.example]\nCollapsed=g\xFF;\n"
+                              "[Watch 1 a.example]\nWatched=nW;goneW;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none) &&
+          pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nW", "goneW")));
+    CHECK(!ts_settings_set_pinned(s, "1 a.example", "nD", TRUE, &error) && error != NULL &&
+          strstr(error->message, "Pinned list couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    CHECK(!ts_settings_set_collapsed(s, "1 a.example", "gD", TRUE, &error) && error != NULL);
+    g_clear_error(&error);
+    CHECK(file_has(path, "Pinned=nA;nB;n\xFE;nC;\n") && file_has(path, "Collapsed=g\xFF;\n"));
+    /* the watched list made unreadable since it was read: dropped from here alone */
+    CHECK(g_file_set_contents(path,
+                              "[Pins 1 a.example]\nPinned=nA;nB;n\xFE;nC;\n"
+                              "[Watch 1 a.example]\nWatched=nW;goneW;n\xFE;\n",
+                              -1, NULL));
+    CHECK(ts_settings_drop_watched(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nW")) &&
+          file_has(path, "Watched=nW;goneW;n\xFE;\n") && file_has(path, "Pinned=nA;nB;n\xFE;nC;\n"));
+    ts_settings_free(s);
 
     /* In memory alone, as --screenshot keeps them. */
     s = ts_settings_new(NULL);

@@ -70,7 +70,9 @@ const char *const *ts_settings_get_pins(TsSettings *settings, const char *accoun
  * Pins id on the account, after those pinned before, or unpins it, and writes
  * the settings as the setters above do. The account's pins are those of the
  * file as it is now, read again, so that what another Tailspin pinned stays,
- * with this one change; one pinned already keeps its place.
+ * with this one change; one pinned already keeps its place. A list the file
+ * holds that GLib can't read as a list, as with a byte that isn't UTF-8, is
+ * left as it is, and the change fails, saying so.
  */
 gboolean ts_settings_set_pinned(TsSettings *settings, const char *account, const char *id,
                                 gboolean pinned, GError **error);
