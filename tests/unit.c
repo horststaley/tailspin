@@ -5542,8 +5542,10 @@ static void test_netcheck_helpers(void)
                             sizeof got),
               "");
     /* A line with a number sscanf couldn't hold, a sign or a field that isn't a number is no route, not
-     * the number cut short; trailing fields are ignored, and the kernel's %d metric reads negative, above
-     * every positive one. */
+     * the number cut short; trailing fields are ignored. The kernel writes its unsigned metric with %d,
+     * so a priority of 2^31 or more shows negative: -N reads as ULONG_MAX + 1 - N, as strtoul reads it,
+     * so it ranks after every positive priority the kernel writes, as the kernel's own unsigned order has
+     * it, but before a larger number still. */
     CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\t0\t0\t0\n", got, sizeof got),
               "eth0 192.168.1.1");
     CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t99999999999\t0\t1\t00000000\n", got, sizeof got),
@@ -5563,6 +5565,10 @@ static void test_netcheck_helpers(void)
                             "eth1\t00000000\t0201A8C0\t0003\t0\t0\t4000000000\t00000000\n",
                             got, sizeof got),
               "eth1 192.168.1.2");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t-5\t00000000\n"
+                            "eth1\t00000000\t0201A8C0\t0003\t0\t0\t18446744073709551614\t00000000\n",
+                            got, sizeof got),
+              "eth0 192.168.1.1");
     CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t-1\t00000000\n", got, sizeof got), "");
     /* IPv6's default route, for a network with IPv6 alone: /proc/net/ipv6_route's lines. */
     {
