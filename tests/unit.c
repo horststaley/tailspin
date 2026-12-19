@@ -5541,6 +5541,35 @@ static void test_netcheck_helpers(void)
     CHECK_STR(default_route("averyveryverylongname\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\n", got,
                             sizeof got),
               "");
+    /* A line with a number sscanf couldn't hold, a sign or a field that isn't a number is no route, not
+     * the number cut short; trailing fields are ignored. The kernel writes its unsigned metric with %d,
+     * so a priority of 2^31 or more shows negative: -N reads as ULONG_MAX + 1 - N, as strtoul reads it,
+     * so it ranks after every positive priority the kernel writes, as the kernel's own unsigned order has
+     * it, but before a larger number still. */
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\t0\t0\t0\n", got, sizeof got),
+              "eth0 192.168.1.1");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t99999999999\t0\t1\t00000000\n", got, sizeof got),
+              "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t4294967296\t1\t00000000\n", got, sizeof got),
+              "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t100000003\t0\t0\t1\t00000000\n", got, sizeof got), "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t99999999999999999999999\t00000000\n", got,
+                            sizeof got),
+              "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0x3\t0\t0\t1\t00000000\n", got, sizeof got), "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t+1\t00000000\n", got, sizeof got), "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t-0\t1\t00000000\n", got, sizeof got), "");
+    CHECK_STR(default_route("eth0 00000000 0102A8C0 3+0+0+7 00000000\n", got, sizeof got), "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t1\n", got, sizeof got), "");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t-2\t00000000\n"
+                            "eth1\t00000000\t0201A8C0\t0003\t0\t0\t4000000000\t00000000\n",
+                            got, sizeof got),
+              "eth1 192.168.1.2");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t-5\t00000000\n"
+                            "eth1\t00000000\t0201A8C0\t0003\t0\t0\t18446744073709551614\t00000000\n",
+                            got, sizeof got),
+              "eth0 192.168.1.1");
+    CHECK_STR(default_route("eth0\t00000000\t0101A8C0\t0003\t0\t0\t-1\t00000000\n", got, sizeof got), "");
     /* IPv6's default route, for a network with IPv6 alone: /proc/net/ipv6_route's lines. */
     {
         static const char zero[] = "00000000000000000000000000000000";
@@ -5567,6 +5596,22 @@ static void test_netcheck_helpers(void)
         CHECK(!ts_netcheck_default_route6(v6, ifname));
         CHECK(!ts_netcheck_default_route6("", ifname));
         CHECK(!ts_netcheck_default_route6("not a route\n", ifname));
+        /* a number too large for an unsigned long, or one with a sign or a 0x, is no route */
+        snprintf(v6, sizeof v6, "%s 00 %s 00 %s 00000064 00000001 00000000 00000001 eth0 extra\n", zero, zero, zero);
+        CHECK(ts_netcheck_default_route6(v6, ifname));
+        CHECK_STR(ifname, "eth0");
+        snprintf(v6, sizeof v6, "%s 00 %s 00 %s 1ffffffffffffffff 00000001 00000000 00000001 eth0\n", zero, zero,
+                 zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
+        snprintf(v6, sizeof v6, "%s 00 %s 00 %s 00000064 00000001 00000000 10000000000000001 eth0\n", zero, zero,
+                 zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
+        snprintf(v6, sizeof v6, "%s 00 %s 00 %s 00000064 +0000001 00000000 00000001 eth0\n", zero, zero, zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
+        snprintf(v6, sizeof v6, "%s 00 %s 00 %s 00000064 00000001 -0000001 00000001 eth0\n", zero, zero, zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
+        snprintf(v6, sizeof v6, "%s 00 %s 00 %s 0x000064 00000001 00000000 00000001 eth0\n", zero, zero, zero);
+        CHECK(!ts_netcheck_default_route6(v6, ifname));
     }
     CHECK(ts_netcheck_private_ipv4((const uint8_t[]){10, 1, 2, 3}) &&
           ts_netcheck_private_ipv4((const uint8_t[]){192, 168, 0, 1}) &&

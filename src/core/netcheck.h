@@ -102,7 +102,8 @@ int ts_netcheck_address_version(const char *ifname, bool up, bool loopback, cons
  * the main table: the lowest metric's, but through tailscale's or WireGuard's
  * interfaces (tailscale*, wg*), as tailscale's netmon has it. Its interface
  * goes to ifname, and its gateway, if it has one, to gateway, else 0.0.0.0.
- * False if there's none.
+ * False if there's none. A line whose fields aren't the table's, as a number
+ * with a plus sign or above UINT_MAX (the metric's, ULONG_MAX), is no route.
  */
 bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME], uint8_t gateway[4]);
 
@@ -110,6 +111,8 @@ bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME
  * The IPv6 default route's interface in route table text, as Linux's
  * /proc/net/ipv6_route gives it: the lowest metric's, up and not a reject
  * route, but loopback's, tailscale's or WireGuard's. False if there's none.
+ * A line whose fields aren't the table's, as a number too large for an
+ * unsigned long, is no route.
  */
 bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAME]);
 

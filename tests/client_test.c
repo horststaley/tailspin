@@ -1,12 +1,15 @@
 /* The GLib client against the fake LocalAPI: run as `client PYTHON FAKE_SCRIPT`. */
 #include <arpa/inet.h>
+#include <errno.h>
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 #include <netinet/in.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -1403,6 +1406,9 @@ static void test_settings(void)
     ts_settings_free(s);
     s = ts_settings_new(path);
     CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/Downloads");
+    /* The folder the getter gave, set again: kept, as the setter copies it before the old one goes. */
+    CHECK(ts_settings_set_receive_folder(s, ts_settings_get_receive_folder(s), NULL));
+    CHECK_STR(ts_settings_get_receive_folder(s), "/home/alex/Downloads");
     CHECK(g_file_get_contents(path, &text, NULL, NULL));
     CHECK(text != NULL && strstr(text, "[Taildrop]") != NULL &&
           strstr(text, "ReceiveFolder=/home/alex/Downloads") != NULL);
@@ -1472,6 +1478,19 @@ static void test_settings(void)
     g_free(path);
     g_free(blocked);
     g_free(file);
+}
+
+/* A symbolic link readlink can't read, as on a failing disk: GLib's g_file_read_link calls this
+ * readlink, the test's own, which fails with EIO for this path, and else is the system's. */
+static const char *readlink_fails;
+
+ssize_t readlink(const char *restrict link, char *restrict buf, size_t size)
+{
+    if (readlink_fails != NULL && strcmp(link, readlink_fails) == 0) {
+        errno = EIO;
+        return -1;
+    }
+    return readlinkat(AT_FDCWD, link, buf, size);
 }
 
 /* Whether the settings file at path has text in it. */
@@ -1709,6 +1728,47 @@ static void test_general_settings(void)
         g_free(real);
     }
 
+    /* A link that can't be read, as on a failing disk, is never written over as if it were the
+     * file: the change fails, saying why, and the link and its target stay as they were. */
+    {
+        char *real = g_build_filename(dir, "dotfiles.ini", NULL);
+
+        CHECK(g_unlink(path) == 0 && g_file_set_contents(real, "[General]\n", -1, NULL));
+        CHECK(symlink(real, path) == 0);
+        s = ts_settings_new(path);
+        readlink_fails = path;
+        CHECK(!ts_settings_set_tray_icon(s, FALSE, &error) &&
+              g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_IO));
+        readlink_fails = NULL;
+        g_clear_error(&error);
+        CHECK(ts_settings_get_tray_icon(s));
+        ts_settings_free(s);
+        CHECK(g_file_test(path, G_FILE_TEST_IS_SYMLINK) && !file_has(real, "TrayIcon"));
+        CHECK(g_unlink(path) == 0 && g_unlink(real) == 0 && g_file_set_contents(path, "", -1, NULL));
+        g_free(real);
+    }
+
+    /* A key the file sets twice, which GLib reads as the last: a change leaves one line of it, and
+     * taking it out leaves none, so that the earlier one doesn't come back. */
+    CHECK(g_file_set_contents(path,
+                              "[Taildrop]\nReceiveFolder=/srv/a\n# mine\nReceiveFolder=/srv/b\n"
+                              "[General]\nTrayIcon=false\nTrayIcon=true\n"
+                              "[Pins 1 a.example]\nPinned=nA;\nPinned=nB;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(g_strcmp0(ts_settings_get_receive_folder(s), "/srv/b") == 0 && ts_settings_get_tray_icon(s));
+    CHECK(ts_settings_set_receive_folder(s, NULL, NULL) && !file_has(path, "ReceiveFolder") &&
+          file_has(path, "# mine"));
+    CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && file_has(path, "TrayIcon=false\n") &&
+          !file_has(path, "TrayIcon=true") && !file_has(path, "TrayIcon=false\nTrayIcon"));
+    CHECK(ts_settings_set_pinned(s, "1 a.example", "nB", FALSE, NULL) && !file_has(path, "Pinned"));
+    ts_settings_free(s);
+    s = ts_settings_new(path);
+    CHECK(ts_settings_get_receive_folder(s) == NULL && !ts_settings_get_tray_icon(s) &&
+          ts_settings_get_pins(s, "1 a.example")[0] == NULL);
+    ts_settings_free(s);
+    CHECK(g_file_set_contents(path, "", -1, NULL));
+
     /* In memory alone, as --screenshot keeps them. */
     s = ts_settings_new(NULL);
     CHECK(ts_settings_set_tray_icon(s, FALSE, NULL) && !ts_settings_get_tray_icon(s));
@@ -1820,8 +1880,8 @@ static void test_pins_settings(void)
     ts_settings_free(s);
 
     /* Lists written by hand: each pin without the spaces around it, the empty ones and those listed
-     * before left out; a list that isn't UTF-8 is as if unset, and pinning writes over it; groups
-     * and keys that aren't an account's pins are left alone. */
+     * before left out; a list that isn't UTF-8 is as if unset, and left as it is: pinning fails;
+     * groups and keys that aren't an account's pins are left alone. */
     CHECK(g_file_set_contents(path,
                               "[Pins 1 a.example]\nPinned= nA ;;svc:b;nA; \nOther=x\n"
                               "[Pins 2 a.example]\nPinned=nC;\xff;\n"
@@ -1830,9 +1890,9 @@ static void test_pins_settings(void)
     s = ts_settings_new(path);
     CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), PINS("nA", "svc:b")));
     CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), none));
-    CHECK(ts_settings_set_pinned(s, "2 a.example", "nD", TRUE, NULL));
-    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), PINS("nD")) &&
-          file_has(path, "[Pins 2 a.example]\nPinned=nD;\n"));
+    CHECK(!ts_settings_set_pinned(s, "2 a.example", "nD", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "2 a.example"), none) &&
+          file_has(path, "[Pins 2 a.example]\nPinned=nC;\xff;\n"));
     CHECK(file_has(path, "Other=x\n") && file_has(path, "[Pins]\nPinned=nX;\n") &&
           file_has(path, "[Other 1 a.example]\nPinned=nY;\n"));
     ts_settings_free(s);
@@ -1882,6 +1942,34 @@ static void test_pins_settings(void)
               file_has(path, "Pinned=nA;nH;\n"));
         ts_settings_free(s);
     }
+
+    /* A list GLib can't read, as one with a byte that isn't UTF-8, written by hand or damaged, is
+     * left as it is: a change to it fails, saying so, and a drop is made here alone, so that none of
+     * its items is lost. */
+    CHECK(g_file_set_contents(path,
+                              "[Pins 1 a.example]\nPinned=nA;nB;n\xFE;nC;\n"
+                              "[Groups 1 a.example]\nCollapsed=g\xFF;\n"
+                              "[Watch 1 a.example]\nWatched=nW;goneW;\n",
+                              -1, NULL));
+    s = ts_settings_new(path);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none) &&
+          pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nW", "goneW")));
+    CHECK(!ts_settings_set_pinned(s, "1 a.example", "nD", TRUE, &error) && error != NULL &&
+          strstr(error->message, "Pinned list couldn't be read, so it's left as it is") != NULL);
+    g_clear_error(&error);
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a.example"), none));
+    CHECK(!ts_settings_set_collapsed(s, "1 a.example", "gD", TRUE, &error) && error != NULL);
+    g_clear_error(&error);
+    CHECK(file_has(path, "Pinned=nA;nB;n\xFE;nC;\n") && file_has(path, "Collapsed=g\xFF;\n"));
+    /* the watched list made unreadable since it was read: dropped from here alone */
+    CHECK(g_file_set_contents(path,
+                              "[Pins 1 a.example]\nPinned=nA;nB;n\xFE;nC;\n"
+                              "[Watch 1 a.example]\nWatched=nW;goneW;n\xFE;\n",
+                              -1, NULL));
+    CHECK(ts_settings_drop_watched(s, "1 a.example", listed_unless_gone, NULL));
+    CHECK(pins_are(ts_settings_get_watched(s, "1 a.example"), PINS("nW")) &&
+          file_has(path, "Watched=nW;goneW;n\xFE;\n") && file_has(path, "Pinned=nA;nB;n\xFE;nC;\n"));
+    ts_settings_free(s);
 
     /* In memory alone, as --screenshot keeps them. */
     s = ts_settings_new(NULL);
@@ -2383,6 +2471,8 @@ static void test_network_settings(void)
     CHECK(file_has(path, "UntrustedExitNode=nExit3CNTRL\n"));
     ts_settings_free(s);
     s = ts_settings_new(path);
+    CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
+    CHECK(ts_settings_set_untrusted_exit_node(s, ts_settings_get_untrusted_exit_node(s), NULL));
     CHECK_STR(ts_settings_get_untrusted_exit_node(s), "nExit3CNTRL");
     CHECK(pins_are(ts_settings_get_networks(s, TS_TRUST_UNTRUSTED),
                    PINS("wifi:Cafe; Bar", "wifi:Home")));
