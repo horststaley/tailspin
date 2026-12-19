@@ -829,8 +829,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   twice. Row 537 states it so. Run 94, at #86's 11d076f, proved all six rows on `main`'s code, as
   the section on the policy file and the Flatpak functions records. Spec run 93, on `main` at c685831,
   stated `policy.c`'s decisions 1 to 8 as rows 225 to 229 of the spec run that
-  `src/core/aristotle-spec.md` names, which #86 brings in, and refuted none. No run has proved them
-  yet.
+  `src/core/aristotle-spec.md` names, which #86 brings in, and refuted none. Run 107, at #86's
+  c972f2a, proved them, as the section on the route tables and `policy.c`'s decisions records.
 - Tailspin's settings file, `src/ui/settings.c`, at the path `ts_settings_default_path` makes from
   the user's configuration folder, which `get_settings` in `src/ui/main.c` opens:
   `ts_settings_default_path`, `ts_settings_new`, `read_general`, `read_boolean`, `clamp_refresh`,
@@ -881,7 +881,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   a `0x` or numbers run together is no route; the kernel's own text reads as it did. The unit tests'
   new cases fail without the fix. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
   the proof run restates them for the fixed code; rows 215 to 219 and 224 are on code it doesn't
-  change. No run has proved the fixed code yet.
+  change. Run 107, at #86's c972f2a, proved them at the fixed code, as the section on the route
+  tables and `policy.c`'s decisions records.
 - The paths a Flatpak's portal lends: `ts_flatpak_host_path` in `src/ui/flatpak.c`, with `lent`,
   proved at `main`'s code, in the section on a Flatpak's lent paths. `ts_flatpak_display_name`; and
   `ts_flatpak_sandboxed`, which reads whether `/.flatpak-info` is there, and
@@ -4792,3 +4793,83 @@ It didn't check the bodies of GLib, the C library, `ts_flatpak_host_path`, or `s
 run's files were `policy-file.c`, `policy-file.h`, `flatpak.c` and `flatpak.h`, with `policy.h`,
 `policy.c`, `json.h`, `prefs.h`, `prefix.h` and `localapi.h` in `src/core` and the Makefile as
 context. It used 402 credits.
+
+## The route tables and `policy.c`'s decisions
+
+`ts_netcheck_default_route` and `ts_netcheck_default_route6` in `src/core/netcheck.c` find the
+default route in `/proc/net/route`'s and `/proc/net/ipv6_route`'s text, which
+`ts_netcheck_default_route_files` reads with `read_text`. `src/core/policy.c` holds the
+administrator's policy's decisions, and reads `tailscaled`'s system policy with
+`ts_daemon_policy_parse`. Spec run 93, on `main` at c685831, a run for CDT-81, group 5, stated rows
+222 to 230 of its spec, and listed run 87's rows of memory safety as rows 173 to 221. It refuted none,
+but noted that the route readers read the tables' numbers with `sscanf`, which #86's a420c68
+replaces, as the inventory's routing tables entry says.
+
+One run at #86's c972f2a, run 107, a run for CDT-81, checked rows 215 to 230 at the fixed code,
+built for x86-64 with the Makefile's defines. Aristotle labels it COMPLETE: against `src/core`'s
+whole spec it counts 217 held, none failed and 13 unresolved, the same 13 as after run 90, none of
+them these rows. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7858492902)
+says that every row asked for holds, with no change to the code.
+- Rows 215 to 219, the memory safety of `read_text`, `ts_netcheck_default_route_files`,
+  `default_route`, `tunnel_interface` and `next_line`, on code the fix doesn't change: proved again,
+  against a prose statement only.
+- Rows 220 and 221, the memory safety of `ts_netcheck_default_route` and
+  `ts_netcheck_default_route6`: restated for the fields `route_fields` cuts and the numbers
+  `route_number` reads, and proved against a prose statement only.
+- Rows 222 and 223, which default route each function finds: restated so, and proved against a prose
+  statement only, which says the result is `route4` and `route6` of the published model
+  `Spec/RouteModel.lean`. Spec run 93 had named row 222 `Tailspin.CDT81.RouteC.ts_netcheck_default_route_spec`;
+  no Lean statement is published for either row now.
+- Row 224, the default route from the two files: proved against a prose statement only, which says
+  the result is `routeFiles` of `Spec/RouteModel.lean`.
+- A new row for `route_fields`, proved with a published Lean statement,
+  `Tailspin.CDT81.RouteC.route_fields_spec`: it cuts a line in place at white space into at most `n`
+  fields, as `cutFields` of `Spec/RouteC.lean` has it.
+- A new row for `route_number`'s memory safety, proved against a prose statement only.
+- Rows 225 to 229, `policy.c`'s memory safety and decisions 1 to 8, with a row of memory safety for
+  each function: proved, each with a published Lean statement in `Spec/PolicyC.lean`, as their names
+  say. Row 229, decision 8, is `ts_daemon_policy_parse_spec` with `ts_daemon_policy_sets_spec`. The
+  run ties it to what `ts_daemon_policy_parse`'s own `ts_json_parse` call returns: it returns true
+  only for JSON null or an object nested at most 64 deep, with `*out` as decision 8 reads it, and
+  otherwise false with `*out` all zeros; for a valid null or object, false only when that call ran
+  out of memory.
+- Row 230, group 5's edge cases: restated for the fixed code and proved against a prose statement
+  only.
+
+The run restated these rows' English. Each restatement, set against spec run 93's:
+- Rows 220 to 223: a line is a route by the fields `route_fields` cuts and the numbers
+  `route_number` reads, where spec run 93 said by what `sscanf` reads. For the kernel's own text
+  they say the same. For other text they say less is a route: a field with a plus sign, a `0x`, a
+  sign where none is allowed or a number out of range, or numbers run together, make no route, as
+  the fix means them to. Rows 220 and 221 also allow the functions to write `errno`, as `strtoul`
+  may, where spec run 93 said they write only their outputs: they say a little less.
+- Row 224: the same, naming the field reading and the model, saying neither more nor less.
+- Row 230: `"eth0 00000000 0102A8C0 3+0+0+7 00000000"` is no route now, where spec run 93 said it
+  was, as the fix means it; and it adds what the fields and numbers make no route. The run also
+  corrected its case on a negative IPv4 metric: metrics compare as unsigned values, so `-5` reads as
+  2^64 - 5 and ranks after every positive priority the kernel writes, as the kernel's own unsigned
+  order has it, but before a larger number, such as `18446744073709551614`. #86's unit tests check
+  that case. It says more than before.
+- Row 229: tied to `ts_json_parse`'s outcomes, it says what the thread answered during spec run 93,
+  neither more nor less.
+
+The run named two readings of the thread's to the owner, on the card for the run (1124), which the
+owner agreed to without objecting to either. They are the thread's readings, not the owner's
+decisions:
+1. `read_text` takes a failed `read`, but for `EINTR`, as the file's end, so a route may come from a
+   partial read of `/proc`, though only from a line of the table's form (question 6438402f).
+2. A leading `-` stays allowed on IPv4's RefCnt and Metric, which the kernel writes with `%d`. `-1`
+   reads as `ULONG_MAX` and is never a route, and a priority of 2^31 or more reads as at least
+   2^64 - 2^31, after every positive priority the kernel writes. A sign on any other field makes the
+   line no route.
+
+The proofs show partial correctness: each result holds for calls that return. The run assumed that
+the C library behaves as POSIX and C11 state, for `strtoul`, `strspn`, `strcspn`, `read` with
+`EINTR`, `open`, `close` and `memset`, and that `ts_strbuf` and `ts_json` behave as their headers
+state, with `ts_json_parse`'s 64 levels and its three error codes. It also checked the rows with a
+test of its own, with edge cases written by hand and 3000 generated tables of each kind compared
+with `Spec/RouteModel.lean`, which isn't in this repository. The netcheck edge cases' row from group
+4, row 172, stays unresolved, as three of its cases aren't stated yet. The run's files were
+`netcheck.c`, `netcheck.h` and `policy.c`, with `derpmap.h`, `strbuf.h`, `stun.h`, `policy.h`,
+`prefs.h`, `prefix.h` and `json.h` in `src/core` and the Makefile as context. It used 417 credits.
