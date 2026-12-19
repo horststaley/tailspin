@@ -4962,6 +4962,13 @@ networks' lists, rather than keep it so or save the items GLib can read. #86's 8
 watch or collapse fails, saying the list couldn't be read and is left as it is, and a drop is made
 in memory alone. The client test's lists written by hand fail without it.
 
+The proofs show partial correctness: each result holds for calls that return. Run 108 assumed that
+GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
+and the file system; that the headers in `src/core` it reaches behave as they state; that a
+`TsPinListed` callback returns and touches no `TsSettings`; and that a translation of a format
+`settings.c` passes to `g_set_error` keeps its `%s` conversions, as `msgfmt --check-format` checks.
+Run 108 used 875 credits.
+
 One run at #86's 58f2a42, run 109, a run for CDT-81, checked the eight rows again at the fixed code.
 Aristotle labels it COMPLETE: against `src/ui`'s whole spec it counts 488 held, none failed and 73
 unresolved, the same 73. The
@@ -4986,10 +4993,3 @@ says that all eight rows hold, with no further change to the code:
 The rows' kinds are as run 108's: rows 555 and 557 mixed, the getters' contracts with a published
 Lean statement, and the rest, `list_readable`'s row among them, against a prose statement only. The
 run assumed what run 108 did. It used 75 credits.
-
-The proofs show partial correctness: each result holds for calls that return. The run assumed that
-GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
-and the file system; that the headers in `src/core` it reaches behave as they state; that a
-`TsPinListed` callback returns and touches no `TsSettings`; and that a translation of a format
-`settings.c` passes to `g_set_error` keeps its `%s` conversions, as `msgfmt --check-format` checks.
-It used 875 credits.
