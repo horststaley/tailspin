@@ -860,7 +860,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. Run 108, at #86's
   1fa5b53, proved six of the eight rows and refuted two, as the section on the settings file
   records; #86's 24cd4f6 fixes what it found, and 80bdff4 leaves a list it can't read as it is, as
-  the owner chose on card 1130.
+  the owner chose on card 1130. Run 109, at #86's 58f2a42, proved all eight rows at the fixed code.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
   `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
@@ -4897,7 +4897,7 @@ allows, and the setter then read it after freeing it. Today's callers pass strin
 path from the file chooser, and an ID from the preferences. #86's 24cd4f6 fixes it: each setter
 copies the new value before the old one goes. The client test sets each from its own getter, and
 AddressSanitizer reports the use after free without the fix. Rows 554 and 561 keep their wording,
-which allows that call; a run has yet to prove them at the fixed code.
+which allows that call; run 109 proved them at the fixed code, as below.
 
 - Row 555: the refresh interval is always 1 to 60 seconds, from the file or a setter. Proved with a
   published Lean statement, `ui_settings.Spec.ts_settings_get_refresh_seconds_spec`, for the getter,
@@ -4960,8 +4960,32 @@ read as empty, so the next change wrote it over, or a drop took it out, losing e
 owner chose, on card 1130, to refuse such a list, as `ts_settings_set_trust` already refuses the
 networks' lists, rather than keep it so or save the items GLib can read. #86's 80bdff4 does: a pin,
 watch or collapse fails, saying the list couldn't be read and is left as it is, and a drop is made
-in memory alone. The client test's lists written by hand fail without it. Row 559's English is to
-say so; a run has yet to prove it.
+in memory alone. The client test's lists written by hand fail without it.
+
+One run at #86's 58f2a42, run 109, a run for CDT-81, checked the eight rows again at the fixed code.
+Aristotle labels it COMPLETE: against `src/ui`'s whole spec it counts 488 held, none failed and 73
+unresolved, the same 73. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7875889209)
+says that all eight rows hold, with no further change to the code:
+- Rows 554 and 561, with the memory safety of `ts_settings_set_receive_folder` and
+  `ts_settings_set_untrusted_exit_node`: proved with a setter given its own getter's string, with a
+  path and without, so neither row needs the condition that a setter's strings don't point into
+  memory the settings own. The other setters and the drop functions still need it:
+  `ts_settings_set_ssh_user`, `ts_settings_set_pinned`, `ts_settings_set_watched`,
+  `ts_settings_set_collapsed` and `ts_settings_set_trust`.
+- Row 559, restated as the owner's choice has it, saying more than before: "A list the file holds
+  that GLib can't read is left as it is: the change writes nothing and returns FALSE with `error`
+  set", for `ts_settings_set_pinned`, `ts_settings_set_watched` and `ts_settings_set_collapsed`,
+  the list in memory as it was.
+- Row 560 names that case as one where a drop is made in memory alone, the file as it was; row
+  558's clause on unreadable lists names the Pinned, Watched and Collapsed lists too.
+- `list_readable`'s memory safety, at both its callers, and rows 555 to 558 again: proved.
+- All 66 rows of memory safety, and the getters' published Lean statements in
+  `Spec/UiSettings.lean`, which didn't change: proved.
+
+The rows' kinds are as run 108's: rows 555 and 557 mixed, the getters' contracts with a published
+Lean statement, and the rest, `list_readable`'s row among them, against a prose statement only. The
+run assumed what run 108 did. It used 75 credits.
 
 The proofs show partial correctness: each result holds for calls that return. The run assumed that
 GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
