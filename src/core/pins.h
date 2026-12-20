@@ -29,7 +29,9 @@ size_t ts_pins_rank(const char *const *pinned, size_t n, const char *name);
  * this device's user, then a space and the tailnet's name, unless it has
  * none; and, unless the control server is Tailscale's own, a space and the
  * server's URL, without a slash at its end, as other servers, such as
- * Headscale, number their users from 1. Every user can read these, and they
+ * Headscale, number their users from 1. In the tailnet's name and the URL,
+ * each space is written %20 and each % is written %25, so that one account's
+ * parts can't read as another's. Every user can read these, and they
  * stay when this device's node is made again, as after tailscaled's state is
  * wiped. malloc'd; NULL without a node ID, as before a network map, or a user
  * ID, or when memory runs out.

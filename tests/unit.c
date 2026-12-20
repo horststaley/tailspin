@@ -4171,6 +4171,25 @@ static void test_pins(void)
     account = ts_pins_account(&s, &p);
     CHECK_STR(account, "1001 https://hs.example.com");
     free(account);
+    /* A space or a % in the tailnet's name or the URL is escaped, so that user 1001 on tailnet
+     * "a https://b" with Tailscale's server isn't user 1001 on tailnet "a" with the server
+     * "https://b"; the keys above, which hold neither, are as they were. */
+    s.tailnet = "a https://b";
+    p.control_url = NULL;
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 a%20https://b");
+    free(account);
+    s.tailnet = "a";
+    p.control_url = "https://b";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 a https://b");
+    free(account);
+    s.tailnet = "50% off";
+    p.control_url = "https://hs.example.com/a b%/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 50%25%20off https://hs.example.com/a%20b%25");
+    free(account);
+    p.control_url = "https://hs.example.com";
     s.tailnet = tailnet;
     /* None without a node ID, as before a network map, a user, or this device. */
     s.self.id = "";

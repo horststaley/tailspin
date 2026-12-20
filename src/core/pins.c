@@ -18,6 +18,20 @@ size_t ts_pins_rank(const char *const *pinned, size_t n, const char *name)
     return TS_PINS_NONE;
 }
 
+/* Appends text[0, len), with each space and % as %20 and %25, so that the parts the account's key
+ * joins with spaces can't run into each other. */
+static void append_escaped(ts_strbuf *b, const char *text, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        if (text[i] == ' ')
+            ts_strbuf_append(b, "%20", 3);
+        else if (text[i] == '%')
+            ts_strbuf_append(b, "%25", 3);
+        else
+            ts_strbuf_append(b, &text[i], 1);
+    }
+}
+
 char *ts_pins_account(const ts_status *status, const ts_prefs *prefs)
 {
     char user[24];
@@ -30,7 +44,7 @@ char *ts_pins_account(const ts_status *status, const ts_prefs *prefs)
     ts_strbuf_append_str(&b, user);
     if (status->tailnet != NULL && status->tailnet[0] != '\0') {
         ts_strbuf_append(&b, " ", 1);
-        ts_strbuf_append_str(&b, status->tailnet);
+        append_escaped(&b, status->tailnet, strlen(status->tailnet));
     }
     if (prefs->control_url != NULL && !ts_prefs_tailscale_control(prefs)) {
         size_t len = strlen(prefs->control_url);
@@ -40,7 +54,7 @@ char *ts_pins_account(const ts_status *status, const ts_prefs *prefs)
             len--;
         if (len > 0) {
             ts_strbuf_append(&b, " ", 1);
-            ts_strbuf_append(&b, prefs->control_url, len);
+            append_escaped(&b, prefs->control_url, len);
         }
     }
     return ts_strbuf_finish(&b, NULL);
