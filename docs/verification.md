@@ -348,8 +348,11 @@ does with what it read.
   account is current; a page's controls and the actions, which name no account; a share's rename or
   stop, which names only the share; the login and the actions started from outside the window; a
   routes edit's whole list; and, while `tailscaled` shows no account both as a dialog opens and as
-  its change is sent, as one too old to list them would, whichever account is current then. Its run
-  is to prove the clause with these left out. Of these, `send_change`, `change_sent`,
+  its change is sent, as one too old to list them would, whichever account is current then. The
+  owner chose on card 1139 to keep the refusal so narrow, and that last case a limit, rather than
+  refuse every dialog's change without an account, which would leave a `tailscaled` that lists no
+  accounts with no routes, ports, folders, renames or logout from a dialog. Its run is to prove the
+  clause with these left out. Of these, `send_change`, `change_sent`,
   `change_answered`, `on_control_url_set`, `ts_window_share_port`, `ts_window_stop_share`,
   `on_share_changed`, `ts_window_share_folder`, `on_folder_shared` and `drive_change_sent`: proved
   free of undefined behaviour and leaks at #81's code, in the section on the window's reads and its
@@ -1113,7 +1116,15 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
   `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above. Group 6's
   PR's 90e3f1a checks it in each, writing `""` where `snprintf` failed, with a test that fails
-  without it; its run is to prove it.
+  without it; its run is to prove it. Spec run 112 found that `ts_traffic_scale` stops at 1e18,
+  1 EB/s, the largest unit its labels have, so that a peak over it, infinity too, gets 1e18, and one
+  that isn't a number gets 1000, though `traffic.h` said the scale was at or over the peak. The owner
+  chose on card 1140 to state the code and correct the comment, which group 6's PR does: a
+  correction that says less, for peaks over 1e18 and those that aren't numbers. The rows assume, as
+  the owner's choice has it, that every translation `gettext` and `ngettext` give is valid UTF-8,
+  as `translations.c` binds the text domain's codeset to UTF-8, and that a message used as a
+  format with no conversions has none in its translation; and `span_text`'s rows ask its caller for
+  a start before the end, as `ts_traffic_describe` alone calls it, only then.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and

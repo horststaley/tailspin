@@ -113,7 +113,8 @@ bool ts_traffic_slice_has_rate(const ts_traffic_slice *slice);
 double ts_traffic_slice_rate(const ts_traffic_slice *slice, bool sent);
 
 /* The top of the graph's scale for this peak rate: the least of 1, 2 and 5 times a power of 10,
- * from 1000 bytes per second on, at or over it. */
+ * from 1000 bytes per second on, at or over it, but no more than 1e18, 1 EB/s, the largest its
+ * labels have: 1e18 for a peak over it, infinity too, and 1000 for one that isn't a number. */
 double ts_traffic_scale(double peak);
 
 /* The scale's top as its label says it, a whole number of its unit, as ts_traffic_scale gives
