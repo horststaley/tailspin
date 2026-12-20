@@ -1123,7 +1123,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   correction that says less, for peaks over 1e18 and those that aren't numbers. The rows assume, as
   the owner's choice has it, that every translation `gettext` and `ngettext` give is valid UTF-8,
   as `translations.c` binds the text domain's codeset to UTF-8, and that a message used as a
-  format with no conversions has none in its translation; and `span_text`'s rows ask its caller for
+  format with no conversions has none in its translation, and, as the thread answered spec run
+  112's follow-up, that no translation puts a precision on a `%s`, which `msgfmt` doesn't check
+  and which could cut a character in two; and `span_text`'s rows ask its caller for
   a start before the end, as `ts_traffic_describe` alone calls it, only then.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
