@@ -444,6 +444,45 @@ static bool next_line(const char **at, char text[256])
     return true;
 }
 
+/* Cuts line at its whitespace into up to n fields, the words sscanf's %s would read, ending each with a NUL
+ * in place. The number of fields, n if there are more. */
+static size_t route_fields(char *line, char *fields[], size_t n)
+{
+    static const char space[] = " \t\n\v\f\r";
+    size_t count = 0;
+
+    for (line += strspn(line, space); *line != '\0' && count < n; line += strspn(line, space)) {
+        fields[count++] = line;
+        line += strcspn(line, space);
+        if (*line != '\0')
+            *line++ = '\0';
+    }
+    return count;
+}
+
+/*
+ * A route table's number: digits alone, in base 16 or 10, or where the kernel writes the field with %d, a
+ * minus sign and digits, read as strtoul reads them. False for any other text, or if the digits' value is
+ * above max, so that every field reads as a defined number or as none: sscanf's numbers leave a value too
+ * large for their variable undefined. out may be NULL, for a field that is only checked.
+ */
+static bool route_number(const char *field, int base, bool sign, unsigned long max, unsigned long *out)
+{
+    const char *digits = field + (sign && field[0] == '-');
+    unsigned long n;
+
+    if (digits[0] == '\0' ||
+        digits[strspn(digits, base == 16 ? "0123456789abcdefABCDEF" : "0123456789")] != '\0')
+        return false;
+    errno = 0;
+    n = strtoul(digits, NULL, base);
+    if (errno == ERANGE || n > max)
+        return false;
+    if (out != NULL)
+        *out = digits != field ? 0UL - n : n;
+    return true;
+}
+
 bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME], uint8_t gateway[4])
 {
     unsigned long best_metric = ULONG_MAX;
@@ -451,21 +490,21 @@ bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME
     char text[256];
 
     for (const char *at = table; next_line(&at, text);) {
-        char iface[64], dest[16], gw[16], mask[16];
-        unsigned flags, refcnt, use;
-        unsigned long metric;
+        char *f[8]; /* Iface, Destination, Gateway, Flags, RefCnt, Use, Metric and Mask; the rest unread */
+        unsigned long flags, metric;
 
         /* RTF_UP, to 0.0.0.0/0, the lowest metric, not through tailscale's or WireGuard's interfaces */
-        if (sscanf(text, "%63s %15s %15s %x %u %u %lu %15s", iface, dest, gw, &flags, &refcnt, &use, &metric,
-                   mask) == 8 &&
-            strcmp(dest, "00000000") == 0 && strcmp(mask, "00000000") == 0 && (flags & 0x1) != 0 &&
-            strlen(iface) < TS_NETCHECK_IFNAME && !tunnel_interface(iface) && strlen(gw) == 8 &&
-            strspn(gw, "0123456789abcdefABCDEF") == 8 && metric < best_metric) {
+        if (route_fields(text, f, 8) == 8 && strcmp(f[1], "00000000") == 0 && strlen(f[2]) == 8 &&
+            strspn(f[2], "0123456789abcdefABCDEF") == 8 && route_number(f[3], 16, false, UINT_MAX, &flags) &&
+            route_number(f[4], 10, true, UINT_MAX, NULL) && route_number(f[5], 10, false, UINT_MAX, NULL) &&
+            route_number(f[6], 10, true, ULONG_MAX, &metric) && strcmp(f[7], "00000000") == 0 &&
+            (flags & 0x1) != 0 && strlen(f[0]) < TS_NETCHECK_IFNAME && !tunnel_interface(f[0]) &&
+            metric < best_metric) {
             /* the gateway's bytes, as the kernel holds them, if RTF_GATEWAY says there's one */
-            uint32_t held = (flags & 0x2) != 0 ? (uint32_t)strtoul(gw, NULL, 16) : 0;
+            uint32_t held = (flags & 0x2) != 0 ? (uint32_t)strtoul(f[2], NULL, 16) : 0;
             best_metric = metric;
             memcpy(gateway, &held, 4);
-            memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
+            memcpy(ifname, f[0], strlen(f[0]) + 1); /* shorter than TS_NETCHECK_IFNAME */
             found = true;
         }
     }
@@ -479,17 +518,20 @@ bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAM
     char text[256];
 
     for (const char *at = table; next_line(&at, text);) {
-        char dest[40], dest_len[4], src[40], src_len[4], next_hop[40], iface[64];
-        unsigned long metric, refcnt, use, flags;
+        /* destination, its prefix length, source, its prefix length, next hop, metric, reference count, use,
+         * flags and the interface's name */
+        char *f[10];
+        unsigned long metric, flags;
 
         /* ::/0, RTF_UP and not RTF_REJECT, the lowest metric, not loopback's, tailscale's or WireGuard's */
-        if (sscanf(text, "%39s %3s %39s %3s %39s %lx %lx %lx %lx %63s", dest, dest_len, src, src_len,
-                   next_hop, &metric, &refcnt, &use, &flags, iface) == 10 &&
-            strcmp(dest, "00000000000000000000000000000000") == 0 && strcmp(dest_len, "00") == 0 &&
-            (flags & 0x1) != 0 && (flags & 0x200) == 0 && strlen(iface) < TS_NETCHECK_IFNAME &&
-            strcmp(iface, "lo") != 0 && !tunnel_interface(iface) && metric < best_metric) {
+        if (route_fields(text, f, 10) == 10 && strcmp(f[0], "00000000000000000000000000000000") == 0 &&
+            strcmp(f[1], "00") == 0 && route_number(f[5], 16, false, ULONG_MAX, &metric) &&
+            route_number(f[6], 16, false, ULONG_MAX, NULL) && route_number(f[7], 16, false, ULONG_MAX, NULL) &&
+            route_number(f[8], 16, false, ULONG_MAX, &flags) && (flags & 0x1) != 0 && (flags & 0x200) == 0 &&
+            strlen(f[9]) < TS_NETCHECK_IFNAME && strcmp(f[9], "lo") != 0 && !tunnel_interface(f[9]) &&
+            metric < best_metric) {
             best_metric = metric;
-            memcpy(ifname, iface, strlen(iface) + 1); /* shorter than TS_NETCHECK_IFNAME */
+            memcpy(ifname, f[9], strlen(f[9]) + 1); /* shorter than TS_NETCHECK_IFNAME */
             found = true;
         }
     }

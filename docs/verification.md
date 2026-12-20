@@ -822,14 +822,23 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   KiB and a byte; nothing on the path, up to a folder that's there, is no policy; anything else that
   isn't exactly a `[Policy]` group of known keys, each once, set to `show`, `lock` or `hide`, locks
   every item; and #23's decisions again, with the sixteen items and the keys, for buffers that don't
-  overlap.
+  overlap. Spec run 92, on `main` at c685831, a run for CDT-81, group 5, stated `policy-file.c`'s
+  properties as rows 534 to 538 and 540 of its spec, which #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
+  twice is one group, as GLib loads it, or isn't a policy; the owner chose one group (card 1066), as
+  the code reads it: every key still applies, and a key set under both headers still fails as set
+  twice. Row 537 states it so. Run 94, at #86's 11d076f, proved all six rows on `main`'s code, as
+  the section on the policy file and the Flatpak functions records. Spec run 93, on `main` at c685831,
+  stated `policy.c`'s decisions 1 to 8 as rows 225 to 229 of the spec run that
+  `src/core/aristotle-spec.md` names, which #86 brings in, and refuted none. Run 107, at #86's
+  c972f2a, proved them, as the section on the route tables and `policy.c`'s decisions records.
 - Tailspin's settings file, `src/ui/settings.c`, at the path `ts_settings_default_path` makes from
   the user's configuration folder, which `get_settings` in `src/ui/main.c` opens:
   `ts_settings_default_path`, `ts_settings_new`, `read_general`, `read_boolean`, `clamp_refresh`,
   `read_all_pins`, `read_pins`, `has_pin`, `list_group`, `read_ssh_users`, `ssh_key`, `ssh_entry`,
   `ssh_key_id`, `read_both_networks`, `read_networks`, `network_key`, `read_untrusted_exit_node`,
   `ts_settings_free` and the getters that give what they read; and `write_target`, `save`,
-  `write_edit`, `edit_key`, `write_key`, `set_or_remove`, `group_pins`, `account_list`,
+  `write_edit`, `edit_key`, `write_key`, `set_or_remove`, `key_lines`, `reread`, `remove_lines`,
+  `one_line`, `group_pins`, `account_list`,
   `change_pins`, `edit_pins`, `change_account_pins`, `drop_gone`, `edit_remove_keys`,
   `edit_network_list`, `list_readable` and `edit_trust`, with the setters and droppers of
   `settings.h` that call them, which read the file again before each change and write it back, with
@@ -838,17 +847,55 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   by network. To prove: for any contents, no undefined behaviour and no leak; the refresh interval
   within its bounds; an SSH user kept only when `ts_ssh_user_problem` takes it; a network kept only
   as `ts_network_key` writes its key; and a change written over the file as it is then, changing
-  only its own keys, through a link to where the link leads, never over a file it can't read.
+  only its own keys, through a link to where the link leads, never over a file it can't read. Spec
+  run 106, on `main` at c685831, a run for CDT-81, group 5, stated these, with the account lists,
+  the drop functions, the receive folder and the exit node, as rows 554 to 561 of the spec run that
+  `src/ui/aristotle-spec.md` names, which #86 brings in. Running the code, it found two ways a change
+  could undo or replace what it shouldn't, which #86's c972f2a fixes, with tests that fail without
+  it. A file may set a key twice, and GLib reads the last line but writes every one back, and took
+  out only the last: so taking out a key the file set twice, as when the last pin goes, left the
+  earlier line, which the next read took. A change now leaves one line of its key, and taking a key
+  out leaves none. And when reading a link on the way to the file failed for any reason but "not a
+  link" or "nothing there", as with `EIO`, the link itself was replaced by a file; the change now
+  writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. Run 108, at #86's
+  1fa5b53, proved six of the eight rows and refuted two, as the section on the settings file
+  records; #86's 24cd4f6 fixes what it found, and 80bdff4 leaves a list it can't read as it is, as
+  the owner chose on card 1130. Run 109, at #86's 58f2a42, proved all eight rows at the fixed code.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
-  `src/core/netcheck.c` read from `/proc`: no run. To prove: for any contents, no undefined
-  behaviour and no leak, and a default route found only from a line of the table's form.
+  `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
+  no undefined behaviour and no leak, and a default route found only from a line of the table's
+  form. Proof run 87, at #85's 99d3df1, proved a row of memory safety for each of the 49 functions
+  `ts_netcheck_run` reaches, which its report says are every static helper, with
+  `ts_netcheck_default_route`, `ts_netcheck_default_route6` and `ts_netcheck_default_route_files`;
+  each against a prose statement only, under the assumptions the section on the network check
+  records. Run 90, at #85's 88452fa, proved them again. #85 merged as c685831 and changed none of
+  these six. That a default route is found only from a line of the table's form has no run yet.
+  Spec run 93, on `main` at c685831, a run for CDT-81, group 5, stated it as rows 222 to 224 of the
+  spec run that `src/core/aristotle-spec.md` names, which #86 brings in, with group 5's edge cases in
+  row 230, and refuted none. It noted that run 87's rows of memory safety for
+  `ts_netcheck_default_route` and `ts_netcheck_default_route6` relied on glibc's result for a
+  `sscanf` number too large for its variable, which ISO C leaves undefined: glibc cut it short, so a
+  line with a refcount of 99999999999 read as a route. #86's a420c68 fixes it: both functions cut each
+  line into its whitespace-separated fields and read each number with `strtoul`, after checking that
+  it is digits alone, a minus sign allowed only on IPv4's refcount and metric, read as before: the
+  kernel writes the refcount with `%d`, and wrote the metric so before it moved to `%u`. A line with a number above its variable's range, a plus sign,
+  a `0x` or numbers run together is no route; the kernel's own text reads as it did. Ten of the unit
+  tests' 19 new cases fail without the fix; the rest check what it keeps, such as the kernel's own
+  lines and a negative metric. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
+  the proof run restates them for the fixed code; rows 215 to 219 and 224 are on code it doesn't
+  change. Run 107, at #86's c972f2a, proved them at the fixed code, as the section on the route
+  tables and `policy.c`'s decisions records.
 - The paths a Flatpak's portal lends: `ts_flatpak_host_path` in `src/ui/flatpak.c`, with `lent`,
   proved at `main`'s code, in the section on a Flatpak's lent paths. `ts_flatpak_display_name`; and
   `ts_flatpak_sandboxed`, which reads whether `/.flatpak-info` is there, and
   `ts_flatpak_unreachable_hint`, which looks for the socket at the path given: no run. To prove: no
   undefined behaviour and no leak; the host's path, else the path, as text; and the hint only for a
-  Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states.
+  Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states. Spec run 92, on
+  `main` at c685831, a run for CDT-81, group 5, stated these as rows 539, 541 and 542 of its spec,
+  which #86 brings in, and refuted none. Run 94, at
+  #86's 11d076f, proved all three on `main`'s code, as the section on the policy file and the
+  Flatpak functions records.
 
 ### Names and paths for Taildrop and Taildrive
 
@@ -4664,3 +4711,349 @@ The run's files were `client.c` and `client.h`, with the Makefile and the header
 `taildrop.h` and `tar.h`. A run takes at most 16 context files, so four headers those include were
 left out: `format.h`, `http.h` and `prefix.h` in `src/core`, and `src/ui/flatpak.h`, none of which
 declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c` hasn't changed.
+
+## The policy file and the Flatpak functions
+
+`ts_policy_read` in `src/ui/policy-file.c` reads the administrator's policy file, at the path
+`ts_policy_file_path` gives, and its other functions word what the policy refuses, locks or
+enforces. `src/ui/flatpak.c` tells whether Tailspin runs in a Flatpak, names a path for people and
+gives the hint for an unreachable socket. Spec run 92, on `main` at c685831, a run for CDT-81, group
+5, stated rows 534 to 542 of its spec, and refuted none.
+The owner chose, on card 1066, that a file with its `[Policy]` header twice is one group, as GLib
+loads it, and row 537 states it so.
+
+One run at #86's 11d076f, run 94, a run for CDT-81, checked those rows. #86 doesn't change either
+file, so the code it checked is `main`'s, built as the release build is: `TS_POLICY_FILE` is
+`"/etc/tailspin/policy.ini"`, and `TS_TEST_FLATPAK_ENV` is undefined. Aristotle labels it COMPLETE:
+against `src/ui`'s whole spec it counts 468 held, none failed and 74 unresolved, none of them rows
+534 to 542, and over the whole project, 480 of 553 properties proved, none refuted and 73
+unresolved. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7851083021)
+says that all nine rows hold, with no change to the code.
+
+Run 94 split row 540 into five rows, one for each function, and gave `ts_policy_free` and each
+static helper a row of its own, and so numbered the rows anew. Its summary lists no correction to a
+statement, but with the split it worded two rows anew, each saying more than before, not less. Row
+534 leaves `ts_policy_free` and the helpers to their own rows, and adds that `ts_policy_read` calls
+`open` once and closes a descriptor it gets as its last system call. Row 538 adds that when the
+message quotes a `g_strerror` text, that text is its whole reason. The spec that spec run 106
+published after it, which `src/ui/aristotle-spec.md` holds, has the rows so, numbered from spec run
+92's as follows, and the PR comments before it use spec run 92's:
+- rows 534 to 539: as before;
+- row 540, the five functions: rows 542 to 546, `ts_policy_file_path`, `ts_policy_lock_reason`,
+  `ts_policy_banner`, `ts_policy_refusal` and `ts_policy_enforced_reason`;
+- row 541, `ts_flatpak_display_name`: row 540;
+- row 542, `ts_flatpak_unreachable_hint`: row 541;
+- `ts_policy_free`'s part of row 534: row 547;
+- the static helpers `fail`, `nothing_there`, `read_contents`, `quoted`, `parse_error` and
+  `take_values`: rows 548 to 553.
+
+Below, the rows are as spec run 92 numbered them.
+- Row 534: `ts_policy_read`, with its static helpers `fail`, `nothing_there`, `read_contents`,
+  `quoted`, `parse_error` and `take_values`, has no undefined behaviour, and leaves only the
+  `TsPolicy` it returns, with its `error`, which `ts_policy_free` frees. Proved against a prose
+  statement only, but for `ts_policy_free`'s part, which the run gave a published Lean statement of
+  its own, `ui_policy_file.Spec.ts_policy_free_spec`, and proved with it. Each static helper has a
+  row of its own, proved against a prose statement only: `quoted` and `parse_error` use a string
+  literal that a published statement could name only by an identifier that can't be published.
+- Row 535: `ts_policy_read` calls `open` once, closes a descriptor it opens exactly once, and calls
+  `read` only after `fstat` finds a regular file of at most 64 KiB, reading at most 65537 bytes and
+  going on after `EINTR`. Proved against a prose statement only.
+- Row 536: the state is `TS_POLICY_NONE` exactly when nothing is on the path. Proved against a
+  prose statement only.
+- Row 537: the state is `TS_POLICY_READ` exactly for a file that is exactly a policy. Proved against
+  a prose statement only.
+- Row 538: the error message is valid UTF-8, at most 1024 + 6 × `strlen(path)` bytes, and when it
+  quotes a `g_strerror` text, that text is its whole reason, and only its length is added. Proved
+  against a prose statement only.
+- Row 539: `ts_flatpak_sandboxed` keeps its first answer, with any number of threads calling it at
+  once. Proved against a prose statement only.
+- Row 540: `ts_policy_refusal`, `ts_policy_lock_reason`, `ts_policy_enforced_reason`,
+  `ts_policy_banner` and `ts_policy_file_path`. The run split it into five rows, one for each, each
+  proved with a published Lean statement, `ui_policy_file.Spec.ts_policy_refusal_spec` and the like.
+- Rows 541 and 542: `ts_flatpak_display_name` and `ts_flatpak_unreachable_hint`. Proved with a
+  published Lean statement, `ui_flatpak.Spec.ts_flatpak_display_name_spec` and
+  `ui_flatpak.Spec.ts_flatpak_unreachable_hint_spec`.
+
+The proofs show partial correctness: each result holds for calls that return. The run assumed:
+- that GLib 2.80 behaves as documented, and that its allocating functions never return NULL;
+- that the key-file loader either fails or loads the file as its format reads it;
+- that the file system may change between calls, and that system calls may fail with any `errno`
+  POSIX allows;
+- that `_()` is the identity;
+- that `ts_flatpak_host_path`, `ts_policy_item_from_key` and `ts_policy_value_parse` behave as their
+  headers state: each key its own item, below `TS_POLICY_N_ITEMS`, and exactly `show`, `lock` and
+  `hide` taken as values;
+- that `errno` is the calling thread's, and that the GLib calls between a system call and the code's
+  read of `errno` don't change it;
+- that `g_utf8_make_valid` and `g_utf8_substring` give valid UTF-8; for row 538's count, that
+  `g_filename_display_name` gives at most 3 bytes for each byte, `g_utf8_substring` at most 4 for
+  each character, and `g_path_get_dirname` no more bytes than its argument has;
+- for row 539, that `g_once_init_enter` and `g_once_init_leave` work as documented across threads,
+  and that `g_file_test` returns exactly 0 or 1.
+
+It didn't check the bodies of GLib, the C library, `ts_flatpak_host_path`, or `src/core`'s
+`ts_policy_item_from_key` and `ts_policy_value_parse`; the proofs rely on their contracts above. The
+run's files were `policy-file.c`, `policy-file.h`, `flatpak.c` and `flatpak.h`, with `policy.h`,
+`policy.c`, `json.h`, `prefs.h`, `prefix.h` and `localapi.h` in `src/core` and the Makefile as
+context. It used 402 credits.
+
+## The route tables and `policy.c`'s decisions
+
+`ts_netcheck_default_route` and `ts_netcheck_default_route6` in `src/core/netcheck.c` find the
+default route in `/proc/net/route`'s and `/proc/net/ipv6_route`'s text, which
+`ts_netcheck_default_route_files` reads with `read_text`. `src/core/policy.c` holds the
+administrator's policy's decisions, and reads `tailscaled`'s system policy with
+`ts_daemon_policy_parse`. Spec run 93, on `main` at c685831, a run for CDT-81, group 5, stated rows
+222 to 230 of its spec, and listed run 87's rows of memory safety as rows 173 to 221. It refuted none,
+but noted that the route readers read the tables' numbers with `sscanf`, which #86's a420c68
+replaces, as the inventory's routing tables entry says.
+
+One run at #86's c972f2a, run 107, a run for CDT-81, checked rows 215 to 230 at the fixed code,
+built for x86-64 with the Makefile's defines. Aristotle labels it COMPLETE: against `src/core`'s
+whole spec it counts 217 held, none failed and 13 unresolved, the same 13 as after run 90, none of
+them these rows, and over the whole project, 230 of 243 properties proved, none refuted and 13
+unresolved. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7858492902)
+says that every row asked for holds, with no change to the code.
+- Rows 215 to 219, the memory safety of `read_text`, `ts_netcheck_default_route_files`,
+  `default_route`, `tunnel_interface` and `next_line`, on code the fix doesn't change: proved again,
+  against a prose statement only.
+- Rows 220 and 221, the memory safety of `ts_netcheck_default_route` and
+  `ts_netcheck_default_route6`: restated for the fields `route_fields` cuts and the numbers
+  `route_number` reads, and proved against a prose statement only.
+- Rows 222 and 223, which default route each function finds: restated so, and proved against a prose
+  statement only, which says the result is `route4` and `route6` of the published model
+  `Spec/RouteModel.lean`. Spec run 93 had named row 222 `Tailspin.CDT81.RouteC.ts_netcheck_default_route_spec`;
+  no Lean statement is published for either row now.
+- Row 224, the default route from the two files: proved against a prose statement only, which says
+  the result is `routeFiles` of `Spec/RouteModel.lean`.
+- A new row for `route_fields`, proved with a published Lean statement,
+  `Tailspin.CDT81.RouteC.route_fields_spec`: it cuts a line in place at white space into at most `n`
+  fields, as `cutFields` of `Spec/RouteC.lean` has it.
+- A new row for `route_number`'s memory safety, proved against a prose statement only.
+- Rows 225 to 229, `policy.c`'s memory safety and decisions 1 to 8, with a row of memory safety for
+  each function: proved, each with a published Lean statement in `Spec/PolicyC.lean`, as their names
+  say. Row 229, decision 8, is `ts_daemon_policy_parse_spec` with `ts_daemon_policy_sets_spec`. The
+  run ties it to what `ts_daemon_policy_parse`'s own `ts_json_parse` call returns: it returns true
+  only for JSON null or an object nested at most 64 deep, with `*out` as decision 8 reads it, and
+  otherwise false with `*out` all zeros; for a valid null or object, false only when that call ran
+  out of memory.
+- Row 230, group 5's edge cases: restated for the fixed code and proved against a prose statement
+  only.
+
+The run restated these rows' English. Each restatement, set against spec run 93's:
+- Rows 220 to 223: a line is a route by the fields `route_fields` cuts and the numbers
+  `route_number` reads, where spec run 93 said by what `sscanf` reads. For the kernel's own text
+  they say the same. For other text they mostly say less is a route: a field with a plus sign, a
+  `0x`, a sign where none is allowed or a number out of range, or numbers run together, make no
+  route, as the fix means them to. In one way rows 221 and 223 say something else. Neither reader
+  checks an IPv6 line's source, source length or next hop, but `sscanf`'s widths (`%39s` and `%3s`)
+  split one longer than 39 or 3 bytes and moved the fields after it, so the old reader read the
+  rest from the wrong columns: mostly no route, by chance, but sometimes a route through another
+  "interface", such as a number from the line's flags. `route_fields` keeps such a field whole, so
+  the line is read by its own fields: a route if they make it one. The kernel writes those fields
+  32, 2 and 32 bytes long. A review of #86 found it, after the run. Rows 220 and 221 also allow
+  the functions to write `errno`, as `strtoul` may, where spec run 93 said they write only their
+  outputs: they say a little less.
+- Row 224: the same, naming the field reading and the model, saying neither more nor less.
+- Row 230: `"eth0 00000000 0102A8C0 3+0+0+7 00000000"` is no route now, where spec run 93 said it
+  was, as the fix means it; and it adds what the fields and numbers make no route. The run also
+  corrected its case on a negative IPv4 metric: metrics compare as unsigned values, so `-5` reads as
+  2^64 - 5 and ranks after every positive priority the kernel writes, as the kernel's own unsigned
+  order has it, but before a larger number, such as `18446744073709551614`. #86's unit tests check
+  that case. It says more than before.
+- Row 229: tied to `ts_json_parse`'s outcomes, it says what the thread answered during spec run 93,
+  neither more nor less.
+
+The run named two readings of the thread's to the owner, on the card for the run (1124), which the
+owner agreed to without objecting to either. They are the thread's readings, not the owner's
+decisions:
+1. `read_text` takes a failed `read`, but for `EINTR`, as the file's end, so a route may come from a
+   partial read of `/proc`, though only from a line of the table's form (question 6438402f).
+2. A leading `-` stays allowed on IPv4's RefCnt and Metric, which the kernel writes with `%d`. `-1`
+   reads as `ULONG_MAX` and is never a route, and a priority of 2^31 or more reads as at least
+   2^64 - 2^31, after every positive priority the kernel writes. A sign on any other field makes the
+   line no route.
+
+A review of #86 found, after the run, that the second reading's "which the kernel writes with `%d`"
+holds of older kernels only. The kernel writes RefCnt with `%d`, always as 0. It wrote Metric with
+`%d`, so that a priority of 2^31 or more showed negative, but current kernels write it with `%u`,
+so on them it carries no sign and a priority of 2^31 or more reads as itself. The rows state the
+code's rule, a leading `-` allowed on both fields and read as `strtoul` reads it, which holds either
+way, and the kernel's own text reads as it did under both.
+
+The route rows hold for callers that meet their obligations, which the rows state:
+- `ts_netcheck_default_route`: `table` points to a NUL-terminated string, `ifname` to 16 writable
+  `char`s and `gateway` to 4 writable `uint8_t`s, and none of the three overlaps another.
+- `ts_netcheck_default_route6`: `table` points to a NUL-terminated string and `ifname` to 16
+  writable `char`s that don't overlap it.
+- `ts_netcheck_default_route_files`: `route` and `route6` are NUL-terminated strings, `ifname`
+  points to 16 writable `char`s and `gateway` to 4 writable `uint8_t`s, and none of the four
+  overlaps another.
+- `route_fields`: `line` points to a writable NUL-terminated string and `fields` to `n` writable
+  `char *`s that don't overlap it.
+- `route_number`: `field` points to a NUL-terminated string, `base` is 10 or 16, and `out` is
+  NULL or points to a writable `unsigned long`; it may write the thread's `errno`.
+
+The clarifications the thread gave during spec run 93 apply to all the rows: `ifname` and `gateway`
+don't overlap the inputs; JSON nested deeper than 64 levels, or a parse that runs out of memory,
+counts as unparseable; and a key given twice is read where it first appears.
+
+The proofs show partial correctness: each result holds for calls that return. The run assumed that
+the C library behaves as POSIX and C11 state, for `strtoul`, `strspn`, `strcspn`, `read` with
+`EINTR`, `open`, `close` and `memset`, and that `ts_strbuf` and `ts_json` behave as their headers
+state, with `ts_json_parse`'s 64 levels and its three error codes. It also checked the rows with a
+test of its own, with edge cases written by hand and 3000 generated tables of each kind compared
+with `Spec/RouteModel.lean`, which isn't in this repository. The netcheck edge cases' row from group
+4, row 172, stays unresolved, as three of its cases aren't stated yet. The run's files were
+`netcheck.c`, `netcheck.h` and `policy.c`, with `derpmap.h`, `strbuf.h`, `stun.h`, `policy.h`,
+`prefs.h`, `prefix.h` and `json.h` in `src/core` and the Makefile as context. It used 417 credits.
+
+## The settings file
+
+`src/ui/settings.c` reads Tailspin's settings file, at the path `ts_settings_default_path` makes in
+the user's configuration folder, and writes each change back over it. Spec run 106, on `main` at
+c685831, a run for CDT-81, group 5, stated rows 554 to 561 of the spec run that
+`src/ui/aristotle-spec.md` names. It found the two bugs #86's c972f2a fixes, and rows 558 and 559
+state the fixed code.
+
+The duplicate-key fix has a cost the rows don't state: a change to a key the file sets n times reads
+the whole file again up to n times, so its time grows with the square of n. A file Tailspin wrote
+sets each key once. A review of #86 measured a change at 0.1 seconds with 1,000 lines of one key and
+7 seconds with 8,000, which only a hand edit or damage to the user's own file could give. The fix
+is kept as the runs proved it.
+
+One run at #86's 1fa5b53, run 108, a run for CDT-81, checked those rows, with a row of memory
+safety for each of the file's 66 functions. Aristotle labels it COMPLETE: against `src/ui`'s whole
+spec it counts 486 held, 2 failed and 73 unresolved, the 73 earlier tickets' rows, and over the
+whole project, 552 of 629 properties proved, 4 refuted and 73 unresolved: rows 554 and 561 and the
+memory safety of the two setters below are the 4. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7867887386)
+says that rows 555 to 560 hold, with c972f2a's two fixes, and that rows 554 and 561 don't.
+
+Rows 554 and 561 are refuted, with the memory safety of `ts_settings_set_receive_folder` and
+`ts_settings_set_untrusted_exit_node`. Each setter freed the value it held and then copied the one
+it was given. A caller may pass the string the matching getter returned, which `settings.h`
+allows, and the setter then read it after freeing it. Today's callers pass strings of their own: a
+path from the file chooser, and an ID from the preferences. #86's 24cd4f6 fixes it: each setter
+copies the new value before the old one goes. The client test sets each from its own getter, and
+AddressSanitizer reports the use after free without the fix. Rows 554 and 561 keep their wording,
+which allows that call; run 109 proved them at the fixed code, as below.
+
+- Row 555: the refresh interval is always 1 to 60 seconds, from the file or a setter. Proved with a
+  published Lean statement, `ui_settings.Spec.ts_settings_get_refresh_seconds_spec`, for the getter,
+  and against a prose statement only for how the file's value and the setter's are read: mixed.
+- Row 556: an SSH user is kept only as `ts_ssh_user_problem` takes it, under a key `ssh_key` escapes
+  so that `ssh_key_id` gives the device's ID back. Proved against a prose statement only.
+- Row 557: a network is kept only by the key `ts_network_key` writes, never in both lists. Proved
+  with a published Lean statement, `ui_settings.Spec.settings_networks_getters_spec`, for
+  `ts_settings_get_networks` and `ts_settings_get_trust`, and against a prose statement only for
+  how the file's lists are read and what `ts_settings_set_trust` does: mixed.
+- Row 558: a change is written over the file as it is then, changing only its own keys, through
+  links to where they lead, never over a file it can't read, leaving one line of its key or none.
+  Proved in two parts, against a prose statement only. For any file system, whatever changes between calls, the calls the code
+  makes: the new file goes only where `write_target` ends, the first path whose read gave `EINVAL`
+  or `ENOENT`, or after 40 links read the 40th's target, unread; it is made with the mode `g_stat`
+  gave, or 0666 if `g_stat` failed, as on a first write, and when `g_stat` gave one, `g_chmod` is
+  then called on the same path with it; and a link it can't read for another reason means nothing
+  is written. And on a model of the files, for a call during which no other process changes the
+  chain, the file or its folder: every link is kept, a successful change leaves the new file with
+  the old one's mode, and nothing else changes but folders made where there were none.
+  Part 2 assumes that `g_chmod` succeeds: an assumption of the proof, not only a limit. The code
+  doesn't look at what `g_chmod` returns, as on `main`, so if it fails, the change still returns
+  TRUE, with the file at the mode `g_file_set_contents_full` gave it through the umask, which never
+  has a bit the old file lacked. A review of #86 found it, after the runs.
+- Row 559: each account's pins, devices watched, groups collapsed and SSH users are kept apart, in
+  groups `list_group` names. Proved against a prose statement only.
+- Row 560: the drop functions take out exactly what `listed` says is gone. Proved against a prose
+  statement only, for a `listed` that returns any value, any nonzero one counting as TRUE.
+- Of the 66 rows of memory safety, 64 are proved, each against a prose statement only; the other
+  two are the setters above. The getters are proved even when given a string the settings own.
+- The getters' contracts, `ui_settings.Spec.settings_free_null_and_flags_spec` and
+  `ui_settings.Spec.settings_folder_exit_getters_spec`, for row 554's and row 561's getters, are
+  proved with a published Lean statement in `Spec/UiSettings.lean`. Rows 554 and 561 themselves
+  are stated in prose only.
+
+During the run the thread answered five questions, and the owner then agreed, on card 1130, to
+what they led to. Row 558's clause on links reads "If reading a link fails for any reason but
+`EINVAL` or `ENOENT`, it writes nothing": the thread's answer during spec run 106 had named `EINVAL`
+alone, by mistake, as the code and the intent take `ENOENT` as nothing there yet. The rows hold
+under these caller conditions, each kept apart in its row so that it can be dropped, which the
+thread proposed and the owner accepted:
+- no white space around a setter's `id`, `group`, SSH `user` or exit node `id`;
+- `ts_settings_set_trust`'s `key` is one `ts_network_key` writes;
+- every value a setter writes is valid UTF-8; without it, a value that isn't reads back as unset,
+  or, in a list, as an empty list;
+- within one drop call, `listed` gives the same answer for the same `id`;
+- a setter's or drop function's strings don't point into memory the settings own;
+- for row 558's second part, no other process changes the chain, the file or its folder during the
+  call.
+
+Row 558 states these limits, which the owner accepted, each from another process running as the
+same user, which could write the file itself:
+- what another process writes between a change's read and its write is lost, an unreadable file
+  included;
+- if the file is replaced by a link between `g_file_set_contents_full` and `g_chmod`, the mode goes
+  to the file the link leads to;
+- if the file's folder is replaced by a link before the write, the file is written where that link
+  leads;
+- if the chain is made 40 links or longer, or made to loop, after the first read, the new file can
+  replace a link already read.
+
+The thread also found what row 559 allowed: a pin, watched or collapsed list in the file that GLib
+can't read, as with a byte that isn't UTF-8 from a hand edit, an older Tailspin or a damaged file,
+read as empty, so the next change wrote it over, or a drop took it out, losing every item in it. The
+owner chose, on card 1130, to refuse such a list, as `ts_settings_set_trust` already refuses the
+networks' lists, rather than keep it so or save the items GLib can read. #86's 80bdff4 does: a pin,
+watch or collapse fails, saying the list couldn't be read and is left as it is, and a drop is made
+in memory alone. The client test's lists written by hand fail without it.
+
+The proofs show partial correctness: each result holds for calls that return. Run 108 assumed that
+GLib 2.80 behaves as documented, as the ticket states it of the key file, `g_file_set_contents_full`
+and the file system; that the headers in `src/core` it reaches behave as they state; that a
+`TsPinListed` callback returns and touches no `TsSettings`; that `g_set_error` and
+`g_propagate_prefixed_error` are relied on only with formats whose `%s` conversions match the
+strings passed, which the run proved of each format `settings.c` passes them; and that a
+translation of such a format keeps its `%s` conversions, as `msgfmt --check-format` checks. Row
+558's part 2 also assumes that `g_chmod` succeeds, as that row records. Run 108 used 875 credits.
+
+One run at #86's 58f2a42, run 109, a run for CDT-81, checked the eight rows again at the fixed code.
+Aristotle labels it COMPLETE: against `src/ui`'s whole spec it counts 488 held, none failed and 73
+unresolved, the same 73, and over the whole project, 556 of 629 properties proved, none refuted and
+73 unresolved. The
+[comment that reports it](https://github.com/horststaley/tailspin/pull/86#issuecomment-7875889209)
+says that all eight rows hold, with no further change to the code:
+- Rows 554 and 561, with the memory safety of `ts_settings_set_receive_folder` and
+  `ts_settings_set_untrusted_exit_node`: proved with a setter given its own getter's string, with a
+  path and without, so neither row needs the condition that a setter's strings don't point into
+  memory the settings own. The other setters and the drop functions still need it:
+  `ts_settings_set_ssh_user`, `ts_settings_set_pinned`, `ts_settings_set_watched`,
+  `ts_settings_set_collapsed` and `ts_settings_set_trust`.
+- Row 559, restated as the owner's choice has it, saying more than before: "A list the file holds
+  that GLib can't read is left as it is: the change writes nothing and returns FALSE with `error`
+  set", for `ts_settings_set_pinned`, `ts_settings_set_watched` and `ts_settings_set_collapsed`,
+  the list in memory as it was.
+- Row 560 names that case as one where a drop is made in memory alone, the file as it was; row
+  558's clause on unreadable lists names the Pinned, Watched and Collapsed lists too.
+- `list_readable`'s memory safety, at both its callers, and rows 555 to 558 again: proved.
+- All 66 rows of memory safety, and the getters' published Lean statements in
+  `Spec/UiSettings.lean`, which didn't change: proved.
+
+The rows' kinds are as run 108's: rows 555 and 557 mixed, the getters' contracts with a published
+Lean statement, and the rest, `list_readable`'s row among them, against a prose statement only.
+
+The run assumed what run 108 did, and its report spells out what the ticket's assumptions on GLib
+and the key file come to:
+- GLib 2.80 behaves as documented, and its allocations never return NULL;
+- the key-file loader either fails or loads what the file's format gives, and `g_key_file_to_data`
+  writes back everything the key file holds, so that loading it again gives the same. Rows 558 and
+  559's one line of a key, or none, and `reread`, rest on this;
+- `g_file_set_contents_full` with `G_FILE_SET_CONTENTS_CONSISTENT` replaces the file whole or leaves
+  it as it was, keeping its mode;
+- the file system may hold anything, and may change between calls;
+- the headers in `src/core` it reaches behave as they state;
+- a `TsPinListed` callback returns and touches no `TsSettings`;
+- a translation of each format keeps its `%s` conversions.
+
+Row 558's part 2 also assumes, as in run 108, that `g_chmod` succeeds. It used 75 credits.
