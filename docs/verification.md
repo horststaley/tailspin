@@ -4845,10 +4845,15 @@ says that every row asked for holds, with no change to the code.
 The run restated these rows' English. Each restatement, set against spec run 93's:
 - Rows 220 to 223: a line is a route by the fields `route_fields` cuts and the numbers
   `route_number` reads, where spec run 93 said by what `sscanf` reads. For the kernel's own text
-  they say the same. For other text they say less is a route: a field with a plus sign, a `0x`, a
-  sign where none is allowed or a number out of range, or numbers run together, make no route, as
-  the fix means them to. Rows 220 and 221 also allow the functions to write `errno`, as `strtoul`
-  may, where spec run 93 said they write only their outputs: they say a little less.
+  they say the same. For other text they mostly say less is a route: a field with a plus sign, a
+  `0x`, a sign where none is allowed or a number out of range, or numbers run together, make no
+  route, as the fix means them to. In one way rows 221 and 223 say more is a route. Neither reader
+  checks an IPv6 line's source, source length or next hop, but `sscanf`'s widths (`%39s` and `%3s`)
+  split one longer than 39 or 3 bytes and moved the fields after it, which, by chance, made the line
+  no route. `route_fields` keeps such a field whole, so the line is a route now if its other fields
+  make it one. The kernel writes those fields 32, 2 and 32 bytes long. A review of #86 found it,
+  after the run. Rows 220 and 221 also allow the functions to write `errno`, as `strtoul` may, where
+  spec run 93 said they write only their outputs: they say a little less.
 - Row 224: the same, naming the field reading and the model, saying neither more nor less.
 - Row 230: `"eth0 00000000 0102A8C0 3+0+0+7 00000000"` is no route now, where spec run 93 said it
   was, as the fix means it; and it adds what the fields and numbers make no route. The run also

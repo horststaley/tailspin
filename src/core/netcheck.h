@@ -111,8 +111,8 @@ bool ts_netcheck_default_route(const char *table, char ifname[TS_NETCHECK_IFNAME
  * The IPv6 default route's interface in route table text, as Linux's
  * /proc/net/ipv6_route gives it: the lowest metric's, up and not a reject
  * route, but loopback's, tailscale's or WireGuard's. False if there's none.
- * A line whose fields aren't the table's, as a number too large for an
- * unsigned long, is no route.
+ * A line whose numbers aren't the table's, as one too large for an unsigned
+ * long, is no route. Its source, source length and next hop aren't read.
  */
 bool ts_netcheck_default_route6(const char *table, char ifname[TS_NETCHECK_IFNAME]);
 
