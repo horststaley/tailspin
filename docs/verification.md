@@ -146,8 +146,8 @@ does with what it read.
   NULL; and `debug_info`'s text is the versions and that line, as its comment says, whatever the
   status holds. The code as it is doesn't meet the clause on `ts_peer_describe_connection` where
   `snprintf` fails, for a text longer than `INT_MAX` bytes: it calls `ts_format_trim` on what
-  `snprintf` left without checking, as `format.c`'s `finish` does; group 6's PR is to check it, and
-  its run to prove it.
+  `snprintf` left without checking, as `format.c`'s `finish` does. Group 6's PR's 90e3f1a checks it,
+  writing `""` where `snprintf` failed, with a test that fails without it; its run is to prove it.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
   object, nested at most `TS_JSON_MAX_DEPTH` deep, as `ts_json_parse` takes it, memory allowing,
@@ -340,8 +340,16 @@ does with what it read.
   `on_login_clicked` sends its login, and the actions the command line, D-Bus and a network's rule
   start send theirs, to whichever account is current then; and a routes edit carries the whole list
   of routes the window read last, as `send_routes_edit` sends it, so that a route another program
-  added or removed since is undone. Group 6's PR is to refuse a dialog's change without its account
-  and to state what's left, and its run to prove it. Of these, `send_change`, `change_sent`,
+  added or removed since is undone. Group 6's PR's 8c756c9 refuses a dialog's change without its
+  account: a dialog opened while `tailscaled` showed no account, which `ts_account_is_current` took
+  as opened for any, now acts only while `tailscaled` still shows none, as `accounts.h` already
+  said, with a test that fails without it. What's left is the rest of this entry: a switch another
+  program makes after the window's last read; the logout, which `tailscaled` takes for whichever
+  account is current; a page's controls and the actions, which name no account; a share's rename or
+  stop, which names only the share; the login and the actions started from outside the window; a
+  routes edit's whole list; and, while `tailscaled` shows no account both as a dialog opens and as
+  its change is sent, as one too old to list them would, whichever account is current then. Its run
+  is to prove the clause with these left out. Of these, `send_change`, `change_sent`,
   `change_answered`, `on_control_url_set`, `ts_window_share_port`, `ts_window_stop_share`,
   `on_share_changed`, `ts_window_share_folder`, `on_folder_shared` and `drive_change_sent`: proved
   free of undefined behaviour and leaks at #81's code, in the section on the window's reads and its
@@ -448,12 +456,22 @@ does with what it read.
   `sidebar.c` allows: `update_sidebar` keeps one row for both, showing the later device, while
   `ts_status_find_peer` and `find_node` in `window.c` give the first, so that a row's page and its
   controls can act on another device than the row shows; group 6's PR is to refuse or merge such
-  IDs. Nor does `ts_mullvad_page_update` when `ts_mullvad_build` fails, as it does only when memory
+  IDs; the owner chose on card 1137 to keep the first, everywhere. Nor does `ts_mullvad_page_update`
+  when `ts_mullvad_build` fails, as it does only when memory
   runs out: it returns before the rows, which keep the node IDs, the switches' states and their
   sensitivity of the last update it succeeded for, so that a city's switch can send
   `ts_window_use_exit_node` a node no longer listed, or, shown on though another is now in use, turn
-  that other off. Group 6's PR is to make the keys unambiguous, and to leave no row acting on an
-  older snapshot when `ts_mullvad_build` fails, and its run to prove the clause. Of these,
+  that other off; the owner chose on card 1137 that every city's switch then shows off and can't be
+  turned on until the next update that succeeds. Group 6's PR makes the keys unambiguous in
+  e9a6112: each string goes after its length, in `src/ui/row-keys.c`, which a test with GLib alone
+  checks, failing without the lengths, and a network's key holds whether it's Wi-Fi or wired too.
+  Its 755ff19 has `ts_sidebar_build` give a stable ID listed twice one row, the first peer's, so
+  that the sidebar, the exit node menu and the search agree with `ts_status_find_peer` and
+  `find_node`, with tests that fail without it. Its 90b7c27 has `ts_mullvad_page_update`, when
+  `ts_mullvad_build` fails, show each city's switch off, insensitive and without a node, and
+  `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
+  the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. Its run is to prove
+  the clause. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
@@ -1073,8 +1091,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   list it, or, with no services list, when it's a service's name, as `pins.h` says. The code as it
   is doesn't meet the clause on keys for accounts that differ: `ts_pins_account` joins the three
   with spaces, so user ID 1 on tailnet `a https://b` with Tailscale's server gets the key of user ID
-  1 on tailnet `a` with the server `https://b`; group 6's PR is to make the key unambiguous, and its
-  run to prove it.
+  1 on tailnet `a` with the server `https://b`. Group 6's PR's 2f17e8c makes the key unambiguous as
+  the owner chose on card 1137: each space in the tailnet's name and the URL is written `%20`, and
+  each `%` is written `%25`. A key whose parts hold neither, as every Tailscale tailnet's and an
+  ordinary URL's do, stays as it was, so no pins move; an account whose tailnet or URL holds one
+  gets a new key, and its pins under the old one are left unread. A test fails without it; its run
+  is to prove it.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
@@ -1088,8 +1110,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   it is doesn't meet that where `snprintf` fails, for a text longer than `INT_MAX` bytes:
   `ts_traffic_format_scale`, `span_text` and `ts_traffic_describe` call `ts_format_trim` on what it
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
-  `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above; group 6's
-  PR is to check it, and its run to prove it.
+  `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above. Group 6's
+  PR's 90e3f1a checks it in each, writing `""` where `snprintf` failed, with a test that fails
+  without it; its run is to prove it.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
@@ -4486,6 +4509,10 @@ file; 2 changed only their names; and 71 changed, 62 in `window.c` and 9 moved t
     `put_name` and `decimal_digits` changed, and `pax_record` was removed.
   - In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name`
     changed, and `append_escaped` was removed.
+
+The owner chose on card 1137 where these go: the window's part with CDT-81's group 6, whose fixes
+change window code too, and the part on `tar.c` and `taildrop.c`, which is Taildrop's ground, with
+group 3, the next group on `src/core`, as a spec run of its own.
 
 ## The network check
 
