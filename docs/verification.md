@@ -473,7 +473,15 @@ does with what it read.
   `find_node`, with tests that fail without it; and its 9e14242, after spec run 114 found that
   `ts_sidebar_groups` still counted the later peer, so that a later peer of another person listed a
   group with no row under it, has the groups count each stable ID's first peer alone too, with a
-  test that fails without it. Its 90b7c27 has `ts_mullvad_page_update`, when
+  test that fails without it. Spec run 114, on `main` at 020bf93, stated rows 285 to 316 of
+  `src/core`'s spec for `sidebar.c` and `relay.c` with these changes, none with a result yet. As
+  `main`'s proved rows on `ts_sidebar_build` give every peer a row, which the owner's choice on
+  card 1137 changes where a stable ID is listed twice, the run restated them as rows 285 to 290,
+  with such a peer skipped; they say less than `main`'s rows only there. It restated row 81, on
+  `ts_sidebar_group_rows` with no rows, saying more: any pointer it can't write through, and no read
+  of the other arguments. Its rows on `ts_relay_address_varies` assume, as the thread answered,
+  that a report's `mapping_varies_by_dest_ip` is one of `ts_found`'s three values, as every report
+  `netcheck.c` writes is. Its 90b7c27 has `ts_mullvad_page_update`, when
   `ts_mullvad_build` fails, show each city's switch off, insensitive and without a node, and
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
   the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
