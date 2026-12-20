@@ -376,15 +376,15 @@ $(BUILD)/test/core/%.o: src/core/%.c
 	$(CC) $(COMMON) $(CORE_WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 # The client, the pings, the search, the desktop's search provider, the accounts' labels and
-# commands, the tray icon, the actions, the mini window's exit node picker and the devices watched
-# are tested with GLib alone, and cairo for the icon.
+# commands, the pages' keys of their rows, the tray icon, the actions, the mini window's exit node
+# picker and the devices watched are tested with GLib alone, and cairo for the icon.
 $(BUILD)/test/ui/%.o: src/ui/%.c
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) $(WARNINGS) $(GIO_CFLAGS) $(TEST_DEFINES) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
-	$(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
+	$(BUILD)/test/tests/row_keys_test.o $(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
 	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o \
@@ -493,6 +493,9 @@ $(BUILD)/test/search-provider: $(BUILD)/test/tests/search_provider_test.o \
 $(BUILD)/test/accounts: $(BUILD)/test/tests/accounts_test.o $(BUILD)/test/ui/accounts.o
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
 
+$(BUILD)/test/row-keys: $(BUILD)/test/tests/row_keys_test.o $(BUILD)/test/ui/row-keys.o
+	$(CC) $(TEST_CFLAGS) $(LDFLAGS) -o $@ $^ $(GIO_LIBS)
+
 $(BUILD)/test/tray: $(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/bus.o \
 		$(BUILD)/test/ui/dbusmenu.o $(BUILD)/test/ui/tray.o $(BUILD)/test/ui/tray-icon.o \
 		$(BUILD)/test/ui/tray-status.o $(BUILD)/test/ui/accounts.o $(TEST_CORE_OBJ)
@@ -578,7 +581,7 @@ declarations:
 check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/test/integration \
 		$(BUILD)/test/client $(BUILD)/test/client-fallback $(BUILD)/test/client-rename \
 		$(BUILD)/test/files $(BUILD)/test/search $(BUILD)/test/search-provider \
-		$(BUILD)/test/accounts $(BUILD)/test/tray \
+		$(BUILD)/test/accounts $(BUILD)/test/row-keys $(BUILD)/test/tray \
 		$(BUILD)/test/actions $(BUILD)/test/policy $(BUILD)/test/exit-node-menu $(BUILD)/test/daemon \
 		$(BUILD)/test/ping $(BUILD)/test/notifications $(BUILD)/test/notifier $(BUILD)/test/watcher \
 		$(BUILD)/test/networks $(BUILD)/test/networkmanager $(BUILD)/test/translations \
@@ -594,6 +597,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/search-provider $(PYTHON) $(FAKE) tests/dbus.conf \
 		data/$(APP_ID).search-provider.ini
 	$(BUILD)/test/accounts
+	$(BUILD)/test/row-keys
 	$(BUILD)/test/tray tests/dbus.conf
 	$(BUILD)/test/notifier tests/dbus.conf
 	$(BUILD)/test/policy

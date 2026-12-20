@@ -16,6 +16,7 @@
 #include "ui/exit-node-menu.h"
 #include "ui/files.h"
 #include "ui/flatpak.h"
+#include "ui/row-keys.h"
 #include "ui/traffic-graph.h"
 
 /* What another device's Watch switch does, under it, while notifications tell it. */
@@ -160,18 +161,14 @@ static void row_list_init(RowList *list, AdwPreferencesGroup *group)
 /* Joins the items into a key; FALSE if the list already shows them. */
 static gboolean row_list_needs_rebuild(RowList *list, char *const *items, size_t n)
 {
-    GString *key = g_string_new(NULL);
+    char *key = ts_row_list_key(items, n);
 
-    for (size_t i = 0; i < n; i++) {
-        g_string_append(key, items[i]);
-        g_string_append_c(key, '\n');
-    }
-    if (list->key != NULL && strcmp(list->key, key->str) == 0) {
-        g_string_free(key, TRUE);
+    if (list->key != NULL && strcmp(list->key, key) == 0) {
+        g_free(key);
         return FALSE;
     }
     g_free(list->key);
-    list->key = g_string_free(key, FALSE);
+    list->key = key;
     for (guint i = 0; i < list->rows->len; i++)
         adw_preferences_group_remove(list->group, g_ptr_array_index(list->rows, i));
     g_ptr_array_set_size(list->rows, 0);

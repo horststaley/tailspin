@@ -8,6 +8,7 @@
 #include "ui/files.h"
 #include "ui/flatpak.h"
 #include "ui/networks.h"
+#include "ui/row-keys.h"
 
 /* The dialog's rows, kept on it. */
 typedef struct {
@@ -334,9 +335,15 @@ static void update_exit_node(Preferences *p)
         gtk_string_list_append(labels, label);
         g_free(label);
     }
-    for (guint i = 0; i < p->exit_node_ids->len; i++)
-        g_string_append_printf(shape, "%s\x1f%s\x1e", (char *)g_ptr_array_index(p->exit_node_ids, i),
-                               gtk_string_list_get_string(labels, i));
+    /* Each ID and label after its length, as a peer's name or the ID from the settings file may
+     * hold anything. */
+    for (guint i = 0; i < p->exit_node_ids->len; i++) {
+        const char *id = g_ptr_array_index(p->exit_node_ids, i);
+        const char *label = gtk_string_list_get_string(labels, i);
+
+        ts_row_key_add(shape, id);
+        ts_row_key_add(shape, label);
+    }
     if (g_strcmp0(shape->str, p->exit_nodes_shown) != 0) {
         g_free(p->exit_nodes_shown);
         p->exit_nodes_shown = g_string_free(g_steal_pointer(&shape), FALSE);
@@ -382,7 +389,10 @@ static void update_network_rows(AdwDialog *dialog, Preferences *p, TsNetworks *n
     for (guint i = 0; list != NULL && i < list->len; i++) {
         const TsNetwork *n = g_ptr_array_index(list, i);
 
-        g_string_append_printf(shape, "%s\x1f%s\x1f%d%d\x1e", n->key, n->name, n->saved,
+        /* Each string after its length, as a network's name may hold anything. */
+        ts_row_key_add(shape, n->key);
+        ts_row_key_add(shape, n->name);
+        g_string_append_printf(shape, "%d %d %d ", (int)n->kind, n->saved,
                                g_strcmp0(n->key, current) == 0);
     }
     if (g_strcmp0(shape->str, p->networks_shown) != 0) {
