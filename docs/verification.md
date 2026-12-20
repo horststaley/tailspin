@@ -878,8 +878,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `sscanf` number too large for its variable, which ISO C leaves undefined: glibc cut it short, so a
   line with a refcount of 99999999999 read as a route. #86's a420c68 fixes it: both functions cut each
   line into its whitespace-separated fields and read each number with `strtoul`, after checking that
-  it is digits alone, a minus sign allowed only where the kernel writes the field with `%d` (IPv4's
-  refcount and metric, read as before). A line with a number above its variable's range, a plus sign,
+  it is digits alone, a minus sign allowed only on IPv4's refcount and metric, read as before: the
+  kernel writes the refcount with `%d`, and wrote the metric so before it moved to `%u`. A line with a number above its variable's range, a plus sign,
   a `0x` or numbers run together is no route; the kernel's own text reads as it did. Ten of the unit
   tests' 19 new cases fail without the fix; the rest check what it keeps, such as the kernel's own
   lines and a negative metric. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
@@ -4875,6 +4875,13 @@ decisions:
    reads as `ULONG_MAX` and is never a route, and a priority of 2^31 or more reads as at least
    2^64 - 2^31, after every positive priority the kernel writes. A sign on any other field makes the
    line no route.
+
+A review of #86 found, after the run, that the second reading's "which the kernel writes with `%d`"
+holds of older kernels only. The kernel writes RefCnt with `%d`, always as 0. It wrote Metric with
+`%d`, so that a priority of 2^31 or more showed negative, but current kernels write it with `%u`,
+so on them it carries no sign and a priority of 2^31 or more reads as itself. The rows state the
+code's rule, a leading `-` allowed on both fields and read as `strtoul` reads it, which holds either
+way, and the kernel's own text reads as it did under both.
 
 The route rows hold for callers that meet their obligations, which the rows state:
 - `ts_netcheck_default_route`: `table` points to a NUL-terminated string, `ifname` to 16 writable
