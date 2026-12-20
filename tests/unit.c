@@ -3047,6 +3047,12 @@ static void test_sidebar(void)
     s.n_peers = 2;
     n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
+    /* A stable ID listed twice gets one row, the first peer's, as ts_status_find_peer gives, though
+     * the later one's name comes first. */
+    twins[0].id = "n1";
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
+    CHECK(n == 1 && rows[0].peer == 0 && ts_status_find_peer(&s, "n1") == &twins[0]);
+    twins[0].id = "n2";
 
     /* With no exit node but Mullvad's, their row comes before the devices online. */
     s.n_mullvad = 1;
@@ -3339,7 +3345,8 @@ static void test_sidebar_pins(void)
     ts_status_clear(&s);
 
     /* Pinned, a device goes before one whose name comes first; a status that lists one stable ID
-     * twice gives both rows its place, and a search lists them in the order they're in. */
+     * twice gives the first peer alone a row, in its place, as ts_status_find_peer gives it, and a
+     * search lists it. */
     memset(&s, 0, sizeof s);
     memset(twins, 0, sizeof twins);
     twins[0].name = "Twin";
@@ -3356,9 +3363,9 @@ static void test_sidebar_pins(void)
           rows[1].pin == TS_PINS_NONE);
     twins[1].id = "n2";
     n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 8);
-    CHECK(n == 2 && rows[0].pin == 0 && rows[1].pin == 0);
+    CHECK(n == 1 && rows[0].peer == 0 && rows[0].pin == 0);
     ts_sidebar_search_order(rows, n, searched);
-    CHECK(searched[0] == 0 && searched[1] == 1);
+    CHECK(searched[0] == 0);
     ts_sidebar_search_order(rows, 0, searched);
 }
 
@@ -3683,13 +3690,13 @@ static void test_sidebar_groups(void)
               "5:zed-phone 6:emile 7:ci 7:router 8:anon");
     s.have_self = true;
 
-    /* One stable ID listed twice: in one group, which names the first. */
+    /* One stable ID listed twice: in one group, which names the first, with one row, the first's. */
     peers[5] = owned_device("zed-phone", "zed@example.com", "Zed", 30);
     n_groups = ts_sidebar_groups(&s, groups, n_peers);
     CHECK(n_groups == 8 && groups[5].peer == 0);
     CHECK_STR(grouped(&s, NULL, n_peers),
               "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
-              "5:zed-phone 5:zed-phone 6:emile 7:ci 7:router");
+              "5:zed-phone 6:emile 7:ci 7:router");
 
     /* Only exit nodes, or no devices: no groups. */
     for (size_t i = 0; i < n_peers; i++)

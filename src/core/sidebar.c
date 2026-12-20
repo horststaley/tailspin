@@ -108,6 +108,9 @@ size_t ts_sidebar_build(const ts_status *status, const ts_services *services, co
                                 ts_pins_rank(pins->pinned, pins->n, peer->id), 0,
                                 is_recommended(peer, recommended)};
         size_t j = n;
+        /* A stable ID listed twice gets one row, the first peer's, as ts_status_find_peer gives. */
+        if (ts_status_find_peer(status, peer->id) != peer)
+            continue;
         while (j > first_peer && compare_rows(status, &entries[j - 1], &row) > 0) {
             entries[j] = entries[j - 1];
             j--;

@@ -58,7 +58,8 @@ ts_section ts_sidebar_section(const ts_peer *peer);
 /*
  * Writes the rows in display order and returns how many it wrote: this
  * device when known, then the peers by section, the pinned first in each, in
- * the order pinned, then the others by name ignoring ASCII case; the row of
+ * the order pinned, then the others by name ignoring ASCII case, a stable ID
+ * the status lists twice getting the first such peer's row alone; the row of
  * Mullvad's exit nodes last among the exit nodes when the status lists any;
  * and a row for each service after the exit nodes, the pinned first, in the
  * order pinned, then the others in their list's order. The exit node with
