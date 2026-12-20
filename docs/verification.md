@@ -4947,11 +4947,15 @@ which allows that call; run 109 proved them at the fixed code, as below.
   links to where they lead, never over a file it can't read, leaving one line of its key or none.
   Proved in two parts, against a prose statement only. For any file system, whatever changes between calls, the calls the code
   makes: the new file goes only where `write_target` ends, the first path whose read gave `EINVAL`
-  or `ENOENT`, or after 40 links read the 40th's target, unread; it gets the mode `g_stat` gave, and
-  `g_chmod` then sets that mode on the same path; and a link it can't read for another reason means
-  nothing is written. And on a model of the files, for a call during which no other process changes
-  the chain, the file or its folder: every link is kept, the new file has the old one's mode, and
-  nothing else changes but folders made where there were none.
+  or `ENOENT`, or after 40 links read the 40th's target, unread; it is made with the mode `g_stat`
+  gave, or 0666 if `g_stat` failed, as on a first write, and when `g_stat` gave one, `g_chmod` is
+  then called on the same path with it; and a link it can't read for another reason means nothing
+  is written. And on a model of the files, for a call during which no other process changes the
+  chain, the file or its folder: every link is kept, a successful change leaves the new file with
+  the old one's mode, and nothing else changes but folders made where there were none. The model
+  takes `g_chmod` to succeed. The code doesn't look at what it returns, as on `main`: if it fails,
+  the change still returns TRUE, and the new file keeps the mode it was made with through the
+  umask, which never has a bit the old one lacked. A review of #86 found it, after the runs.
 - Row 559: each account's pins, devices watched, groups collapsed and SSH users are kept apart, in
   groups `list_group` names. Proved against a prose statement only.
 - Row 560: the drop functions take out exactly what `listed` says is gone. Proved against a prose
