@@ -4904,6 +4904,12 @@ c685831, a run for CDT-81, group 5, stated rows 554 to 561 of the spec run that
 `src/ui/aristotle-spec.md` names. It found the two bugs #86's c972f2a fixes, and rows 558 and 559
 state the fixed code.
 
+The duplicate-key fix has a cost the rows don't state: a change to a key the file sets n times reads
+the whole file again up to n times, so its time grows with the square of n. A file Tailspin wrote
+sets each key once. A review of #86 measured a change at 0.1 seconds with 1,000 lines of one key and
+7 seconds with 8,000, which only a hand edit or damage to the user's own file could give. The fix
+is kept as the runs proved it.
+
 One run at #86's 1fa5b53, run 108, a run for CDT-81, checked those rows, with a row of memory
 safety for each of the file's 66 functions. Aristotle labels it COMPLETE: against `src/ui`'s whole
 spec it counts 486 held, 2 failed and 73 unresolved, the 73 earlier tickets' rows, and over the
@@ -5016,5 +5022,19 @@ says that all eight rows hold, with no further change to the code:
   `Spec/UiSettings.lean`, which didn't change: proved.
 
 The rows' kinds are as run 108's: rows 555 and 557 mixed, the getters' contracts with a published
-Lean statement, and the rest, `list_readable`'s row among them, against a prose statement only. The
-run assumed what run 108 did. It used 75 credits.
+Lean statement, and the rest, `list_readable`'s row among them, against a prose statement only.
+
+The run assumed what run 108 did, and its report spells out what the ticket's assumptions on GLib
+and the key file come to:
+- GLib 2.80 behaves as documented, and its allocations never return NULL;
+- the key-file loader either fails or loads what the file's format gives, and `g_key_file_to_data`
+  writes back everything the key file holds, so that loading it again gives the same. Rows 558 and
+  559's one line of a key, or none, and `reread`, rest on this;
+- `g_file_set_contents_full` with `G_FILE_SET_CONTENTS_CONSISTENT` replaces the file whole or leaves
+  it as it was, keeping its mode;
+- the file system may hold anything, and may change between calls;
+- the headers in `src/core` it reaches behave as they state;
+- a `TsPinListed` callback returns and touches no `TsSettings`;
+- a translation of each format keeps its `%s` conversions.
+
+It used 75 credits.
