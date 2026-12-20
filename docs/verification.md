@@ -1173,6 +1173,34 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   buffer `prefix.h` names; `ts_prefs_check_route` gives the route, masked, or the problem `prefs.h`
   names for it; and each edit lists exactly the routes it keeps and adds, each a JSON string.
 
+Group 6's part A, in [#87](https://github.com/horststaley/tailspin/pull/87): spec run 112 stated
+rows 244 to 284 of `src/core`'s spec, for `status.c`, `traffic.c`, `strbuf.c` and `watch.c`, and
+spec run 114 rows 285 to 316, for `sidebar.c` and `relay.c`, restating row 81, as the entries
+above say. One proof run covered both, as the dispatcher chose. Run 118, at #87's fa267d7, proved
+every one of these rows and refuted none: rows 244 to 316 and row 81, with no change to the code.
+Against `src/core`'s whole spec it counts 304 held, none failed and 12 unresolved; in its project,
+316 of 328 properties proved.
+The proofs say what holds when a call returns, not that it returns. Most rows are proved against a
+published Lean statement alone. Some are proved against a Lean statement with a prose part, also
+machine-checked, for what the contract language can't say (mixed): the exact text
+`ts_peer_describe_connection`, `span_text` and `ts_traffic_describe` write, or `""` when `snprintf`
+fails; that `ts_traffic_describe` and `ts_status_debug_line` return NULL only when memory runs out;
+and the shape of a history `ts_traffic_free` and its safety row take. The run's list of mixed rows,
+and of any statement it corrected, came cut short in its comment on #87; this record lists only
+what came whole. During the run the thread answered that the text rows rest on these assumptions
+of the proof, besides those of the spec runs:
+- a translation of a format uses exactly its message's conversions, in their order, unnumbered,
+  with the same flags, widths and precisions; this says less than the spec runs' "any translation
+  `msgfmt --check-format` accepts", which takes numbered conversions too, and Tailspin ships no
+  translations yet;
+- `%.0f`, with no `#` flag, prints only ASCII: an optional `-` and digits, or an infinity or NaN;
+- no thread changes the locale during these calls, as Tailspin sets it only as it starts, on its
+  main thread.
+
+The run's other 12 unresolved rows of `src/core`'s spec are earlier tickets' rows, on code this run
+didn't take up, such as `tar.c` and `taildrop.c`, whose rows group 3 runs again; their sections
+record them.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
