@@ -470,7 +470,10 @@ does with what it read.
   checks, failing without the lengths, and a network's key holds whether it's Wi-Fi or wired too.
   Its 755ff19 has `ts_sidebar_build` give a stable ID listed twice one row, the first peer's, so
   that the sidebar, the exit node menu and the search agree with `ts_status_find_peer` and
-  `find_node`, with tests that fail without it. Its 90b7c27 has `ts_mullvad_page_update`, when
+  `find_node`, with tests that fail without it; and its 9e14242, after spec run 114 found that
+  `ts_sidebar_groups` still counted the later peer, so that a later peer of another person listed a
+  group with no row under it, has the groups count each stable ID's first peer alone too, with a
+  test that fails without it. Its 90b7c27 has `ts_mullvad_page_update`, when
   `ts_mullvad_build` fails, show each city's switch off, insensitive and without a node, and
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
   the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
