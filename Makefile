@@ -384,7 +384,8 @@ $(BUILD)/test/ui/%.o: src/ui/%.c
 
 GLIB_TEST_OBJ := $(BUILD)/test/tests/client_test.o $(BUILD)/test/tests/daemon_test.o \
 	$(BUILD)/test/tests/search_test.o $(BUILD)/test/tests/accounts_test.o \
-	$(BUILD)/test/tests/row_keys_test.o $(BUILD)/test/tests/tray_test.o $(BUILD)/test/tests/ping_test.o \
+	$(BUILD)/test/tests/row_keys_test.o $(BUILD)/test/tests/tray_test.o \
+	$(BUILD)/test/tests/ping_test.o \
 	$(BUILD)/test/tests/actions_test.o $(BUILD)/test/tests/policy_test.o \
 	$(BUILD)/test/tests/exit_node_menu_test.o $(BUILD)/test/tests/notifier_test.o \
 	$(BUILD)/test/tests/bus.o $(BUILD)/test/tests/watcher_test.o \

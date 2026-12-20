@@ -44,14 +44,16 @@ static void check_shares_differ(char *a, char *b)
 }
 
 /* Shares whose strings, joined with spaces, read the same give other keys, so that a share's Stop
- * button never stays on a share no longer listed; and so do this device's names, and the problem. */
+ * button never stays on a share no longer listed; and so do this device's names and the problem. */
 static void test_share_key(void)
 {
     ts_share share = {TS_SHARE_PROXY, 443, "", "/", "http://127.0.0.1:3000", true, false, false};
     char *a, *b;
 
-    check_shares_differ(share_key(NULL, "d", "", "/a b", "c"), share_key(NULL, "d", "", "/a", "b c"));
-    check_shares_differ(share_key(NULL, "d", "a b", "/", "c"), share_key(NULL, "d", "a", "b /", "c"));
+    check_shares_differ(share_key(NULL, "d", "", "/a b", "c"),
+                        share_key(NULL, "d", "", "/a", "b c"));
+    check_shares_differ(share_key(NULL, "d", "a b", "/", "c"),
+                        share_key(NULL, "d", "a", "b /", "c"));
     check_shares_differ(share_key(NULL, "a\n1", "", "/", "c"), share_key("a", "1", "", "/", "c"));
     check_shares_differ(share_key(NULL, NULL, "", "/", "c"), share_key(NULL, "d", "", "/", "c"));
     a = ts_share_rows_key(NULL, "d", TRUE, &share, 1);

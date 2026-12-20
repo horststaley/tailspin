@@ -3690,7 +3690,7 @@ static void test_sidebar_groups(void)
               "5:zed-phone 6:emile 7:ci 7:router 8:anon");
     s.have_self = true;
 
-    /* One stable ID listed twice: in one group, which names the first, with one row, the first's. */
+    /* One stable ID listed twice: in one group, which names the first, and one row, the first's. */
     peers[5] = owned_device("zed-phone", "zed@example.com", "Zed", 30);
     n_groups = ts_sidebar_groups(&s, groups, n_peers);
     CHECK(n_groups == 8 && groups[5].peer == 0);
