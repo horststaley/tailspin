@@ -377,19 +377,25 @@ bool ts_peer_route_approved(const ts_peer *peer, const char *route)
 
 void ts_peer_describe_connection(const ts_peer *peer, char *buf, size_t size)
 {
+    int written;
+
     if (size == 0)
         return;
     if (!peer->active)
-        snprintf(buf, size, _("Idle"));
+        written = snprintf(buf, size, _("Idle"));
     else if (peer->cur_addr[0] != '\0')
         /* Translators: a connection straight to the device, at its address. */
-        snprintf(buf, size, _("Direct, %s"), peer->cur_addr);
+        written = snprintf(buf, size, _("Direct, %s"), peer->cur_addr);
     else if (peer->peer_relay[0] != '\0')
-        snprintf(buf, size, _("Through peer relay %s"), peer->peer_relay);
+        written = snprintf(buf, size, _("Through peer relay %s"), peer->peer_relay);
     else if (peer->relay[0] != '\0')
-        snprintf(buf, size, _("Relayed through DERP %s"), peer->relay);
+        written = snprintf(buf, size, _("Relayed through DERP %s"), peer->relay);
     else
-        snprintf(buf, size, _("Active"));
+        written = snprintf(buf, size, _("Active"));
+    /* "" if snprintf failed, as C lets it for a text longer than INT_MAX bytes, leaving buf as it
+     * may. */
+    if (written < 0)
+        buf[0] = '\0';
     ts_format_trim(buf, size);
 }
 

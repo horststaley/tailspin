@@ -9809,6 +9809,60 @@ static void test_snprintf_failure(void)
     ts_drive_shares_clear(&taken);
 }
 
+/*
+ * The connection's and the traffic's texts, each snprintf they make failing in turn, alone: they
+ * never read what snprintf left in its buffer, which AddressSanitizer would catch, and what they
+ * give holds none of the 'x's the wrapper leaves there; a size of 0 gets nothing written.
+ */
+static void test_snprintf_failure_texts(void)
+{
+    const size_t sizes[] = {0, 1, 2, 160};
+    ts_traffic_hour busy = {.end = SECONDS(300), .since = 0, .rx_total = 5000, .tx_total = 2000,
+                            .rx_peak = 100, .tx_peak = 50, .have_now = true, .rx_now = 10,
+                            .tx_now = 5};
+    ts_traffic_hour quiet = {.end = SECONDS(300), .since = 0};
+    const ts_traffic_hour *hours[] = {&busy, &quiet};
+    char buf[160];
+    ts_status s;
+
+    load_status(&s);
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        memset(buf, 'x', sizeof buf);
+        snprintf_calls = 0;
+        snprintf_fail_at = 1;
+        ts_peer_describe_connection(peer(&s, "nLaptop2CNTRL"), buf, sizes[i]);
+        snprintf_fail_at = 0;
+        CHECK(sizes[i] == 0 ? buf[0] == 'x' && snprintf_calls == 0 : buf[0] == '\0');
+        memset(buf, 'x', sizeof buf);
+        snprintf_calls = 0;
+        snprintf_fail_at = 1;
+        ts_traffic_format_scale(5000, buf, sizes[i]);
+        snprintf_fail_at = 0;
+        CHECK(sizes[i] == 0 ? buf[0] == 'x' : buf[0] == '\0');
+    }
+    ts_status_clear(&s);
+    for (size_t h = 0; h < sizeof hours / sizeof hours[0]; h++) {
+        size_t made;
+        char *text;
+
+        snprintf_calls = 0;
+        snprintf_fail_at = SIZE_MAX;
+        text = ts_traffic_describe(hours[h]);
+        snprintf_fail_at = 0;
+        made = snprintf_calls;
+        CHECK(text != NULL && strchr(text, 'x') == NULL && made >= 2);
+        free(text);
+        for (size_t n = 1; n <= made; n++) {
+            snprintf_calls = 0;
+            snprintf_fail_at = n;
+            text = ts_traffic_describe(hours[h]);
+            snprintf_fail_at = 0;
+            CHECK(text != NULL && strchr(text, 'x') == NULL);
+            free(text);
+        }
+    }
+}
+
 /* A history whose room is full: seven devices, then the laptop, as many as its first room for
  * devices holds, the laptop with eight samples, as many as its first room for samples holds, its
  * counters climbing, so that no sample is idle. */
@@ -10022,6 +10076,7 @@ int main(int argc, char **argv)
     test_tar_read_out_of_memory();
     test_ssh_text_out_of_memory();
     test_snprintf_failure();
+    test_snprintf_failure_texts();
     test_traffic_out_of_memory();
     test_ipnbus_reader();
     test_notify_parse();
