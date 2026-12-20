@@ -1180,15 +1180,39 @@ above say. One proof run covered both, as the dispatcher chose. Run 118, at #87'
 every one of these rows and refuted none: rows 244 to 316 and row 81, with no change to the code.
 Against `src/core`'s whole spec it counts 304 held, none failed and 12 unresolved; in its project,
 316 of 328 properties proved.
-The proofs say what holds when a call returns, not that it returns. Most rows are proved against a
-published Lean statement alone. Some are proved against a Lean statement with a prose part, also
-machine-checked, for what the contract language can't say (mixed): the exact text
-`ts_peer_describe_connection`, `span_text` and `ts_traffic_describe` write, or `""` when `snprintf`
-fails; that `ts_traffic_describe` and `ts_status_debug_line` return NULL only when memory runs out;
-and the shape of a history `ts_traffic_free` and its safety row take. The run's list of mixed rows,
-and of any statement it corrected, came cut short in its comment on #87; this record lists only
-what came whole. During the run the thread answered that the text rows rest on these assumptions
-of the proof, besides those of the spec runs:
+The proofs say what holds when a call returns, not that it returns. Each row's kind:
+- proved against a published Lean statement alone: every row not named below;
+- mixed, a Lean statement with a prose part, also machine-checked, for what the contract language
+  can't say: `ts_peer_describe_connection`, `span_text` and `ts_traffic_describe`, for the exact
+  text written or `""` when `snprintf` fails; `ts_traffic_describe` and `ts_status_debug_line`, for
+  NULL only when memory runs out; `ts_traffic_free` and its safety row, for the shape of a history
+  it frees; row 81, `regions_v4` and `ts_relay_address_varies`'s safety row, for any pointer with a
+  count of 0; and both edge-case rows;
+- prose only: `ts_traffic_format_scale` and its safety row, as the call reads the locale's decimal
+  point and the static `units` table, which the contracts can't lend it; and `relay.c`'s texts, with
+  the row on its five explanations differing, as they rest on how the program's start fills a static
+  table.
+
+The run added rows, each against a published Lean statement: the PR's new static `first_with_id`,
+its result and memory safety; and the memory safety of `ts_traffic_new`, `ts_traffic_sample`,
+`ts_traffic_keep`, `ts_traffic_read_status` and their static helpers, which `ts_traffic_free`'s
+rows need. It corrected these statements, none changing what the code does:
+- the assumption on translations says less, a translation now having to use its message's
+  conversions exactly, in order and unnumbered, as the thread answered, so that every row on a text
+  `gettext` or `ngettext` gives assumes more;
+- `name_shared`'s safety row says less: it also assumes `ts_status_find_peer`'s contract and a
+  status whose integers are in range;
+- `ts_relay_describe`'s row says less: the call is lent the static `texts` table;
+- `ts_traffic_format_scale`'s rows say less, now prose, assuming that the locale doesn't change
+  during the call, that `units` holds its first pointers, and that `%.0f` prints ASCII with no NUL;
+- and two names of its model changed, with nothing else.
+
+Its other assumptions: the C library behaves as the C standard says, allocations and `snprintf`
+may fail; the contracts proved before for `format.h`, `pins.c`, `services.c` and `strbuf.c`; for
+NULL only when memory runs out, strings shorter than `SIZE_MAX` bytes; and the spec runs' settled
+conditions. Its one limit: the proof fixes which `double` `%.0f` prints, but its model of the C
+library doesn't say which digits glibc prints for it. During the run the thread answered that the
+text rows rest on these assumptions of the proof, besides those of the spec runs:
 - a translation of a format uses exactly its message's conversions, in their order, unnumbered,
   with the same flags, widths and precisions; this says less than the spec runs' "any translation
   `msgfmt --check-format` accepts", which takes numbered conversions too, and Tailspin ships no
