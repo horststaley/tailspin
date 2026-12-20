@@ -4952,10 +4952,11 @@ which allows that call; run 109 proved them at the fixed code, as below.
   then called on the same path with it; and a link it can't read for another reason means nothing
   is written. And on a model of the files, for a call during which no other process changes the
   chain, the file or its folder: every link is kept, a successful change leaves the new file with
-  the old one's mode, and nothing else changes but folders made where there were none. The model
-  takes `g_chmod` to succeed. The code doesn't look at what it returns, as on `main`: if it fails,
-  the change still returns TRUE, and the new file keeps the mode it was made with through the
-  umask, which never has a bit the old one lacked. A review of #86 found it, after the runs.
+  the old one's mode, and nothing else changes but folders made where there were none.
+  Part 2 assumes that `g_chmod` succeeds: an assumption of the proof, not only a limit. The code
+  doesn't look at what `g_chmod` returns, as on `main`, so if it fails, the change still returns
+  TRUE, with the file at the mode `g_file_set_contents_full` gave it through the umask, which never
+  has a bit the old file lacked. A review of #86 found it, after the runs.
 - Row 559: each account's pins, devices watched, groups collapsed and SSH users are kept apart, in
   groups `list_group` names. Proved against a prose statement only.
 - Row 560: the drop functions take out exactly what `listed` says is gone. Proved against a prose
@@ -5007,8 +5008,8 @@ and the file system; that the headers in `src/core` it reaches behave as they st
 `TsPinListed` callback returns and touches no `TsSettings`; that `g_set_error` and
 `g_propagate_prefixed_error` are relied on only with formats whose `%s` conversions match the
 strings passed, which the run proved of each format `settings.c` passes them; and that a
-translation of such a format keeps its `%s` conversions, as `msgfmt --check-format` checks. Run 108
-used 875 credits.
+translation of such a format keeps its `%s` conversions, as `msgfmt --check-format` checks. Row
+558's part 2 also assumes that `g_chmod` succeeds, as that row records. Run 108 used 875 credits.
 
 One run at #86's 58f2a42, run 109, a run for CDT-81, checked the eight rows again at the fixed code.
 Aristotle labels it COMPLETE: against `src/ui`'s whole spec it counts 488 held, none failed and 73
@@ -5048,4 +5049,4 @@ and the key file come to:
 - a `TsPinListed` callback returns and touches no `TsSettings`;
 - a translation of each format keeps its `%s` conversions.
 
-It used 75 credits.
+Row 558's part 2 also assumes, as in run 108, that `g_chmod` succeeds. It used 75 credits.
