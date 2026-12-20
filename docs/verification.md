@@ -473,9 +473,10 @@ does with what it read.
   `find_node`, with tests that fail without it. Its 90b7c27 has `ts_mullvad_page_update`, when
   `ts_mullvad_build` fails, show each city's switch off, insensitive and without a node, and
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
-  the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. Nor were the window
-  checks that need a display, `make screenshots`, `make check-window` and `make check-menu`, run on
-  these fixes before CI's run of them on the PR. Its run is to prove the clause. Of these,
+  the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
+  that need a display, `make screenshots`, `make check-window` and `make check-menu`, couldn't run
+  in the thread's sandbox; CI ran them on these fixes at 6010444, and they passed. Its run is to
+  prove the clause. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
