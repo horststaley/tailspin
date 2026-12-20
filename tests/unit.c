@@ -3697,6 +3697,17 @@ static void test_sidebar_groups(void)
     CHECK_STR(grouped(&s, NULL, n_peers),
               "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
               "5:zed-phone 6:emile 7:ci 7:router");
+    /* The later peer with that ID owned by another person of the same name: still one group, the
+     * first's, not named as sharing its name, and no group for the later peer alone, which has no
+     * row. */
+    peers[5] = owned_device("zed-phone", "zed@other.example", "Zed", 31);
+    n_groups = ts_sidebar_groups(&s, groups, n_peers);
+    CHECK(n_groups == 8 && groups[5].peer == 0 && !groups[5].same_name);
+    for (size_t g = 0; g < n_groups; g++)
+        CHECK(groups[g].peer != 5);
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router");
 
     /* Only exit nodes, or no devices: no groups. */
     for (size_t i = 0; i < n_peers; i++)

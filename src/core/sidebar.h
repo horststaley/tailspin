@@ -110,10 +110,12 @@ const char *ts_person_name(const ts_peer *peer);
 /*
  * Writes the groups the sidebar lists its devices in, in the order it lists
  * them, and returns how many it wrote. The devices grouped are the peers
- * listed outside the exit nodes (ts_sidebar_section): tagged ones in the
- * tagged devices' group; else those whose owner the status names neither by
- * display name nor by login name in the unknown group; else each in a
- * person's, one for each name (ts_person_name), login name and user ID. The
+ * listed outside the exit nodes (ts_sidebar_section), a stable ID listed
+ * twice counting as its first peer alone, as in ts_sidebar_build's rows:
+ * tagged ones in the tagged devices' group; else those whose owner the
+ * status names neither by display name nor by login name in the unknown
+ * group; else each in a person's, one for each name (ts_person_name), login
+ * name and user ID. The
  * person who owns this device leads, unless it's tagged or its owner isn't
  * named; then the other people by name ignoring ASCII case, then its bytes,
  * login name and user ID; then the tagged devices, then the unknown group.
