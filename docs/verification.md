@@ -1233,10 +1233,11 @@ The run's other 12 unresolved rows of `src/core`'s spec are earlier tickets' row
 didn't take up, such as `tar.c` and `taildrop.c`, whose rows group 3 runs again; their sections
 record them.
 
-Group 6's part B, in #87: spec run 120, on `main` at 020bf93, stated rows 317 to 432 of
+Group 6's part B, in #87: spec run 120, on `main` at 020bf93, stated rows 329 to 432 of
 `src/core`'s spec, for `pins.c` with b07408c's key, `mullvad.c`, `prefs.c` and `prefix.c`, none
 with a result yet, and found no bug in the four files. It also wrote rows 267, 268 and 309 as run
-118 had corrected them, and row 317, `first_with_id`, which run 118 added. Its row 432 says which
+118 had corrected them, and rows 317 to 328, which run 118 added and proved: `first_with_id` and
+`traffic.c`'s functions and helpers. Its row 432 says which
 keys stay as `main` wrote them: every key whose parts hold no space and no `%`, unless it has a
 server's URL but no tailnet's name, the owner's choice on card 1186. Its questions settled, besides
 cards 1186 and 1188 above, these assumptions on the C library, of the kind card 1140 settled:
@@ -1249,8 +1250,9 @@ of their own.
 
 Proof run 122, on #87 at 42ab446, for those rows, stopped unfinished when billing ran out of
 credit: it proved none of them and refuted none. Its 316 held rows are the ones run 118 proved, and
-its 116 unresolved rows are rows 317 to 432 and run 118's 12, so group 6's part B has no result yet
-and needs a run of its own. Before it stopped, two corrections were agreed for that run, each
+its 116 unresolved rows are part B's 104, rows 329 to 432, and the 12 earlier rows run 118 left
+unresolved (4, 82, 84 to 86, 92 to 96, 101 and 172), so group 6's part B has no result yet and
+needs a run of its own. Before it stopped, two corrections were agreed for that run, each
 stating less, neither a promise to the user and the code unchanged:
 - rows 365 and 366, `is_host`, and 390 and 391, `ts_prefix_parse`: the caller lends them the
   thread's `errno`, which `inet_pton` may change, as the rows for `ts_prefs_check_control_url`,
