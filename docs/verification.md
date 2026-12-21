@@ -1261,6 +1261,42 @@ stating less, neither a promise to the user and the code unchanged:
 - rows 334 and 335, `ts_pins_rank`: a non-NULL `pinned` points to a live array of at least
   max(n, 1) readable entries, each NULL or a string, as an empty list's `{NULL}` with n 0 does.
 
+Proof run 125, on #87 at 75db70a, with the same code in these files as at 42ab446, proved every one
+of part B's rows, 329 to 432, and refuted none, with no change to the code. In its project, 420 of
+432 properties proved; against `src/core`'s whole spec, 420 held, none failed and 12 unresolved,
+the 12 earlier rows run 118 left. It left rows 267, 268 and 309 as run 118 had them, their
+functions being outside its files. The proofs say what holds when a call returns, not that it
+returns. Each row's kind:
+- proved against a published Lean statement alone: every row from 329 to 432 not named below, 92
+  rows, the edge cases of rows 338 and 414 among them, now stated as contracts on the functions;
+- mixed, the Lean statement giving the result and allowing a failure, with the clause that it fails
+  only when memory runs out proved in prose: rows 329, `ts_pins_account`, 332, `append_escaped`,
+  419, `completes_family`, 421, `ts_prefs_check_route`, 423, `edit_routes`, 425, 427 and 429,
+  `ts_prefs_edit_add_route`, `ts_prefs_edit_remove_route` and
+  `ts_prefs_edit_advertise_exit_node`; for 419 and 421 the clause covers the size limit too;
+- prose only, each resting on what the contract language can't state of the C library, the
+  `strncasecmp` reading or `qsort` sorting by its comparison: rows 369,
+  `ts_prefs_check_control_url`, 370, `ts_prefs_uses_control_url`, 372, `ts_mullvad_build`, and
+  389, its edge cases; their memory-safety rows, 367, 368 and 373, are against Lean statements.
+
+It corrected these statements, each saying less, none changing what the code does:
+- rows 365 and 366, `is_host`, and 390 and 391, `ts_prefix_parse`, on `errno`, and rows 334 and
+  335, `ts_pins_rank`, on its list, as agreed for run 122 above;
+- row 421, `ts_prefs_check_route`: it also gives `TS_ROUTE_EXIT_LOCKED` for a route
+  `completes_family` refuses at its size limit, prefs offering `SIZE_MAX / sizeof (ts_prefix)`
+  routes or more, which no process can hold, as row 419 says and as the thread answered;
+- row 414: its example, `"  10.0.0.0/8 \n"`, gives `TS_ROUTE_OK` only for prefs that offer no
+  routes and don't lock the exit node; for any prefs, the padded text gives what `"10.0.0.0/8"`
+  gives.
+
+Its clauses that a call fails only when memory runs out are proved as: with `malloc`, `realloc`
+and `strdup` never failing, and the size bounds in each row's comments, the result is exactly the
+one stated. Its other assumptions: the C library behaves as C11 says, allocations failing or not;
+`inet_pton` and `strncasecmp` as spec run 120's questions settled; and the contracts of the
+functions outside these files the rows rely on, the services helpers, the status readers and the
+sidebar's helpers, each proved from its own code. The owner's choices on cards 1137, 1186 and 1188
+are in the rows as stated.
+
 Group 6's part C1, in #87: spec run 124, on `main` at 020bf93, stated rows 630 to 677 of `src/ui`'s
 spec, for `accounts.c`, `tray-status.c`, the new `row-keys.c`, the pages' keys in `sharing-page.c`,
 `peer-page.c` and `preferences.c`, and `mullvad-page.c`, with a memory-safety row for each
