@@ -1328,8 +1328,9 @@ an `http://` or `https://` URL reaching `gtk_uri_launcher_new`; `check_login` op
 page at most once a login; only Taildrive's address for the tailnet mounted, opened or shown; the
 SSH command started exactly as `ts_ssh_command` gives it, with no shell and no search of `PATH`,
 and the one copied exactly `ts_ssh_command_text`'s; `*why` set exactly when the SSH functions fail,
-except where the policy's refusal already showed a toast; each asynchronous start's reference dropped exactly once; and a
-memory-safety row for each of the fourteen functions and `on_shared_folders_launched`. It restated
+except where the policy's refusal already showed a toast; each asynchronous start's reference
+dropped exactly once; and a memory-safety row for each of the fourteen functions and
+`on_shared_folders_launched`. It restated
 the memory-safety rows 408, 414, 508, 510 and 514, of `on_admin_console_action`,
 `on_open_shared_folders_action`, `open_login_page`, `check_login` and `on_shared_folders_mounted`,
 for `main`'s code: #81's runs proved three of them before `main` moved parts of `window.c` into the
