@@ -1261,6 +1261,31 @@ stating less, neither a promise to the user and the code unchanged:
 - rows 334 and 335, `ts_pins_rank`: a non-NULL `pinned` points to a live array of at least
   max(n, 1) readable entries, each NULL or a string, as an empty list's `{NULL}` with n 0 does.
 
+Group 6's part C1, in #87: spec run 124, on `main` at 020bf93, stated rows 630 to 677 of `src/ui`'s
+spec, for `accounts.c`, `tray-status.c`, the new `row-keys.c`, the pages' keys in `sharing-page.c`,
+`peer-page.c` and `preferences.c`, and `mullvad-page.c`, with a memory-safety row for each
+function. None has a result on #87's code yet. It refuted one on `main`'s code, row 636,
+`ts_account_is_current` as 8c756c9 makes it, which `main`'s gives true for a NULL account and any
+profile; the earlier rows on `window.c` already assumed the narrow reading, and stay as they were.
+It also read, without a run, that `main`'s Mullvad page meets neither of rows 645 and 646, its rows
+keeping their nodes after a failed list and a row turned on with no node stopping the exit node,
+which 90b7c27 changes. It found nothing else. `accounts.c`'s and `tray-status.c`'s rows are
+against published Lean statements; the rest are prose, since `main` has no `row-keys.c` and GTK's
+state across calls is beyond a single call's contract. Rows 562 to 629, on `settings.c`, and rows
+554 to 561, now proved, come from earlier runs on code `main` has, not from this part. Its
+questions settled:
+- the Mullvad page's rows assume that `ts_mullvad_page_update` runs only while the window is
+  updating, as its one call does, and that GTK lets no one toggle a row that can't be used, with no
+  change to the code, as the owner's card 1137 has a failed list's rows;
+- two keys are the same as the code has it, a NULL string reading as `""` as on `main`, with
+  `ts_share_rows_key`'s `have` 0 or 1 and `ts_row_list_key`'s entries each NULL or a string;
+- `tray-status.c`, which #87 doesn't change, is stated as `main` has it;
+- the thread's assumptions: a shell reads a byte of 0x80 or above inside single quotes as itself,
+  and a translation of "This _Device: %s" has one mnemonic and one of "%s (%s)" none.
+Its rows also assume GLib 2.80, GTK 4.14 and libadwaita 1.5 as documented, with allocations that
+abort rather than fail. The run needed declarations the stand-ins in `docs/verification/standin`
+lacked, for `mullvad-page.c` and `preferences.c`; #87 adds them.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
