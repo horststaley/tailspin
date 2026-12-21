@@ -1322,6 +1322,35 @@ Its rows also assume GLib 2.80, GTK 4.14 and libadwaita 1.5 as documented, with 
 abort rather than fail. The run needed declarations the stand-ins in `docs/verification/standin`
 lacked, for `mullvad-page.c` and `preferences.c`; #87 adds them.
 
+Group 6's part C2: spec run 126, on `main` at 020bf93, stated rows 678 to 696 of `src/ui`'s spec,
+for what `window.c` launches from what it read, as `main` has it, since #87 doesn't change it: only
+an `http://` or `https://` URL reaching `gtk_uri_launcher_new`; `check_login` opening the login
+page at most once a login; only Taildrive's address for the tailnet mounted, opened or shown; the
+SSH command started exactly as `ts_ssh_command` gives it, with no shell and no search of `PATH`,
+and the one copied exactly `ts_ssh_command_text`'s; `*why` set exactly when the SSH functions fail,
+except where the policy's refusal already showed a toast; each asynchronous start's reference dropped exactly once; and a
+memory-safety row for each of the fourteen functions and `on_shared_folders_launched`. It restated
+the memory-safety rows 408, 414, 508, 510 and 514, of `on_admin_console_action`,
+`on_open_shared_folders_action`, `open_login_page`, `check_login` and `on_shared_folders_mounted`,
+for `main`'s code: #81's runs proved three of them before `main` moved parts of `window.c` into the
+`window-*.c` files, so they're open again. The run ended COMPLETE_WITH_ERRORS: `window.c` includes
+six headers its upload lacked, `window-accounts.h`, `window-changes.h`, `window-dialogs.h`,
+`window-menus.h`, `window-notify.h` and `window-policy.h`, so every row is in prose for now, and
+the proof run is to have them. It read the code and found no counterexample. Its question came
+while the thread couldn't answer, so the rows use its own proposals, which the thread has since
+read and keeps:
+- `ts_prefs_admin_console_url` gives NULL or an address beginning `https://`, as its one constant
+  does;
+- in screenshot mode, `find_program` is given a plain command's name, as Tailspin's terminals and
+  `ssh` are, and the hook doesn't keep `argv`, as neither of `screenshot.c`'s does;
+- `check_login` is called with a snapshot, as `apply_snapshot` calls it;
+- `ts_ssh_command_free(NULL)` does nothing, as `ssh.c` has it; `ts_drive_access_problem` gives NULL
+  or a string and reads only the snapshot; `ts_terminal_find`'s path is the one `find_program`
+  gave; and translations of `"%s: %s"` and `"Couldn't open %s: %s"` keep their two `%s`;
+- with no tailnet's name, the address is Taildrive's root, `dav://100.100.100.100:8080/`, as
+  `drive.h` says of `ts_drive_folder_uri`; it is opened only while `tailscaled` runs and the policy
+  lets this device open others' folders, and the page shows that address before it's opened.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
