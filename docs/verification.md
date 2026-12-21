@@ -1357,13 +1357,14 @@ restated rows, has no result: it proved none of its 72 rows and refuted none. Ar
 environment had lost GLib's headers, which earlier runs had, and every file it was to check
 includes them, so none could be translated. It read the code instead and found no input that
 breaks a row under its assumptions, but for two wordings it corrected; that reading is no proof.
-The owner is to choose, on card 1223, between GLib 2.80.0's headers back in the environment and a
-GLib stand-in in `docs/verification/standin`, which would have to match 2.80.0 exactly on its
-macros and inline functions, such as `g_strdup`, `g_new`, the type casts and autoptr, and on the
-layouts of `GString`, `GPtrArray`, `GArray`, `GError`, `GValue` and the type structs; the src/ui
-proof waits for it. Of its rows, 16 are against published Lean statements, `accounts.c`'s and
-`tray-status.c`'s eight each, and 56 are prose. The thread's answers to its questions, which the
-next run keeps, each saying less unless it says otherwise:
+Offered GLib 2.80.0's headers back in the environment or a GLib stand-in in
+`docs/verification/standin`, which would have had to match 2.80.0 exactly on its macros and inline
+functions, such as `g_strdup`, `g_new`, the type casts and autoptr, and on the layouts of
+`GString`, `GPtrArray`, `GArray`, `GError`, `GValue` and the type structs, the owner chose on card
+1223 to have the real headers back; the src/ui proof waits for them. Of its rows, 16 are against
+published Lean statements, `accounts.c`'s and `tray-status.c`'s eight each, and 56 are prose. The
+thread's answers to its questions, which the next run keeps, each saying less unless it says
+otherwise:
 - "Allocation aborts" is GLib's allocators alone: the C library's `malloc` and `strdup` may fail,
   so `find_program` gives NULL then too, which its callers take as nothing found; it is given a
   command's name, never empty;
@@ -1389,8 +1390,8 @@ next run keeps, each saying less unless it says otherwise:
 - `check_login`, saying more: it opens the login page only while `tailscaled` needs a login, at
   most once a click, and gives up only when there's still no link after 30 seconds.
 The tray's icon, which shows Tailscale on while the backend runs before this device has its node,
-as its text says "Connecting", is stated as the code has it; whether to keep it is the owner's, on
-card 1224. The run also noted that its Lean statements for `accounts.c` and `tray-status.c` take
+as its text says "Connecting", is stated as the code has it, which the owner chose on card 1224 to
+keep. The run also noted that its Lean statements for `accounts.c` and `tray-status.c` take
 `g_strdup_printf` to give a string always, which holds only under the size above, for when they're
 next checked; and it moved its Lean project to Lean v4.37.0-rc2, which stays in Aristotle's
 project: loopd's spec file brings no Lean files into the repo.
