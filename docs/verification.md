@@ -1352,6 +1352,49 @@ read and keeps:
   `drive.h` says of `ts_drive_folder_uri`; it is opened only while `tailscaled` runs and the policy
   lets this device open others' folders, and the page shows that address before it's opened.
 
+Proof run 127, on #87 at 3e4c727, for parts C1 and C2 together, rows 630 to 696 and the five
+restated rows, has no result: it proved none of its 72 rows and refuted none. Aristotle's
+environment had lost GLib's headers, which earlier runs had, and every file it was to check
+includes them, so none could be translated. It read the code instead and found no input that
+breaks a row under its assumptions, but for two wordings it corrected; that reading is no proof.
+The owner is to choose, on card 1223, between GLib 2.80.0's headers back in the environment and a
+GLib stand-in in `docs/verification/standin`, which would have to match 2.80.0 exactly on its
+macros and inline functions, such as `g_strdup`, `g_new`, the type casts and autoptr, and on the
+layouts of `GString`, `GPtrArray`, `GArray`, `GError`, `GValue` and the type structs; the src/ui
+proof waits for it. Of its rows, 16 are against published Lean statements, `accounts.c`'s and
+`tray-status.c`'s eight each, and 56 are prose. The thread's answers to its questions, which the
+next run keeps, each saying less unless it says otherwise:
+- "Allocation aborts" is GLib's allocators alone: the C library's `malloc` and `strdup` may fail,
+  so `find_program` gives NULL then too, which its callers take as nothing found; it is given a
+  command's name, never empty;
+- `g_shell_quote` quotes as GLib 2.80.0's code does, in single quotes, `'` written `'\''`;
+- the assumption on translations, a format's conversions kept exactly and in order, covers every
+  format these files translate, and the five problem texts of the sharing page translate to
+  different, non-empty strings, as its rows depend on the problem, not only on its text;
+- the Mullvad page rests on `ts_mullvad_build`'s rows in `src/core`, which run 125 proved, and on
+  its layout of cities, named as an assumption where those rows don't state it;
+- the status's strings are never NULL, as `ts_status_parse` gives them; GIO keeps a call's source
+  object alive during its callback; the window's display isn't NULL; and a `GdkAppLaunchContext`
+  serves as a `GAppLaunchContext`;
+- each text formatted with `g_strdup_printf` or `g_string_append_printf` is under `INT_MAX` bytes,
+  so that none gives NULL, as every reply from `tailscaled` is at most 64 MiB;
+- row 646 is a claim on what can be reached: a row with no node, which a failed list leaves off
+  and unusable, can't be toggled but by an update, whose toggles do nothing;
+- the tray's address: a snapshot whose addresses hold no `.` gives the first of them, an
+  IPv4-mapped IPv6 address counting as IPv4, which `tailscaled` never gives this device;
+- the launches' references leave out `allowed()`'s idle reference; `ssh_host_for` gives the host
+  for the peer `ts_status_find_peer` gives, the same in effect;
+- `ts_window_open_ssh` frees the command and the two paths, and `ts_window_copy_ssh_command` the
+  text, neither the host, which the snapshot owns: less on freeing, more on not freeing;
+- `check_login`, saying more: it opens the login page only while `tailscaled` needs a login, at
+  most once a click, and gives up only when there's still no link after 30 seconds.
+The tray's icon, which shows Tailscale on while the backend runs before this device has its node,
+as its text says "Connecting", is stated as the code has it; whether to keep it is the owner's, on
+card 1224. The run also noted that its Lean statements for `accounts.c` and `tray-status.c` take
+`g_strdup_printf` to give a string always, which holds only under the size above, for when they're
+next checked; and it moved its Lean project to Lean v4.37.0-rc2, which stays in Aristotle's
+project: loopd's spec file brings no Lean files into the repo.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
