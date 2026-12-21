@@ -1233,6 +1233,20 @@ The run's other 12 unresolved rows of `src/core`'s spec are earlier tickets' row
 didn't take up, such as `tar.c` and `taildrop.c`, whose rows group 3 runs again; their sections
 record them.
 
+Group 6's part B, in #87: spec run 120, on `main` at 020bf93, stated rows 317 to 432 of
+`src/core`'s spec, for `pins.c` with b07408c's key, `mullvad.c`, `prefs.c` and `prefix.c`, none
+with a result yet, and found no bug in the four files. It also wrote rows 267, 268 and 309 as run
+118 had corrected them, and row 317, `first_with_id`, which run 118 added. Its row 432 says which
+keys stay as `main` wrote them: every key whose parts hold no space and no `%`, unless it has a
+server's URL but no tailnet's name, the owner's choice on card 1186. Its questions settled, besides
+cards 1186 and 1188 above, these assumptions on the C library, of the kind card 1140 settled:
+`inet_pton` reads addresses as glibc's does, an IPv4 part refused with a leading zero and an IPv6
+group taken with one; and `strncasecmp(s, "https://", 8)` is 0 exactly when `s` begins with
+`https://` up to ASCII case, as in every locale glibc ships, the locale changing only as Tailspin
+starts. And the functions the listed ones call, as `ts_prefs_check_control_url`'s helpers,
+`is_tailscale_control`, `ts_prefix_contains`, `ts_prefixes_cover` and `address_bits`, have rows
+of their own.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
