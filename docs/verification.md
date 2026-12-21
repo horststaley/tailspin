@@ -1111,8 +1111,16 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the owner chose on card 1137: each space in the tailnet's name and the URL is written `%20`, and
   each `%` is written `%25`. A key whose parts hold neither, as every Tailscale tailnet's and an
   ordinary URL's do, stays as it was, so no pins move; an account whose tailnet or URL holds one
-  gets a new key, and its pins under the old one are left unread. A test fails without it; its run
-  is to prove it.
+  gets a new key, and its pins under the old one are left unread. A test fails without it. Spec
+  run 120 found that this still gave user 1001 on tailnet `https://b` with Tailscale's server the
+  key of user 1001 with no tailnet's name and the server `https://b`. The owner chose on card 1186
+  to leave the tailnet's part empty, with its space, when it has no name and the server isn't
+  Tailscale's: `1001  https://b`, in b07408c, with a test that fails without it. Accounts with no
+  tailnet's name on a server other than Tailscale's get a new key, and lose the pins saved under
+  the old one. The key drops exactly one `/` from a URL's end, as `is_tailscale_control` does in
+  deciding which server is Tailscale's own, so that `https://login.tailscale.com//` isn't
+  Tailscale's own and `https://h/` and `https://h//` are two servers with two keys; the owner chose
+  on card 1188 to keep this, a limit. Its run is to prove the key unambiguous.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
