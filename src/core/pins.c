@@ -36,13 +36,15 @@ char *ts_pins_account(const ts_status *status, const ts_prefs *prefs)
 {
     char user[24];
     ts_strbuf b;
+    bool tailnet;
 
     if (!status->have_self || status->self.id[0] == '\0' || status->self.user_id == 0)
         return NULL;
     snprintf(user, sizeof user, "%" PRId64, status->self.user_id);
     ts_strbuf_init(&b);
     ts_strbuf_append_str(&b, user);
-    if (status->tailnet != NULL && status->tailnet[0] != '\0') {
+    tailnet = status->tailnet != NULL && status->tailnet[0] != '\0';
+    if (tailnet) {
         ts_strbuf_append(&b, " ", 1);
         append_escaped(&b, status->tailnet, strlen(status->tailnet));
     }
@@ -53,6 +55,9 @@ char *ts_pins_account(const ts_status *status, const ts_prefs *prefs)
         if (len > 0 && prefs->control_url[len - 1] == '/')
             len--;
         if (len > 0) {
+            /* Without a tailnet's name, its part is left empty, so that the URL isn't read as one. */
+            if (!tailnet)
+                ts_strbuf_append(&b, " ", 1);
             ts_strbuf_append(&b, " ", 1);
             append_escaped(&b, prefs->control_url, len);
         }

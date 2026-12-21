@@ -4187,7 +4187,7 @@ static void test_pins(void)
     tailnet = s.tailnet;
     s.tailnet = "";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "1001 https://hs.example.com");
+    CHECK_STR(account, "1001  https://hs.example.com");
     free(account);
     /* A space or a % in the tailnet's name or the URL is escaped, so that user 1001 on tailnet
      * "a https://b" with Tailscale's server isn't user 1001 on tailnet "a" with the server
@@ -4201,6 +4201,18 @@ static void test_pins(void)
     p.control_url = "https://b";
     account = ts_pins_account(&s, &p);
     CHECK_STR(account, "1001 a https://b");
+    free(account);
+    /* Nor is user 1001 on tailnet "https://b" with Tailscale's server user 1001 with no tailnet's
+     * name and the server "https://b", whose tailnet's part is left empty. */
+    s.tailnet = "https://b";
+    p.control_url = NULL;
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 https://b");
+    free(account);
+    s.tailnet = "";
+    p.control_url = "https://b/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001  https://b");
     free(account);
     s.tailnet = "50% off";
     p.control_url = "https://hs.example.com/a b%/";
