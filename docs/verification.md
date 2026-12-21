@@ -1247,6 +1247,18 @@ starts. And the functions the listed ones call, as `ts_prefs_check_control_url`'
 `is_tailscale_control`, `ts_prefix_contains`, `ts_prefixes_cover` and `address_bits`, have rows
 of their own.
 
+Proof run 122, on #87 at 42ab446, for those rows, stopped unfinished when billing ran out of
+credit: it proved none of them and refuted none. Its 316 held rows are the ones run 118 proved, and
+its 116 unresolved rows are rows 317 to 432 and run 118's 12, so group 6's part B has no result yet
+and needs a run of its own. Before it stopped, two corrections were agreed for that run, each
+stating less, neither a promise to the user and the code unchanged:
+- rows 365 and 366, `is_host`, and 390 and 391, `ts_prefix_parse`: the caller lends them the
+  thread's `errno`, which `inet_pton` may change, as the rows for `ts_prefs_check_control_url`,
+  `ts_prefs_check_route` and `completes_family` already say; nothing in Tailspin reads `errno`
+  after them;
+- rows 334 and 335, `ts_pins_rank`: a non-NULL `pinned` points to a live array of at least
+  max(n, 1) readable entries, each NULL or a string, as an empty list's `{NULL}` with n 0 does.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
