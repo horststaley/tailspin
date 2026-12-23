@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.2 - 2026-12-23
+
+### Fixed
+
+- **Taildrop:** a file saved as it comes, into the folder chosen beforehand, that `tailscaled`
+  refuses because only root and Tailscale's operator can receive files, no longer shows the
+  operator's dialog, which brought up a window Tailspin had started hidden. It's told as the other
+  failed saves are, in a toast, and the file's row says only root and Tailscale's operator can
+  receive files. Saving it by hand still shows the operator's command. A drop of 4,294,967,295
+  files or more on a device's page is refused, sending nothing, where it could crash Tailspin.
+- **Network check:** the captive portal check no longer asks a DERP server that runs STUN alone,
+  and no web server, for `/generate_204`, so such a server no longer makes the device page say a
+  captive portal was found, or that none was, where it couldn't tell. A DERP region whose score
+  in Tailscale's DERP map is too large for a number, as `1e999`, now counts as having no score, as
+  one of 0 or below does, where a time of 0 to it could keep it the nearest region.
+- **Settings:** in a settings file that sets a key twice, as a hand edit can leave it, a change
+  leaves one line of the key, and taking the key out, as when the receive folder goes back to the
+  default or the last pin goes, leaves none, where the earlier line stayed and the next read took
+  it. A Pinned, Watched or Collapsed list that can't be read, as with a byte that isn't UTF-8, is
+  left as it is: a pin, a watch or a collapse fails, saying so, where the next change wrote over
+  the list and lost every item in it. A change to a settings file reached through a symbolic link
+  that can't be read, as with an I/O error, writes nothing and fails, saying why,
+  where it replaced the link with a file.
+
 ## 0.3.1 - 2026-12-07
 
 ### Fixed

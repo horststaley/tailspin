@@ -95,6 +95,18 @@
   </branding>
 
   <releases>
+    <release version="0.3.2" date="2026-12-23">
+      <description>
+        <p>
+          Fixes: a received file Tailscale refuses to save for want of the operator's rights no
+          longer brings up a window started hidden; the network check no longer asks a DERP server
+          that runs STUN alone whether there's a captive portal, and a DERP region's score too
+          large for a number no longer keeps it the nearest region; and a change to the settings
+          no longer leaves a key's earlier line behind, loses a list it can't read, or replaces a
+          symbolic link it can't read with a file.
+        </p>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-07">
       <description>
         <p>
