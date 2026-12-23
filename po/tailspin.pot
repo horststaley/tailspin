@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-12-13 21:54-0800\n"
+"POT-Creation-Date: 2026-12-23 12:23-0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -176,6 +176,17 @@ msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid "Choosing the device to send a file to"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Fixes: a received file Tailscale refuses to save for want of the operator's "
+"rights no longer brings up a window started hidden; the network check no "
+"longer asks a DERP server that runs STUN alone whether there's a captive "
+"portal, and a DERP region's score too large for a number no longer keeps it "
+"the nearest region; and a change to the settings no longer leaves a key's "
+"earlier line behind, loses a list it can't read, or replaces a symbolic link "
+"it can't read with a file."
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
