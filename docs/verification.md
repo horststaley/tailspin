@@ -486,8 +486,9 @@ does with what it read.
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
   the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
   that need a display, `make screenshots`, `make check-window` and `make check-menu`, couldn't run
-  in the thread's sandbox; CI ran them on these fixes at 6010444, and they passed. Its run is to
-  prove the clause. Of these,
+  in the thread's sandbox; CI ran them on these fixes at 6010444, and they passed. Proof run 152,
+  in group 6's section, proved the rows on `accounts.c`, `row-keys.c`, the pages' keys and the
+  Mullvad page at #87's ee3458b, under its assumptions. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
@@ -1305,7 +1306,7 @@ are in the rows as stated.
 Group 6's part C1, in #87: spec run 124, on `main` at 020bf93, stated rows 630 to 677 of `src/ui`'s
 spec, for `accounts.c`, `tray-status.c`, the new `row-keys.c`, the pages' keys in `sharing-page.c`,
 `peer-page.c` and `preferences.c`, and `mullvad-page.c`, with a memory-safety row for each
-function. None has a result on #87's code yet. It refuted one on `main`'s code, row 636,
+function. Proof run 152, below, proved them on #87's code. It refuted one on `main`'s code, row 636,
 `ts_account_is_current` as 02e45e5 makes it, which `main`'s gives true for a NULL account and any
 profile; the earlier rows on `window.c` already assumed the narrow reading, and stay as they were.
 It also read, without a run, that `main`'s Mullvad page meets neither of rows 645 and 646, its rows
@@ -1341,8 +1342,8 @@ the memory-safety rows 408, 414, 508, 510 and 514, of `on_admin_console_action`,
 for `main`'s code: #81's runs proved three of them before `main` moved parts of `window.c` into the
 `window-*.c` files, so they're open again. The run ended COMPLETE_WITH_ERRORS: `window.c` includes
 six headers its upload lacked, `window-accounts.h`, `window-changes.h`, `window-dialogs.h`,
-`window-menus.h`, `window-notify.h` and `window-policy.h`, so every row is in prose for now, and
-the proof run is to have them. It read the code and found no counterexample. Its question came
+`window-menus.h`, `window-notify.h` and `window-policy.h`, so every row was in prose; proof run
+152, below, had them. It read the code and found no counterexample. Its question came
 while the thread couldn't answer, so the rows use its own proposals, which the thread has since
 read and keeps:
 - `ts_prefs_admin_console_url` gives NULL or an address beginning `https://`, as its one constant
@@ -1366,7 +1367,7 @@ Offered GLib 2.80.0's headers back in the environment or a GLib stand-in in
 `docs/verification/standin`, which would have had to match 2.80.0 exactly on its macros and inline
 functions, such as `g_strdup`, `g_new`, the type casts and autoptr, and on the layouts of
 `GString`, `GPtrArray`, `GArray`, `GError`, `GValue` and the type structs, the owner chose on card
-1223 to have the real headers back; the src/ui proof waits for them. Of its rows, 16 are against
+1223 to have the real headers back, which run 152 had. Of its rows, 16 are against
 published Lean statements, `accounts.c`'s and `tray-status.c`'s eight each, and 56 are prose. The
 thread's answers to its questions, which the next run keeps, each saying less unless it says
 otherwise:
@@ -1400,6 +1401,69 @@ keep. The run also noted that its Lean statements for `accounts.c` and `tray-sta
 `g_strdup_printf` to give a string always, which holds only under the size above, for when they're
 next checked; and it moved its Lean project to Lean v4.37.0-rc2, which stays in Aristotle's
 project: loopd's spec file brings no Lean files into the repo.
+
+Proof run 152, on #87 at ee3458b, for parts C1 and C2 again with header set gtk4, the machine's own
+GLib 2.80.0, GTK 4.14.5 and libadwaita 1.5.0 headers, ended COMPLETE: 72 of 72 rows proved, none
+refuted or unresolved. Its results are partial correctness, against a formal model of the code and
+of the library functions it calls: each holds whenever the call returns. By file: `accounts.c` 15,
+`row-keys.c` 6, `tray-status.c` 13, `mullvad-page.c` 9, `sharing-page.c` 1, `peer-page.c` 1,
+`preferences.c` 2, the keep-rows row across the pages 1, and `window.c` 24, the five restated rows
+among them. loopd matched none of the 72 to the spec file's rows by name, reporting 0 held, 0 failed
+and 696 unresolved, each "not among this run's", as the run named them anew; so no spec row is
+marked held by it. The run gives no map by name. As the thread reads it, the 72 are rows 630 to 696
+and the five restated rows, 67 and 5, as the counts by file agree with. Kinds: `accounts.c`'s and
+`tray-status.c`'s rows are against published Lean statements; most of run 126's rows, on `window.c`,
+are now formal contracts and the rest prose; the run's report says which of each file's rows are
+which, and this record doesn't list them: the run is mixed. The build took `TS_VERSION` as "0.3.1",
+`main` being 0.3.2; no file the run checked reads it, only `main.c`, `about.c` and `screenshot.c`
+do, so no row depends on it.
+
+It corrected these statements:
+- `on_shared_folders_mounted`'s memory-safety row: the callback borrows the `GFile`, which GIO keeps
+  alive for the call, and never releases it; it frees the launch context, the URI, the toast's text
+  and the error, also after a cancel, and drops the window's reference it was given exactly once,
+  the launch taking one of its own. Less on freeing, and exact on references;
+- `ts_operator_command`'s two rows carry the size condition below, as `ts_add_account_command`'s do:
+  less;
+- `ts_account_title`'s and `ts_account_label`'s rows lose the assumption on translating `"%s (%s)"`,
+  which `accounts.c` doesn't translate: more;
+- the tray's address, and row 646, as run 127's answers had them: less;
+- a translation of "This _Device: %s" has exactly one `_`, followed by a character of the format's
+  own text, and exactly one `%s`, so that the label's one mnemonic is the format's: more, of
+  translators. `"%s (%s)"`, which `tray-status.c` does translate, gives no mnemonic, as
+  `ts_menu_escape` doubles each `_` it gives.
+
+Its assumptions, each saying less, and each written into the rows it affects, besides run 127's
+answers above:
+- each text a row's call formats with `g_strdup_printf` or `g_string_append_printf`, in its own
+  file, `row-keys.c` or `accounts.c`, is under `INT_MAX` bytes; the texts are translations, what
+  `tailscaled` gave, which Tailspin reads only up to 64 MiB, a network's name, the user's name, or
+  the policy file's, which is read only up to 64 KiB;
+- GObject instances GLib and GTK give are aligned for their types and can be used as their parents
+  and the interfaces they implement, and GLib's own structures are aligned too; `g_steal_pointer`
+  works as documented, though it reaches the variable through a `void *`; a `GError` from GLib is on
+  the heap; and GCC converts `(int)n->kind` modulo 2^32;
+- the functions the rows call in files the run doesn't check behave as their headers say, with no
+  other effect: in `window.c` for the Mullvad page, and the window's parts, the mini window, the
+  tray, the settings, the networks, the client and `src/core`; turning the exit node on or off from
+  a city's row doesn't reach the page again before it returns, as `ts_actions_run`'s handlers only
+  start a read; and the peers' and cities' names are valid UTF-8, as `src/core`'s JSON parser gives
+  them;
+- the window's callers: its fields are live from the end of `ts_window_init` until
+  `ts_window_dispose` begins, the mini window's NULL or live; `login_url` is a string while
+  `login_pending`; the times it keeps are 0 or earlier readings of `g_get_monotonic_time`, which
+  never goes back; and its "tailspin-focus-told" data is absent or TRUE, as `window.c` alone sets
+  it.
+
+The wordings these replace broke for inputs out of reach: a city's name of 2^31 bytes, for which the
+Mullvad page's update reads past its list of cities, as the run reproduced with stand-ins for some
+library functions; a subtitle, a toast's text or a reason of `INT_MAX` bytes, which comes back NULL;
+and an operator command of nearly 2 GiB. Every name comes from `tailscaled`'s replies, which
+`client.c` reads only up to `TS_LOCALAPI_MAX_RESPONSE`, 64 MiB, so no code changes for them; this
+isn't an owner's choice. Its limits: `check_login`'s row that it opens the page once doesn't cover
+writes through a cast or an offset, and its condition that `apply_snapshot` gives it a snapshot
+isn't proved here; and the checks of earlier runs for 16 other `src/ui` files no longer build in
+Aristotle's project, so they stand as their runs reported them, and no row here depends on them.
 
 ## HTTP responses
 
