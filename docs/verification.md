@@ -1476,28 +1476,36 @@ files the window's split made, `window-accounts.c`, `window-changes.c`, `window-
 section on the split below asks. It stated them on `main`'s code, which #87 left as it was until
 2a61e64 changed `window-dialogs.c` and `window-menus.c`; of its rows, those of
 `ts_window_dialogs_show_operator`, `on_permission_dialog_closed`, `ts_window_dialogs_free`, `keep`,
-`forget` and `ts_window_menus_add_tray`, and the rows `not_after_free` and `no_leak`, describe what
-2a61e64 changed, and part D1's proof run is to restate them for #87's code. None has a result, as a
-spec run proves nothing. loopd couldn't read the run's results, as Aristotle's project now lists
-more entries than loopd reads, so its spec file isn't in the repo yet. The rows:
+`forget` and `ts_window_menus_add_tray`, rows 725, 724, 722, 731, 721 and 754, and rows 738,
+`on_permission_dialog_closed.not_after_free`, and 755, `ts_window_menus_add_tray.no_leak`, describe
+what 2a61e64 changed, and part D1's proof run is to restate them for #87's code. None has a
+result, as a spec run proves nothing. They are rows 697 to 787 of `src/ui/aristotle-spec.md`.
+Aristotle's project now lists only its recent rows, so the file loopd wrote for the run held 163:
+these 91 and run 152's 72, rows 630 to 696 and the five restated ones under new names. Copied over
+the repo's file, it would have dropped rows 1 to 629; so the repo's file keeps its 696 rows and
+their numbers, with the run's 91 added word for word from 697, as the file's note says. The rows:
 - a memory-safety row for each function, static ones too, 73 in all: 5 in accounts, 15 in changes,
-  17 in dialogs, 16 in menus, 10 in notify and 10 in policy, each with its exact effect and no leak;
-- two rows on the counts of changes: no function outside `window-changes.c` names its six fields,
-  and each answer pairs with a send, within cards 841's and 851's limits. They name `main`'s fields,
-  `waiting` and `count` for what the section below calls by `window.c`'s old names, `edits_pending`
-  and `edit_changes`, with `shown`, `logout_pending`, `switch_pending` and `action_running`;
-- the item states changing only in `ts_window_policy_read`, `ts_window_policy_enabled`'s result, and
-  the getters;
-- run 81's fact on the dialogs' handlers, restated: these files connect three, two of them now with
-  the dialogs' struct as data, with rows on those handlers never running on freed data;
-- items 378 and 379, these files' part: the tray is freed only by `ts_window_menus_free`,
-  `ts_window_menus_drop_tray` and `ts_window_menus_stop_tray`, and the notifier only by
-  `ts_window_notify_free` and `ts_window_notify_stop`, each made only while none is, and no handler
-  here calls those five; where `window.c` calls them is part D2's. The thread's request had said
-  these files free neither, which was wrong.
+  17 in dialogs, 16 in menus, 10 in notify and 10 in policy, each with its exact effect and no leak,
+  and the results of three of the accounts' functions, rows 700, 702 and 704;
+- two rows on the counts of changes, 778 and 785: no function outside `window-changes.c` names its
+  six fields, and each answer pairs with a send, within cards 841's and 851's limits. They name
+  `main`'s fields, `waiting` and `count` for what the section below calls by `window.c`'s old names,
+  `edits_pending` and `edit_changes`, with `shown`, `logout_pending`, `switch_pending` and
+  `action_running`; and row 760, that `window-menus.c`'s fields are its own too;
+- the item states changing only in `ts_window_policy_read`, and `ts_window_policy_enabled`'s
+  result, rows 709, 717 and 718;
+- run 81's fact on the dialogs' handlers, restated, row 737: these files connect three, two of them
+  now with the dialogs' struct as data, with rows 738 to 740 on those handlers never running on
+  freed data, and row 741 on the weak pointers being cleared;
+- items 378 and 379, these files' part, rows 761, 773 and 774: the tray is freed only by
+  `ts_window_menus_free`, `ts_window_menus_drop_tray` and `ts_window_menus_stop_tray`, and the
+  notifier only by `ts_window_notify_free` and `ts_window_notify_stop`, each made only while none
+  is, and no handler here calls those five; where `window.c` calls them is part D2's. The thread's
+  request had said these files free neither, which was wrong.
 
-Three rows, the two on fields only one file names and the one on the handlers, are prose; the rest
-are against Lean statements. Its assumptions: GLib 2.80, GTK 4.14, libadwaita 1.5 and gettext as
+Four rows say they're stated in prose: 738, 760, 774 and 778. The other 87 say only that they're
+stated and not yet proved, naming no published Lean statement; the proof run is to give each row's
+kind. Its assumptions: GLib 2.80, GTK 4.14, libadwaita 1.5 and gettext as
 documented, allocations that abort, `TS_VERSION` 0.3.2, which none of these files reads, the size
 condition of run 152, and the functions of files not sent as their headers say. The project's copies
 of `pins.h`, `traffic.h` and `accounts.h` are #87's, which differ from `main`'s only in comments,
