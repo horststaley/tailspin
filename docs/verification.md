@@ -1465,6 +1465,59 @@ writes through a cast or an offset, and its condition that `apply_snapshot` give
 isn't proved here; and the checks of earlier runs for 16 other `src/ui` files no longer build in
 Aristotle's project, so they stand as their runs reported them, and no row here depends on them.
 
+Group 6's part D1: spec run 155, on `main` at da5aea7, stated 91 rows of `src/ui`'s spec for the six
+files the window's split made, `window-accounts.c`, `window-changes.c`, `window-dialogs.c`,
+`window-menus.c`, `window-notify.c` and `window-policy.c`, with their headers and `window.h`, as the
+section on the split below asks; #87 changes none of them. None has a result, as a spec run proves
+nothing. loopd couldn't read the run's results, as Aristotle's project now lists more entries than
+loopd reads, so its spec file isn't in the repo yet. The rows:
+- a memory-safety row for each function, static ones too, 73 in all: 5 in accounts, 15 in changes,
+  17 in dialogs, 16 in menus, 10 in notify and 10 in policy, each with its exact effect and no leak;
+- two rows on the counts of changes: no function outside `window-changes.c` names its six fields,
+  and each answer pairs with a send, within cards 841's and 851's limits. They name `main`'s fields,
+  `waiting` and `count` for what the section below calls by `window.c`'s old names, `edits_pending`
+  and `edit_changes`, with `shown`, `logout_pending`, `switch_pending` and `action_running`;
+- the item states changing only in `ts_window_policy_read`, `ts_window_policy_enabled`'s result, and
+  the getters;
+- run 81's fact on the dialogs' handlers, restated: these files connect three, two of them now with
+  the dialogs' struct as data, with rows on those handlers never running on freed data;
+- items 378 and 379, these files' part: the tray is freed only by `ts_window_menus_free`,
+  `ts_window_menus_drop_tray` and `ts_window_menus_stop_tray`, and the notifier only by
+  `ts_window_notify_free` and `ts_window_notify_stop`, each made only while none is, and no handler
+  here calls those five; where `window.c` calls them is part D2's. The thread's request had said
+  these files free neither, which was wrong.
+
+Three rows, the two on fields only one file names and the one on the handlers, are prose; the rest
+are against Lean statements. Its assumptions: GLib 2.80, GTK 4.14, libadwaita 1.5 and gettext as
+documented, allocations that abort, `TS_VERSION` 0.3.2, which none of these files reads, the size
+condition of run 152, and the functions of files not sent as their headers say. The project's copies
+of `pins.h`, `traffic.h` and `accounts.h` are #87's, which differ from `main`'s only in comments,
+`accounts.h`'s describing #87's narrower `ts_account_is_current`; part D1's proof runs at #87's
+head, where code and comments agree. It found by reading, with no run to confirm either:
+- that `ts_window_dialogs_free` left `on_permission_dialog_closed` connected, with the freed struct
+  as its data, so that a permission dialog closing after the window's finalize would write freed
+  memory. libadwaita 1.5.0's `adw_dialog_host_dispose` drops a window's dialogs without emitting
+  "closed", and Tailspin's two windows are resizable, so their dialogs are in the window and go with
+  it, in its dispose, before `ts_window_finalize` frees the struct; nothing else keeps a permission
+  dialog. By reading, then, the handler can't run on freed memory in today's code, nor in 0.3.0's,
+  which had the window as its data. The thread couldn't show a window in its sandbox, which allows
+  no socket for a display, so it didn't reproduce it. That drop did leave the struct's pointer at a
+  dialog gone, which nothing read before the struct went. fe72d90 keeps the pointer as the other
+  dialogs' are, with a weak pointer that the dialog's going clears, and the struct's free
+  disconnects the handler and the weak pointer. No test covers it: no path in the app reaches it,
+  and no test of the window's dialogs runs without a display;
+- that `ts_window_menus_add_tray` replaced `tray_id` without freeing it, after
+  `ts_window_menus_stop_tray` or a call without a bus: fe72d90 frees it. `main.c` calls it once for
+  each window it makes, so it wasn't reached either.
+
+The thread's answers to its open questions, for the proof run: `ts_window_menus_add_tray`'s ID is
+never NULL, as its one caller, `main.c` through `ts_window_add_tray`, gives `TS_APP_ID` with a bus
+it checked; the profiles' IDs and names and the waiting files' names come from `tailscaled` through
+`src/core`'s JSON parser, which gives valid UTF-8, and the policy's reasons are translations, or
+formats of them with a setting's fixed key; a policy reason lives until the next
+`ts_window_policy_read` or the policy's free, in the window's finalize; and the tray copies its
+callbacks, `tray.c`'s `ts_tray_new`, whose data is the window, which frees the tray before it goes.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
