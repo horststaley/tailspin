@@ -34,7 +34,7 @@ typedef struct {
  */
 bool ts_localapi_addr_parse(const char *spec, ts_localapi_addr *out);
 
-/* The address as people read it: the socket path, or HOST:PORT. */
+/* The address as people read it: the socket path, or HOST:PORT; "" if snprintf fails. */
 void ts_localapi_addr_format(const ts_localapi_addr *addr, char *buf, size_t size);
 
 typedef enum {
@@ -43,7 +43,7 @@ typedef enum {
     TS_LOCALAPI_ERR_IO,     /* sending or receiving failed; see sys_errno */
     TS_LOCALAPI_ERR_TIMEOUT,
     TS_LOCALAPI_ERR_TOO_LARGE,
-    TS_LOCALAPI_ERR_PROTOCOL, /* the reply wasn't a complete HTTP response */
+    TS_LOCALAPI_ERR_PROTOCOL, /* not a whole HTTP response, or its ETag held a NUL */
     TS_LOCALAPI_ERR_REQUEST,  /* the request couldn't be built */
     TS_LOCALAPI_ERR_NOMEM,
     TS_LOCALAPI_ERR_CANCELLED, /* a stream's cancel_fd said to stop */
@@ -142,7 +142,10 @@ bool ts_localapi_succeeded(const ts_localapi_response *resp);
 
 /*
  * Describes a failed request for people: why tailscaled couldn't be reached,
- * or what it answered. Not thread-safe: it uses strerror.
+ * or what it answered, in valid UTF-8, the socket's path and strerror's text
+ * with each byte that begins no UTF-8 character as '?'; "" if an snprintf it
+ * makes fails.
+ * Not thread-safe: it uses strerror.
  */
 void ts_localapi_describe_failure(const ts_localapi_addr *addr, const ts_localapi_response *resp,
                                   char *buf, size_t size);

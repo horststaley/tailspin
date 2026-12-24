@@ -91,16 +91,20 @@ bool ts_localapi_addr_parse(const char *spec, ts_localapi_addr *out)
     return false;
 }
 
+/* As ts_localapi_addr_format, giving what snprintf gave. */
+static int format_addr(const ts_localapi_addr *addr, char *buf, size_t size)
+{
+    if (addr->kind == TS_ADDR_UNIX)
+        return snprintf(buf, size, "%s", addr->path);
+    if (strchr(addr->host, ':') != NULL)
+        return snprintf(buf, size, "[%s]:%s", addr->host, addr->port);
+    return snprintf(buf, size, "%s:%s", addr->host, addr->port);
+}
+
 void ts_localapi_addr_format(const ts_localapi_addr *addr, char *buf, size_t size)
 {
-    if (size == 0)
-        return;
-    if (addr->kind == TS_ADDR_UNIX)
-        snprintf(buf, size, "%s", addr->path);
-    else if (strchr(addr->host, ':') != NULL)
-        snprintf(buf, size, "[%s]:%s", addr->host, addr->port);
-    else
-        snprintf(buf, size, "%s:%s", addr->host, addr->port);
+    if (size > 0 && format_addr(addr, buf, size) < 0)
+        buf[0] = '\0';
 }
 
 static int64_t now_ms(void)
@@ -345,6 +349,11 @@ static bool keep_response(char *buf, size_t len, size_t max, ts_localapi_respons
         return false;
     }
     if (ts_http_parse_response(buf, len, &parsed) != TS_HTTP_OK) {
+        resp->error = TS_LOCALAPI_ERR_PROTOCOL;
+        return false;
+    }
+    /* An ETag holding a NUL couldn't be sent back whole in If-Match: the answer isn't one. */
+    if (memchr(buf + parsed.etag_off, '\0', parsed.etag_len) != NULL) {
         resp->error = TS_LOCALAPI_ERR_PROTOCOL;
         return false;
     }
@@ -797,64 +806,132 @@ static void error_detail(const char *body, size_t len, char *buf, size_t size)
     free(message);
 }
 
+/* Length of the well-formed UTF-8 sequence at s, which is NUL-terminated, or 0 (RFC 3629). */
+static size_t utf8_sequence_length(const unsigned char *s)
+{
+    unsigned char lo = 0x80, hi = 0xBF;
+    size_t len;
+
+    if (s[0] < 0x80)
+        return 1;
+    if (s[0] >= 0xC2 && s[0] <= 0xDF) {
+        len = 2;
+    } else if (s[0] >= 0xE0 && s[0] <= 0xEF) {
+        len = 3;
+        if (s[0] == 0xE0)
+            lo = 0xA0; /* overlong */
+        else if (s[0] == 0xED)
+            hi = 0x9F; /* surrogates */
+    } else if (s[0] >= 0xF0 && s[0] <= 0xF4) {
+        len = 4;
+        if (s[0] == 0xF0)
+            lo = 0x90; /* overlong */
+        else if (s[0] == 0xF4)
+            hi = 0x8F; /* above U+10FFFF */
+    } else {
+        return 0;
+    }
+    if (s[1] < lo || s[1] > hi)
+        return 0;
+    for (size_t i = 2; i < len; i++) {
+        if (s[i] < 0x80 || s[i] > 0xBF)
+            return 0;
+    }
+    return len;
+}
+
+/* Makes the NUL-terminated text valid UTF-8, each byte that begins no well-formed sequence a '?':
+ * a socket's path may hold any bytes, and strerror speaks the locale's charset. */
+static void make_utf8(char *text)
+{
+    unsigned char *s = (unsigned char *)text;
+
+    while (*s != '\0') {
+        size_t len = utf8_sequence_length(s);
+
+        if (len == 0)
+            *s++ = '?';
+        else
+            s += len;
+    }
+}
+
 void ts_localapi_describe_failure(const ts_localapi_addr *addr, const ts_localapi_response *resp,
                                   char *buf, size_t size)
 {
     char where[160];
     char detail[256];
+    char why[256];
+    const char *error_text;
+    size_t why_len;
+    int written;
 
     if (size == 0)
         return;
-    ts_localapi_addr_format(addr, where, sizeof where);
+    if (format_addr(addr, where, sizeof where) < 0) {
+        buf[0] = '\0';
+        return;
+    }
+    make_utf8(where);
+    error_text = strerror(resp->sys_errno);
+    why_len = strnlen(error_text, sizeof why - 1);
+    memcpy(why, error_text, why_len);
+    why[why_len] = '\0';
+    make_utf8(why);
     switch (resp->error) {
     case TS_LOCALAPI_OK:
         error_detail(resp->body, resp->body_len, detail, sizeof detail);
         if (detail[0] != '\0')
-            snprintf(buf, size, _("tailscaled answered with status %d: %s"), resp->status, detail);
+            written = snprintf(buf, size, _("tailscaled answered with status %d: %s"),
+                               resp->status, detail);
         else
-            snprintf(buf, size, _("tailscaled answered with status %d."), resp->status);
+            written = snprintf(buf, size, _("tailscaled answered with status %d."), resp->status);
         break;
     case TS_LOCALAPI_ERR_SOCKET:
         if (resp->sys_errno == ENOENT)
-            snprintf(buf, size, _("There is no tailscaled socket at %s. Is tailscaled running?"), where);
+            written = snprintf(buf, size,
+                               _("There is no tailscaled socket at %s. Is tailscaled running?"),
+                               where);
         else if (resp->sys_errno == ECONNREFUSED)
-            snprintf(buf, size, _("Nothing is listening at %s. Is tailscaled running?"), where);
+            written = snprintf(buf, size, _("Nothing is listening at %s. Is tailscaled running?"),
+                               where);
         else
-            snprintf(buf, size, _("Can't connect to tailscaled at %s: %s."), where,
-                     strerror(resp->sys_errno));
+            written = snprintf(buf, size, _("Can't connect to tailscaled at %s: %s."), where, why);
         break;
     case TS_LOCALAPI_ERR_IO:
-        snprintf(buf, size, _("The connection to tailscaled at %s failed: %s."), where,
-                 strerror(resp->sys_errno));
+        written = snprintf(buf, size, _("The connection to tailscaled at %s failed: %s."), where,
+                           why);
         break;
     case TS_LOCALAPI_ERR_TIMEOUT:
-        snprintf(buf, size, _("tailscaled at %s didn't answer in time."), where);
+        written = snprintf(buf, size, _("tailscaled at %s didn't answer in time."), where);
         break;
     case TS_LOCALAPI_ERR_TOO_LARGE:
-        snprintf(buf, size, _("tailscaled's answer was too large."));
+        written = snprintf(buf, size, _("tailscaled's answer was too large."));
         break;
     case TS_LOCALAPI_ERR_PROTOCOL:
-        snprintf(buf, size, _("tailscaled's answer wasn't a valid HTTP response."));
+        written = snprintf(buf, size, _("tailscaled's answer wasn't a valid HTTP response."));
         break;
     case TS_LOCALAPI_ERR_REQUEST:
-        snprintf(buf, size, _("The request to tailscaled couldn't be built."));
+        written = snprintf(buf, size, _("The request to tailscaled couldn't be built."));
         break;
     case TS_LOCALAPI_ERR_CANCELLED:
-        snprintf(buf, size, _("Cancelled."));
+        written = snprintf(buf, size, _("Cancelled."));
         break;
     case TS_LOCALAPI_ERR_READ:
         if (resp->sys_errno == 0)
-            snprintf(buf, size, _("The file changed while it was being sent."));
+            written = snprintf(buf, size, _("The file changed while it was being sent."));
         else
-            snprintf(buf, size, _("The file couldn't be read: %s."), strerror(resp->sys_errno));
+            written = snprintf(buf, size, _("The file couldn't be read: %s."), why);
         break;
     case TS_LOCALAPI_ERR_WRITE:
-        snprintf(buf, size, _("The file couldn't be written: %s."), strerror(resp->sys_errno));
+        written = snprintf(buf, size, _("The file couldn't be written: %s."), why);
         break;
     case TS_LOCALAPI_ERR_NOMEM:
     default:
-        snprintf(buf, size, _("Out of memory."));
+        written = snprintf(buf, size, _("Out of memory."));
         break;
     }
+    if (written < 0)
+        buf[0] = '\0';
     ts_format_trim(buf, size);
 }

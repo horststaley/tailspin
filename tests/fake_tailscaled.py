@@ -2762,6 +2762,11 @@ class Handler(BaseHTTPRequestHandler):
                 b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
                 b"10\r\nonly part of a ch"
             )
+        elif url.path == "/fake/nul-etag":  # an ETag no If-Match header could send back whole
+            self.wfile.write(
+                b'HTTP/1.1 200 OK\r\nEtag: "a\0b"\r\nContent-Length: 2\r\n'
+                b"Connection: close\r\n\r\n{}"
+            )
         elif url.path == "/fake/json-error":
             self.send_json(500, {"error": "something broke"})
         else:

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Errors:** a message saying why Tailspin couldn't reach `tailscaled`, or why a file couldn't be
+  read or written, shows a `?` for each byte of the socket's path, or of the system's text for the
+  error, that doesn't begin a UTF-8 character, as with a path named in another charset or a locale
+  whose charset isn't UTF-8, where it put such bytes in as they were. An answer from `tailscaled`
+  whose ETag holds a NUL byte, which `tailscaled` doesn't send, is refused as not a valid HTTP
+  response, where a change made after it could be refused, or sent with the ETag cut short.
+
 ## 0.3.2 - 2026-12-23
 
 ### Fixed

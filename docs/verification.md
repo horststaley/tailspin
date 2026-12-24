@@ -68,7 +68,8 @@ does with what it read.
   `is_cancelled`, `grow_buffer`, `receive_all`, `keep_response`, `stream_receive`,
   `receive_body_to_fd`, `write_all` and `watch_ended`, and `ts_localapi_read_fd`,
   `ts_localapi_response_free`, `ts_localapi_succeeded`, and `error_detail` and
-  `ts_localapi_describe_failure`, which put an error answer's text in a message: no run. To prove:
+  `ts_localapi_describe_failure`, which put an error answer's text in a message, with the static
+  `format_addr`, `make_utf8` and `utf8_sequence_length`: no run. To prove:
   for any bytes the socket gives, in reads of any size, ending or reset anywhere, no undefined
   behaviour and no leak; for `ts_localapi_request`, `ts_localapi_request_if_match` and
   `ts_localapi_request_stream`, the buffer never holds more than `max_response` and a byte more,
@@ -93,8 +94,10 @@ does with what it read.
   byte, which `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at
   the NUL, so that a later edit's If-Match sends the value cut short, or, where what's before the
   NUL is empty or holds anything but visible ASCII, the edit isn't sent, as
-  `ts_http_build_conditional_request` refuses such a tag. Group 3's PR is to check `snprintf`, make
-  the path's and `strerror`'s text valid UTF-8 and refuse such an ETag value, and its run to prove
+  `ts_http_build_conditional_request` refuses such a tag. Group 3's first PR checks `snprintf`,
+  giving "" where one fails, makes the path's and `strerror`'s text valid UTF-8, each byte that
+  begins no UTF-8 character a `?`, and refuses such an ETag value as `TS_LOCALAPI_ERR_PROTOCOL`,
+  each with a test that fails without it; a run, once loopd can read `src/core` again, is to prove
   the clauses.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
@@ -713,9 +716,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   failures as handed to the caller, not borrowed, as they are. Its notification of a failed action
   is proved at `main`'s code, in the section on notifying a failed action. And
   `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
-  `copy_bounded` and `parse_port`, which read `--socket` and `$TAILSPIN_SOCKET`: no run. To prove:
-  `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only within the
-  address's fields, each NUL-terminated.
+  `copy_bounded`, `parse_port` and `format_addr`, which read `--socket` and `$TAILSPIN_SOCKET`: no
+  run. To prove: `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only
+  within the address's fields, each NUL-terminated.
 - The desktop's notification server's answers and signals, in `src/ui/notifier.c`:
   `on_action_invoked`, `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`,
   `on_portal_added`, `on_server_vanished` and `forget_server`, and the notifications Tailspin sends,

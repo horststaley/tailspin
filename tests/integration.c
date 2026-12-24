@@ -1183,6 +1183,10 @@ static void test_failures(const fake_daemon *fake)
     CHECK(r.error == TS_LOCALAPI_ERR_PROTOCOL);
     ts_localapi_response_free(&r);
 
+    request(fake, "GET", "/fake/nul-etag", NULL, &r);
+    CHECK(r.error == TS_LOCALAPI_ERR_PROTOCOL && r.body == NULL && r.etag == NULL);
+    ts_localapi_response_free(&r);
+
     start = now_ms();
     ts_localapi_request(&fake->addr, "GET", "/fake/slow?ms=2000", NULL, 0, 300,
                         TS_LOCALAPI_MAX_RESPONSE, &r);
