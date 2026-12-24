@@ -21,7 +21,7 @@
 /* tailscaled's status and prefs, or why they couldn't be read, and its accounts. */
 typedef struct {
     gboolean ok;
-    char *error; /* for people, when !ok */
+    char *error; /* for people: set exactly when !ok, else NULL */
     ts_status status;
     gint64 read_at; /* when the status came, on ts_client_boot_time's clock */
     ts_prefs prefs;
@@ -144,8 +144,9 @@ void ts_client_share_free(gpointer share);
  * Shares local_port with the tailnet, and the internet too if funnel, over HTTPS at port, at host,
  * this device's MagicDNS name, as ts_serve_share_port does: reads tailscaled's serve configuration,
  * changes it, and sends it back If-Match its ETag, which tailscaled refuses once another client
- * changed it meanwhile; then reads it again and changes that, up to 3 times in all. Finish with
- * ts_client_share_finish.
+ * changed it meanwhile; then reads it again and changes that, up to 3 times in all. host may be
+ * NULL or empty, as a device's MagicDNS name may be: the change is then TS_SERVE_INVALID, and
+ * nothing goes back. Finish with ts_client_share_finish.
  */
 void ts_client_share_port_async(const ts_localapi_addr *addr, const char *host, guint16 port,
                                 guint16 local_port, gboolean funnel, gpointer source,

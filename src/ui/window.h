@@ -57,7 +57,8 @@ void ts_window_files_changed(TsWindow *self);
 void ts_window_send_opened(TsWindow *self, GFile *const *files, guint n);
 
 /* Presents a dialog only the full window shows, such as Taildrop's: the full window shows first,
- * in the mini window's place, or out of the tray, so that the dialog opens. */
+ * in the mini window's place, or out of the tray, so that the dialog opens. Once the window has
+ * left the application, it presents nothing, and a new dialog, still floating, is freed. */
 void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog);
 
 /*
@@ -138,7 +139,8 @@ void ts_window_add_tray(TsWindow *self, const char *bus, const char *id);
  * Leaves the window hidden, in the tray: without a session bus, or with the
  * icon off, it shows it at once; else it shows it after 10 seconds if no tray
  * has shown the icon by then, as one may come up after Tailspin. A tray that
- * goes away later leaves it hidden; starting Tailspin again shows it.
+ * goes away later leaves it hidden; starting Tailspin again shows it. Called once, on a new
+ * window, as main.c does: a second call's wait would take the place of the first's.
  */
 void ts_window_start_hidden(TsWindow *self);
 

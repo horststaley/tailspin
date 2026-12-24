@@ -43,7 +43,7 @@ typedef struct {
 bool ts_services_parse(const char *json, size_t len, ts_services *out);
 void ts_services_clear(ts_services *services);
 
-/* The service with this name, or NULL. */
+/* The service with this name, or NULL, as for a NULL name. */
 const ts_service *ts_services_find(const ts_services *services, const char *name);
 
 /*
