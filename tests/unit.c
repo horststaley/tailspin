@@ -681,6 +681,14 @@ static void test_describe_failure(void)
 
     ts_localapi_describe_failure(&a, &r, text, 8);
     CHECK(strlen(text) == 7);
+
+    /* A socket's path may hold any bytes; the text is valid UTF-8 all the same. */
+    CHECK(ts_localapi_addr_parse("/run/\xff\xc3\xa9\xe2\x82.sock", &a));
+    r.error = TS_LOCALAPI_ERR_SOCKET;
+    r.sys_errno = ENOENT;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "There is no tailscaled socket at /run/?\xc3\xa9??.sock. "
+                    "Is tailscaled running?");
 }
 
 static void check_time(const char *s, ts_time want)
@@ -9335,6 +9343,65 @@ int __wrap_snprintf(char *buf, size_t size, const char *format, ...)
     return written;
 }
 
+/* strerror is wrapped too: while strerror_text isn't NULL, it gives that, as a locale with another
+ * charset than UTF-8 would give its own bytes. */
+static const char *strerror_text;
+
+char *__real_strerror(int errnum);
+char *__wrap_strerror(int errnum);
+
+char *__wrap_strerror(int errnum)
+{
+    return strerror_text != NULL ? (char *)strerror_text : __real_strerror(errnum);
+}
+
+/*
+ * A failure's description is valid UTF-8 whatever strerror speaks, and "" when any snprintf it
+ * makes fails, never what snprintf left in its buffer.
+ */
+static void test_describe_failure_text(void)
+{
+    ts_localapi_addr a;
+    ts_localapi_response r;
+    char text[512];
+    size_t made;
+
+    CHECK(ts_localapi_addr_parse("/run/tailscale/tailscaled.sock", &a));
+    memset(&r, 0, sizeof r);
+    r.error = TS_LOCALAPI_ERR_SOCKET;
+    r.sys_errno = EACCES;
+    strerror_text = "Permiso denegado \xe0 \xc3\xa9\xc3"; /* Latin-1's à, then UTF-8 cut short */
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "Can't connect to tailscaled at /run/tailscale/tailscaled.sock: "
+                    "Permiso denegado ? \xc3\xa9?.");
+    r.error = TS_LOCALAPI_ERR_WRITE;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    CHECK_STR(text, "The file couldn't be written: Permiso denegado ? \xc3\xa9?.");
+    strerror_text = NULL;
+
+    r.error = TS_LOCALAPI_ERR_SOCKET;
+    snprintf_calls = 0;
+    snprintf_fail_at = SIZE_MAX;
+    ts_localapi_describe_failure(&a, &r, text, sizeof text);
+    snprintf_fail_at = 0;
+    made = snprintf_calls;
+    CHECK(made > 0);
+    for (size_t n = 1; n <= made; n++) {
+        memset(text, 'x', sizeof text);
+        snprintf_calls = 0;
+        snprintf_fail_at = n;
+        ts_localapi_describe_failure(&a, &r, text, sizeof text);
+        snprintf_fail_at = 0;
+        CHECK(text[0] == '\0');
+    }
+    memset(text, 'x', sizeof text);
+    snprintf_calls = 0;
+    snprintf_fail_at = 1;
+    ts_localapi_addr_format(&a, text, sizeof text);
+    snprintf_fail_at = 0;
+    CHECK(text[0] == '\0');
+}
+
 /* Reads one of tailscaled's answers as Tailspin does, and frees what it read: true if it read it. */
 typedef bool read_answer(const char *json, size_t len);
 
@@ -9849,6 +9916,7 @@ int main(int argc, char **argv)
     test_http_parse();
     test_addr();
     test_describe_failure();
+    test_describe_failure_text();
     test_time();
     test_format();
     test_status_fixture();

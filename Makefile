@@ -437,10 +437,10 @@ $(BUILD)/test/tests/%.o: tests/%.c
 	$(CC) $(COMMON) $(WARNINGS) $(CPPFLAGS) $(TEST_CFLAGS) -c -o $@ $<
 
 # The unit test makes allocations fail one at a time, to check that reads fail when memory runs
-# out, and snprintf fail, as C lets it: it's linked with these wrapped, and its wrappers pass them
-# on to the C library's.
+# out, snprintf fail, as C lets it, and strerror speak another charset than UTF-8: it's linked
+# with these wrapped, and its wrappers pass them on to the C library's.
 UNIT_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup,--wrap=strndup \
-	-Wl,--wrap=snprintf
+	-Wl,--wrap=snprintf,--wrap=strerror
 $(BUILD)/test/unit: $(BUILD)/test/tests/unit.o $(TEST_CORE_OBJ)
 	$(CC) $(TEST_CFLAGS) $(LDFLAGS) $(UNIT_WRAP) -o $@ $^
 
