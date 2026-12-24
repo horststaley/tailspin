@@ -146,7 +146,7 @@ does with what it read.
   NULL; and `debug_info`'s text is the versions and that line, as its comment says, whatever the
   status holds. The code as it is doesn't meet the clause on `ts_peer_describe_connection` where
   `snprintf` fails, for a text longer than `INT_MAX` bytes: it calls `ts_format_trim` on what
-  `snprintf` left without checking, as `format.c`'s `finish` does. Group 6's PR's 90e3f1a checks it,
+  `snprintf` left without checking, as `format.c`'s `finish` does. Group 6's PR's cd756a5 checks it,
   writing `""` where `snprintf` failed, with a test that fails without it; its run is to prove it.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
@@ -340,7 +340,7 @@ does with what it read.
   `on_login_clicked` sends its login, and the actions the command line, D-Bus and a network's rule
   start send theirs, to whichever account is current then; and a routes edit carries the whole list
   of routes the window read last, as `send_routes_edit` sends it, so that a route another program
-  added or removed since is undone. Group 6's PR's 8c756c9 refuses a dialog's change without its
+  added or removed since is undone. Group 6's PR's 02e45e5 refuses a dialog's change without its
   account: a dialog opened while `tailscaled` showed no account, which `ts_account_is_current` took
   as opened for any, now acts only while `tailscaled` still shows none, as `accounts.h` already
   said, with a test that fails without it. What's left is the rest of this entry: a switch another
@@ -466,11 +466,11 @@ does with what it read.
   `ts_window_use_exit_node` a node no longer listed, or, shown on though another is now in use, turn
   that other off; the owner chose on card 1137 that every city's switch then shows off and can't be
   turned on until the next update that succeeds. Group 6's PR makes the keys unambiguous in
-  e9a6112: each string goes after its length, in `src/ui/row-keys.c`, which a test with GLib alone
+  d4e3c20: each string goes after its length, in `src/ui/row-keys.c`, which a test with GLib alone
   checks, failing without the lengths, and a network's key holds whether it's Wi-Fi or wired too.
-  Its 755ff19 has `ts_sidebar_build` give a stable ID listed twice one row, the first peer's, so
+  Its 4c94440 has `ts_sidebar_build` give a stable ID listed twice one row, the first peer's, so
   that the sidebar, the exit node menu and the search agree with `ts_status_find_peer` and
-  `find_node`, with tests that fail without it; and its 9e14242, after spec run 114 found that
+  `find_node`, with tests that fail without it; and its 0ac0c91, after spec run 114 found that
   `ts_sidebar_groups` still counted the later peer, so that a later peer of another person listed a
   group with no row under it, has the groups count each stable ID's first peer alone too, with a
   test that fails without it. Spec run 114, on `main` at 020bf93, stated rows 285 to 316 of
@@ -481,7 +481,7 @@ does with what it read.
   `ts_sidebar_group_rows` with no rows, saying more: any pointer it can't write through, and no read
   of the other arguments. Its rows on `ts_relay_address_varies` assume, as the thread answered,
   that a report's `mapping_varies_by_dest_ip` is one of `ts_found`'s three values, as every report
-  `netcheck.c` writes is. Its 90b7c27 has `ts_mullvad_page_update`, when
+  `netcheck.c` writes is. Its 626a2f5 has `ts_mullvad_page_update`, when
   `ts_mullvad_build` fails, show each city's switch off, insensitive and without a node, and
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
   the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
@@ -1107,7 +1107,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   list it, or, with no services list, when it's a service's name, as `pins.h` says. The code as it
   is doesn't meet the clause on keys for accounts that differ: `ts_pins_account` joins the three
   with spaces, so user ID 1 on tailnet `a https://b` with Tailscale's server gets the key of user ID
-  1 on tailnet `a` with the server `https://b`. Group 6's PR's 2f17e8c makes the key unambiguous as
+  1 on tailnet `a` with the server `https://b`. Group 6's PR's b7959b1 makes the key unambiguous as
   the owner chose on card 1137: each space in the tailnet's name and the URL is written `%20`, and
   each `%` is written `%25`. A key whose parts hold neither, as every Tailscale tailnet's and an
   ordinary URL's do, stays as it was, so no pins move; an account whose tailnet or URL holds one
@@ -1115,7 +1115,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   run 120 found that this still gave user 1001 on tailnet `https://b` with Tailscale's server the
   key of user 1001 with no tailnet's name and the server `https://b`. The owner chose on card 1186
   to leave the tailnet's part empty, with its space, when it has no name and the server isn't
-  Tailscale's: `1001  https://b`, in b07408c, with a test that fails without it. Accounts with no
+  Tailscale's: `1001  https://b`, in dd780c6, with a test that fails without it. Accounts with no
   tailnet's name on a server other than Tailscale's get a new key, and lose the pins saved under
   the old one. The key drops exactly one `/` from a URL's end, as `is_tailscale_control` does in
   deciding which server is Tailscale's own, so that `https://login.tailscale.com//` isn't
@@ -1135,7 +1135,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_traffic_format_scale`, `span_text` and `ts_traffic_describe` call `ts_format_trim` on what it
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
   `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above. Group 6's
-  PR's 90e3f1a checks it in each, writing `""` where `snprintf` failed, with a test that fails
+  PR's cd756a5 checks it in each, writing `""` where `snprintf` failed, with a test that fails
   without it; its run is to prove it. Spec run 112 found that `ts_traffic_scale` stops at 1e18,
   1 EB/s, the largest unit its labels have, so that a peak over it, infinity too, gets 1e18, and one
   that isn't a number gets 1000, though `traffic.h` said the scale was at or over the peak. The owner
@@ -1180,6 +1180,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   IPv4 or IPv6 prefix in CIDR form, writing only its result; `ts_prefix_format` writes within the
   buffer `prefix.h` names; `ts_prefs_check_route` gives the route, masked, or the problem `prefs.h`
   names for it; and each edit lists exactly the routes it keeps and adds, each a JSON string.
+
+#87 was rebased onto `main`'s da5aea7, Tailspin 0.3.2, which changed no C file. The fixes are
+named here by their commits since: cd756a5, b7959b1, 02e45e5, d4e3c20, 4c94440, 626a2f5, 0ac0c91 and
+dd780c6, which were 90e3f1a, 2f17e8c, 8c756c9, e9a6112, 755ff19, 90b7c27, 9e14242 and b07408c, as
+the spec files name 8c756c9 still. Each run is named by the head it ran at, before the rebase.
 
 Group 6's part A, in [#87](https://github.com/horststaley/tailspin/pull/87): spec run 112 stated
 rows 244 to 284 of `src/core`'s spec, for `status.c`, `traffic.c`, `strbuf.c` and `watch.c`, and
@@ -1234,7 +1239,7 @@ didn't take up, such as `tar.c` and `taildrop.c`, whose rows group 3 runs again;
 record them.
 
 Group 6's part B, in #87: spec run 120, on `main` at 020bf93, stated rows 329 to 432 of
-`src/core`'s spec, for `pins.c` with b07408c's key, `mullvad.c`, `prefs.c` and `prefix.c`, none
+`src/core`'s spec, for `pins.c` with dd780c6's key, `mullvad.c`, `prefs.c` and `prefix.c`, none
 with a result yet, and found no bug in the four files. It also wrote rows 267, 268 and 309 as run
 118 had corrected them, and rows 317 to 328, which run 118 added and proved: `first_with_id` and
 `traffic.c`'s functions and helpers. Its row 432 says which
@@ -1301,11 +1306,11 @@ Group 6's part C1, in #87: spec run 124, on `main` at 020bf93, stated rows 630 t
 spec, for `accounts.c`, `tray-status.c`, the new `row-keys.c`, the pages' keys in `sharing-page.c`,
 `peer-page.c` and `preferences.c`, and `mullvad-page.c`, with a memory-safety row for each
 function. None has a result on #87's code yet. It refuted one on `main`'s code, row 636,
-`ts_account_is_current` as 8c756c9 makes it, which `main`'s gives true for a NULL account and any
+`ts_account_is_current` as 02e45e5 makes it, which `main`'s gives true for a NULL account and any
 profile; the earlier rows on `window.c` already assumed the narrow reading, and stay as they were.
 It also read, without a run, that `main`'s Mullvad page meets neither of rows 645 and 646, its rows
 keeping their nodes after a failed list and a row turned on with no node stopping the exit node,
-which 90b7c27 changes. It found nothing else. `accounts.c`'s and `tray-status.c`'s rows are
+which 626a2f5 changes. It found nothing else. `accounts.c`'s and `tray-status.c`'s rows are
 against published Lean statements; the rest are prose, since `main` has no `row-keys.c` and GTK's
 state across calls is beyond a single call's contract. Rows 562 to 629, on `settings.c`, and rows
 554 to 561, now proved, come from earlier runs on code `main` has, not from this part. Its
