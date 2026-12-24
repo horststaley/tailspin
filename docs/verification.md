@@ -1541,6 +1541,63 @@ formats of them with a setting's fixed key; a policy reason lives until the next
 `ts_window_policy_read` or the policy's free, in the window's finalize; and the tray copies its
 callbacks, `tray.c`'s `ts_tray_new`, whose data is the window, which frees the tray before it goes.
 
+Group 6's part D2: spec run 156, on `main` at 122a230, stated 80 rows of `src/ui`'s spec for
+`window.c`, rows 788 to 867 of `src/ui/aristotle-spec.md`, as the section on the split below asks.
+None has a result. The file loopd wrote for it held 243 rows, request 155's 91 again, run 152's 72
+and these 80; the repo's file keeps its 787 and adds the 80 word for word from 788, as its note
+says. loopd's file cuts 50 of the 80 at about 2,000 bytes, mid-sentence; the note under the run's
+heading there says, in our words, what their cut parts state of the corrections and findings. The
+rows:
+- 63 memory-safety rows, 804 to 866, one for each of the 62 functions the split changed and for
+  `ts_window_logout_confirmed`: if the call returns, it had no undefined behaviour, everything lent
+  comes back changed only as stated, and nothing leaks but what it hands on;
+- 16 items restated in prose, rows 788 to 803: 366, 367, 368, 370, 371, 372, 375, 376, 378, 379,
+  380, 382, 383, 384, 385 and 386. Where code moved to a `window-*.c` file, the row cites part D1's
+  contract for it and states `window.c`'s calls;
+- row 867: `apply_snapshot` leaves the waits of a logout and a switch alone, and
+  `ts_window_changes_read_shown` clears them in `on_fetched` just before it, with nothing between.
+
+Its corrections, none a defect: items 368, 370, 382 and 383 send `tailscaled` no request that
+changes it, the only traffic being a read of its state, which says less than "nothing", as the
+thread's answers asked; `on_account_changed` and the notifications' click callback are lent the
+whole window, live, which says more, and part D1's proof run is to state its callback frame so;
+`on_bus_changed` has a new caller condition, that what the preferences dialog's update reads is lent
+out of the window it holds, as the earlier wording couldn't be met, which says less; a device's
+MagicDNS name may be NULL; the handlers of the actions' "started", "sent" and "done" signals are
+connected in `ts_window_new`, not `ts_window_init`; and each read assumes the tray's status text and
+the operator command are under `INT_MAX` bytes and the first received file's name valid UTF-8. Item
+366's `on_hidden` now lists all `drop_ping` does, item 368's click follows `ts_window_show_peer`'s
+rule, and item 384 lists the five places that set the window's updating flag and the one case, after
+`on_login_sent`'s failure, where the control-server action stays off till the next read shows. Each
+says more or less as the spec's note says; none changes a promise.
+
+It found by reading, with no run:
+- a suspected use after free in `ts_window_present_dialog`: with the mini window in use but not
+  made, and the window out of the application, `switch_window` would force-close the full window's
+  dialogs, the one given among them, before `adw_dialog_present`. Rows 829 to 832 rule it out by a
+  caller condition, and row 833 notes the About window's case: closed, then shown again, no longer
+  named by the dialogs' struct. Rows 512 and 513, which an earlier run proved at 020bf93, say the
+  given dialog is never one closed; how their model reaches a window out of the application isn't
+  checked here. No path to it was found: once the window has left the application, GTK exports its
+  actions no more, as row 788 assumes, and `stop_work` has ended its requests, its icon, its
+  notifier and Taildrop's files, whose three dialogs are the others it presents. 00b0d3a has such a
+  window present nothing, freeing a new, floating dialog, whose going clears a kept dialog's weak
+  pointer, and leaving one already held as it is, which settles row 833's case too. No test covers
+  it: no test of the window runs without a display;
+- that `ts_window_start_hidden` would replace a wait still running, and that `ping_peer` might leak.
+  Neither is reached: `main.c` calls the first once, on the window it has just made, as `window.h`
+  now says; and `ping_peer` is set only with a ping or a connection check, whose starts never fail,
+  so `drop_ping`, which `stop_work` calls, frees it;
+- that a failed logout's answer, while Tailspin quits with the mini window in use, saves the full
+  window as the user's choice. That's the design, and the code stays;
+- gaps in the headers, which the rows took as assumptions: `ts_services_find` with a NULL name, a
+  snapshot's error when it isn't ok, `ts_client_share_port_async` with a NULL host, and
+  `ts_files_update` keeping what `ts_files_get_auto_save` reads. The code does what the rows assume,
+  and 00b0d3a has the headers say so.
+
+It took part D1's permission-dialog finding as still open. That's `main`'s code, which 2a61e64
+changes, as above.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
