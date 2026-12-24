@@ -241,6 +241,7 @@ void ts_window_menus_add_tray(TsWindowMenus *menus, const char *bus, const char 
 {
     g_return_if_fail(menus->tray_bus == NULL);
     menus->tray_bus = g_strdup(bus);
+    g_free(menus->tray_id); /* left by a stopped tray, or by a call without a bus */
     menus->tray_id = g_strdup(id);
 }
 
