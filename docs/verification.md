@@ -1598,6 +1598,89 @@ It found by reading, with no run:
 It took part D1's permission-dialog finding as still open. That's `main`'s code, which 2a61e64
 changes, as above.
 
+Part D1's proof: run 157, at #87's fe83759, for spec run 155's 91 rows, with the machine's GLib
+2.80.0, GTK 4.14.5 and libadwaita 1.5.0 headers, none missing. **84 of the 91 rows proved, none
+refuted, and 7 unresolved**, with no change to the code. The run states the 91 again for #87's code
+under new names, `pr87.` before each row's name. loopd's comment on the PR counts against the
+module's spec by the older names, so it lists rows 697 to 787 as unresolved and none of the `pr87.`
+names; its 156 proved are these 84 and run 152's 72, and its 178 unresolved are these 7, the 91
+older statements and part D2's 80 rows. Each proof checks the six files' C against Aristotle's model
+of C and of the library functions they call, built for x86-64 Linux with the Makefile's flags and
+strict aliasing; library functions and other files' functions are taken to behave as their
+documentation, headers or published contracts say, each such assumption stated in the row. The
+results are partial correctness: each holds whenever the call returns, and none says that it
+returns. By file:
+- `window-accounts.c`: 8 of 8;
+- `window-changes.c`: 16 of 17; `window-changes.fields_private`, row 778, is unresolved;
+- `window-dialogs.c`: 19 of 22; `on_permission_dialog_closed.not_after_free`,
+  `on_about_closed.not_after_free` and `window-dialogs.weak_pointers_cleared`, rows 738, 739 and
+  741, are unresolved;
+- `window-menus.c`: 18 of 19; `window-menus.fields_private`, row 760, is unresolved;
+- `window-notify.c`: 11 of 12; `window-split.handlers_never_free_tray_or_notifier`, row 774, is
+  unresolved;
+- `window-policy.c`: 12 of 13; `window-policy.item_states_changed_only_by_read`, row 718, is
+  unresolved.
+
+The 84 are all 73 rows of memory safety; the results, text, effect and all-fields rows, 700, 702,
+704, 709 and 717; `answer_paired_with_send`, 785; `dialog_handlers_classified` and
+`on_logout_response.not_after_window_finalized`, 737 and 740, which need no change for 00b0d3a;
+`ts_window_menus_add_tray.no_leak`, 755, which 2a61e64 made true; `tray_freed_only_by_three`, 761;
+and `notifier_freed_only_by_two`, 773. The run restated, as the thread asked, the rows of
+`ts_window_dialogs_show_operator`, `on_permission_dialog_closed` and `ts_window_dialogs_free` for
+2a61e64's weak pointer and disconnect; row 727, `ts_window_dialogs_ask_logout`, for a window out of
+its application, where 00b0d3a frees the new logout dialog unpresented; and the notifications' click
+callback, which now lends the whole window, live. The 84 are these rows with the corrections below,
+each stated formally in the run's published Lean files; of the 7, three are prose and four mixed.
+The repo's spec file keeps spec run 155's text.
+
+Why the 7 stay unresolved, though the run found each to hold:
+- rows 760, 774 and 778 are prose, with no formal statement, and the run checked them by reading the
+  sources;
+- rows 738, 739 and 741 are mixed: every call of `window-dialogs.c` is proved, and each claim across
+  calls is proved over a model of every sequence of the file's calls and GLib's and GTK's events,
+  but that each of the model's steps matches the call's proved contract was checked by reading;
+- row 718 is mixed: `window-policy.c`'s part is proved, and that no other file names the field was
+  checked by reading.
+- The dispatcher read them against fe83759 too: the five structs are defined only in their own `.c`
+  files, no other file names `window-changes.c`'s or `window-policy.c`'s private fields, and the
+  five freeing functions are called only from `window.c`. That's reading, not proof.
+
+Row 738 rests on two named assumptions the thread accepted during the run, besides 2a61e64's
+disconnect and weak pointer, and not on the order in which a window's dialogs go. A1, libadwaita 1.5
+as documented: a dialog emits "closed" once for each close of a presentation that succeeds, and a
+dialog not presented again emits no more. A2, the code at fe83759: a permission dialog is made and
+presented only in `ts_window_dialogs_show_operator`, once, and nothing else in `src/ui` presents it.
+Without them the claim fails, as `on_permission_dialog_closed` doesn't disconnect itself, so a
+dialog closed once is no longer named for `ts_window_dialogs_free` to disconnect. Making it
+disconnect itself, as `on_about_closed` does, would drop A1 and A2, but nothing is wrong today, so
+the code stays, unless another change to `window-dialogs.c` comes. Row 739 needs neither.
+
+Twelve statement corrections came up, as the run counts them, none for a fault in the code, each met
+by the real callers. The thread confirmed nine of them during the run; the other three, marked
+below, the thread and the dispatcher checked after it, at fe83759, and the run didn't ask about
+them:
+- promising less, with a new condition for the caller: a read share of `status.backend_state` and
+  `prefs.want_running` for `reading_of` and `ts_window_notify_changes`, and of `prefs.want_running`,
+  `daemon_policy.exit_node_id` and `suggestion.id` for `ts_window_policy_read`,
+  `ts_window_logged_out_idle`, `ts_window_policy_can_change_control_server` and
+  `ts_window_policy_enabled`, as they take those members' addresses; `keep_about`'s About window
+  aligned as a dialog, with its "tailspin-abouts" array live; `on_about_closed`'s `about` the
+  closing dialog, NULL or one at another address; `build_menu`'s and `build_tray_menu`'s struct not
+  wholly uninitialised, as `g_new0` gives it; and a notifier present only as a non-NULL pointer
+  `ts_notifier_new` made;
+- the same promise on a fuller assumption: `begun` below 2^64, as a `gsize`; the `int` results of
+  `g_strcmp0` and `ts_account_is_current`, and, checked after the run, of `ts_accounts_offer_add`
+  and `ts_notifier_is_shown`, which `accounts.h` and `notifier.h` declare `gboolean`; and, checked
+  after the run, `files_told`'s data pointer aligned, a `GPtrArray` from
+  `g_ptr_array_new_with_free_func`.
+
+Spec run 155's own forms of `reading_of` and `ts_window_notify_changes` can't be proved as written,
+for want of the first correction's read shares. Part D2's proof request carries what the run says D2
+now needs: `ts_window_finalize`'s dialogs, with free's disconnect; both branches of `window.h`'s
+comment on `ts_window_present_dialog`; the read shares and the data pointer for
+`ts_window_notify_changes`; the bound on `begun` and the `int` results; a present notifier non-NULL;
+and no more of the old `ts_window_menus_add_tray` leak.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
