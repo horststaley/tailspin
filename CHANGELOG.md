@@ -4,12 +4,12 @@
 
 ### Fixed
 
-- **Pins:** two accounts no longer share their pins, watched devices, collapsed groups and SSH
-  user names when one's tailnet or control server holds a space, as user 1001 on tailnet
-  `a https://b` and user 1001 on tailnet `a` with the server `https://b` did, nor when one has no
-  tailnet name and the other's tailnet is named like the first's server. This loses them once for
-  some accounts: one whose tailnet name or server holds a space or `%`, and one that has no tailnet
-  name and a control server other than Tailscale's, start again with no pins, watched devices,
+- **Pins:** two accounts no longer share their pins, watched devices, collapsed groups and SSH user
+  names when one's tailnet or control server holds a space, as user 1001 on tailnet `a https://b`
+  and user 1001 on tailnet `a` with the server `https://b` did, nor when one has no tailnet name and
+  the other's tailnet is named like the first's server. This loses them once for some accounts: one
+  whose tailnet name or server holds a space or `%`, and one that has no tailnet name and a control
+  server other than Tailscale's whose URL isn't just `/`, start again with no pins, watched devices,
   collapsed groups or SSH user names, as what was saved for them before isn't read. What two
   accounts saved under the key they shared stays with the one whose key is unchanged, if either's
   is; if both keys change, both start again.

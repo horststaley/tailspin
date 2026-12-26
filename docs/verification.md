@@ -1119,26 +1119,27 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the owner chose on card 1137: each space in the tailnet's name and the URL is written `%20`, and
   each `%` is written `%25`. A key whose parts hold neither, as every Tailscale tailnet's and an
   ordinary URL's do, stays as it was, so no pins move; an account whose tailnet or URL holds one
-  gets a new key, and its pins under the old one are left unread. A test fails without it. Spec
-  run 120 found that this still gave user 1001 on tailnet `https://b` with Tailscale's server the
-  key of user 1001 with no tailnet's name and the server `https://b`. The owner chose on card 1186
-  to leave the tailnet's part empty, with its space, when it has no name and the server isn't
-  Tailscale's: `1001  https://b`, in c016b33, with a test that fails without it. Accounts with no
-  tailnet's name on a server other than Tailscale's get a new key, and lose the pins saved under
-  the old one. The key drops exactly one `/` from a URL's end, as `is_tailscale_control` does in
-  deciding which server is Tailscale's own, so that `https://login.tailscale.com//` isn't
-  Tailscale's own and `https://h/` and `https://h//` are two servers with two keys; the owner chose
-  on card 1188 to keep this, a limit. Review round 1 of group 6's PR found that a new key could
-  still be the old key of another account: user 1001 on tailnet `a b` with the server `https://h`
-  got `1001 a%20b https://h`, the key user 1001 on tailnet `a%20b` had before, and so would read
-  that account's pins. Each new key, one with a space or `%` in its tailnet's name or URL, or with
-  the tailnet's part left empty, now starts with `%`, as no key written before does, since those
-  start with the user ID's digits; every other key stays as it was, byte for byte, with tests that
-  fail without it. So what two accounts saved under the key they shared stays with the one whose
-  key is unchanged, as user 1001 on tailnet `a` with the server `https://b` keeps what was pinned
-  under `1001 a https://b` by either, and the other starts again; the key is shared no longer. When
-  both keys change, as for a tailnet `a https://h/%20` on Tailscale's server and a tailnet `a` on
-  the server `https://h/%20`, both start again. Its run is to prove the key unambiguous.
+  gets a new key, and its pins under the old one are left unread. A test fails without it. Spec run
+  120 found that this still gave user 1001 on tailnet `https://b` with Tailscale's server the key of
+  user 1001 with no tailnet's name and the server `https://b`. The owner chose on card 1186 to leave
+  the tailnet's part empty, with its space, when it has no name and the server isn't Tailscale's:
+  `1001  https://b`, in c016b33, with a test that fails without it. Accounts with no tailnet's name
+  on a server other than Tailscale's, whose URL isn't empty once one `/` is dropped from its end,
+  get a new key, and lose the pins saved under the old one. The key drops exactly one `/` from a
+  URL's end, as `is_tailscale_control` does in deciding which server is Tailscale's own, so that
+  `https://login.tailscale.com//` isn't Tailscale's own and `https://h/` and `https://h//` are two
+  servers with two keys; the owner chose on card 1188 to keep this, a limit. Review round 1 of group
+  6's PR found that a new key could still be the old key of another account: user 1001 on tailnet
+  `a b` with the server `https://h` got `1001 a%20b https://h`, the key user 1001 on tailnet `a%20b`
+  had before, and so would read that account's pins. Each new key, one with a space or `%` in its
+  tailnet's name or URL, or with the tailnet's part left empty, now starts with `%`, as no key
+  written before does, since those start with the user ID's digits; every other key stays as it was,
+  byte for byte, with tests that fail without it. So what two accounts saved under the key they
+  shared stays with the one whose key is unchanged, as user 1001 on tailnet `a` with the server
+  `https://b` keeps what was pinned under `1001 a https://b` by either, and the other starts again;
+  the key is shared no longer. When both keys change, as for a tailnet `a https://h/%20` on
+  Tailscale's server and a tailnet `a` on the server `https://h/%20`, both start again. Its run is
+  to prove the key unambiguous.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
@@ -1927,19 +1928,22 @@ then, and is listed here until it is. A row proved before the function it calls 
 took that function's header comment as it then was, and stays on the same condition if #87 keeps
 every promise that comment made. If a premise is no longer promised as the proof took it, or if
 what the proof took can't be read, the row is out until a run proves it again. The thread looked at
-each changed function's callers, and through helpers in the same file, a run covering those by
-their bodies; it stopped where a call goes into another file through a function whose code and
-header comment #87 leaves alone. A row past that point is on condition if what it stands on is,
+every function whose code or header comment #87 changes, in the review's fixes and in those before
+it (3baa1ca, 9914b30, db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33, 2a61e64, 00b0d3a and
+36811b4), at its callers, and through helpers in the same file, a run covering those by their
+bodies; it stopped where a call goes into another file through a function whose code and header
+comment #87 leaves alone. A row past that point is on condition if what it stands on is,
 and otherwise unaffected.
 
 So rows 815, 818 to 820, 864, 865 and 867 above are out: the run's published statement took
 `ts_tray_status_text`'s whole contract, 639, which changed, though they use only its part that
-didn't. Also out, so 46 rows in all:
+didn't. Also out, so 49 rows in all:
 - `src/ui`'s 646, `mullvad_page.toggle_without_node_changes_no_prefs`: run 152's published statement
   took part of it as `ts_mullvad_page_update`'s own contract, whose code d7f6794 changed;
 - 313, `use_named_exit_node`, and 316, `on_fetched` in `actions.c`, callers of `find_exit_node`;
   461 and 465, `ts_files_send_opened` and `on_chooser_closed`, callers of `ask_where`; and GNOME's
-  search, which reaches `ts_pins_account` through `own_state`: 43, 44, 45, 51, 75, 77, 78 and 82.
+  search, which reaches `ts_pins_account` through `own_state`: 43, 44, 45, 51, 75, 77, 78 and 82,
+  and the sidebar's changed functions through `find` and `answer`: 47, 74 and 76.
   They were proved on `main` by runs whose statements of what they took can no longer be read;
 - 435, `show_peers`, and 373 and 396, `on_pin_changed`, in `window.c`, which reach
   `ts_pins_account` through helpers in the same file, proved on `main` while `pins.h`'s comment,
@@ -1954,28 +1958,41 @@ These stay on condition, each waiting on the rows named:
   `update_content`, on 671: proved before it had a row, they could take only `mullvad-page.h`,
   whose promises #87 keeps; and 843 and 844, whose run's published statement took 452, on 452;
 - 376, `ts_window_add_tray`, which reaches `ts_tray_status_text` through `make_tray`, on 659:
-  proved before it had a row, it could take only `tray-status.h`, which #87 leaves alone.
+  proved before it had a row, it could take only `tray-status.h`, which #87 leaves alone;
+- `src/core`'s 374 and 375, `ts_mullvad_clear`, on 373 alone: the run's published statement took
+  only the list's two blocks, NULL or allocated and owned, with both counts fitting in them;
+- 676, `ts_mullvad_page_free`, on 671, for its words "possibly updated any number of times" only:
+  the run's published statement took a page in any state, and no premise on the update.
 Superseded by rows that state the same functions at #87's code, each counting as that row does and
-not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844 and
-401 by 843. Unaffected: 848 and 366, as `ts_window_init` calls `update_tray` before there's an icon,
-so not `ts_tray_status_text`; 835 and 491, as `send_edit` doesn't reach `update_content`. No proved
-row covers the other callers of `ts_pins_account`, `ts_window_get_pins`, `sample_traffic`,
-`read_account` and `ts_window_set_ssh_user` in `window.c` and `update_ssh` in `peer-page.c`, nor
-`exit-node-menu.c` or `service-page.c`, which reach `ts_mullvad_build` and `ts_service_hosts`.
+not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844, 401
+by 843, 492 by 854, 493 by 836 and 495 by 826. Unaffected: 848 and 366, as `ts_window_init` calls
+`update_tray` before there's an icon, so not `ts_tray_status_text`; 835 and 491, as `send_edit`
+doesn't reach `update_content`. No proved row covers the other callers of `ts_pins_account`,
+`ts_window_get_pins`, `sample_traffic`, `read_account` and `ts_window_set_ssh_user` in `window.c`
+and `update_ssh` in `peer-page.c`, nor `exit-node-menu.c` or `service-page.c`, which reach
+`ts_mullvad_build` and `ts_service_hosts`, nor the callers of the earlier fixes in `peer-page.c` and
+`traffic-graph.c` (the connection's and traffic's texts) or in `offer-route.c`, `share-port.c` and
+`rename-share.c` (`ts_account_is_current`); `window.c`'s callers of those and of the dialogs' and
+tray's fixes are run 158's rows, at that code, and `ts_window_present_dialog`'s proved callers in
+`files.c` are out above. `src/ui`'s 55 and 63, on `search.c`'s rows of a device, take a row
+`ts_sidebar_build` wrote and call nothing of it, and 285, 286 and 289, proved at the changed code,
+still promise such rows: unaffected, as rows 13 to 16 are, 294 restating `ts_sidebar_group_rows`
+with the change, proved.
 
 Rows of `main`'s that state functions #87 changed, and that rows of #87's replace, aren't counted
 for this head either, and need no new run: `src/core`'s rows on `ts_sidebar_groups`, `name_shared`
 and `ts_sidebar_build`, as the sidebar's first peer with each stable ID (1d80fa9, 67cb1aa) changes
 them. Where a status lists an ID twice, rows 8, 18, 28 and 30 no longer hold at this head (Alice's
 and Bob's peers with one ID give Alice's group and row alone), nor do 9 to 11 and 17 as far as they
-take row 8's grouped devices. Spec run 114's rows 285 to 316 state these functions as #87 has them,
-and run 118 proved them, as above. The counts of rows held against the whole spec that runs 118 and
-125 report are loopd's, which keep `main`'s results.
+take row 8's grouped devices; and row 12, `ts_sidebar_groups`' memory safety, was proved for
+`main`'s code, which didn't look up a stable ID, and row 291 restates it. Spec run 114's rows 285 to
+316 state these functions as #87 has them, and run 118 proved them, as above. The counts of rows
+held against the whole spec that runs 118 and 125 report are loopd's, which keep `main`'s results.
 
-That's 46 rows out, 13 on condition, 8 superseded and `main`'s nine sidebar rows replaced. The runs
-to prove the 46 again, each on the owner's own card, after a review round that needs no change to
+That's 49 rows out, 16 on condition, 11 superseded and `main`'s nine sidebar rows replaced. The runs
+to prove the 49 again, each on the owner's own card, after a review round that needs no change to
 the code: one on `src/core`, for its 8 rows and new rows for `ts_status_lists_first` and
-`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 28 rows of `tray-status.c`,
+`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 31 rows of `tray-status.c`,
 `actions.c`, `files.c`, `preferences.c`, `mullvad-page.c` and `search-provider.c`, sent with the
 first; and one on `window.c` (B), for its 10 rows, once A has proved 639 as restated. A's rows that
 use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core` run's statements as premises,
@@ -1988,8 +2005,15 @@ Mullvad nodes at this head. These are the limits kept on purpose:
   `find_exit_node` in `networks.c`, `ts_suggestion_find` in `suggest.c`, `ts_watch_find` in
   `watch.c`, `ts_pins_listed` in `pins.c`, `ts_exit_node_label` in `exit-node-menu.c`,
   `update_settings` and `ts_peer_page_update_files` in `peer-page.c`, `peer_name` and `add` in
-  `files.c`, and the sidebar's recommended Mullvad node; so, when only the second device with an
-  ID can take files, the device's page, showing the first, offers no send;
+  `files.c`, `exit_node_name` in `tray-status.c`, and the sidebar's recommended Mullvad node; so,
+  when only the second device with an ID can take files, the device's page, showing the first,
+  offers no send;
+- `ts_watch_find` and `ts_watch_listed` in `watch.c` give `ts_status_find_peer`'s device unless
+  it's Mullvad's, and then none, so that a device listed after the Mullvad node in use with its ID
+  can't be watched;
+- the lists that keep each ID's first device go by `first_with_id` in `sidebar.c` and
+  `ts_status_lists_first` in `status.c`, as above, and `find_exit_node` in `actions.c` matches a
+  name, address or ID only among those;
 - `exit_node_in_use` in `suggest.c` gives the ID of the first entry flagged in use, which names
   the same device by ID;
 - `node_in_use` in `mullvad.c` takes the first Mullvad node flagged in use, else the first with the
