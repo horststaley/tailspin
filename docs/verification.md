@@ -490,9 +490,10 @@ does with what it read.
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
   the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
   that need a display, `make screenshots`, `make check-window` and `make check-menu`, couldn't run
-  in the thread's sandbox; CI ran them at fe83759 and 7ebc4d3, which hold every fix, and they
-  passed. Proof run 152, in group 6's section, proved the rows on `accounts.c`, `row-keys.c`, the
-  pages' keys and the Mullvad page at #87's ee3458b, under its assumptions. Of these,
+  in the thread's sandbox; CI runs them on each of #87's heads, and they passed at 7ebc4d3, on
+  every fix before review round 1. Proof run 152, in group 6's section, proved the rows on
+  `accounts.c`, `row-keys.c`, the pages' keys and the Mullvad page at #87's ee3458b, under its
+  assumptions. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
@@ -1863,7 +1864,8 @@ until a run proves them again; every other row keeps its result:
 - `update_exit_node` in `src/ui/preferences.c`: a status listing one stable ID twice gave the
   preferences two exit nodes with it, so that the name chosen needn't be the device used. It offers
   the first alone, as the sidebar does, through the new `ts_status_lists_first` in
-  `src/core/status.c`, which has a test. Rows 644 and 668, proved by run 152, no longer cover it.
+  `src/core/status.c`, which has a test; the call in the dialog has none, as it needs GTK. Rows
+  644 and 668, proved by run 152, no longer cover it.
 - `ts_mullvad_page_update` in `src/ui/mullvad-page.c`: when the list couldn't be built, a country
   kept its `In use` subtitle with every city off. It now clears the countries' subtitles there,
   which the next update that builds the list sets again, as it sets every country's. Rows 645 and
