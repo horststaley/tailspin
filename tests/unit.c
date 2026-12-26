@@ -2922,6 +2922,68 @@ static void test_mullvad_list(void)
         CHECK(list.cities[i].n_nodes == 1 && list.cities[i].node == i);
     }
     ts_mullvad_clear(&list);
+
+    /* A stable ID listed twice is listed once, as ts_status_lists_first takes it. */
+    {
+        ts_peer listed[] = {
+            mullvad_peer("m1", "Sweden", "SE", "Stockholm", "STO", 0, true),
+            mullvad_peer("m1", "Germany", "DE", "Berlin", "BER", 0, true),
+            mullvad_peer("n1", "Japan", "JP", "Tokyo", "TYO", 0, true),
+            mullvad_peer("m2", "Germany", "DE", "Frankfurt", "FRA", 0, true),
+            mullvad_peer("m2", "USA", "US", "Seattle", "SEA", 0, true),
+        };
+        ts_peer plain = {.id = "n1", .name = "gateway", .dns_name = "gateway.example.ts.net",
+                         .exit_node_option = true};
+        ts_peer in_use = mullvad_peer("m2", "USA", "US", "Seattle", "SEA", 0, true);
+
+        /* Stockholm and Berlin share m1: Stockholm, listed first. */
+        in_use.dns_name = (char *)"us-sea-wg-001.mullvad.ts.net";
+        in_use.exit_node = true;
+        listed[4] = in_use;
+        memset(&s, 0, sizeof s);
+        s.mullvad = listed;
+        s.n_mullvad = 2;
+        CHECK(ts_mullvad_build(&s, "m1", &list));
+        CHECK(list.n_countries == 1 && list.n_cities == 1);
+        if (list.n_cities == 1) {
+            CHECK_STR(list.countries[0].name, "Sweden");
+            check_city(&s, &list.cities[0], "Stockholm", "m1", 1);
+            CHECK(list.cities[0].node == 0 && list.cities[0].in_use_node == 0);
+        }
+        ts_mullvad_clear(&list);
+
+        /* Tokyo's n1 is a plain peer's: left out, and, the exit node in use by the prefs, no
+         * city in use. With every node left out, no countries or cities. */
+        s.peers = &plain;
+        s.n_peers = 1;
+        s.mullvad = &listed[2];
+        s.n_mullvad = 1;
+        CHECK(ts_mullvad_build(&s, "n1", &list));
+        CHECK(list.n_countries == 0 && list.n_cities == 0);
+        ts_mullvad_clear(&list);
+        s.mullvad = listed;
+        s.n_mullvad = 3;
+        CHECK(ts_mullvad_build(&s, "n1", &list));
+        CHECK(list.n_countries == 1 && list.n_cities == 1);
+        if (list.n_countries == 1)
+            CHECK(list.countries[0].in_use_city == TS_MULLVAD_NONE &&
+                  list.cities[0].in_use_node == TS_MULLVAD_NONE);
+        ts_mullvad_clear(&list);
+
+        /* The node in use, among the peers too, after another with its ID: Seattle, in use. */
+        s.peers = &in_use;
+        s.n_peers = 1;
+        s.mullvad = &listed[3];
+        s.n_mullvad = 2;
+        CHECK(ts_mullvad_build(&s, NULL, &list));
+        CHECK(list.n_countries == 1 && list.n_cities == 1);
+        if (list.n_countries == 1 && list.n_cities == 1) {
+            CHECK_STR(list.countries[0].name, "USA");
+            CHECK(list.cities[0].node == 1 && list.cities[0].in_use_node == 1);
+            CHECK(list.countries[0].in_use_city == 0);
+        }
+        ts_mullvad_clear(&list);
+    }
 }
 
 /* Builds a list of nodes and checks its countries' names and number of cities. */
