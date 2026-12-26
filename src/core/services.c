@@ -259,7 +259,9 @@ size_t ts_service_hosts(const ts_status *status, const ts_service *service, size
     for (size_t i = 0; i < status->n_peers; i++) {
         size_t written = n < cap ? n : cap, j = written;
 
-        if (!ts_peer_hosts_service(&status->peers[i], service))
+        /* A stable ID listed twice is the first peer's alone, as everywhere else. */
+        if (!ts_peer_hosts_service(&status->peers[i], service) ||
+            !ts_status_lists_first(status, &status->peers[i]))
             continue;
         while (j > first_peer && compare_hosts(&status->peers[hosts[j - 1]], &status->peers[i]) > 0)
             j--;

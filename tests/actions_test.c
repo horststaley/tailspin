@@ -615,6 +615,17 @@ static void test_exit_node(const fake_daemon *fake, TsActions *actions, Watch *w
     run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit"); /* the Laptop's host name too */
     CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "");
 
+    /* A second device listed with an exit node's stable ID names nothing, as the exit node set by
+     * that ID is the first: its own name names no device, and the first's isn't two exit nodes'. */
+    scenario(fake, "{\"twin_peers\": {\"nBackup4CNTRL\": \"backup-twin\"}}");
+    run_fails(actions, TS_ACTION_EXIT_NODE, "backup-twin", TS_ACTIONS_ERROR_NO_EXIT_NODE,
+              "Couldn't change the exit node: there's no device called \"backup-twin\" in the "
+              "tailnet.");
+    scenario(fake, "{\"twin_peers\": {\"nBackup4CNTRL\": \"backup-exit\"}}");
+    run_ok(actions, TS_ACTION_STOP_USING_EXIT_NODE, NULL);
+    run_ok(actions, TS_ACTION_EXIT_NODE, "backup-exit");
+    CHECK_EXIT_NODE(fake, "nBackup4CNTRL", "nExit3CNTRL");
+
     /* The surest way any device goes by it counts, not only exit nodes: an exit node whose host
      * name is another device's name, or this one's, isn't the one named. */
     scenario(fake, "{\"host_names\": {\"nBackup4CNTRL\": \"laptop\", \"nExit3CNTRL\": "

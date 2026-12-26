@@ -364,8 +364,10 @@ bool ts_status_lists_first(const ts_status *status, const ts_peer *node)
 {
     const ts_peer *peer = ts_status_find_peer(status, node->id);
 
+    if (peer == node)
+        return true;
     if (!ts_peer_is_mullvad(node) || (peer != NULL && !ts_peer_is_mullvad(peer)))
-        return peer == node;
+        return false;
     for (size_t i = 0; i < status->n_mullvad; i++) {
         if (strcmp(status->mullvad[i].id, node->id) == 0)
             return &status->mullvad[i] == node;

@@ -947,6 +947,8 @@ static void test_status_lists_first(void)
 
     CHECK(ts_status_lists_first(&s, &peers[0]) && !ts_status_lists_first(&s, &peers[1]));
     CHECK(ts_status_lists_first(&s, &peers[3]));
+    /* The Mullvad node in use: first among the peers, as ts_status_find_peer gives it. */
+    CHECK(ts_status_lists_first(&s, &peers[2]));
     /* The Mullvad node in use: in the Mullvad list, where it's listed first. */
     CHECK(ts_status_lists_first(&s, &mullvad[0]));
     CHECK(ts_status_lists_first(&s, &mullvad[1]) && !ts_status_lists_first(&s, &mullvad[2]));
@@ -4628,6 +4630,21 @@ static void test_service_hosts(void)
     CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
     service.n_addrs = 0;
     CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
+
+    /* A stable ID listed twice is the first peer's alone, counted and written alike, at any cap:
+     * the router with the nas's ID, or with the ID of the wide one, which hosts nothing, is left
+     * out. */
+    service.addrs = addrs;
+    service.n_addrs = 2;
+    peers[3].dns_name = "";
+    for (int twin = 1; twin <= 2; twin++) {
+        peers[3].id = peers[twin].id;
+        CHECK(ts_service_hosts(&status, &service, hosts, 5) == 3);
+        CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 0);
+        hosts[2] = 99;
+        CHECK(ts_service_hosts(&status, &service, hosts, 2) == 3);
+        CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 99);
+    }
 }
 
 /* The fixture's services, and the device whose routes carry their addresses. */

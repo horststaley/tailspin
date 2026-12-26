@@ -1863,12 +1863,28 @@ until a run proves them again; every other row keeps its result:
 - `update_exit_node` in `src/ui/preferences.c`: a status listing one stable ID twice gave the
   preferences two exit nodes with it, so that the name chosen needn't be the device used. It offers
   the first alone, as the sidebar does, through the new `ts_status_lists_first` in
-  `src/core/status.c`, which has a test and no row yet. Rows 644 and 668, proved by run 152, no
-  longer cover it.
+  `src/core/status.c`, which has a test. Rows 644 and 668, proved by run 152, no longer cover it.
 - `ts_mullvad_page_update` in `src/ui/mullvad-page.c`: when the list couldn't be built, a country
   kept its `In use` subtitle with every city off. It now clears the countries' subtitles there,
   which the next update that builds the list sets again, as it sets every country's. Rows 645 and
   671, proved by run 152, no longer cover it. No test: the page needs GTK.
+
+The owner's rule that a status listing one stable ID twice keeps the first everywhere then reached
+three more lists, which took every device, so that a second device with an ID showed its own name
+but stood for the first, the one files, a service's page or an exit node set by that ID reach. Each
+now takes only the device `ts_status_lists_first` says is first, which now also counts the Mullvad
+node in use first among the peers:
+- `ask_where` in `src/ui/files.c`, the devices to send files to. No test: the dialog needs GTK.
+  Rows 381 and 462, and item 365's row for `ask_where`, proved by group 2's pass B2, no longer
+  cover it.
+- `ts_service_hosts` in `src/core/services.c`, a service's hosts, counted and written alike at
+  any cap, with a test. No row covers it.
+- `find_exit_node` in `src/ui/actions.c`, the exit node named on the command line or over D-Bus,
+  where a second device could make a name two exit nodes', or lend its own name to the first, with
+  a test. Rows 257, 267, 272 and 308, proved by group 2's pass B, no longer cover it; 267's list of
+  the devices searched now says more.
+`ts_status_lists_first`, in `src/core/status.c`, has no row yet; it goes with the rows above on
+`src/core` to the next run.
 
 It also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account said such a
 dialog acts only while Tailscale is on no account, where a failed read of the accounts gives none

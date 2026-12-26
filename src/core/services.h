@@ -74,7 +74,8 @@ bool ts_route_is_tailscale_address(const char *route);
  * Writes the nodes that host the service for this device, at most cap, and
  * returns how many there are: this device first, as TS_SERVICE_HOST_SELF,
  * then indexes into status->peers, by name ignoring ASCII case, then by
- * stable ID.
+ * stable ID; of the peers listed with one stable ID, only the first, as
+ * ts_status_lists_first says, and only if it hosts the service.
  */
 size_t ts_service_hosts(const ts_status *status, const ts_service *service, size_t *hosts,
                         size_t cap);

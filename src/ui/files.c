@@ -1061,7 +1061,9 @@ static void ask_where(TsFiles *files, const TsSnapshot *snapshot)
     for (size_t i = 0; snapshot->ok && status->backend_state == TS_BACKEND_RUNNING &&
                        i < status->n_peers;
          i++) {
-        if (ts_taildrop_can_send(status->peers[i].taildrop_target))
+        /* Files go by the stable ID, so to the first device listed with it, the one shown. */
+        if (ts_taildrop_can_send(status->peers[i].taildrop_target) &&
+            ts_status_lists_first(status, &status->peers[i]))
             g_ptr_array_add(targets, &status->peers[i]);
     }
     if (targets->len == 0) {

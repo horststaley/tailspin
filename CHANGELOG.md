@@ -14,8 +14,9 @@
 - **Sidebar:** a status that lists one device's stable ID twice gives it one row, the first
   device's, which the device's page, the exit node menu and the search act on, and no longer counts
   the second in a person's group, where a group could show with no device under it. The
-  preferences' exit nodes offer such an ID once too, named as the first device, where the second's
-  name could stand for the first.
+  preferences' exit nodes, the devices to send files to, a service's hosts and the exit node named
+  on the command line take such an ID once too, as the first device, where the second's name could
+  stand for the first, or two devices make one name ambiguous.
 - **Pages:** the Web Sharing page, a device's addresses, routes and health messages, and the
   preferences' networks and exit nodes show new rows whenever what they list changes, where two
   lists whose names held spaces, line breaks or other separators could keep the old rows, with
