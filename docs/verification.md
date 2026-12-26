@@ -1897,6 +1897,40 @@ another with the ID of the one in use was listed before it, so that the preferen
 the exit node set was the other; it now counts the copy of the one in use, with a test. No other
 row changes for it.
 
+Review round 4 found the Mullvad page and the exit node menu still listing a stable ID twice:
+`ts_mullvad_build` in `src/core/mullvad.c` made a city of every Mullvad node, so that two nodes
+with one ID in two cities gave two switches, the second using the first's node. It now lists only
+the nodes `ts_status_lists_first` says are first, which now goes by a node's place in the lists,
+not its MagicDNS name; a node whose ID a peer that isn't Mullvad's has is left out, and with every
+node left out the list has no countries or cities, which the page and the menu take as none. Tests
+cover each case. Rows 372, 373 and 389 of `src/core`'s spec, proved by run 125, no longer cover
+it; the rows on its helpers, and `mullvad-page.c`'s rows 672 and 673, which take only the list's
+shape, keep theirs.
+
+The tray's tooltip named the first device flagged as the exit node in use, which, when the second
+device with an ID is the one flagged, wasn't the device the rest of Tailspin shows: `exit_node_name`
+in `src/ui/tray-status.c` now names the device `ts_status_find_peer` gives for that ID, with a test.
+Rows 639, 656, 657 and 659, proved by run 152, no longer cover it, and rows 815, 818, 819 and 820,
+proved by run 158, which take `ts_tray_status_text`'s published contract, 639's, as a premise, no
+longer count as proved until a run states and proves it again.
+
+What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
+Mullvad nodes at this head. These are the limits kept on purpose:
+- the lookups by ID, `find_node` in `window.c`, `find_exit_node` in `networks.c`,
+  `ts_suggestion_find` in `suggest.c`, the sidebar's recommended Mullvad node and `node_in_use`
+  in `mullvad.c`, give `ts_status_find_peer`'s device, else the first Mullvad node with the ID:
+  the device the lists show;
+- `ts_traffic_read_status` and `mark_kept` in `traffic.c` take each entry by its ID, so that two
+  devices with one ID mix their counts into one device's traffic;
+- `online_exit_nodes` in `suggest.c` counts each entry, the Mullvad node in use twice, which only
+  changes when Tailspin asks `tailscaled` for a suggestion again;
+- a device's row in the window and in the search marks it in use from its own entry, so that,
+  when the second device with an ID is the one in use, the first's row shows no mark;
+- the sidebar shows its Mullvad row while the status lists any Mullvad node, though every one may
+  be left out of the page.
+The status's parser allows a stable ID listed twice; no fixture, and no answer from `tailscaled`
+the thread has seen, lists one.
+
 It also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account said such a
 dialog acts only while Tailscale is on no account, where a failed read of the accounts gives none
 too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
