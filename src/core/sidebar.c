@@ -61,6 +61,13 @@ static size_t insert_row(ts_sidebar_entry *entries, size_t n, size_t cap, size_t
     return n + 1;
 }
 
+/* Whether the peer is the first the status lists with its stable ID, as ts_status_find_peer gives:
+ * a stable ID listed twice is the first peer's alone, in the rows and in the groups. */
+static bool first_with_id(const ts_status *status, const ts_peer *peer)
+{
+    return ts_status_find_peer(status, peer->id) == peer;
+}
+
 static ts_sidebar_entry service_row(size_t service, size_t pin)
 {
     return (ts_sidebar_entry){TS_SECTION_SERVICES, TS_SIDEBAR_SERVICE, service, pin, 0, false};
@@ -108,6 +115,8 @@ size_t ts_sidebar_build(const ts_status *status, const ts_services *services, co
                                 ts_pins_rank(pins->pinned, pins->n, peer->id), 0,
                                 is_recommended(peer, recommended)};
         size_t j = n;
+        if (!first_with_id(status, peer))
+            continue;
         while (j > first_peer && compare_rows(status, &entries[j - 1], &row) > 0) {
             entries[j] = entries[j - 1];
             j--;
@@ -242,7 +251,7 @@ static bool name_shared(const ts_status *status, const ts_peer *peer)
 
         /* The names first, which most devices' tell apart in a byte or two. */
         if (ts_compare_ignoring_case(ts_person_name(other), ts_person_name(peer)) != 0 ||
-            ts_sidebar_section(other) == TS_SECTION_EXIT_NODES)
+            ts_sidebar_section(other) == TS_SECTION_EXIT_NODES || !first_with_id(status, other))
             continue;
         class = class_of(status, other);
         if ((class == GROUP_OWN || class == GROUP_PEOPLE) && compare_groups(status, other, peer) != 0)
@@ -260,7 +269,7 @@ size_t ts_sidebar_groups(const ts_status *status, ts_group *groups, size_t cap)
         size_t at;
         group_class class;
 
-        if (ts_sidebar_section(peer) == TS_SECTION_EXIT_NODES)
+        if (ts_sidebar_section(peer) == TS_SECTION_EXIT_NODES || !first_with_id(status, peer))
             continue;
         at = group_search(status, groups, n, peer);
         /* Listed by an earlier device; or after the cap groups listed, which only get earlier. */

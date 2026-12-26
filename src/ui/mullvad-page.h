@@ -22,7 +22,9 @@ GtkWidget *ts_mullvad_page_get_widget(TsMullvadPage *page);
  * stops using an exit node. Rows are updated in place, and made again only
  * when the countries or cities change; a country stays open while it's
  * listed, and the one holding the exit node in use opens when the rows are
- * first made.
+ * first made. When the list can't be built, as when memory runs out, each
+ * city's switch shows off, can't be turned on, and has no node, until an
+ * update that builds it.
  */
 void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const ts_prefs *prefs);
 

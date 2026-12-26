@@ -43,7 +43,7 @@ typedef struct {
 bool ts_services_parse(const char *json, size_t len, ts_services *out);
 void ts_services_clear(ts_services *services);
 
-/* The service with this name, or NULL. */
+/* The service with this name, or NULL, as for a NULL name. */
 const ts_service *ts_services_find(const ts_services *services, const char *name);
 
 /*
@@ -74,7 +74,8 @@ bool ts_route_is_tailscale_address(const char *route);
  * Writes the nodes that host the service for this device, at most cap, and
  * returns how many there are: this device first, as TS_SERVICE_HOST_SELF,
  * then indexes into status->peers, by name ignoring ASCII case, then by
- * stable ID.
+ * stable ID; of the peers listed with one stable ID, only the first, as
+ * ts_status_lists_first says, and only if it hosts the service.
  */
 size_t ts_service_hosts(const ts_status *status, const ts_service *service, size_t *hosts,
                         size_t cap);

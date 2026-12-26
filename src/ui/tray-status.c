@@ -19,12 +19,17 @@ ts_tray_icon ts_tray_status_icon(const TsSnapshot *snapshot)
     return ts_prefs_uses_exit_node(&snapshot->prefs) ? TS_TRAY_ICON_EXIT_NODE : TS_TRAY_ICON_ON;
 }
 
-/* The name of the exit node in use, or NULL if the status doesn't list it. */
+/* The name of the exit node in use, or NULL if the status doesn't list it: of the device
+ * ts_status_find_peer gives for its stable ID, which the rest of Tailspin shows, should the status
+ * list that ID twice. */
 static const char *exit_node_name(const ts_status *status)
 {
     for (size_t i = 0; i < status->n_peers; i++) {
-        if (status->peers[i].exit_node)
-            return status->peers[i].name;
+        if (status->peers[i].exit_node) {
+            const ts_peer *first = ts_status_find_peer(status, status->peers[i].id);
+
+            return (first != NULL ? first : &status->peers[i])->name;
+        }
     }
     return NULL;
 }

@@ -18,6 +18,7 @@ typedef struct _AdwAlertDialog AdwAlertDialog;
 typedef struct _AdwBanner AdwBanner;
 typedef struct _AdwBreakpoint AdwBreakpoint;
 typedef struct _AdwClamp AdwClamp;
+typedef struct _AdwComboRow AdwComboRow;
 typedef struct _AdwEntryRow AdwEntryRow;
 typedef struct _AdwExpanderRow AdwExpanderRow;
 typedef struct _AdwHeaderBar AdwHeaderBar;
@@ -27,6 +28,7 @@ typedef struct _AdwPreferencesDialog AdwPreferencesDialog;
 typedef struct _AdwPreferencesGroup AdwPreferencesGroup;
 typedef struct _AdwPreferencesPage AdwPreferencesPage;
 typedef struct _AdwPreferencesRow AdwPreferencesRow;
+typedef struct _AdwSpinRow AdwSpinRow;
 typedef struct _AdwStatusPage AdwStatusPage;
 typedef struct _AdwSwitchRow AdwSwitchRow;
 typedef struct _AdwToast AdwToast;
@@ -53,6 +55,9 @@ GType adw_application_window_get_type(void) G_GNUC_CONST;
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(AdwApplicationWindow, g_object_unref)
 GType adw_action_row_get_type(void) G_GNUC_CONST;
 #define ADW_ACTION_ROW(o) (G_TYPE_CHECK_INSTANCE_CAST((o), adw_action_row_get_type(), AdwActionRow))
+GType adw_combo_row_get_type(void) G_GNUC_CONST;
+#define ADW_COMBO_ROW(o) \
+    (G_TYPE_CHECK_INSTANCE_CAST((o), adw_combo_row_get_type(), AdwComboRow))
 GType adw_dialog_get_type(void) G_GNUC_CONST;
 #define ADW_DIALOG(o) (G_TYPE_CHECK_INSTANCE_CAST((o), adw_dialog_get_type(), AdwDialog))
 GType adw_alert_dialog_get_type(void) G_GNUC_CONST;
@@ -82,6 +87,7 @@ GType adw_preferences_dialog_get_type(void) G_GNUC_CONST;
 #define ADW_IS_PREFERENCES_DIALOG(o) \
     (G_TYPE_CHECK_INSTANCE_TYPE((o), adw_preferences_dialog_get_type()))
 GType adw_preferences_group_get_type(void) G_GNUC_CONST;
+#define ADW_TYPE_PREFERENCES_GROUP (adw_preferences_group_get_type())
 #define ADW_PREFERENCES_GROUP(o) \
     (G_TYPE_CHECK_INSTANCE_CAST((o), adw_preferences_group_get_type(), AdwPreferencesGroup))
 GType adw_preferences_page_get_type(void) G_GNUC_CONST;
@@ -90,6 +96,8 @@ GType adw_preferences_page_get_type(void) G_GNUC_CONST;
 GType adw_preferences_row_get_type(void) G_GNUC_CONST;
 #define ADW_PREFERENCES_ROW(o) \
     (G_TYPE_CHECK_INSTANCE_CAST((o), adw_preferences_row_get_type(), AdwPreferencesRow))
+GType adw_spin_row_get_type(void) G_GNUC_CONST;
+#define ADW_SPIN_ROW(o) (G_TYPE_CHECK_INSTANCE_CAST((o), adw_spin_row_get_type(), AdwSpinRow))
 GType adw_status_page_get_type(void) G_GNUC_CONST;
 #define ADW_STATUS_PAGE(o) \
     (G_TYPE_CHECK_INSTANCE_CAST((o), adw_status_page_get_type(), AdwStatusPage))
@@ -143,15 +151,23 @@ void adw_breakpoint_add_setter(AdwBreakpoint *self, GObject *object, const char 
                                const GValue *value);
 GtkWidget *adw_clamp_new(void);
 void adw_clamp_set_child(AdwClamp *self, GtkWidget *child);
+GtkWidget *adw_combo_row_new(void);
+guint adw_combo_row_get_selected(AdwComboRow *self);
+void adw_combo_row_set_enable_search(AdwComboRow *self, gboolean enable_search);
+void adw_combo_row_set_expression(AdwComboRow *self, GtkExpression *expression);
+void adw_combo_row_set_model(AdwComboRow *self, GListModel *model);
+void adw_combo_row_set_selected(AdwComboRow *self, guint position);
 gboolean adw_dialog_close(AdwDialog *self);
 void adw_dialog_force_close(AdwDialog *self);
 GtkWidget *adw_dialog_get_default_widget(AdwDialog *self);
 void adw_dialog_present(AdwDialog *self, GtkWidget *parent);
+void adw_dialog_set_title(AdwDialog *self, const char *title);
 GtkWidget *adw_entry_row_new(void);
 void adw_entry_row_set_input_hints(AdwEntryRow *self, GtkInputHints hints);
 void adw_entry_row_set_show_apply_button(AdwEntryRow *self, gboolean show_apply_button);
 GtkWidget *adw_expander_row_new(void);
 void adw_expander_row_add_row(AdwExpanderRow *self, GtkWidget *child);
+gboolean adw_expander_row_get_expanded(AdwExpanderRow *self);
 void adw_expander_row_remove(AdwExpanderRow *self, GtkWidget *child);
 void adw_expander_row_set_expanded(AdwExpanderRow *self, gboolean expanded);
 void adw_expander_row_set_subtitle(AdwExpanderRow *self, const char *subtitle);
@@ -174,7 +190,10 @@ void adw_navigation_split_view_set_show_content(AdwNavigationSplitView *self,
                                                 gboolean show_content);
 void adw_navigation_split_view_set_sidebar_width_fraction(AdwNavigationSplitView *self,
                                                           double fraction);
+AdwDialog *adw_preferences_dialog_new(void);
+void adw_preferences_dialog_add(AdwPreferencesDialog *self, AdwPreferencesPage *page);
 void adw_preferences_dialog_add_toast(AdwPreferencesDialog *self, AdwToast *toast);
+void adw_preferences_dialog_remove(AdwPreferencesDialog *self, AdwPreferencesPage *page);
 GtkWidget *adw_preferences_group_new(void);
 void adw_preferences_group_add(AdwPreferencesGroup *self, GtkWidget *child);
 void adw_preferences_group_remove(AdwPreferencesGroup *self, GtkWidget *child);
@@ -183,9 +202,15 @@ void adw_preferences_group_set_header_suffix(AdwPreferencesGroup *self, GtkWidge
 void adw_preferences_group_set_title(AdwPreferencesGroup *self, const char *title);
 GtkWidget *adw_preferences_page_new(void);
 void adw_preferences_page_add(AdwPreferencesPage *self, AdwPreferencesGroup *group);
+void adw_preferences_page_set_icon_name(AdwPreferencesPage *self, const char *icon_name);
+void adw_preferences_page_set_title(AdwPreferencesPage *self, const char *title);
+const char *adw_preferences_row_get_title(AdwPreferencesRow *self);
 void adw_preferences_row_set_title(AdwPreferencesRow *self, const char *title);
 void adw_preferences_row_set_title_selectable(AdwPreferencesRow *self, gboolean title_selectable);
 void adw_preferences_row_set_use_markup(AdwPreferencesRow *self, gboolean use_markup);
+GtkWidget *adw_spin_row_new_with_range(double min, double max, double step);
+double adw_spin_row_get_value(AdwSpinRow *self);
+void adw_spin_row_set_value(AdwSpinRow *self, double value);
 GtkWidget *adw_status_page_new(void);
 void adw_status_page_set_child(AdwStatusPage *self, GtkWidget *child);
 void adw_status_page_set_description(AdwStatusPage *self, const char *description);

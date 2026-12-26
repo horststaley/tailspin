@@ -618,6 +618,11 @@ static void test_status(void)
     check_status_text(&s, TS_TRAY_ICON_EXIT_NODE, "Connected to example.com through an exit node");
     peers[1].exit_node = true;
     check_status_text(&s, TS_TRAY_ICON_EXIT_NODE, "Connected to example.com through exit_box");
+    /* The device in use, listed second with the stable ID of one listed first, goes by the first's
+     * name, as the rest of Tailspin shows it. */
+    peers[0].id = peers[1].id = "nExit2";
+    check_status_text(&s, TS_TRAY_ICON_EXIT_NODE, "Connected to example.com through nas");
+    peers[0].id = peers[1].id = NULL;
     s.status.tailnet = "";
     check_status_text(&s, TS_TRAY_ICON_EXIT_NODE, "Connected through exit_box");
     CHECK_STR(ts_tray_state_text(&s), "Connected");

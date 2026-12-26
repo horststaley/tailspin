@@ -10,12 +10,12 @@
 /* No node: see ts_mullvad_city.in_use_node. */
 #define TS_MULLVAD_NONE SIZE_MAX
 
-/* A city's exit nodes; nodes are indexes into the status's mullvad. */
+/* A city's exit nodes, those ts_mullvad_build lists; nodes are indexes into the status's mullvad. */
 typedef struct {
     const char *name;   /* its name, else its code, else its one node's name */
     size_t node;        /* the node choosing the city uses: see ts_mullvad_build */
     size_t in_use_node; /* the exit node in use, if it's one of the city's, else TS_MULLVAD_NONE */
-    size_t n_nodes;
+    size_t n_nodes;     /* of the nodes listed, each stable ID once */
 } ts_mullvad_city;
 
 typedef struct {
@@ -35,7 +35,11 @@ typedef struct {
 
 /*
  * Lists the status's Mullvad exit nodes by country and city, as `tailscale
- * exit-node list` groups them by their codes. Here a country is told apart by
+ * exit-node list` groups them by their codes: each node ts_status_lists_first
+ * says is first with its stable ID, so that an ID listed twice is listed
+ * once, and one is left out when the first peer with its ID isn't Mullvad's.
+ * With every node left out, the list has no countries or cities. A node in
+ * use that's left out makes no city in use. Here a country is told apart by
  * its name and code together, and a city within its country likewise; one
  * lacking either goes by the other, a country lacking both is Other, and a
  * node whose city lacks both is a city of its own, named after the node.

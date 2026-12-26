@@ -94,11 +94,13 @@ does with what it read.
   byte, which `ts_http_parse_head` takes: `keep_response` copies it with `strndup`, which stops at
   the NUL, so that a later edit's If-Match sends the value cut short, or, where what's before the
   NUL is empty or holds anything but visible ASCII, the edit isn't sent, as
-  `ts_http_build_conditional_request` refuses such a tag. Group 3's first PR checks `snprintf`,
+  `ts_http_build_conditional_request` refuses such a tag. Group 3's first PR,
+  [#90](https://github.com/horststaley/tailspin/pull/90), in `main` as 122a230, checks `snprintf`,
   giving "" where one fails, makes the path's and `strerror`'s text valid UTF-8, each byte that
   begins no UTF-8 character a `?`, and refuses such an ETag value as `TS_LOCALAPI_ERR_PROTOCOL`,
-  each with a test that fails without it; a run, once loopd can read `src/core` again, is to prove
-  the clauses.
+  each with a test that fails without it. No run has checked these fixes yet: group 3's run, on a
+  PR from a `main` that has [#87](https://github.com/horststaley/tailspin/pull/87), once loopd can
+  read `src/core` again, is to prove the clauses.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
@@ -129,7 +131,7 @@ does with what it read.
   devices by person, claims no freedom from leaks for `ts_status_parse`, nor for `user_entry`,
   `parse_peer`, `parse_peers` and `parse_caps`, and no other run has proved it; and it left
   unresolved that nothing else `ts_status_parse` gives changes, compared with its code at 0948c3f.
-  To prove, in group 3's PR: for any bytes, whether or not memory runs out, no leak; and that
+  To prove, in group 3's next PR: for any bytes, whether or not memory runs out, no leak; and that
   property, or why it's dropped.
 - `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
   `parse_peer`, `parse_peers`, `add_cap`, `parse_caps`, `peer_clear` and `ends_with`, and
@@ -146,8 +148,8 @@ does with what it read.
   NULL; and `debug_info`'s text is the versions and that line, as its comment says, whatever the
   status holds. The code as it is doesn't meet the clause on `ts_peer_describe_connection` where
   `snprintf` fails, for a text longer than `INT_MAX` bytes: it calls `ts_format_trim` on what
-  `snprintf` left without checking, as `format.c`'s `finish` does; group 6's PR is to check it, and
-  its run to prove it.
+  `snprintf` left without checking, as `format.c`'s `finish` does. Group 6's PR's 3baa1ca checks it,
+  writing `""` where `snprintf` failed, with a test that fails without it; its run is to prove it.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
   object, nested at most `TS_JSON_MAX_DEPTH` deep, as `ts_json_parse` takes it, memory allowing,
@@ -340,9 +342,22 @@ does with what it read.
   `on_login_clicked` sends its login, and the actions the command line, D-Bus and a network's rule
   start send theirs, to whichever account is current then; and a routes edit carries the whole list
   of routes the window read last, as `send_routes_edit` sends it, so that a route another program
-  added or removed since is undone. Group 6's PR is to refuse a dialog's change without its account
-  and to state what's left, and its run to prove it. Of these, `send_change`, `change_sent`,
-  `change_answered`, `on_control_url_set`, `ts_window_share_port`, `ts_window_stop_share`,
+  added or removed since is undone. Group 6's PR's db35192 refuses a dialog's change without its
+  account: a dialog opened while `tailscaled` showed no account, which `ts_account_is_current` took
+  as opened for any, now acts only while `tailscaled` still shows none, as `accounts.h` already
+  said, with a test that fails without it. What's left is the rest of this entry: a switch another
+  program makes after the window's last read; the logout, which `tailscaled` takes for whichever
+  account is current; a page's controls and the actions, which name no account; a share's rename or
+  stop, which names only the share; the login and the actions started from outside the window; a
+  routes edit's whole list; and, while `tailscaled` shows no account both as a dialog opens and as
+  its change is sent, whichever account is current then. Showing none includes any read of the
+  accounts that failed or was refused, not only a `tailscaled` too old to list them, so that such a
+  dialog can act on an account Tailspin couldn't see. The owner chose on card 1139 to keep the
+  refusal so narrow, and that last case a limit, rather than refuse every dialog's change without
+  an account, which would leave a `tailscaled` that lists no accounts with no routes, ports,
+  folders, renames or logout from a dialog. Its run is to prove the clause with these left out.
+  Of these, `send_change`, `change_sent`, `change_answered`, `on_control_url_set`,
+  `ts_window_share_port`, `ts_window_stop_share`,
   `on_share_changed`, `ts_window_share_folder`, `on_folder_shared` and `drive_change_sent`: proved
   free of undefined behaviour and leaks at #81's code, in the section on the window's reads and its
   counts of changes, with each answer counted once, for one change counted before it. And
@@ -448,12 +463,39 @@ does with what it read.
   `sidebar.c` allows: `update_sidebar` keeps one row for both, showing the later device, while
   `ts_status_find_peer` and `find_node` in `window.c` give the first, so that a row's page and its
   controls can act on another device than the row shows; group 6's PR is to refuse or merge such
-  IDs. Nor does `ts_mullvad_page_update` when `ts_mullvad_build` fails, as it does only when memory
+  IDs; the owner chose on card 1137 to keep the first, everywhere. Nor does `ts_mullvad_page_update`
+  when `ts_mullvad_build` fails, as it does only when memory
   runs out: it returns before the rows, which keep the node IDs, the switches' states and their
   sensitivity of the last update it succeeded for, so that a city's switch can send
   `ts_window_use_exit_node` a node no longer listed, or, shown on though another is now in use, turn
-  that other off. Group 6's PR is to make the keys unambiguous, and to leave no row acting on an
-  older snapshot when `ts_mullvad_build` fails, and its run to prove the clause. Of these,
+  that other off; the owner chose on card 1137 that every city's switch then shows off and can't be
+  turned on until the next update that succeeds. Group 6's PR makes the keys unambiguous in
+  5870e4b: each string goes after its length, in `src/ui/row-keys.c`, which a test with GLib alone
+  checks, failing without the lengths, and a network's key holds whether it's Wi-Fi or wired too.
+  The preferences' two keys, of its exit nodes and its networks, which `preferences.c` builds with
+  the same `ts_row_key_add`, have no test of their own, as the dialog needs GTK.
+  Its 1d80fa9 has `ts_sidebar_build` give a stable ID listed twice one row, the first peer's, so
+  that the sidebar, the exit node menu and the search agree with `ts_status_find_peer` and
+  `find_node`, with tests that fail without it; and its 67cb1aa, after spec run 114 found that
+  `ts_sidebar_groups` still counted the later peer, so that a later peer of another person listed a
+  group with no row under it, has the groups count each stable ID's first peer alone too, with a
+  test that fails without it. Spec run 114, on `main` at 020bf93, stated rows 285 to 316 of
+  `src/core`'s spec for `sidebar.c` and `relay.c` with these changes, none with a result yet. As
+  `main`'s proved rows on `ts_sidebar_build` give every peer a row, which the owner's choice on
+  card 1137 changes where a stable ID is listed twice, the run restated them as rows 285 to 290,
+  with such a peer skipped; they say less than `main`'s rows only there. It restated row 81, on
+  `ts_sidebar_group_rows` with no rows, saying more: any pointer it can't write through, and no read
+  of the other arguments. Its rows on `ts_relay_address_varies` assume, as the thread answered,
+  that a report's `mapping_varies_by_dest_ip` is one of `ts_found`'s three values, as every report
+  `netcheck.c` writes is. Its 4560d37 has `ts_mullvad_page_update`, when
+  `ts_mullvad_build` fails, show each city's switch off, insensitive and without a node, and
+  `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
+  the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
+  that need a display, `make screenshots`, `make check-window` and `make check-menu`, couldn't run
+  in the thread's sandbox; CI runs them on each of #87's heads, and they passed at 7ebc4d3, on
+  every fix before review round 1. Proof run 152, in group 6's section, proved the rows on
+  `accounts.c`, `row-keys.c`, the pages' keys and the Mullvad page at #87's ee3458b, under its
+  assumptions. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
@@ -1073,8 +1115,31 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   list it, or, with no services list, when it's a service's name, as `pins.h` says. The code as it
   is doesn't meet the clause on keys for accounts that differ: `ts_pins_account` joins the three
   with spaces, so user ID 1 on tailnet `a https://b` with Tailscale's server gets the key of user ID
-  1 on tailnet `a` with the server `https://b`; group 6's PR is to make the key unambiguous, and its
-  run to prove it.
+  1 on tailnet `a` with the server `https://b`. Group 6's PR's 9914b30 makes the key unambiguous as
+  the owner chose on card 1137: each space in the tailnet's name and the URL is written `%20`, and
+  each `%` is written `%25`. A key whose parts hold neither, as every Tailscale tailnet's and an
+  ordinary URL's do, stays as it was, so no pins move; an account whose tailnet or URL holds one
+  gets a new key, and its pins under the old one are left unread. A test fails without it. Spec run
+  120 found that this still gave user 1001 on tailnet `https://b` with Tailscale's server the key of
+  user 1001 with no tailnet's name and the server `https://b`. The owner chose on card 1186 to leave
+  the tailnet's part empty, with its space, when it has no name and the server isn't Tailscale's:
+  `1001  https://b`, in c016b33, with a test that fails without it. Accounts with no tailnet's name
+  on a server other than Tailscale's, whose URL isn't empty once one `/` is dropped from its end,
+  get a new key, and lose the pins saved under the old one. The key drops exactly one `/` from a
+  URL's end, as `is_tailscale_control` does in deciding which server is Tailscale's own, so that
+  `https://login.tailscale.com//` isn't Tailscale's own and `https://h/` and `https://h//` are two
+  servers with two keys; the owner chose on card 1188 to keep this, a limit. Review round 1 of group
+  6's PR found that a new key could still be the old key of another account: user 1001 on tailnet
+  `a b` with the server `https://h` got `1001 a%20b https://h`, the key user 1001 on tailnet `a%20b`
+  had before, and so would read that account's pins. Each new key, one with a space or `%` in its
+  tailnet's name or URL, or with the tailnet's part left empty, now starts with `%`, as no key
+  written before does, since those start with the user ID's digits; every other key stays as it was,
+  byte for byte, with tests that fail without it. So what two accounts saved under the key they
+  shared stays with the one whose key is unchanged, as user 1001 on tailnet `a` with the server
+  `https://b` keeps what was pinned under `1001 a https://b` by either, and the other starts again;
+  the key is shared no longer. When both keys change, as for a tailnet `a https://h/%20` on
+  Tailscale's server and a tailnet `a` on the server `https://h/%20`, both start again. Its run is
+  to prove the key unambiguous.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
@@ -1088,8 +1153,19 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   it is doesn't meet that where `snprintf` fails, for a text longer than `INT_MAX` bytes:
   `ts_traffic_format_scale`, `span_text` and `ts_traffic_describe` call `ts_format_trim` on what it
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
-  `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above; group 6's
-  PR is to check it, and its run to prove it.
+  `finish` does; and nor does `ts_peer_describe_connection` in `src/core/status.c`, above. Group 6's
+  PR's 3baa1ca checks it in each, writing `""` where `snprintf` failed, with a test that fails
+  without it; its run is to prove it. Spec run 112 found that `ts_traffic_scale` stops at 1e18,
+  1 EB/s, the largest unit its labels have, so that a peak over it, infinity too, gets 1e18, and one
+  that isn't a number gets 1000, though `traffic.h` said the scale was at or over the peak. The owner
+  chose on card 1140 to state the code and correct the comment, which group 6's PR does: a
+  correction that says less, for peaks over 1e18 and those that aren't numbers. The rows assume, as
+  the owner's choice has it, that every translation `gettext` and `ngettext` give is valid UTF-8,
+  as `translations.c` binds the text domain's codeset to UTF-8, and that a message used as a
+  format with no conversions has none in its translation, and, as the thread answered spec run
+  112's follow-up, that no translation puts a precision on a `%s`, which `msgfmt` doesn't check
+  and which could cut a character in two; and `span_text`'s rows ask its caller for
+  a start before the end, as `ts_traffic_describe` alone calls it, only then.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
@@ -1123,6 +1199,859 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   IPv4 or IPv6 prefix in CIDR form, writing only its result; `ts_prefix_format` writes within the
   buffer `prefix.h` names; `ts_prefs_check_route` gives the route, masked, or the problem `prefs.h`
   names for it; and each edit lists exactly the routes it keeps and adds, each a JSON string.
+
+#87 was rebased onto `main`'s da5aea7, Tailspin 0.3.2, which changed no C file, then onto 122a230,
+which added [#90](https://github.com/horststaley/tailspin/pull/90)'s fixes to `src/core/localapi.c`,
+a file #87 doesn't change. The fixes are named here by their commits since: 3baa1ca, 9914b30,
+db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33 and 2a61e64. On da5aea7 they were cd756a5,
+b7959b1, 02e45e5, d4e3c20, 4c94440, 626a2f5, 0ac0c91, dd780c6 and fe72d90; before it, the first
+eight were 90e3f1a, 2f17e8c, 8c756c9, e9a6112, 755ff19, 90b7c27, 9e14242 and b07408c, as the spec
+files name 8c756c9 still. Each run is named by the head it ran at, before the rebases.
+
+Group 6's part A, in [#87](https://github.com/horststaley/tailspin/pull/87): spec run 112 stated
+rows 244 to 284 of `src/core`'s spec, for `status.c`, `traffic.c`, `strbuf.c` and `watch.c`, and
+spec run 114 rows 285 to 316, for `sidebar.c` and `relay.c`, restating row 81, as the entries
+above say. One proof run covered both, as the dispatcher chose. Run 118, at #87's fa267d7, proved
+every one of these rows and refuted none: rows 244 to 316 and row 81, with no change to the code.
+Against `src/core`'s whole spec it counts 304 held, none failed and 12 unresolved; in its project,
+316 of 328 properties proved.
+The proofs say what holds when a call returns, not that it returns. Each row's kind:
+- proved against a published Lean statement alone: every row not named below;
+- mixed, a Lean statement with a prose part, also machine-checked, for what the contract language
+  can't say: `ts_peer_describe_connection`, `span_text` and `ts_traffic_describe`, for the exact
+  text written or `""` when `snprintf` fails; `ts_traffic_describe` and `ts_status_debug_line`, for
+  NULL only when memory runs out; `ts_traffic_free` and its safety row, for the shape of a history
+  it frees; row 81, `regions_v4` and `ts_relay_address_varies`'s safety row, for any pointer with a
+  count of 0; and both edge-case rows;
+- prose only: `ts_traffic_format_scale` and its safety row, as the call reads the locale's decimal
+  point and the static `units` table, which the contracts can't lend it; and `relay.c`'s texts, with
+  the row on its five explanations differing, as they rest on how the program's start fills a static
+  table.
+
+The run added rows, each against a published Lean statement: the PR's new static `first_with_id`,
+its result and memory safety; and the memory safety of `ts_traffic_new`, `ts_traffic_sample`,
+`ts_traffic_keep`, `ts_traffic_read_status` and their static helpers, which `ts_traffic_free`'s
+rows need. It corrected these statements, none changing what the code does:
+- the assumption on translations says less, a translation now having to use its message's
+  conversions exactly, in order and unnumbered, as the thread answered, so that every row on a text
+  `gettext` or `ngettext` gives assumes more;
+- `name_shared`'s safety row says less: it also assumes `ts_status_find_peer`'s contract and a
+  status whose integers are in range;
+- `ts_relay_describe`'s row says less: the call is lent the static `texts` table;
+- `ts_traffic_format_scale`'s rows say less, now prose, assuming that the locale doesn't change
+  during the call, that `units` holds its first pointers, and that `%.0f` prints ASCII with no NUL;
+- and two names of its model changed, with nothing else.
+
+Its other assumptions: the C library behaves as the C standard says, allocations and `snprintf`
+may fail; the contracts proved before for `format.h`, `pins.c`, `services.c` and `strbuf.c`; for
+NULL only when memory runs out, strings shorter than `SIZE_MAX` bytes; and the spec runs' settled
+conditions. Its one limit: the proof fixes which `double` `%.0f` prints, but its model of the C
+library doesn't say which digits glibc prints for it. During the run the thread answered that the
+text rows rest on these assumptions of the proof, besides those of the spec runs:
+- a translation of a format uses exactly its message's conversions, in their order, unnumbered,
+  with the same flags, widths and precisions; this says less than the spec runs' "any translation
+  `msgfmt --check-format` accepts", which takes numbered conversions too, and Tailspin ships no
+  translations yet;
+- `%.0f`, with no `#` flag, prints only ASCII: an optional `-` and digits, or an infinity or NaN;
+- no thread changes the locale during these calls, as Tailspin sets it only as it starts, on its
+  main thread.
+
+The run's other 12 unresolved rows of `src/core`'s spec are earlier tickets' rows, on code this run
+didn't take up, such as `tar.c` and `taildrop.c`, whose rows group 3 runs again; their sections
+record them.
+
+Group 6's part B, in #87: spec run 120, on `main` at 020bf93, stated rows 329 to 432 of
+`src/core`'s spec, for `pins.c` with c016b33's key, `mullvad.c`, `prefs.c` and `prefix.c`, none
+with a result yet, and found no bug in the four files. It also wrote rows 267, 268 and 309 as run
+118 had corrected them, and rows 317 to 328, which run 118 added and proved: `first_with_id` and
+`traffic.c`'s functions and helpers. Its row 432 says which
+keys stay as `main` wrote them: every key whose parts hold no space and no `%`, unless it has a
+server's URL but no tailnet's name, the owner's choice on card 1186. Its questions settled, besides
+cards 1186 and 1188 above, these assumptions on the C library, of the kind card 1140 settled:
+`inet_pton` reads addresses as glibc's does, an IPv4 part refused with a leading zero and an IPv6
+group taken with one; and `strncasecmp(s, "https://", 8)` is 0 exactly when `s` begins with
+`https://` up to ASCII case, as in every locale glibc ships, the locale changing only as Tailspin
+starts. And the functions the listed ones call, as `ts_prefs_check_control_url`'s helpers,
+`is_tailscale_control`, `ts_prefix_contains`, `ts_prefixes_cover` and `address_bits`, have rows
+of their own.
+
+Proof run 122, on #87 at 42ab446, for those rows, stopped unfinished when billing ran out of
+credit: it proved none of them and refuted none. Its 316 held rows are the ones run 118 proved, and
+its 116 unresolved rows are part B's 104, rows 329 to 432, and the 12 earlier rows run 118 left
+unresolved (4, 82, 84 to 86, 92 to 96, 101 and 172), so group 6's part B has no result yet and
+needs a run of its own. Before it stopped, two corrections were agreed for that run, each
+stating less, neither a promise to the user and the code unchanged:
+- rows 365 and 366, `is_host`, and 390 and 391, `ts_prefix_parse`: the caller lends them the
+  thread's `errno`, which `inet_pton` may change, as the rows for `ts_prefs_check_control_url`,
+  `ts_prefs_check_route` and `completes_family` already say; nothing in Tailspin reads `errno`
+  after them;
+- rows 334 and 335, `ts_pins_rank`: a non-NULL `pinned` points to a live array of at least
+  max(n, 1) readable entries, each NULL or a string, as an empty list's `{NULL}` with n 0 does.
+
+Proof run 125, on #87 at 75db70a, with the same code in these files as at 42ab446, proved every one
+of part B's rows, 329 to 432, and refuted none, with no change to the code. In its project, 420 of
+432 properties proved; against `src/core`'s whole spec, 420 held, none failed and 12 unresolved,
+the 12 earlier rows run 118 left. It left rows 267, 268 and 309 as run 118 had them, their
+functions being outside its files. The proofs say what holds when a call returns, not that it
+returns. Each row's kind:
+- proved against a published Lean statement alone: every row from 329 to 432 not named below, 92
+  rows, the edge cases of rows 338 and 414 among them, now stated as contracts on the functions;
+- mixed, the Lean statement giving the result and allowing a failure, with the clause that it fails
+  only when memory runs out proved in prose: rows 329, `ts_pins_account`, 332, `append_escaped`,
+  419, `completes_family`, 421, `ts_prefs_check_route`, 423, `edit_routes`, 425, 427 and 429,
+  `ts_prefs_edit_add_route`, `ts_prefs_edit_remove_route` and
+  `ts_prefs_edit_advertise_exit_node`; for 419 and 421 the clause covers the size limit too;
+- prose only, each resting on what the contract language can't state of the C library, the
+  `strncasecmp` reading or `qsort` sorting by its comparison: rows 369,
+  `ts_prefs_check_control_url`, 370, `ts_prefs_uses_control_url`, 372, `ts_mullvad_build`, and
+  389, its edge cases; their memory-safety rows, 367, 368 and 373, are against Lean statements.
+
+It corrected these statements, each saying less, none changing what the code does:
+- rows 365 and 366, `is_host`, and 390 and 391, `ts_prefix_parse`, on `errno`, and rows 334 and
+  335, `ts_pins_rank`, on its list, as agreed for run 122 above;
+- row 421, `ts_prefs_check_route`: it also gives `TS_ROUTE_EXIT_LOCKED` for a route
+  `completes_family` refuses at its size limit, prefs offering `SIZE_MAX / sizeof (ts_prefix)`
+  routes or more, which no process can hold, as row 419 says and as the thread answered;
+- row 414: its example, `"  10.0.0.0/8 \n"`, gives `TS_ROUTE_OK` only for prefs that offer no
+  routes and don't lock the exit node; for any prefs, the padded text gives what `"10.0.0.0/8"`
+  gives.
+
+Its clauses that a call fails only when memory runs out are proved as: with `malloc`, `realloc`
+and `strdup` never failing, and the size bounds in each row's comments, the result is exactly the
+one stated. Its other assumptions: the C library behaves as C11 says, allocations failing or not;
+`inet_pton` and `strncasecmp` as spec run 120's questions settled; and the contracts of the
+functions outside these files the rows rely on, the services helpers, the status readers and the
+sidebar's helpers, each proved from its own code. The owner's choices on cards 1137, 1186 and 1188
+are in the rows as stated.
+
+Group 6's part C1, in #87: spec run 124, on `main` at 020bf93, stated rows 630 to 677 of `src/ui`'s
+spec, for `accounts.c`, `tray-status.c`, the new `row-keys.c`, the pages' keys in `sharing-page.c`,
+`peer-page.c` and `preferences.c`, and `mullvad-page.c`, with a memory-safety row for each
+function. Proof run 152, below, proved them on #87's code. It refuted one on `main`'s code, row 636,
+`ts_account_is_current` as db35192 makes it, which `main`'s gives true for a NULL account and any
+profile; the earlier rows on `window.c` already assumed the narrow reading, and stay as they were.
+It also read, without a run, that `main`'s Mullvad page meets neither of rows 645 and 646, its rows
+keeping their nodes after a failed list and a row turned on with no node stopping the exit node,
+which 4560d37 changes. It found nothing else. `accounts.c`'s and `tray-status.c`'s rows are
+against published Lean statements; the rest are prose, since `main` has no `row-keys.c` and GTK's
+state across calls is beyond a single call's contract. Rows 562 to 629, on `settings.c`, and rows
+554 to 561, now proved, come from earlier runs on code `main` has, not from this part. Its
+questions settled:
+- the Mullvad page's rows assume that `ts_mullvad_page_update` runs only while the window is
+  updating, as its one call does, and that GTK lets no one toggle a row that can't be used, with no
+  change to the code, as the owner's card 1137 has a failed list's rows;
+- two keys are the same as the code has it, a NULL string reading as `""` as on `main`, with
+  `ts_share_rows_key`'s `have` 0 or 1 and `ts_row_list_key`'s entries each NULL or a string;
+- `tray-status.c` is stated as `main` has it, as #87 had it until review round 4 changed
+  `exit_node_name` (below);
+- the thread's assumptions: a shell reads a byte of 0x80 or above inside single quotes as itself,
+  and a translation of "This _Device: %s" has one mnemonic and one of "%s (%s)" none.
+Its rows also assume GLib 2.80, GTK 4.14 and libadwaita 1.5 as documented, with allocations that
+abort rather than fail. The run needed declarations the stand-ins in `docs/verification/standin`
+lacked, for `mullvad-page.c` and `preferences.c`; #87 adds them.
+
+Group 6's part C2: spec run 126, on `main` at 020bf93, stated rows 678 to 696 of `src/ui`'s spec,
+for what `window.c` launches from what it read, as `main` has it, since #87 changes none of that
+code (its one change to `window.c`, 00b0d3a's, is in `ts_window_present_dialog`): only an `http://`
+or `https://` URL reaching `gtk_uri_launcher_new`; `check_login` opening the login page at most once
+a login; only Taildrive's address for the tailnet mounted, opened or shown; the SSH command started
+exactly as `ts_ssh_command` gives it, with no shell and no search of `PATH`, and the one copied
+exactly `ts_ssh_command_text`'s; `*why` set exactly when the SSH functions fail, except where the
+policy's refusal already showed a toast; each asynchronous start's reference dropped exactly once;
+and a memory-safety row for each of the fourteen functions and `on_shared_folders_launched`. It
+restated the memory-safety rows 408, 414, 508, 510 and 514, of `on_admin_console_action`,
+`on_open_shared_folders_action`, `open_login_page`, `check_login` and `on_shared_folders_mounted`,
+for `main`'s code: #81's runs proved three of them before `main` moved parts of `window.c` into the
+`window-*.c` files, so they're open again. The run ended COMPLETE_WITH_ERRORS: `window.c` includes
+six headers its upload lacked, `window-accounts.h`, `window-changes.h`, `window-dialogs.h`,
+`window-menus.h`, `window-notify.h` and `window-policy.h`, so every row was in prose; proof run 152,
+below, had them. It read the code and found no counterexample. Its question came while the thread
+couldn't answer, so the rows use its own proposals, which the thread has since read and keeps:
+- `ts_prefs_admin_console_url` gives NULL or an address beginning `https://`, as its one constant
+  does;
+- in screenshot mode, `find_program` is given a plain command's name, as Tailspin's terminals and
+  `ssh` are, and the hook doesn't keep `argv`, as neither of `screenshot.c`'s does;
+- `check_login` is called with a snapshot, as `apply_snapshot` calls it;
+- `ts_ssh_command_free(NULL)` does nothing, as `ssh.c` has it; `ts_drive_access_problem` gives NULL
+  or a string and reads only the snapshot; `ts_terminal_find`'s path is the one `find_program`
+  gave; and translations of `"%s: %s"` and `"Couldn't open %s: %s"` keep their two `%s`;
+- with no tailnet's name, the address is Taildrive's root, `dav://100.100.100.100:8080/`, as
+  `drive.h` says of `ts_drive_folder_uri`; it is opened only while `tailscaled` runs and the policy
+  lets this device open others' folders, and the page shows that address before it's opened.
+
+Proof run 127, on #87 at 3e4c727, for parts C1 and C2 together, rows 630 to 696 and the five
+restated rows, has no result: it proved none of its 72 rows and refuted none. Aristotle's
+environment had lost GLib's headers, which earlier runs had, and every file it was to check
+includes them, so none could be translated. It read the code instead and found no input that
+breaks a row under its assumptions, but for two wordings it corrected; that reading is no proof.
+Offered GLib 2.80.0's headers back in the environment or a GLib stand-in in
+`docs/verification/standin`, which would have had to match 2.80.0 exactly on its macros and inline
+functions, such as `g_strdup`, `g_new`, the type casts and autoptr, and on the layouts of
+`GString`, `GPtrArray`, `GArray`, `GError`, `GValue` and the type structs, the owner chose on card
+1223 to have the real headers back, which run 152 had. Of its rows, 16 are against
+published Lean statements, `accounts.c`'s and `tray-status.c`'s eight each, and 56 are prose. The
+thread's answers to its questions, which the next run keeps, each saying less unless it says
+otherwise:
+- "Allocation aborts" is GLib's allocators alone: the C library's `malloc` and `strdup` may fail,
+  so `find_program` gives NULL then too, which its callers take as nothing found; it is given a
+  command's name, never empty;
+- `g_shell_quote` quotes as GLib 2.80.0's code does, in single quotes, `'` written `'\''`;
+- the assumption on translations, a format's conversions kept exactly and in order, covers every
+  format these files translate, and the five problem texts of the sharing page translate to
+  different, non-empty strings, as its rows depend on the problem, not only on its text;
+- the Mullvad page rests on `ts_mullvad_build`'s rows in `src/core`, which run 125 proved, and on
+  its layout of cities, named as an assumption where those rows don't state it;
+- the status's strings are never NULL, as `ts_status_parse` gives them; GIO keeps a call's source
+  object alive during its callback; the window's display isn't NULL; and a `GdkAppLaunchContext`
+  serves as a `GAppLaunchContext`;
+- each text formatted with `g_strdup_printf` or `g_string_append_printf` is under `INT_MAX` bytes,
+  so that none gives NULL, as every reply from `tailscaled` is at most 64 MiB;
+- row 646 is a claim on what can be reached: a row with no node, which a failed list leaves off
+  and unusable, can't be toggled but by an update, whose toggles do nothing;
+- the tray's address: a snapshot whose addresses hold no `.` gives the first of them, an
+  IPv4-mapped IPv6 address counting as IPv4, which `tailscaled` never gives this device;
+- the launches' references leave out `allowed()`'s idle reference; `ssh_host_for` gives the host
+  for the peer `ts_status_find_peer` gives, the same in effect;
+- `ts_window_open_ssh` frees the command and the two paths, and `ts_window_copy_ssh_command` the
+  text, neither the host, which the snapshot owns: less on freeing, more on not freeing;
+- `check_login`, saying more: it opens the login page only while `tailscaled` needs a login, at
+  most once a click, and gives up only when there's still no link after 30 seconds.
+The tray's icon, which shows Tailscale on while the backend runs before this device has its node,
+as its text says "Connecting", is stated as the code has it, which the owner chose on card 1224 to
+keep. The run also noted that its Lean statements for `accounts.c` and `tray-status.c` take
+`g_strdup_printf` to give a string always, which holds only under the size above, for when they're
+next checked; and it moved its Lean project to Lean v4.37.0-rc2, which stays in Aristotle's
+project: loopd's spec file brings no Lean files into the repo.
+
+Proof run 152, on #87 at ee3458b, for parts C1 and C2 again with header set gtk4, the machine's own
+GLib 2.80.0, GTK 4.14.5 and libadwaita 1.5.0 headers, ended COMPLETE: 72 of 72 rows proved, none
+refuted or unresolved. Its results are partial correctness, against a formal model of the code and
+of the library functions it calls: each holds whenever the call returns. By file: `accounts.c` 15,
+`row-keys.c` 6, `tray-status.c` 13, `mullvad-page.c` 9, `sharing-page.c` 1, `peer-page.c` 1,
+`preferences.c` 2, the keep-rows row across the pages 1, and `window.c` 24, the five restated rows
+among them. loopd matched none of the 72 to the spec file's rows by name, reporting 0 held, 0 failed
+and 696 unresolved, each "not among this run's", as the run named them anew; so no spec row is
+marked held by it. The run gives no map by name. As the thread reads it, the 72 are rows 630 to 696
+and the five restated rows, 67 and 5, as the counts by file agree with. Kinds: `accounts.c`'s and
+`tray-status.c`'s rows are against published Lean statements; most of run 126's rows, on `window.c`,
+are now formal contracts and the rest prose; the run's report says which of each file's rows are
+which, and this record doesn't list them: the run is mixed. The build took `TS_VERSION` as "0.3.1",
+`main` being 0.3.2; no file the run checked reads it, only `main.c`, `about.c` and `screenshot.c`
+do, so no row depends on it.
+
+It corrected these statements:
+- `on_shared_folders_mounted`'s memory-safety row: the callback borrows the `GFile`, which GIO keeps
+  alive for the call, and never releases it; it frees the launch context, the URI, the toast's text
+  and the error, also after a cancel, and drops the window's reference it was given exactly once,
+  the launch taking one of its own. Less on freeing, and exact on references;
+- `ts_operator_command`'s two rows carry the size condition below, as `ts_add_account_command`'s do:
+  less;
+- `ts_account_title`'s and `ts_account_label`'s rows lose the assumption on translating `"%s (%s)"`,
+  which `accounts.c` doesn't translate: more;
+- the tray's address, and row 646, as run 127's answers had them: less;
+- a translation of "This _Device: %s" has exactly one `_`, followed by a character of the format's
+  own text, and exactly one `%s`, so that the label's one mnemonic is the format's: more, of
+  translators. `"%s (%s)"`, which `tray-status.c` does translate, gives no mnemonic, as
+  `ts_menu_escape` doubles each `_` it gives.
+
+Its assumptions, each saying less, and each written into the rows it affects, besides run 127's
+answers above:
+- each text a row's call formats with `g_strdup_printf` or `g_string_append_printf`, in its own
+  file, `row-keys.c` or `accounts.c`, is under `INT_MAX` bytes; the texts are translations, what
+  `tailscaled` gave, which Tailspin reads only up to 64 MiB, a network's name, the user's name, or
+  the policy file's, which is read only up to 64 KiB;
+- GObject instances GLib and GTK give are aligned for their types and can be used as their parents
+  and the interfaces they implement, and GLib's own structures are aligned too; `g_steal_pointer`
+  works as documented, though it reaches the variable through a `void *`; a `GError` from GLib is on
+  the heap; and GCC converts `(int)n->kind` modulo 2^32;
+- the functions the rows call in files the run doesn't check behave as their headers say, with no
+  other effect: in `window.c` for the Mullvad page, and the window's parts, the mini window, the
+  tray, the settings, the networks, the client and `src/core`; turning the exit node on or off from
+  a city's row doesn't reach the page again before it returns, as `ts_actions_run`'s handlers only
+  start a read; and the peers' and cities' names are valid UTF-8, as `src/core`'s JSON parser gives
+  them;
+- the window's callers: its fields are live from the end of `ts_window_init` until
+  `ts_window_dispose` begins, the mini window's NULL or live; `login_url` is a string while
+  `login_pending`; the times it keeps are 0 or earlier readings of `g_get_monotonic_time`, which
+  never goes back; and its "tailspin-focus-told" data is absent or TRUE, as `window.c` alone sets
+  it.
+
+The wordings these replace broke for inputs out of reach: a city's name of 2^31 bytes, for which the
+Mullvad page's update reads past its list of cities, as the run reproduced with stand-ins for some
+library functions; a subtitle, a toast's text or a reason of `INT_MAX` bytes, which comes back NULL;
+and an operator command of nearly 2 GiB. Every name comes from `tailscaled`'s replies, which
+`client.c` reads only up to `TS_LOCALAPI_MAX_RESPONSE`, 64 MiB, so no code changes for them; this
+isn't an owner's choice. Its limits: `check_login`'s row that it opens the page once doesn't cover
+writes through a cast or an offset, and its condition that `apply_snapshot` gives it a snapshot
+isn't proved here; and the checks of earlier runs for 16 other `src/ui` files no longer build in
+Aristotle's project, so they stand as their runs reported them, and no row here depends on them.
+
+Group 6's part D1: spec run 155, on `main` at da5aea7, stated 91 rows of `src/ui`'s spec for the six
+files the window's split made, `window-accounts.c`, `window-changes.c`, `window-dialogs.c`,
+`window-menus.c`, `window-notify.c` and `window-policy.c`, with their headers and `window.h`, as the
+section on the split below asks. It stated them on `main`'s code, which #87 left as it was until
+2a61e64 changed `window-dialogs.c` and `window-menus.c`; of its rows, those of
+`ts_window_dialogs_show_operator`, `on_permission_dialog_closed`, `ts_window_dialogs_free`, `keep`,
+`forget` and `ts_window_menus_add_tray`, rows 725, 724, 722, 731, 721 and 754, and rows 738,
+`on_permission_dialog_closed.not_after_free`, and 755, `ts_window_menus_add_tray.no_leak`, describe
+what 2a61e64 changed, and part D1's proof run is to restate them for #87's code. None has a
+result, as a spec run proves nothing. They are rows 697 to 787 of `src/ui/aristotle-spec.md`.
+Aristotle's project now lists only its recent rows, so the file loopd wrote for the run held 163:
+these 91 and run 152's 72, rows 630 to 696 and the five restated ones under new names. Copied over
+the repo's file, it would have dropped rows 1 to 629; so the repo's file keeps its 696 rows and
+their numbers, with the run's 91 added word for word from 697, as the file's note says. The rows:
+- a memory-safety row for each function, static ones too, 73 in all: 5 in accounts, 15 in changes,
+  17 in dialogs, 16 in menus, 10 in notify and 10 in policy, each with its exact effect and no leak,
+  and the results of three of the accounts' functions, rows 700, 702 and 704;
+- two rows on the counts of changes, 778 and 785: no function outside `window-changes.c` names its
+  six fields, and each answer pairs with a send, within cards 841's and 851's limits. They name
+  `main`'s fields, `waiting` and `count` for what the section below calls by `window.c`'s old names,
+  `edits_pending` and `edit_changes`, with `shown`, `logout_pending`, `switch_pending` and
+  `action_running`; and row 760, that `window-menus.c`'s fields are its own too;
+- the item states changing only in `ts_window_policy_read`, and `ts_window_policy_enabled`'s
+  result, rows 709, 717 and 718;
+- run 81's fact on the dialogs' handlers, restated, row 737: these files connect three, two of them
+  now with the dialogs' struct as data, with rows 738 to 740 on those handlers never running on
+  freed data, and row 741 on the weak pointers being cleared;
+- items 378 and 379, these files' part, rows 761, 773 and 774: the tray is freed only by
+  `ts_window_menus_free`, `ts_window_menus_drop_tray` and `ts_window_menus_stop_tray`, and the
+  notifier only by `ts_window_notify_free` and `ts_window_notify_stop`, each made only while none
+  is, and no handler here calls those five; where `window.c` calls them is part D2's. The thread's
+  request had said these files free neither, which was wrong.
+
+Four rows say they're stated in prose: 738, 760, 774 and 778. The other 87 say only that they're
+stated and not yet proved, naming no published Lean statement; the proof run is to give each row's
+kind. Its assumptions: GLib 2.80, GTK 4.14, libadwaita 1.5 and gettext as
+documented, allocations that abort, `TS_VERSION` 0.3.2, which none of these files reads, the size
+condition of run 152, and the functions of files not sent as their headers say. The project's copies
+of `pins.h`, `traffic.h` and `accounts.h` are #87's, which differ from `main`'s only in comments,
+`accounts.h`'s describing #87's narrower `ts_account_is_current`; part D1's proof runs at #87's
+head, where code and comments agree. It found by reading, with no run to confirm either:
+- that `ts_window_dialogs_free` left `on_permission_dialog_closed` connected, with the freed struct
+  as its data, so that a permission dialog closing after the window's finalize would write freed
+  memory. libadwaita 1.5.0's `adw_dialog_host_dispose` drops a window's dialogs without emitting
+  "closed", and Tailspin's two windows are resizable, so their dialogs are in the window and go with
+  it, in its dispose, before `ts_window_finalize` frees the struct; nothing else keeps a permission
+  dialog. By reading, then, the handler can't run on freed memory in today's code, nor in 0.3.0's,
+  which had the window as its data. The thread couldn't show a window in its sandbox, which allows
+  no socket for a display, so it didn't reproduce it. The dispatcher, outside that sandbox, ran a
+  separate program, not Tailspin, under Xvfb with AddressSanitizer and UBSan, against GTK 4.14.5 and
+  libadwaita 1.5.0: with an alert dialog open in an `AdwApplicationWindow`, and in an `AdwWindow`,
+  destroying the window emitted no "closed" and finalized the dialog before the window went;
+  destroying it while the dialog was closing emitted "closed" once, as the close began, the window
+  still alive; and the sanitizers reported nothing. That checks libadwaita's part alone, not
+  Tailspin. That drop did leave the struct's pointer at a dialog gone, which nothing read before the
+  struct went. 2a61e64 keeps the pointer as the other dialogs' are, with a weak pointer that the
+  dialog's going clears, and the struct's free disconnects the handler and the weak pointer. No test
+  covers it: no path in the app reaches it, and no test of the window's dialogs runs without a
+  display;
+- that `ts_window_menus_add_tray` replaced `tray_id` without freeing it, after
+  `ts_window_menus_stop_tray` or a call without a bus: 2a61e64 frees it. `main.c` calls it once for
+  each window it makes, so it wasn't reached either.
+
+The thread's answers to its open questions, for the proof run: `ts_window_menus_add_tray`'s ID is
+never NULL, as its one caller, `main.c` through `ts_window_add_tray`, gives `TS_APP_ID` with a bus
+it checked; the profiles' IDs and names and the waiting files' names come from `tailscaled` through
+`src/core`'s JSON parser, which gives valid UTF-8, and the policy's reasons are translations, or
+formats of them with a setting's fixed key; a policy reason lives until the next
+`ts_window_policy_read` or the policy's free, in the window's finalize; and the tray copies its
+callbacks, `tray.c`'s `ts_tray_new`, whose data is the window, which frees the tray before it goes.
+
+Group 6's part D2: spec run 156, on `main` at 122a230, stated 80 rows of `src/ui`'s spec for
+`window.c`, rows 788 to 867 of `src/ui/aristotle-spec.md`, as the section on the split below asks.
+None has a result. The file loopd wrote for it held 243 rows, request 155's 91 again, run 152's 72
+and these 80; the repo's file keeps its 787 and adds the 80 word for word from 788, as its note
+says. loopd's file cuts 50 of the 80 at about 2,000 bytes, mid-sentence; the note under the run's
+heading there says, in our words, what their cut parts state of the corrections and findings. The
+rows:
+- 63 memory-safety rows, 804 to 866, one for each of the 62 functions the split changed and for
+  `ts_window_logout_confirmed`: if the call returns, it had no undefined behaviour, everything lent
+  comes back changed only as stated, and nothing leaks but what it hands on;
+- 16 items restated in prose, rows 788 to 803: 366, 367, 368, 370, 371, 372, 375, 376, 378, 379,
+  380, 382, 383, 384, 385 and 386. Where code moved to a `window-*.c` file, the row cites part D1's
+  contract for it and states `window.c`'s calls;
+- row 867: `apply_snapshot` leaves the waits of a logout and a switch alone, and
+  `ts_window_changes_read_shown` clears them in `on_fetched` just before it, with nothing between.
+
+Its corrections, none a defect: items 368, 370, 382 and 383 send `tailscaled` no request that
+changes it, the only traffic being a read of its state, which says less than "nothing", as the
+thread's answers asked; `on_account_changed` and the notifications' click callback are lent the
+whole window, live, which says more, and part D1's proof run is to state its callback frame so;
+`on_bus_changed` has a new caller condition, that what the preferences dialog's update reads is lent
+out of the window it holds, as the earlier wording couldn't be met, which says less; a device's
+MagicDNS name may be NULL; the handlers of the actions' "started", "sent" and "done" signals are
+connected in `ts_window_new`, not `ts_window_init`; and each read assumes the tray's status text and
+the operator command are under `INT_MAX` bytes and the first received file's name valid UTF-8. Item
+366's `on_hidden` now lists all `drop_ping` does, item 368's click follows `ts_window_show_peer`'s
+rule, and item 384 lists the five places that set the window's updating flag and the one case, after
+`on_login_sent`'s failure, where the control-server action stays off till the next read shows. Each
+says more or less as the spec's note says; none changes a promise.
+
+It found by reading, with no run:
+- a suspected use after free in `ts_window_present_dialog`: with the mini window in use but not
+  made, and the window out of the application, `switch_window` would force-close the full window's
+  dialogs, the one given among them, before `adw_dialog_present`. Rows 829 to 832 rule it out by a
+  caller condition, and row 833 notes the About window's case: closed, then shown again, no longer
+  named by the dialogs' struct. Rows 512 and 513, which an earlier run proved at 020bf93, say the
+  given dialog is never one closed; how their model reaches a window out of the application isn't
+  checked here. No path to it was found: once the window has left the application, GTK exports its
+  actions no more, as row 788 assumes, and `stop_work` has ended its requests, its icon, its
+  notifier and Taildrop's files, whose three dialogs are the others it presents. 00b0d3a has such a
+  window present nothing, freeing a new, floating dialog, whose going clears a kept dialog's weak
+  pointer, and leaving one already held as it is, which settles row 833's case too. No test covers
+  it: no test of the window runs without a display;
+- that `ts_window_start_hidden` would replace a wait still running, and that `ping_peer` might leak.
+  Neither is reached: `main.c` calls the first once, on the window it has just made, as `window.h`
+  now says; and `ping_peer` is set only with a ping or a connection check, whose starts never fail,
+  so `drop_ping`, which `stop_work` calls, frees it;
+- that a failed logout's answer, while Tailspin quits with the mini window in use, saves the full
+  window as the user's choice. That's the design, and the code stays;
+- gaps in the headers, which the rows took as assumptions: `ts_services_find` with a NULL name, a
+  snapshot's error when it isn't ok, `ts_client_share_port_async` with a NULL host, and
+  `ts_files_update` keeping what `ts_files_get_auto_save` reads. The code does what the rows assume,
+  and 00b0d3a has the headers say so.
+
+It took part D1's permission-dialog finding as still open. That's `main`'s code, which 2a61e64
+changes, as above.
+
+Part D1's proof: run 157, at #87's fe83759, for spec run 155's 91 rows, with the machine's GLib
+2.80.0, GTK 4.14.5 and libadwaita 1.5.0 headers, none missing. **84 of the 91 rows proved, none
+refuted, and 7 unresolved**, with no change to the code. The run states the 91 again for #87's code
+under new names, `pr87.` before each row's name. loopd's comment on the PR counts against the
+module's spec by the older names, so it lists rows 697 to 787 as unresolved and none of the `pr87.`
+names; its 156 proved are these 84 and run 152's 72, and its 178 unresolved are these 7, the 91
+older statements and part D2's 80 rows. Each proof checks the six files' C against Aristotle's model
+of C and of the library functions they call, built for x86-64 Linux with the Makefile's flags and
+strict aliasing; library functions and other files' functions are taken to behave as their
+documentation, headers or published contracts say, each such assumption stated in the row. The
+results are partial correctness: each holds whenever the call returns, and none says that it
+returns. By file:
+- `window-accounts.c`: 8 of 8;
+- `window-changes.c`: 16 of 17; `window-changes.fields_private`, row 778, is unresolved;
+- `window-dialogs.c`: 19 of 22; `on_permission_dialog_closed.not_after_free`,
+  `on_about_closed.not_after_free` and `window-dialogs.weak_pointers_cleared`, rows 738, 739 and
+  741, are unresolved;
+- `window-menus.c`: 18 of 19; `window-menus.fields_private`, row 760, is unresolved;
+- `window-notify.c`: 11 of 12; `window-split.handlers_never_free_tray_or_notifier`, row 774, is
+  unresolved;
+- `window-policy.c`: 12 of 13; `window-policy.item_states_changed_only_by_read`, row 718, is
+  unresolved.
+
+The 84 are all 73 rows of memory safety; the results, text, effect and all-fields rows, 700, 702,
+704, 709 and 717; `answer_paired_with_send`, 785; `dialog_handlers_classified` and
+`on_logout_response.not_after_window_finalized`, 737 and 740, which need no change for 00b0d3a;
+`ts_window_menus_add_tray.no_leak`, 755, which 2a61e64 made true; `tray_freed_only_by_three`, 761;
+and `notifier_freed_only_by_two`, 773. The run restated, as the thread asked, the rows of
+`ts_window_dialogs_show_operator`, `on_permission_dialog_closed` and `ts_window_dialogs_free` for
+2a61e64's weak pointer and disconnect; row 727, `ts_window_dialogs_ask_logout`, for a window out of
+its application, where 00b0d3a frees the new logout dialog unpresented; and the notifications' click
+callback, which now lends the whole window, live. The 84 are these rows with the corrections below,
+each stated formally in the run's published Lean files; of the 7, three are prose and four mixed.
+The repo's spec file keeps spec run 155's text.
+
+Why the 7 stay unresolved, though the run found each to hold:
+- rows 760, 774 and 778 are prose, with no formal statement, and the run checked them by reading the
+  sources;
+- rows 738, 739 and 741 are mixed: every call of `window-dialogs.c` is proved, and each claim across
+  calls is proved over a model of every sequence of the file's calls and GLib's and GTK's events,
+  but that each of the model's steps matches the call's proved contract was checked by reading;
+- row 718 is mixed: `window-policy.c`'s part is proved, and that no other file names the field was
+  checked by reading.
+- The dispatcher read them against fe83759 too: the five structs are defined only in their own `.c`
+  files, no other file names `window-changes.c`'s or `window-policy.c`'s private fields, and the
+  five freeing functions are called only from `window.c`. That's reading, not proof.
+
+Row 738 rests on two named assumptions the thread accepted during the run, besides 2a61e64's
+disconnect and weak pointer, and not on the order in which a window's dialogs go. A1, libadwaita 1.5
+as documented: a dialog emits "closed" once for each close of a presentation that succeeds, and a
+dialog not presented again emits no more. A2, the code at fe83759: a permission dialog is made and
+presented only in `ts_window_dialogs_show_operator`, once, and nothing else in `src/ui` presents it.
+Without them the claim fails, as `on_permission_dialog_closed` doesn't disconnect itself, so a
+dialog closed once is no longer named for `ts_window_dialogs_free` to disconnect. Making it
+disconnect itself, as `on_about_closed` does, would drop A1 and A2, but nothing is wrong today, so
+the code stays, unless another change to `window-dialogs.c` comes. Row 739 needs neither.
+
+Twelve statement corrections came up, as the run counts them, none for a fault in the code, each met
+by the real callers. The thread confirmed nine of them during the run; the other three, marked
+below, the thread and the dispatcher checked after it, at fe83759, and the run didn't ask about
+them:
+- promising less, with a new condition for the caller: a read share of `status.backend_state` and
+  `prefs.want_running` for `reading_of` and `ts_window_notify_changes`, and of `prefs.want_running`,
+  `daemon_policy.exit_node_id` and `suggestion.id` for `ts_window_policy_read`,
+  `ts_window_logged_out_idle`, `ts_window_policy_can_change_control_server` and
+  `ts_window_policy_enabled`, as they take those members' addresses; `keep_about`'s About window
+  aligned as a dialog, with its "tailspin-abouts" array live; `on_about_closed`'s `about` the
+  closing dialog, NULL or one at another address; `build_menu`'s and `build_tray_menu`'s struct not
+  wholly uninitialised, as `g_new0` gives it; and a notifier present only as a non-NULL pointer
+  `ts_notifier_new` made;
+- the same promise on a fuller assumption: `begun` below 2^64, as a `gsize`; the `int` results of
+  `g_strcmp0` and `ts_account_is_current`, and, checked after the run, of `ts_accounts_offer_add`
+  and `ts_notifier_is_shown`, which `accounts.h` and `notifier.h` declare `gboolean`; and, checked
+  after the run, `files_told`'s data pointer aligned, a `GPtrArray` from
+  `g_ptr_array_new_with_free_func`.
+
+Spec run 155's own forms of `reading_of` and `ts_window_notify_changes` can't be proved as written,
+for want of the first correction's read shares. Part D2's proof request carries what the run says D2
+now needs: `ts_window_finalize`'s dialogs, with free's disconnect; both branches of `window.h`'s
+comment on `ts_window_present_dialog`; the read shares and the data pointer for
+`ts_window_notify_changes`; the bound on `begun` and the `int` results; a present notifier non-NULL;
+and no more of the old `ts_window_menus_add_tray` leak.
+
+Part D2's proof: run 158, at #87's 07a4cd6, which adds only docs to fe83759, for spec run 156's 80
+rows of `window.c` and rows 512 and 513 again, with the machine's GLib, GTK and libadwaita headers,
+none missing. **66 of the 82 rows proved, none refuted, and 16 unresolved**, with no change to the
+code; no proof found a bug in `window.c`. As in run 157, the run names its rows `pr87.` and the
+repo's name, as the plain names were taken, and row 513 is now
+`pr87.ts_window_present_dialog.contract`; loopd's comment counts by the older names, so it lists
+rows 788 to 867 as unresolved and none of the `pr87.` rows. Its 222 proved are the 156 of before and
+these 66; its 194 unresolved are the 178 of before and these 16. Calls into the six `window-*.c`
+files rest on part D1's contracts as run 157 proved them, as premises, not proved again here (the
+thread's answer to the run's one question, on part C's bundles: the rows are stated over the whole
+window, which lends the menus', dialogs', changes' and policy's structs, so callers lend more and
+the promise of memory safety is the same). The headers' notes of 00b0d3a, in `services.h`,
+`client.h`, `files.h` and `window.h`, replace the assumptions run 156 made. Each result holds
+whenever the call returns, and none says that it returns.
+
+The 66 proved are rows 804 to 867, the 63 rows of memory safety and row 867 on the waits a read
+shown clears, with 512 and 513:
+- 48 in their published form: 804 to 823, 825, 834 to 840, 843 to 854, 856 to 862 and 866;
+- 18 with one premise stated more exactly than the published contract, so described in prose: 824,
+  826 to 833, 841, 842, 855, 863, 864, 865, 867, 512 and 513. The premise is that
+  `g_object_get_data(window, "tailspin-focus-told")` gives NULL or `GINT_TO_POINTER(TRUE)`, that is,
+  that no other code stores another value under that key on Tailspin's windows. The dispatcher read
+  that `window.c`'s line 3126 is the only store under that key in `src`, and stores that value.
+
+Rows 829 to 833 no longer ask anything of a window out of the application, which presents nothing;
+in the application they keep "a kept dialog is open on no window but the full window", as
+`switch_window` force-closes the mini window's dialogs. Row 512 now also covers freeing a floating
+dialog out of the application, asking nothing more there. Row 513 promises that the dialog is
+presented on the full window only in the application, adds that out of it nothing is presented or
+closed, and asks less of its caller. Row 800 keeps its promise.
+
+Caveats on the proved rows:
+- `g_steal_pointer(&snapshot->error)`, `window.c` 3296, reads and clears a `char *` through a `void
+  *` lvalue, which ISO C's aliasing rules don't define; rows 864, 865 and 867 assume GLib's
+  documented behaviour under GCC and Clang;
+- every row whose function reaches `get_mini` or `drop_mini`, the present chain, the toast and
+  `stop_work` among them, assumes GLib clears the weak pointer at `self->mini` (4149, 4165) when the
+  mini window is finalized, as documented;
+- rows 845 to 848 cover less than the whole call: `ts_window_start_hidden` only with no wait under
+  way, as `window.h` now says it's called; `stop_work` keeps its caller condition on `ping_peer`,
+  checked by reading; `ts_window_finalize` up to the return of the parent class's `finalize`; and
+  `ts_window_init` the instance before `ts_window_new` completes it;
+- row 865 takes a premise its result doesn't need, that a translation of "%s: %s" keeps both `%s`;
+- rows 864 and 867 hold whenever the main loop meets `on_fetched`'s caller condition, and that it
+  always does isn't among the results;
+- row 836 took as a header fact that `ts_client_share_port_async` with a NULL or empty host gives
+  `TS_SERVE_INVALID` and sends nothing back. That holds once tailscaled's serve configuration is
+  read; a read that fails leaves `TS_SERVE_EDITED` with its response, as for any host, and sends
+  nothing back either. `client.h` says so since round 1 of this PR's review, with no code changed.
+
+The 16 unresolved are rows 788 to 803, all the prose rows, each with sentences proved and sentences
+checked only by reading. What's open in most is outside these results: GLib's dispatch and the order
+of events, GTK's and libadwaita's behaviour, `main.c`, `mini-window.c`, which wasn't sent, and the
+body of `ts_window_new`. Row by row:
+- 788, item 366: the 23 actions, why-locked and the two handlers are proved; how GApplication
+  exports and dispatches the actions, and show-offline's first state from the settings, are open;
+- 789, item 367: the call is proved; its sentence that no other code changes the main menu or the
+  tray's is false as worded, as `update_policy` (3023) and `update_tray` (2980) change other
+  sections of them; what holds is that no other code changes the accounts section, which sections
+  the menus hold, or the account action's state;
+- 790, item 368: the switch condition and each kind's calls are proved; the row's wording leaves out
+  `mini_in_use` from `switch_window`'s condition; what `ts_window_show_peer` shows, the full window
+  shown after the switch and the branch out of the application rest on calls not yet composed and on
+  `mini-window.c`;
+- 791, item 371: the dialog's body is proved; that no other code sets it is read;
+- 792, item 372: the closing paths are proved; open are GTK's visibility and `main.c`'s part, and
+  one state: with the full window and the mini window in use both visible, a second quit would hide
+  the mini window. The thread read that this state can't arise: `present` shows only the window in
+  use, `switch_window` shows the new one and hides the old in one call, a failed logout's answer
+  switches to the full window, and while Tailspin quits `adw_dialog_present` adds a dialog to the
+  hidden full window's dialog host without showing it, as libadwaita's source reads, in a copy whose
+  version the thread didn't confirm. The dispatcher read the same in `window.c`. That's reading, not
+  proof;
+- 793, item 375: each callback is proved; the sequence over GLib's timer, shown after 10 seconds
+  unless a tray shows the icon, isn't;
+- 794, item 376: open are the sentences on `ts_window_new`'s body, which isn't proved yet;
+- 795, item 383: open are the composition through `switch_window(self, TRUE)`, the branch out of the
+  application, and `ts_mini_window_new` filling the mini window;
+- 796, item 370: `ts_window_logout_confirmed` is proved; part rests on D1's row 778;
+- 797, item 378: where the tray is freed is proved; it rests on D1's rows 760 and 774, and its
+  wording for #87 should add `ts_tray_device_address` and say that `ts_tray_set_status` isn't
+  reached at once from the tray's handlers;
+- 798, item 379: the callers of `ts_actions_run` are proved; it rests on D1's row 774, and its
+  wording for #87 should except `ts_actions_error_quark`, say that `ts_window_new` connects the
+  handlers, and allow `g_object_unref` from the networks' handlers;
+- 799, item 380: `on_account_changed` is proved; it rests on D1's row 778;
+- 800, item 382: its dialog bullets rest on D1's rows 738, 739 and 741, and its wording for #87
+  should name the six functions that emit the window's own signals, none reachable from these
+  handlers;
+- 801, item 384: `update_actions`' table and its callers are proved; "whenever the window returns to
+  the main loop" is read;
+- 802, item 385: the locks are proved; that only `ts_window_policy_read` changes the item states
+  rests on D1's row 718, and "at every return" is read;
+- 803, item 386: the table and the logout's path are proved; it rests on D1's row 778, and that
+  `on_action_sent` runs `update_actions` after `ts_window_changes_switch_sent` on the same path is
+  read, as the dispatcher read it too.
+
+So seven of the 16 rest on part D1's unresolved rows: 796, 799 and 803 on 778; 797 on 760 and 774;
+798 on 774; 800 on 738, 739 and 741; and 802 on 718. No proved row rests on any of them, and rows
+788 to 795 and 801 rest on none. The wording findings on 789, 790, 797, 798 and 800 are of the rows,
+not of the code.
+
+The run's report lists its statement corrections in groups A to K, none for a fault in the code. Its
+report says each was put to the thread and approved; only A was, as the answer to the run's one
+question. The thread checked the others after the run, against 07a4cd6, with the owner's leave to
+read the report: whether every real caller meets each added condition, and whether any narrows what
+a row promises the user. None narrows a promise to the user, and every real caller meets each
+condition, by reading:
+- A, the whole-window restatement, approved: less for callers, same promise; the window owns the
+  structs it lends from the end of `ts_window_init` until dispose begins, and the policy's texts
+  meet part D1's size conditions;
+- B, the policy rows: `update_policy` states more; 808 and 809 take read shares of the snapshot
+  members they read, less for callers. Checked by the thread after the run;
+- C, the tray rows: 817 and the token's contract state more; 819 drops the leak and its first-call
+  condition, as 2a61e64 frees the old ID. Checked by the thread after the run;
+- D, accounts and logout: 823 names the share it reads, the same promise; 825, 826 and 827 assume or
+  ask more (the window's members of their C types, a new alert dialog aligned as a dialog, GTK's
+  state lent) or state more; 824 rests on the published contracts of `window.c`'s handlers, which
+  states more. Checked by the thread after the run;
+- E, the dialog actions: the condition applies only in the application, less asked;
+  `g_object_ref_sink` and `g_object_unref` added; the window and the mini window distinct objects;
+  `ts_about_dialog_new` giving a window open on no window. The thread traced every presenter of the
+  kept dialogs: preferences, offer_route, share_port, control_server and the About window are
+  presented only through `ts_window_present_dialog`, on the full window (696, 826, 4693, 4703,
+  4714), and `switch_window` closes the full window's dialogs before the mini window shows, so none
+  is ever open on the mini window and 829 to 833's condition holds. Checked by the thread after the
+  run;
+- F, files, networks, bus and notifications: a non-NULL `files` or page member lent live (837, 839,
+  841, 843, 844), more asked. `files` is set once in `ts_window_new` and cleared to NULL in
+  `stop_work` with `g_clear_pointer`, the page set in `ts_window_init` and cleared to NULL in
+  dispose the same way, so either is NULL or live at every call, teardown included. The click
+  callback lent the whole window replaces part D1's narrower frame. Checked by the thread after the
+  run;
+- G, the sidebar, sharing and device watch: 851 to 854's translations keep their conversions; 855's
+  corrections, as its row lists them (`ts_watcher_due`'s range, `g_strconcat`'s call form, GLib's
+  `GPtrArray` layout, typed GTK queries, the notifier clause stating slightly less, the snapshot's
+  share, the focus literal lent), assume more or state more or slightly less of memory safety; 856's
+  25 are in its docstring, of which its row names GTK's and GLib's premises in more detail and
+  caller conditions on the sidebar's rows, devices `ts_peer`s and services `ts_service`s, and counts
+  that fit a `size_t`; the rest aren't listed in the report. Checked by the thread after the run as
+  far as the rows list them;
+- H, start, stop, finalize and init: less for callers (alignment for GTK's casts, live members, the
+  parent class's `finalize`); 845 takes `window.h`'s condition, which `main.c` meets, calling
+  `ts_window_start_hidden` once, on the window it has just made (440). Checked by the thread after
+  the run;
+- I, `ts_window_present_dialog`, 512 and 513: the window and mini window apart, a dialog aligned as
+  D1's constructors and libadwaita's return it, the share of a dialog already presented coming back,
+  which states more. Checked by the thread after the run;
+- J, reads, changes and action handlers: 862's `prefs.want_running` holds 0 or 1, as it's a C `bool`
+  (`prefs.h` 12); 863's platform data, when non-NULL, is live: `actions.c` holds it with
+  `g_variant_ref_sink` in the run (721) and emits "done" (172) before the task and its data go; the
+  ping, connection check and page are live when set, as `g_clear_pointer` clears each. Checked by
+  the thread after the run;
+- K, `apply_snapshot` and `ts_window_logout_confirmed` (865 to 867): missing premises now stated,
+  all assuming more, among them device names readable and devices `ts_peer`s, service labels
+  readable and Mullvad's elements `ts_peer`s, which `status.h` and `services.h` say (strings never
+  NULL, arrays of their counts), and typed results of eleven functions; its `ApplyBack` widened to
+  allow the window presented, which says less of the memory-safety result; the rest are in
+  `apply_snapshot`'s docstring, not listed in the report. Checked by the thread after the run as far
+  as the row lists them.
+
+No further run is planned for the 16: what's open in most is GLib's and GTK's behaviour or files
+outside the run's upload.
+
+Review round 1, at #87's 7ebc4d3, found three faults in code the PR changes, each now fixed, and
+the rows proved on that code no longer cover this PR's head. They're no longer counted as proved
+until a run proves them again; every other row keeps its result:
+- `ts_pins_account` in `src/core/pins.c`: a key written anew could be another account's old one
+  (the pins entry above). Each new key starts with `%`. Rows 329, 330, 331, 338 and 432 of
+  `src/core`'s spec, proved by run 125, no longer cover it; 329's form of the key and 432's
+  exception for a missing tailnet's name now say more. Row 332, `append_escaped`, is unchanged.
+- `update_exit_node` in `src/ui/preferences.c`: a status listing one stable ID twice gave the
+  preferences two exit nodes with it, so that the name chosen needn't be the device used. It offers
+  the first alone, as the sidebar does, through the new `ts_status_lists_first` in
+  `src/core/status.c`, which has a test; the call in the dialog has none, as it needs GTK. Rows
+  644 and 668, proved by run 152, no longer cover it.
+- `ts_mullvad_page_update` in `src/ui/mullvad-page.c`: when the list couldn't be built, a country
+  kept its `In use` subtitle with every city off. It now clears the countries' subtitles there,
+  which the next update that builds the list sets again, as it sets every country's. Rows 645 and
+  671, proved by run 152, no longer cover it. No test: the page needs GTK.
+
+The owner's rule that a status listing one stable ID twice keeps the first everywhere then reached
+three more lists, which took every device, so that a second device with an ID showed its own name
+but stood for the first, the one files, a service's page or an exit node set by that ID reach. Each
+now takes only the device `ts_status_lists_first` says is first, which now also counts the Mullvad
+node in use first among the peers:
+- `ask_where` in `src/ui/files.c`, the devices to send files to. No test: the dialog needs GTK.
+  Rows 381 and 462, and item 365's row for `ask_where`, proved by group 2's pass B2, no longer
+  cover it.
+- `ts_service_hosts` in `src/core/services.c`, a service's hosts, counted and written alike at
+  any cap, with a test. No row covers it.
+- `find_exit_node` in `src/ui/actions.c`, the exit node named on the command line or over D-Bus,
+  where a second device could make a name two exit nodes', or lend its own name to the first, with
+  a test. Rows 257, 267, 272 and 308, proved by group 2's pass B, no longer cover it; 267's list of
+  the devices searched now says more.
+`ts_status_lists_first`, in `src/core/status.c`, has no row yet; it goes with the rows above on
+`src/core` to the next run. Review round 3 found that it counted two Mullvad nodes first when
+another with the ID of the one in use was listed before it, so that the preferences named one and
+the exit node set was the other; it now counts the copy of the one in use, with a test. No other
+row changes for it.
+
+Review round 4 found the Mullvad page and the exit node menu still listing a stable ID twice:
+`ts_mullvad_build` in `src/core/mullvad.c` made a city of every Mullvad node, so that two nodes with
+one ID in two cities gave two switches, the second using the first's node. It now lists only the
+nodes `ts_status_lists_first` says are first, which now goes by a node's place in the lists, not its
+MagicDNS name; a node is left out when the first peer with its ID isn't Mullvad's, and with every
+node left out the list has no countries or cities, which the page and the menu take as none. Tests
+cover each case. Rows 372, 373 and 389 of `src/core`'s spec, proved by run 125, no longer cover it;
+the rows on its helpers keep theirs, and `mullvad-page.c`'s rows 672 and 673, which take only the
+list's shape, stay on condition (below).
+
+The tray's tooltip named the first device flagged as the exit node in use, which, when the second
+device with an ID is the one flagged, wasn't the device the rest of Tailspin shows: `exit_node_name`
+in `src/ui/tray-status.c` now names the device `ts_status_find_peer` gives for that ID, with a test.
+Rows 639, 656, 657 and 659, proved by run 152, no longer cover it, and rows 815, 818, 819 and 820,
+proved by run 158, which take `ts_tray_status_text`'s published contract, 639's, as a premise, no
+longer count as proved until a run states and proves it again; nor do rows 864, 865 and 867 of run
+158, which take `update_tray`'s premises, 865 directly and 864 and 867 through `apply_snapshot`'s.
+Of run 158's 66 proved, 59 keep their result, 843, 844, 855 and 856 of them on condition (below).
+With the earlier rounds' rows, these 30 rows are out of the proved count, for a change in the code
+or contract they state, until a run proves them again: `src/core`'s 329, 330, 331, 338, 372, 373,
+389 and 432, and `src/ui`'s 257, 267, 272, 308, 381, 462, item 365's row for `ask_where`, 639, 644,
+645, 656, 657, 659, 668, 671, 815, 818, 819, 820, 864, 865 and 867.
+
+The rule for rows that rest on others. A row whose proof took a premise about a function another row
+states keeps its result, on condition, while that row, as now worded, still promises every premise
+the proof took, exactly as it took it, and is proved again at this head; it's counted as proved only
+then, and is listed here until it is. A row proved before the function it calls had a row of its own
+took that function's header comment as it then was, and stays on the same condition if #87 keeps
+every promise that comment made. If a premise is no longer promised as the proof took it, or if what
+the proof took can't be read, the row is out until a run proves it again. The thread looked at every
+function whose code or header comment #87 changes, in the review's fixes and in those before it
+(3baa1ca, 9914b30, db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33, 2a61e64, 00b0d3a and
+36811b4), at its callers, and through helpers in the same file, a run covering those by their
+bodies; it stopped where a call goes into another file through a function whose code and header
+comment #87 leaves alone. A row past that point is on condition if what it stands on is, and
+otherwise unaffected. A row whose own words take its input as another function leaves it waits on
+that function's row too, until that row is proved at this head.
+
+So rows 815, 818 to 820, 864, 865 and 867 above are out: the run's published statement took
+`ts_tray_status_text`'s whole contract, 639, which changed, though they use only its part that
+didn't. Also out, so 50 rows in all:
+- `src/ui`'s 646, `mullvad_page.toggle_without_node_changes_no_prefs`: run 152's published statement
+  took part of it as `ts_mullvad_page_update`'s own contract, whose code d7f6794 changed;
+- 313, `use_named_exit_node`, and 316, `on_fetched` in `actions.c`, callers of `find_exit_node`;
+  461 and 465, `ts_files_send_opened` and `on_chooser_closed`, callers of `ask_where`; and GNOME's
+  search, which reaches `ts_pins_account` through `own_state`: 43, 44, 45, 51, 75, 77, 78 and 82,
+  and the sidebar's changed functions through `find` and `answer`: 47, 48, 74 and 76.
+  They were proved on `main` by runs whose statements of what they took can no longer be read;
+- 435, `show_peers`, and 373 and 396, `on_pin_changed`, in `window.c`, which reach
+  `ts_pins_account` through helpers in the same file, proved on `main` while `pins.h`'s comment,
+  which #87 changes, was what they could take.
+These stay on condition, each waiting on the rows named:
+- 672 and 673, the Mullvad page's `list_shape` and `make_rows`, on 372 and 373: the run's published
+  statement took the list's layout, which 372 still promises, and nothing on its count of nodes;
+- 855 and 856, `watch_devices` and `update_sidebar`, and 339, `main.c`'s `search_state`, and 275, on
+  331: the run's published statement took of `ts_pins_account` only that it gives NULL or a new
+  string, and 339 reaches it only through `ts_window_get_pins`, which #87 leaves alone with its
+  comment, as does 275, `main.c`'s whole-file memory safety, through 339's `search_state`;
+- 368, 374, 416, 452 and 453, `window.c`'s rows that reach `ts_mullvad_page_update` through
+  `update_content`, on 671: proved before it had a row, they could take only `mullvad-page.h`,
+  whose promises #87 keeps; and 843 and 844, whose run's published statement took 452, on 452;
+- 376, `ts_window_add_tray`, which reaches `ts_tray_status_text` through `make_tray`, on 659:
+  proved before it had a row, it could take only `tray-status.h`, which #87 leaves alone;
+- `src/core`'s 374 and 375, `ts_mullvad_clear`, on 373 alone: the run's published statement took
+  only the list's two blocks, NULL or allocated and owned, with both counts fitting in them;
+- 676, `ts_mullvad_page_free`, on 671, for its words "possibly updated any number of times" only:
+  the run's published statement took a page in any state, and no premise on the update;
+- 402, `window.c`'s `ts_window_send_opened`, on 461: past the stop, as `ts_files_send_opened`'s code
+  and comment are unchanged, but pass B2's request took `files.h`'s functions as runs 72 and 73
+  proved them, and 461 is out.
+`main.c`'s rows that call `window.c`, among them 337, 342 to 344 and 353 to 356, stand: pass B1's
+request took `window.h`'s functions as their comments state them, and #87 keeps every promise in the
+comments of those they call, adding to `ts_window_start_hidden`'s only that it's called once, as
+`show_window` does. GNOME's search's 46, `ts_search_provider_free.nothing_called_back_after`,
+stands: `search-provider.c` is as `main` has it, and the `on_read` its words name is the one for a
+cancelled read, which returns before `own_state`, so it reaches nothing #87 changes.
+Superseded by rows that state the same functions at #87's code, each counting as that row does and
+not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844, 401
+by 843, 492 by 854, 493 by 836 and 495 by 826. Unaffected: 848 and 366, as `ts_window_init` calls
+`update_tray` before there's an icon, so not `ts_tray_status_text`; 835 and 491, as `send_edit`
+doesn't reach `update_content`. No proved row covers the other callers of `ts_pins_account`,
+`ts_window_get_pins`, `sample_traffic`, `read_account` and `ts_window_set_ssh_user` in `window.c`
+and `update_ssh` in `peer-page.c`, nor `exit-node-menu.c` or `service-page.c`, which reach
+`ts_mullvad_build` and `ts_service_hosts`, nor the callers of the earlier fixes in `peer-page.c` and
+`traffic-graph.c` (the connection's and traffic's texts) or in `offer-route.c`, `share-port.c` and
+`rename-share.c` (`ts_account_is_current`); `window.c`'s callers of those and of the dialogs' and
+tray's fixes are run 158's rows, at that code, and `ts_window_present_dialog`'s proved callers in
+`files.c` are out above. `src/ui`'s 55 and 63, on `search.c`'s rows of a device, take a row
+`ts_sidebar_build` wrote and call nothing of it, and 285, 286 and 289, proved at the changed code,
+still promise such rows: unaffected, as rows 13 to 16 are, 294 restating `ts_sidebar_group_rows`
+with the change, proved.
+
+Rows of `main`'s that state functions #87 changed, and that rows of #87's replace, aren't counted
+for this head either, and need no new run: `src/core`'s rows on `ts_sidebar_groups`, `name_shared`
+and `ts_sidebar_build`, as the sidebar's first peer with each stable ID (1d80fa9, 67cb1aa) changes
+them. Where a status lists an ID twice, rows 8, 18, 28 and 30 no longer hold at this head (Alice's
+and Bob's peers with one ID give Alice's group and row alone), nor do 9 to 11 and 17 as far as they
+take row 8's grouped devices; and row 12, `ts_sidebar_groups`' memory safety, was proved for
+`main`'s code, which didn't look up a stable ID, and row 291 restates it. Spec run 114's rows 285 to
+316 state these functions as #87 has them, and run 118 proved them, as above. The counts of rows
+held against the whole spec that runs 118 and 125 report are loopd's, which keep `main`'s results.
+
+That's 50 rows out, 18 on condition, 11 superseded and `main`'s nine sidebar rows replaced. The runs
+to prove the 50 again, each on the owner's own card, after a review round that needs no change to
+the code: one on `src/core`, for its 8 rows and new rows for `ts_status_lists_first` and
+`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 32 rows of `tray-status.c`,
+`actions.c`, `files.c`, `preferences.c`, `mullvad-page.c` and `search-provider.c`, sent with the
+first; and one on `window.c` (B), for its 10 rows, once A has proved 639 as restated. A's rows that
+use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core` run's statements as premises,
+and count as proved only if that run proves them as worded.
+
+What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
+Mullvad nodes at this head. These are the limits kept on purpose:
+- the lookups by ID give `ts_status_find_peer`'s device, some of them else the first Mullvad node
+  with the ID: the device the lists show. They are `find_node` and `ssh_host_for` in `window.c`,
+  `find_exit_node` in `networks.c`, `ts_suggestion_find` in `suggest.c`, `ts_watch_find` in
+  `watch.c`, `ts_pins_listed` in `pins.c`, `ts_exit_node_label` in `exit-node-menu.c`,
+  `update_settings` and `ts_peer_page_update_files` in `peer-page.c`, `peer_name` and `add` in
+  `files.c`, `exit_node_name` in `tray-status.c`, and the sidebar's recommended Mullvad node; so,
+  when only the second device with an ID can take files, the device's page, showing the first,
+  offers no send;
+- `ts_watch_find` and `ts_watch_listed` in `watch.c` give `ts_status_find_peer`'s device unless
+  it's Mullvad's, and then none, so that a device listed after the Mullvad node in use with its ID
+  can't be watched;
+- the lists that keep each ID's first device go by `first_with_id` in `sidebar.c` and
+  `ts_status_lists_first` in `status.c`, as above, and `find_exit_node` in `actions.c` matches a
+  name, address or ID only among those;
+- `exit_node_in_use` in `suggest.c` gives the ID of the first entry flagged in use, which names
+  the same device by ID;
+- `node_in_use` in `mullvad.c` takes the first Mullvad node flagged in use, else the first with the
+  preferences' ID, without looking at the peers; `ts_mullvad_build` marks its city in use only if
+  it lists that node, so that, when the first peer with the ID isn't Mullvad's, no city is in use;
+- the lists built on the sidebar's rows, the search's, GNOME's search's, the exit node menu's and
+  the window's groups, take the first device, as the sidebar does;
+- `ts_traffic_read_status` and `mark_kept` in `traffic.c` take each entry by its ID, so that two
+  devices with one ID mix their counts into one device's traffic;
+- `online_exit_nodes` in `suggest.c` counts each entry, the Mullvad node in use twice, which only
+  changes when Tailspin asks `tailscaled` for a suggestion again;
+- a device's row in the window and in the search marks it in use from its own entry, so that,
+  when the second device with an ID is the one in use, the first's row shows no mark;
+- the device's page's Use This Exit Node switch, in `ts_peer_page_update`, is on when its own entry
+  is flagged in use or the preferences' ID is its ID, so that it's on for the first device with the
+  ID, the one the page shows, when the second is in use; it's shown by that first device alone,
+  only when it offers an exit node or is flagged in use, so that, when only the second device with
+  the ID does, the page shows no switch; and turning it on asks for the ID, which `find_exit_node`
+  in `actions.c` takes as that first device;
+- the sidebar shows its Mullvad row while the status lists any Mullvad node, though every one may
+  be left out of the page.
+The status's parser allows a stable ID listed twice; no fixture, and no answer from `tailscaled`
+the thread has seen, lists one.
+
+Review round 1 also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account
+said such a dialog acts only while Tailscale is on no account, where a failed read of the accounts
+gives none too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
 
 ## HTTP responses
 
@@ -4486,6 +5415,10 @@ file; 2 changed only their names; and 71 changed, 62 in `window.c` and 9 moved t
     `put_name` and `decimal_digits` changed, and `pax_record` was removed.
   - In `taildrop.c`, `ts_taildrop_put_path`, `ts_taildrop_file_path` and `ts_taildrop_send_name`
     changed, and `append_escaped` was removed.
+
+The owner chose on card 1137 where these go: the window's part with CDT-81's group 6, whose fixes
+change window code too, and the part on `tar.c` and `taildrop.c`, which is Taildrop's ground, with
+group 3, the next group on `src/core`, as a spec run of its own.
 
 ## The network check
 
