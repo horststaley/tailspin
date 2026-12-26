@@ -134,8 +134,11 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
     adw_preferences_group_set_description(page->group, locked != NULL ? locked : DESCRIPTION);
 
     /* Without the list, as when memory runs out, no row acts on the one before: each city's switch
-     * shows off and can't be turned on, and has no node, until an update that succeeds. */
+     * shows off and can't be turned on, and has no node, until an update that succeeds, and no
+     * country tells of a city in use. */
     if (!ts_mullvad_build(status, prefs->exit_node_id, &list)) {
+        for (guint i = 0; i < page->countries->len; i++)
+            adw_expander_row_set_subtitle(g_ptr_array_index(page->countries, i), "");
         for (guint i = 0; i < page->cities->len; i++) {
             GObject *row = g_ptr_array_index(page->cities, i);
 

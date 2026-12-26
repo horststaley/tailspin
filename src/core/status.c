@@ -360,6 +360,19 @@ const ts_peer *ts_status_find_peer(const ts_status *status, const char *id)
     return NULL;
 }
 
+bool ts_status_lists_first(const ts_status *status, const ts_peer *node)
+{
+    const ts_peer *peer = ts_status_find_peer(status, node->id);
+
+    if (!ts_peer_is_mullvad(node) || (peer != NULL && !ts_peer_is_mullvad(peer)))
+        return peer == node;
+    for (size_t i = 0; i < status->n_mullvad; i++) {
+        if (strcmp(status->mullvad[i].id, node->id) == 0)
+            return &status->mullvad[i] == node;
+    }
+    return false;
+}
+
 static bool contains(char *const *items, size_t n, const char *item)
 {
     for (size_t i = 0; i < n; i++) {

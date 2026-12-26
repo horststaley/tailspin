@@ -156,6 +156,14 @@ bool ts_peer_is_mullvad(const ts_peer *peer);
 /* The peer with this stable ID (never self), or NULL. */
 const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 
+/*
+ * Whether node, one of status's peers or Mullvad nodes, is the first the status lists with its
+ * stable ID, so that a list showing each such node once shows an ID listed twice once: a peer when
+ * ts_status_find_peer gives it; a Mullvad node when no other peer has its ID, the one in use being
+ * among the peers too, and no Mullvad node before it does.
+ */
+bool ts_status_lists_first(const ts_status *status, const ts_peer *node);
+
 /* Whether the status gives this device the capability cap, such as a node attribute: whether it's
  * among self_caps. */
 bool ts_status_self_has_cap(const ts_status *status, const char *cap);

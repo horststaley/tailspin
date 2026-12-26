@@ -926,6 +926,34 @@ static void test_status_fixture(void)
     CHECK(s.peers == NULL && s.n_peers == 0 && s.version == NULL);
 }
 
+/* A list showing each node once shows a stable ID listed twice once: the first peer's; a Mullvad
+ * node's unless a peer that isn't Mullvad's has its ID; and the Mullvad node in use, which peers
+ * lists too, once. */
+static void test_status_lists_first(void)
+{
+    ts_peer peers[] = {
+        {.id = "n1", .name = "A", .dns_name = "a.example.ts.net", .exit_node_option = true},
+        {.id = "n1", .name = "B", .dns_name = "b.example.ts.net", .exit_node_option = true},
+        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node_option = true},
+        {.id = "n2", .name = "C", .dns_name = "c.example.ts.net", .exit_node_option = true},
+    };
+    ts_peer mullvad[] = {
+        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node_option = true},
+        {.id = "m2", .name = "de-ber", .dns_name = "de-ber.mullvad.ts.net", .exit_node_option = true},
+        {.id = "m2", .name = "de-fra", .dns_name = "de-fra.mullvad.ts.net", .exit_node_option = true},
+        {.id = "n2", .name = "us-nyc", .dns_name = "us-nyc.mullvad.ts.net", .exit_node_option = true},
+    };
+    ts_status s = {.peers = peers, .n_peers = 4, .mullvad = mullvad, .n_mullvad = 4};
+
+    CHECK(ts_status_lists_first(&s, &peers[0]) && !ts_status_lists_first(&s, &peers[1]));
+    CHECK(ts_status_lists_first(&s, &peers[3]));
+    /* The Mullvad node in use: in the Mullvad list, where it's listed first. */
+    CHECK(ts_status_lists_first(&s, &mullvad[0]));
+    CHECK(ts_status_lists_first(&s, &mullvad[1]) && !ts_status_lists_first(&s, &mullvad[2]));
+    /* An ID both a peer and a Mullvad node have is the peer's. */
+    CHECK(!ts_status_lists_first(&s, &mullvad[3]));
+}
+
 static void check_connection(const ts_peer *p, const char *want)
 {
     char text[160];
@@ -4187,15 +4215,16 @@ static void test_pins(void)
     tailnet = s.tailnet;
     s.tailnet = "";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "1001  https://hs.example.com");
+    CHECK_STR(account, "%1001  https://hs.example.com");
     free(account);
     /* A space or a % in the tailnet's name or the URL is escaped, so that user 1001 on tailnet
      * "a https://b" with Tailscale's server isn't user 1001 on tailnet "a" with the server
-     * "https://b"; the keys above, which hold neither, are as they were. */
+     * "https://b"; the keys above, which hold neither, are as they were. Such a key, and one with no
+     * tailnet's name and a server, starts with a %. */
     s.tailnet = "a https://b";
     p.control_url = NULL;
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "1001 a%20https://b");
+    CHECK_STR(account, "%1001 a%20https://b");
     free(account);
     s.tailnet = "a";
     p.control_url = "https://b";
@@ -4212,12 +4241,33 @@ static void test_pins(void)
     s.tailnet = "";
     p.control_url = "https://b/";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "1001  https://b");
+    CHECK_STR(account, "%1001  https://b");
     free(account);
     s.tailnet = "50% off";
     p.control_url = "https://hs.example.com/a b%/";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "1001 50%25%20off https://hs.example.com/a%20b%25");
+    CHECK_STR(account, "%1001 50%25%20off https://hs.example.com/a%20b%25");
+    free(account);
+    /* Each key written otherwise than before starts with a %, as no key written before does: user
+     * 1001 on tailnet "a b" doesn't get the key user 1001 on tailnet "a%20b" had before. */
+    s.tailnet = "a b";
+    p.control_url = "https://h";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 a%20b https://h");
+    free(account);
+    s.tailnet = "a%20b";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 a%2520b https://h");
+    free(account);
+    /* A space in the URL alone marks the key too; a tailnet's name and URL without either don't. */
+    s.tailnet = "t";
+    p.control_url = "https://h/a b";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 t https://h/a%20b");
+    free(account);
+    p.control_url = "https://h/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 t https://h");
     free(account);
     p.control_url = "https://hs.example.com";
     s.tailnet = tailnet;
@@ -10023,6 +10073,7 @@ int main(int argc, char **argv)
     test_time();
     test_format();
     test_status_fixture();
+    test_status_lists_first();
     test_connection();
     test_route_approval();
     test_status_variants();

@@ -34,7 +34,9 @@ gboolean ts_accounts_offer_add(const ts_profile *current);
 /* Whether account, the ID of the profile current as a dialog opened, or NULL if tailscaled
  * showed none then, is still current: current, NULL while tailscaled shows none. A dialog that
  * spoke of one account mustn't act on another, nor one that spoke of none on the account
- * tailscaled has come to show since, which may not be the one current as it opened. */
+ * tailscaled has come to show since, which may not be the one current as it opened. Showing none
+ * includes a read of the profiles that failed or was refused, so that with none shown both then
+ * and now, a dialog acts on whichever account is current, which Tailspin couldn't see. */
 gboolean ts_account_is_current(const char *account, const ts_profile *current);
 
 /* A word as a shell reads it back unchanged once pasted: as it is if it holds

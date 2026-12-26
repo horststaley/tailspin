@@ -350,12 +350,14 @@ does with what it read.
   account is current; a page's controls and the actions, which name no account; a share's rename or
   stop, which names only the share; the login and the actions started from outside the window; a
   routes edit's whole list; and, while `tailscaled` shows no account both as a dialog opens and as
-  its change is sent, as one too old to list them would, whichever account is current then. The
-  owner chose on card 1139 to keep the refusal so narrow, and that last case a limit, rather than
-  refuse every dialog's change without an account, which would leave a `tailscaled` that lists no
-  accounts with no routes, ports, folders, renames or logout from a dialog. Its run is to prove the
-  clause with these left out. Of these, `send_change`, `change_sent`,
-  `change_answered`, `on_control_url_set`, `ts_window_share_port`, `ts_window_stop_share`,
+  its change is sent, whichever account is current then. Showing none includes any read of the
+  accounts that failed or was refused, not only a `tailscaled` too old to list them, so that such a
+  dialog can act on an account Tailspin couldn't see. The owner chose on card 1139 to keep the
+  refusal so narrow, and that last case a limit, rather than refuse every dialog's change without
+  an account, which would leave a `tailscaled` that lists no accounts with no routes, ports,
+  folders, renames or logout from a dialog. Its run is to prove the clause with these left out.
+  Of these, `send_change`, `change_sent`, `change_answered`, `on_control_url_set`,
+  `ts_window_share_port`, `ts_window_stop_share`,
   `on_share_changed`, `ts_window_share_folder`, `on_folder_shared` and `drive_change_sent`: proved
   free of undefined behaviour and leaks at #81's code, in the section on the window's reads and its
   counts of changes, with each answer counted once, for one change counted before it. And
@@ -1123,7 +1125,13 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the old one. The key drops exactly one `/` from a URL's end, as `is_tailscale_control` does in
   deciding which server is Tailscale's own, so that `https://login.tailscale.com//` isn't
   Tailscale's own and `https://h/` and `https://h//` are two servers with two keys; the owner chose
-  on card 1188 to keep this, a limit. Its run is to prove the key unambiguous.
+  on card 1188 to keep this, a limit. Review round 1 of group 6's PR found that a new key could
+  still be the old key of another account: user 1001 on tailnet `a b` with the server `https://h`
+  got `1001 a%20b https://h`, the key user 1001 on tailnet `a%20b` had before, and so would read
+  that account's pins. Each new key, one with a space or `%` in its tailnet's name or URL, or with
+  the tailnet's part left empty, now starts with `%`, as no key written before does, since those
+  start with the user ID's digits; every other key stays as it was, byte for byte, with tests that
+  fail without it. Its run is to prove the key unambiguous.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
@@ -1844,6 +1852,27 @@ condition, by reading:
 
 No further run is planned for the 16: what's open in most is GLib's and GTK's behaviour or files
 outside the run's upload.
+
+Review round 1, at #87's 7ebc4d3, found three faults in code the PR changes, each now fixed, and
+the rows proved on that code no longer cover this PR's head. They're no longer counted as proved
+until a run proves them again; every other row keeps its result:
+- `ts_pins_account` in `src/core/pins.c`: a key written anew could be another account's old one
+  (the pins entry above). Each new key starts with `%`. Rows 329, 330, 331, 338 and 432 of
+  `src/core`'s spec, proved by run 125, no longer cover it; 329's form of the key and 432's
+  exception for a missing tailnet's name now say more. Row 332, `append_escaped`, is unchanged.
+- `update_exit_node` in `src/ui/preferences.c`: a status listing one stable ID twice gave the
+  preferences two exit nodes with it, so that the name chosen needn't be the device used. It offers
+  the first alone, as the sidebar does, through the new `ts_status_lists_first` in
+  `src/core/status.c`, which has a test and no row yet. Rows 644 and 668, proved by run 152, no
+  longer cover it.
+- `ts_mullvad_page_update` in `src/ui/mullvad-page.c`: when the list couldn't be built, a country
+  kept its `In use` subtitle with every city off. It now clears the countries' subtitles there,
+  which the next update that builds the list sets again, as it sets every country's. Rows 645 and
+  671, proved by run 152, no longer cover it. No test: the page needs GTK.
+
+It also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account said such a
+dialog acts only while Tailscale is on no account, where a failed read of the accounts gives none
+too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
 
 ## HTTP responses
 

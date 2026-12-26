@@ -32,7 +32,10 @@ size_t ts_pins_rank(const char *const *pinned, size_t n, const char *name);
  * Headscale, number their users from 1, the tailnet's part left empty, with
  * its space, when it has no name. In the tailnet's name and the URL, each
  * space is written %20 and each % is written %25, so that one account's parts
- * can't read as another's. Every user can read these, and they
+ * can't read as another's; a key with either, or with the tailnet's part left
+ * empty, starts with a %, as no key written before this escaping does, so
+ * that it can't be the one another account had then. Every user can read
+ * these, and they
  * stay when this device's node is made again, as after tailscaled's state is
  * wiped. malloc'd; NULL without a node ID, as before a network map, or a user
  * ID, or when memory runs out.

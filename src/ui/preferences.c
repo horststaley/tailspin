@@ -305,11 +305,15 @@ static void update_exit_node(Preferences *p)
         const ts_status *status = &snapshot->status;
 
         for (size_t i = 0; i < status->n_peers; i++) {
-            if (status->peers[i].exit_node_option && !ts_peer_is_mullvad(&status->peers[i]))
+            /* An ID listed twice is offered once, as the device the sidebar shows. */
+            if (status->peers[i].exit_node_option && !ts_peer_is_mullvad(&status->peers[i]) &&
+                ts_status_lists_first(status, &status->peers[i]))
                 add_choice(own, &status->peers[i]);
         }
-        for (size_t i = 0; i < status->n_mullvad; i++)
-            add_choice(mullvad, &status->mullvad[i]);
+        for (size_t i = 0; i < status->n_mullvad; i++) {
+            if (ts_status_lists_first(status, &status->mullvad[i]))
+                add_choice(mullvad, &status->mullvad[i]);
+        }
     }
     g_array_sort(own, compare_choices);
     g_array_sort(mullvad, compare_choices);

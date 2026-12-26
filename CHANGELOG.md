@@ -13,17 +13,20 @@
   collapsed groups or SSH user names, as what was saved for them before isn't read.
 - **Sidebar:** a status that lists one device's stable ID twice gives it one row, the first
   device's, which the device's page, the exit node menu and the search act on, and no longer counts
-  the second in a person's group, where a group could show with no device under it.
+  the second in a person's group, where a group could show with no device under it. The
+  preferences' exit nodes offer such an ID once too, named as the first device, where the second's
+  name could stand for the first.
 - **Pages:** the Web Sharing page, a device's addresses, routes and health messages, and the
   preferences' networks and exit nodes show new rows whenever what they list changes, where two
   lists whose names held spaces, line breaks or other separators could keep the old rows, with
   their Stop, Copy and choices.
 - **Accounts:** a dialog opened before Tailspin had read which account Tailscale is on, such as
-  a route, a port, a folder, a share's new name or a logout, acts only while Tailscale is on no
-  account, where it acted on whichever account Tailscale was on by the time it was sent.
+  a route, a port, a folder, a share's new name or a logout, acts only while `tailscaled` still
+  shows no account, as when its accounts can't be read, where it acted on whichever account
+  Tailscale was on by the time it was sent.
 - **Mullvad:** when memory runs out while the Mullvad page lists its cities, every city's switch
-  is off and can't be used until the next update lists them, where a switch could use a node no
-  longer listed or turn off the one in use.
+  is off and can't be used, and no country says a city is in use, until the next update lists
+  them, where a switch could use a node no longer listed or turn off the one in use.
 - **Errors:** a message saying why Tailspin couldn't reach `tailscaled`, or why a file couldn't be
   read or written, shows a `?` for each byte of the socket's path, or of the system's text for the
   error, that doesn't begin a UTF-8 character, as with a path named in another charset or a locale
