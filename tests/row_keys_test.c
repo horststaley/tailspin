@@ -55,6 +55,8 @@ static void test_share_key(void)
     check_shares_differ(share_key(NULL, "d", "a b", "/", "c"),
                         share_key(NULL, "d", "a", "b /", "c"));
     check_shares_differ(share_key(NULL, "a\n1", "", "/", "c"), share_key("a", "1", "", "/", "c"));
+    /* A problem and a name that, joined with a line break, read the same. */
+    check_shares_differ(share_key("a", "b\nc", "", "/", "c"), share_key("a\nb", "c", "", "/", "c"));
     check_shares_differ(share_key(NULL, NULL, "", "/", "c"), share_key(NULL, "d", "", "/", "c"));
     a = ts_share_rows_key(NULL, "d", TRUE, &share, 1);
     b = ts_share_rows_key(NULL, "d", TRUE, &share, 1);
