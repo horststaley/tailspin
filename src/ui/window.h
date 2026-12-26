@@ -230,11 +230,12 @@ void ts_window_advertise_exit_node(TsWindow *self, gboolean advertise);
 
 /*
  * Offers the route text names from this device too, keeping the routes it offers, as the dialog
- * from the routes' Offer… asks: unless Tailscale left account, the profile ID tailscaled showed
- * as the dialog opened (any, if NULL), is logging out or switching accounts, or can't be
- * reached, or the route can't be offered by then, as a toast says, or the administrator's policy
- * locks offering routes, as ts_window_set_flag, or Run as Exit Node, and the route would make this
- * device an exit node all the same. A route offered waits for the tailnet's approval.
+ * from the routes' Offer… asks: unless Tailscale left account, the profile ID tailscaled showed as
+ * the dialog opened (or NULL, current only while it still shows none), is logging out or switching
+ * accounts, or can't be reached, or the route can't be offered by then, as a toast says, or the
+ * administrator's policy locks offering routes, as ts_window_set_flag, or Run as Exit Node, and the
+ * route would make this device an exit node all the same. A route offered waits for the tailnet's
+ * approval.
  */
 void ts_window_offer_route(TsWindow *self, const char *text, const char *account);
 
@@ -248,10 +249,11 @@ gboolean ts_window_shows_last_change(TsWindow *self);
 
 /*
  * Shares local_port over HTTPS at port, with the tailnet, and the internet too if funnel, as the
- * dialog from the Web Sharing page's Share a Port… asks: unless Tailscale left account, the
- * profile ID tailscaled showed as the dialog opened (any, if NULL), is logging out or switching
- * accounts, or can't be reached, or the administrator's policy, read again, locks sharing, or
- * sharing with the internet, as a toast says; as one says why it didn't happen, if it didn't.
+ * dialog from the Web Sharing page's Share a Port… asks: unless Tailscale left account, the profile
+ * ID tailscaled showed as the dialog opened (or NULL, current only while it still shows none), is
+ * logging out or switching accounts, or can't be reached, or the administrator's policy, read
+ * again, locks sharing, or sharing with the internet, as a toast says; as one says why it didn't
+ * happen, if it didn't.
  */
 void ts_window_share_port(TsWindow *self, guint16 local_port, guint16 port, gboolean funnel,
                           const char *account);
@@ -263,10 +265,11 @@ void ts_window_stop_share(TsWindow *self, const ts_share *share);
 
 /*
  * Shares folder through Taildrive, as the File Sharing page's Add Folder… chose it on account, the
- * profile ID tailscaled showed as its dialog opened (any, if NULL): unless Tailscale has switched
- * accounts, is logging out or switching, or can't be reached, or the administrator's policy, read
- * again, locks Taildrive, or the folder isn't one tailscaled can find, as one GVfs mounted, or its
- * path isn't UTF-8, as a toast says; as one says why it didn't happen, if it didn't.
+ * profile ID tailscaled showed as its dialog opened (or NULL, current only while it still shows
+ * none): unless Tailscale has switched accounts, is logging out or switching, or can't be reached,
+ * or the administrator's policy, read again, locks Taildrive, or the folder isn't one tailscaled
+ * can find, as one GVfs mounted, or its path isn't UTF-8, as a toast says; as one says why it
+ * didn't happen, if it didn't.
  */
 void ts_window_share_folder(TsWindow *self, GFile *folder, const char *account);
 
@@ -277,9 +280,9 @@ void ts_window_ask_rename_share(TsWindow *self, const char *name);
 /*
  * Renames the share from to to, a name as tailscaled keeps it (ts_drive_name_normalize), as the
  * dialog from the File Sharing page's Rename asks: unless Tailscale left account, the profile ID
- * tailscaled showed as the dialog opened (any, if NULL), is logging out or switching accounts, or
- * can't be reached, or the administrator's policy, read again, locks Taildrive, as a toast says;
- * as one says why it didn't happen, if it didn't.
+ * tailscaled showed as the dialog opened (or NULL, current only while it still shows none), is
+ * logging out or switching accounts, or can't be reached, or the administrator's policy, read
+ * again, locks Taildrive, as a toast says; as one says why it didn't happen, if it didn't.
  */
 void ts_window_rename_share(TsWindow *self, const char *from, const char *to, const char *account);
 
