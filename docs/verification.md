@@ -1926,24 +1926,25 @@ states keeps its result, on condition, while that row, as now worded, still prom
 the proof took, exactly as it took it, and is proved again at this head; it's counted as proved only
 then, and is listed here until it is. A row proved before the function it calls had a row of its own
 took that function's header comment as it then was, and stays on the same condition if #87 keeps
-every promise that comment made. If a premise is no longer promised as the proof took it, or if
-what the proof took can't be read, the row is out until a run proves it again. The thread looked at
-every function whose code or header comment #87 changes, in the review's fixes and in those before
-it (3baa1ca, 9914b30, db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33, 2a61e64, 00b0d3a and
+every promise that comment made. If a premise is no longer promised as the proof took it, or if what
+the proof took can't be read, the row is out until a run proves it again. The thread looked at every
+function whose code or header comment #87 changes, in the review's fixes and in those before it
+(3baa1ca, 9914b30, db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33, 2a61e64, 00b0d3a and
 36811b4), at its callers, and through helpers in the same file, a run covering those by their
 bodies; it stopped where a call goes into another file through a function whose code and header
-comment #87 leaves alone. A row past that point is on condition if what it stands on is,
-and otherwise unaffected.
+comment #87 leaves alone. A row past that point is on condition if what it stands on is, and
+otherwise unaffected. A row whose own words take its input as another function leaves it waits on
+that function's row too, until that row is proved at this head.
 
 So rows 815, 818 to 820, 864, 865 and 867 above are out: the run's published statement took
 `ts_tray_status_text`'s whole contract, 639, which changed, though they use only its part that
-didn't. Also out, so 49 rows in all:
+didn't. Also out, so 50 rows in all:
 - `src/ui`'s 646, `mullvad_page.toggle_without_node_changes_no_prefs`: run 152's published statement
   took part of it as `ts_mullvad_page_update`'s own contract, whose code d7f6794 changed;
 - 313, `use_named_exit_node`, and 316, `on_fetched` in `actions.c`, callers of `find_exit_node`;
   461 and 465, `ts_files_send_opened` and `on_chooser_closed`, callers of `ask_where`; and GNOME's
   search, which reaches `ts_pins_account` through `own_state`: 43, 44, 45, 51, 75, 77, 78 and 82,
-  and the sidebar's changed functions through `find` and `answer`: 47, 74 and 76.
+  and the sidebar's changed functions through `find` and `answer`: 47, 48, 74 and 76.
   They were proved on `main` by runs whose statements of what they took can no longer be read;
 - 435, `show_peers`, and 373 and 396, `on_pin_changed`, in `window.c`, which reach
   `ts_pins_account` through helpers in the same file, proved on `main` while `pins.h`'s comment,
@@ -1951,9 +1952,10 @@ didn't. Also out, so 49 rows in all:
 These stay on condition, each waiting on the rows named:
 - 672 and 673, the Mullvad page's `list_shape` and `make_rows`, on 372 and 373: the run's published
   statement took the list's layout, which 372 still promises, and nothing on its count of nodes;
-- 855 and 856, `watch_devices` and `update_sidebar`, and 339, `main.c`'s `search_state`, on 331:
-  the run's published statement took of `ts_pins_account` only that it gives NULL or a new string,
-  and 339 reaches it only through `ts_window_get_pins`, which #87 leaves alone with its comment;
+- 855 and 856, `watch_devices` and `update_sidebar`, and 339, `main.c`'s `search_state`, and 275, on
+  331: the run's published statement took of `ts_pins_account` only that it gives NULL or a new
+  string, and 339 reaches it only through `ts_window_get_pins`, which #87 leaves alone with its
+  comment, as does 275, `main.c`'s whole-file memory safety, through 339's `search_state`;
 - 368, 374, 416, 452 and 453, `window.c`'s rows that reach `ts_mullvad_page_update` through
   `update_content`, on 671: proved before it had a row, they could take only `mullvad-page.h`,
   whose promises #87 keeps; and 843 and 844, whose run's published statement took 452, on 452;
@@ -1962,7 +1964,14 @@ These stay on condition, each waiting on the rows named:
 - `src/core`'s 374 and 375, `ts_mullvad_clear`, on 373 alone: the run's published statement took
   only the list's two blocks, NULL or allocated and owned, with both counts fitting in them;
 - 676, `ts_mullvad_page_free`, on 671, for its words "possibly updated any number of times" only:
-  the run's published statement took a page in any state, and no premise on the update.
+  the run's published statement took a page in any state, and no premise on the update;
+- 402, `window.c`'s `ts_window_send_opened`, on 461: past the stop, as `ts_files_send_opened`'s code
+  and comment are unchanged, but pass B2's request took `files.h`'s functions as runs 72 and 73
+  proved them, and 461 is out.
+`main.c`'s rows that call `window.c`, among them 337, 342 to 344 and 353 to 356, stand: pass B1's
+request took `window.h`'s functions as their comments state them, and #87 keeps every promise in the
+comments of those they call, adding to `ts_window_start_hidden`'s only that it's called once, as
+`show_window` does.
 Superseded by rows that state the same functions at #87's code, each counting as that row does and
 not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844, 401
 by 843, 492 by 854, 493 by 836 and 495 by 826. Unaffected: 848 and 366, as `ts_window_init` calls
@@ -1989,10 +1998,10 @@ take row 8's grouped devices; and row 12, `ts_sidebar_groups`' memory safety, wa
 316 state these functions as #87 has them, and run 118 proved them, as above. The counts of rows
 held against the whole spec that runs 118 and 125 report are loopd's, which keep `main`'s results.
 
-That's 49 rows out, 16 on condition, 11 superseded and `main`'s nine sidebar rows replaced. The runs
-to prove the 49 again, each on the owner's own card, after a review round that needs no change to
+That's 50 rows out, 18 on condition, 11 superseded and `main`'s nine sidebar rows replaced. The runs
+to prove the 50 again, each on the owner's own card, after a review round that needs no change to
 the code: one on `src/core`, for its 8 rows and new rows for `ts_status_lists_first` and
-`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 31 rows of `tray-status.c`,
+`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 32 rows of `tray-status.c`,
 `actions.c`, `files.c`, `preferences.c`, `mullvad-page.c` and `search-provider.c`, sent with the
 first; and one on `window.c` (B), for its 10 rows, once A has proved 639 as restated. A's rows that
 use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core` run's statements as premises,
