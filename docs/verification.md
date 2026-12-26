@@ -1971,7 +1971,9 @@ These stay on condition, each waiting on the rows named:
 `main.c`'s rows that call `window.c`, among them 337, 342 to 344 and 353 to 356, stand: pass B1's
 request took `window.h`'s functions as their comments state them, and #87 keeps every promise in the
 comments of those they call, adding to `ts_window_start_hidden`'s only that it's called once, as
-`show_window` does.
+`show_window` does. GNOME's search's 46, `ts_search_provider_free.nothing_called_back_after`,
+stands: `search-provider.c` is as `main` has it, and the `on_read` its words name is the one for a
+cancelled read, which returns before `own_state`, so it reaches nothing #87 changes.
 Superseded by rows that state the same functions at #87's code, each counting as that row does and
 not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844, 401
 by 843, 492 by 854, 493 by 836 and 495 by 826. Unaffected: 848 and 366, as `ts_window_init` calls
@@ -2036,6 +2038,12 @@ Mullvad nodes at this head. These are the limits kept on purpose:
   changes when Tailspin asks `tailscaled` for a suggestion again;
 - a device's row in the window and in the search marks it in use from its own entry, so that,
   when the second device with an ID is the one in use, the first's row shows no mark;
+- the device's page's Use This Exit Node switch, in `ts_peer_page_update`, is on when its own entry
+  is flagged in use or the preferences' ID is its ID, so that it's on for the first device with the
+  ID, the one the page shows, when the second is in use; it's shown by that first device alone,
+  only when it offers an exit node or is flagged in use, so that, when only the second device with
+  the ID does, the page shows no switch; and turning it on asks for the ID, which `find_exit_node`
+  in `actions.c` takes as that first device;
 - the sidebar shows its Mullvad row while the status lists any Mullvad node, though every one may
   be left out of the page.
 The status's parser allows a stable ID listed twice; no fixture, and no answer from `tailscaled`
