@@ -1136,8 +1136,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   start with the user ID's digits; every other key stays as it was, byte for byte, with tests that
   fail without it. So what two accounts saved under the key they shared stays with the one whose
   key is unchanged, as user 1001 on tailnet `a` with the server `https://b` keeps what was pinned
-  under `1001 a https://b` by either, and the other starts again; the key is shared no longer. Its
-  run is to prove the key unambiguous.
+  under `1001 a https://b` by either, and the other starts again; the key is shared no longer. When
+  both keys change, as for a tailnet `a https://h/%20` on Tailscale's server and a tailnet `a` on
+  the server `https://h/%20`, both start again. Its run is to prove the key unambiguous.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
