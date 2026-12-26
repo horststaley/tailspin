@@ -145,8 +145,9 @@ void ts_client_share_free(gpointer share);
  * this device's MagicDNS name, as ts_serve_share_port does: reads tailscaled's serve configuration,
  * changes it, and sends it back If-Match its ETag, which tailscaled refuses once another client
  * changed it meanwhile; then reads it again and changes that, up to 3 times in all. host may be
- * NULL or empty, as a device's MagicDNS name may be: the change is then TS_SERVE_INVALID, and
- * nothing goes back. Finish with ts_client_share_finish.
+ * NULL or empty, as a device's MagicDNS name may be: once the configuration is read, the change is
+ * then TS_SERVE_INVALID, and nothing goes back. A read that fails leaves TS_SERVE_EDITED with its
+ * response, whatever host is. Finish with ts_client_share_finish.
  */
 void ts_client_share_port_async(const ts_localapi_addr *addr, const char *host, guint16 port,
                                 guint16 local_port, gboolean funnel, gpointer source,

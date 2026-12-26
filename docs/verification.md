@@ -488,9 +488,9 @@ does with what it read.
   `on_city_toggled` use none for a switch turned on without a node. No test covers that last fix:
   the page needs GTK, and `ts_mullvad_build` fails only when an allocation does. The window checks
   that need a display, `make screenshots`, `make check-window` and `make check-menu`, couldn't run
-  in the thread's sandbox; CI ran them on these fixes at 6010444, and they passed. Proof run 152,
-  in group 6's section, proved the rows on `accounts.c`, `row-keys.c`, the pages' keys and the
-  Mullvad page at #87's ee3458b, under its assumptions. Of these,
+  in the thread's sandbox; CI ran them at fe83759 and 7ebc4d3, which hold every fix, and they
+  passed. Proof run 152, in group 6's section, proved the rows on `accounts.c`, `row-keys.c`, the
+  pages' keys and the Mullvad page at #87's ee3458b, under its assumptions. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
@@ -1725,7 +1725,11 @@ Caveats on the proved rows:
   `ts_window_init` the instance before `ts_window_new` completes it;
 - row 865 takes a premise its result doesn't need, that a translation of "%s: %s" keeps both `%s`;
 - rows 864 and 867 hold whenever the main loop meets `on_fetched`'s caller condition, and that it
-  always does isn't among the results.
+  always does isn't among the results;
+- row 836 took as a header fact that `ts_client_share_port_async` with a NULL or empty host gives
+  `TS_SERVE_INVALID` and sends nothing back. That holds once tailscaled's serve configuration is
+  read; a read that fails leaves `TS_SERVE_EDITED` with its response, as for any host, and sends
+  nothing back either. `client.h` says so since round 1 of this PR's review, with no code changed.
 
 The 16 unresolved are rows 788 to 803, all the prose rows, each with sentences proved and sentences
 checked only by reading. What's open in most is outside these results: GLib's dispatch and the order
