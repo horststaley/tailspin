@@ -37,9 +37,9 @@ typedef struct {
  * Lists the status's Mullvad exit nodes by country and city, as `tailscale
  * exit-node list` groups them by their codes: each node ts_status_lists_first
  * says is first with its stable ID, so that an ID listed twice is listed
- * once, and one a peer that isn't Mullvad's has is left out. With every node
- * left out, the list has no countries or cities. A node in use that's left
- * out makes no city in use. Here a country is told apart by
+ * once, and one is left out when the first peer with its ID isn't Mullvad's.
+ * With every node left out, the list has no countries or cities. A node in
+ * use that's left out makes no city in use. Here a country is told apart by
  * its name and code together, and a city within its country likewise; one
  * lacking either goes by the other, a country lacking both is Other, and a
  * node whose city lacks both is a city of its own, named after the node.

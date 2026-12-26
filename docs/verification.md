@@ -1341,7 +1341,8 @@ questions settled:
   change to the code, as the owner's card 1137 has a failed list's rows;
 - two keys are the same as the code has it, a NULL string reading as `""` as on `main`, with
   `ts_share_rows_key`'s `have` 0 or 1 and `ts_row_list_key`'s entries each NULL or a string;
-- `tray-status.c`, which #87 doesn't change, is stated as `main` has it;
+- `tray-status.c` is stated as `main` has it, as #87 had it until review round 4 changed
+  `exit_node_name` (below);
 - the thread's assumptions: a shell reads a byte of 0x80 or above inside single quotes as itself,
   and a translation of "This _Device: %s" has one mnemonic and one of "%s (%s)" none.
 Its rows also assume GLib 2.80, GTK 4.14 and libadwaita 1.5 as documented, with allocations that
@@ -1349,23 +1350,22 @@ abort rather than fail. The run needed declarations the stand-ins in `docs/verif
 lacked, for `mullvad-page.c` and `preferences.c`; #87 adds them.
 
 Group 6's part C2: spec run 126, on `main` at 020bf93, stated rows 678 to 696 of `src/ui`'s spec,
-for what `window.c` launches from what it read, as `main` has it, since #87 doesn't change it: only
-an `http://` or `https://` URL reaching `gtk_uri_launcher_new`; `check_login` opening the login
-page at most once a login; only Taildrive's address for the tailnet mounted, opened or shown; the
-SSH command started exactly as `ts_ssh_command` gives it, with no shell and no search of `PATH`,
-and the one copied exactly `ts_ssh_command_text`'s; `*why` set exactly when the SSH functions fail,
-except where the policy's refusal already showed a toast; each asynchronous start's reference
-dropped exactly once; and a memory-safety row for each of the fourteen functions and
-`on_shared_folders_launched`. It restated
-the memory-safety rows 408, 414, 508, 510 and 514, of `on_admin_console_action`,
+for what `window.c` launches from what it read, as `main` has it, since #87 changes none of that
+code (its one change to `window.c`, 00b0d3a's, is in `ts_window_present_dialog`): only an `http://`
+or `https://` URL reaching `gtk_uri_launcher_new`; `check_login` opening the login page at most once
+a login; only Taildrive's address for the tailnet mounted, opened or shown; the SSH command started
+exactly as `ts_ssh_command` gives it, with no shell and no search of `PATH`, and the one copied
+exactly `ts_ssh_command_text`'s; `*why` set exactly when the SSH functions fail, except where the
+policy's refusal already showed a toast; each asynchronous start's reference dropped exactly once;
+and a memory-safety row for each of the fourteen functions and `on_shared_folders_launched`. It
+restated the memory-safety rows 408, 414, 508, 510 and 514, of `on_admin_console_action`,
 `on_open_shared_folders_action`, `open_login_page`, `check_login` and `on_shared_folders_mounted`,
 for `main`'s code: #81's runs proved three of them before `main` moved parts of `window.c` into the
 `window-*.c` files, so they're open again. The run ended COMPLETE_WITH_ERRORS: `window.c` includes
 six headers its upload lacked, `window-accounts.h`, `window-changes.h`, `window-dialogs.h`,
-`window-menus.h`, `window-notify.h` and `window-policy.h`, so every row was in prose; proof run
-152, below, had them. It read the code and found no counterexample. Its question came
-while the thread couldn't answer, so the rows use its own proposals, which the thread has since
-read and keeps:
+`window-menus.h`, `window-notify.h` and `window-policy.h`, so every row was in prose; proof run 152,
+below, had them. It read the code and found no counterexample. Its question came while the thread
+couldn't answer, so the rows use its own proposals, which the thread has since read and keeps:
 - `ts_prefs_admin_console_url` gives NULL or an address beginning `https://`, as its one constant
   does;
 - in screenshot mode, `find_program` is given a plain command's name, as Tailspin's terminals and
@@ -1898,21 +1898,26 @@ the exit node set was the other; it now counts the copy of the one in use, with 
 row changes for it.
 
 Review round 4 found the Mullvad page and the exit node menu still listing a stable ID twice:
-`ts_mullvad_build` in `src/core/mullvad.c` made a city of every Mullvad node, so that two nodes
-with one ID in two cities gave two switches, the second using the first's node. It now lists only
-the nodes `ts_status_lists_first` says are first, which now goes by a node's place in the lists,
-not its MagicDNS name; a node whose ID a peer that isn't Mullvad's has is left out, and with every
+`ts_mullvad_build` in `src/core/mullvad.c` made a city of every Mullvad node, so that two nodes with
+one ID in two cities gave two switches, the second using the first's node. It now lists only the
+nodes `ts_status_lists_first` says are first, which now goes by a node's place in the lists, not its
+MagicDNS name; a node is left out when the first peer with its ID isn't Mullvad's, and with every
 node left out the list has no countries or cities, which the page and the menu take as none. Tests
-cover each case. Rows 372, 373 and 389 of `src/core`'s spec, proved by run 125, no longer cover
-it; the rows on its helpers, and `mullvad-page.c`'s rows 672 and 673, which take only the list's
-shape, keep theirs.
+cover each case. Rows 372, 373 and 389 of `src/core`'s spec, proved by run 125, no longer cover it;
+the rows on its helpers, and `mullvad-page.c`'s rows 672 and 673, which take only the list's shape,
+keep theirs.
 
 The tray's tooltip named the first device flagged as the exit node in use, which, when the second
 device with an ID is the one flagged, wasn't the device the rest of Tailspin shows: `exit_node_name`
 in `src/ui/tray-status.c` now names the device `ts_status_find_peer` gives for that ID, with a test.
 Rows 639, 656, 657 and 659, proved by run 152, no longer cover it, and rows 815, 818, 819 and 820,
 proved by run 158, which take `ts_tray_status_text`'s published contract, 639's, as a premise, no
-longer count as proved until a run states and proves it again.
+longer count as proved until a run states and proves it again; nor do rows 864, 865 and 867 of run
+158, which take `update_tray`'s premises, 865 directly and 864 and 867 through `apply_snapshot`'s.
+Of run 158's 66 proved, 59 still count. With the earlier rounds' rows, 30 rows are out of the proved
+count until a run states and proves them again: `src/core`'s 329, 330, 331, 338, 372, 373, 389 and
+432, and `src/ui`'s 257, 267, 272, 308, 381, 462, item 365's row for `ask_where`, 639, 644, 645,
+656, 657, 659, 668, 671, 815, 818, 819, 820, 864, 865 and 867.
 
 What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
 Mullvad nodes at this head. These are the limits kept on purpose:
@@ -1931,9 +1936,9 @@ Mullvad nodes at this head. These are the limits kept on purpose:
 The status's parser allows a stable ID listed twice; no fixture, and no answer from `tailscaled`
 the thread has seen, lists one.
 
-It also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account said such a
-dialog acts only while Tailscale is on no account, where a failed read of the accounts gives none
-too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
+Review round 1 also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account
+said such a dialog acts only while Tailscale is on no account, where a failed read of the accounts
+gives none too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
 
 ## HTTP responses
 
