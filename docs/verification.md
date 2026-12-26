@@ -1904,8 +1904,8 @@ nodes `ts_status_lists_first` says are first, which now goes by a node's place i
 MagicDNS name; a node is left out when the first peer with its ID isn't Mullvad's, and with every
 node left out the list has no countries or cities, which the page and the menu take as none. Tests
 cover each case. Rows 372, 373 and 389 of `src/core`'s spec, proved by run 125, no longer cover it;
-the rows on its helpers, and `mullvad-page.c`'s rows 672 and 673, which take only the list's shape,
-keep theirs.
+the rows on its helpers keep theirs, and `mullvad-page.c`'s rows 672 and 673, which take only the
+list's shape, stay on condition (below).
 
 The tray's tooltip named the first device flagged as the exit node in use, which, when the second
 device with an ID is the one flagged, wasn't the device the rest of Tailspin shows: `exit_node_name`
@@ -1914,17 +1914,89 @@ Rows 639, 656, 657 and 659, proved by run 152, no longer cover it, and rows 815,
 proved by run 158, which take `ts_tray_status_text`'s published contract, 639's, as a premise, no
 longer count as proved until a run states and proves it again; nor do rows 864, 865 and 867 of run
 158, which take `update_tray`'s premises, 865 directly and 864 and 867 through `apply_snapshot`'s.
-Of run 158's 66 proved, 59 still count. With the earlier rounds' rows, 30 rows are out of the proved
-count until a run states and proves them again: `src/core`'s 329, 330, 331, 338, 372, 373, 389 and
-432, and `src/ui`'s 257, 267, 272, 308, 381, 462, item 365's row for `ask_where`, 639, 644, 645,
-656, 657, 659, 668, 671, 815, 818, 819, 820, 864, 865 and 867.
+Of run 158's 66 proved, 59 keep their result, 843, 844, 855 and 856 of them on condition (below).
+With the earlier rounds' rows, these 30 rows are out of the proved count, for a change in the code
+or contract they state, until a run proves them again: `src/core`'s 329, 330, 331, 338, 372, 373,
+389 and 432, and `src/ui`'s 257, 267, 272, 308, 381, 462, item 365's row for `ask_where`, 639, 644,
+645, 656, 657, 659, 668, 671, 815, 818, 819, 820, 864, 865 and 867.
+
+The rule for rows that rest on others. A row whose proof took a premise about a function another row
+states keeps its result, on condition, while that row, as now worded, still promises every premise
+the proof took, exactly as it took it, and is proved again at this head; it's counted as proved only
+then, and is listed here until it is. A row proved before the function it calls had a row of its own
+took that function's header comment as it then was, and stays on the same condition if #87 keeps
+every promise that comment made. If a premise is no longer promised as the proof took it, or if
+what the proof took can't be read, the row is out until a run proves it again. The thread looked at
+each changed function's callers, and through helpers in the same file, a run covering those by
+their bodies; it stopped where a call goes into another file through a function whose code and
+header comment #87 leaves alone. A row past that point is on condition if what it stands on is,
+and otherwise unaffected.
+
+So rows 815, 818 to 820, 864, 865 and 867 above are out: the run's published statement took
+`ts_tray_status_text`'s whole contract, 639, which changed, though they use only its part that
+didn't. Also out, so 46 rows in all:
+- `src/ui`'s 646, `mullvad_page.toggle_without_node_changes_no_prefs`: run 152's published statement
+  took part of it as `ts_mullvad_page_update`'s own contract, whose code d7f6794 changed;
+- 313, `use_named_exit_node`, and 316, `on_fetched` in `actions.c`, callers of `find_exit_node`;
+  461 and 465, `ts_files_send_opened` and `on_chooser_closed`, callers of `ask_where`; and GNOME's
+  search, which reaches `ts_pins_account` through `own_state`: 43, 44, 45, 51, 75, 77, 78 and 82.
+  They were proved on `main` by runs whose statements of what they took can no longer be read;
+- 435, `show_peers`, and 373 and 396, `on_pin_changed`, in `window.c`, which reach
+  `ts_pins_account` through helpers in the same file, proved on `main` while `pins.h`'s comment,
+  which #87 changes, was what they could take.
+These stay on condition, each waiting on the rows named:
+- 672 and 673, the Mullvad page's `list_shape` and `make_rows`, on 372 and 373: the run's published
+  statement took the list's layout, which 372 still promises, and nothing on its count of nodes;
+- 855 and 856, `watch_devices` and `update_sidebar`, and 339, `main.c`'s `search_state`, on 331:
+  the run's published statement took of `ts_pins_account` only that it gives NULL or a new string,
+  and 339 reaches it only through `ts_window_get_pins`, which #87 leaves alone with its comment;
+- 368, 374, 416, 452 and 453, `window.c`'s rows that reach `ts_mullvad_page_update` through
+  `update_content`, on 671: proved before it had a row, they could take only `mullvad-page.h`,
+  whose promises #87 keeps; and 843 and 844, whose run's published statement took 452, on 452;
+- 376, `ts_window_add_tray`, which reaches `ts_tray_status_text` through `make_tray`, on 659:
+  proved before it had a row, it could take only `tray-status.h`, which #87 leaves alone.
+Superseded by rows that state the same functions at #87's code, each counting as that row does and
+not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844 and
+401 by 843. Unaffected: 848 and 366, as `ts_window_init` calls `update_tray` before there's an icon,
+so not `ts_tray_status_text`; 835 and 491, as `send_edit` doesn't reach `update_content`. No proved
+row covers the other callers of `ts_pins_account`, `ts_window_get_pins`, `sample_traffic`,
+`read_account` and `ts_window_set_ssh_user` in `window.c` and `update_ssh` in `peer-page.c`, nor
+`exit-node-menu.c` or `service-page.c`, which reach `ts_mullvad_build` and `ts_service_hosts`.
+
+Rows of `main`'s that state functions #87 changed, and that rows of #87's replace, aren't counted
+for this head either, and need no new run: `src/core`'s rows on `ts_sidebar_groups`, `name_shared`
+and `ts_sidebar_build`, as the sidebar's first peer with each stable ID (1d80fa9, 67cb1aa) changes
+them. Where a status lists an ID twice, rows 8, 18, 28 and 30 no longer hold at this head (Alice's
+and Bob's peers with one ID give Alice's group and row alone), nor do 9 to 11 and 17 as far as they
+take row 8's grouped devices. Spec run 114's rows 285 to 316 state these functions as #87 has them,
+and run 118 proved them, as above. The counts of rows held against the whole spec that runs 118 and
+125 report are loopd's, which keep `main`'s results.
+
+That's 46 rows out, 13 on condition, 8 superseded and `main`'s nine sidebar rows replaced. The runs
+to prove the 46 again, each on the owner's own card, after a review round that needs no change to
+the code: one on `src/core`, for its 8 rows and new rows for `ts_status_lists_first` and
+`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 28 rows of `tray-status.c`,
+`actions.c`, `files.c`, `preferences.c`, `mullvad-page.c` and `search-provider.c`, sent with the
+first; and one on `window.c` (B), for its 10 rows, once A has proved 639 as restated. A's rows that
+use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core` run's statements as premises,
+and count as proved only if that run proves them as worded.
 
 What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
 Mullvad nodes at this head. These are the limits kept on purpose:
-- the lookups by ID, `find_node` in `window.c`, `find_exit_node` in `networks.c`,
-  `ts_suggestion_find` in `suggest.c`, the sidebar's recommended Mullvad node and `node_in_use`
-  in `mullvad.c`, give `ts_status_find_peer`'s device, else the first Mullvad node with the ID:
-  the device the lists show;
+- the lookups by ID give `ts_status_find_peer`'s device, some of them else the first Mullvad node
+  with the ID: the device the lists show. They are `find_node` and `ssh_host_for` in `window.c`,
+  `find_exit_node` in `networks.c`, `ts_suggestion_find` in `suggest.c`, `ts_watch_find` in
+  `watch.c`, `ts_pins_listed` in `pins.c`, `ts_exit_node_label` in `exit-node-menu.c`,
+  `update_settings` and `ts_peer_page_update_files` in `peer-page.c`, `peer_name` and `add` in
+  `files.c`, and the sidebar's recommended Mullvad node; so, when only the second device with an
+  ID can take files, the device's page, showing the first, offers no send;
+- `exit_node_in_use` in `suggest.c` gives the ID of the first entry flagged in use, which names
+  the same device by ID;
+- `node_in_use` in `mullvad.c` takes the first Mullvad node flagged in use, else the first with the
+  preferences' ID, without looking at the peers; `ts_mullvad_build` marks its city in use only if
+  it lists that node, so that, when the first peer with the ID isn't Mullvad's, no city is in use;
+- the lists built on the sidebar's rows, the search's, GNOME's search's, the exit node menu's and
+  the window's groups, take the first device, as the sidebar does;
 - `ts_traffic_read_status` and `mark_kept` in `traffic.c` take each entry by its ID, so that two
   devices with one ID mix their counts into one device's traffic;
 - `online_exit_nodes` in `suggest.c` counts each entry, the Mullvad node in use twice, which only
