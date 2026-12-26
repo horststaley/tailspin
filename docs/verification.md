@@ -1681,6 +1681,166 @@ comment on `ts_window_present_dialog`; the read shares and the data pointer for
 `ts_window_notify_changes`; the bound on `begun` and the `int` results; a present notifier non-NULL;
 and no more of the old `ts_window_menus_add_tray` leak.
 
+Part D2's proof: run 158, at #87's 07a4cd6, which adds only docs to fe83759, for spec run 156's 80
+rows of `window.c` and rows 512 and 513 again, with the machine's GLib, GTK and libadwaita headers,
+none missing. **66 of the 82 rows proved, none refuted, and 16 unresolved**, with no change to the
+code; no proof found a bug in `window.c`. As in run 157, the run names its rows `pr87.` and the
+repo's name, as the plain names were taken, and row 513 is now
+`pr87.ts_window_present_dialog.contract`; loopd's comment counts by the older names, so it lists
+rows 788 to 867 as unresolved and none of the `pr87.` rows. Its 222 proved are the 156 of before and
+these 66; its 194 unresolved are the 178 of before and these 16. Calls into the six `window-*.c`
+files rest on part D1's contracts as run 157 proved them, as premises, not proved again here (the
+thread's answer to the run's one question, on part C's bundles: the rows are stated over the whole
+window, which lends the menus', dialogs', changes' and policy's structs, so callers lend more and
+the promise of memory safety is the same). The headers' notes of 00b0d3a, in `services.h`,
+`client.h`, `files.h` and `window.h`, replace the assumptions run 156 made. Each result holds
+whenever the call returns, and none says that it returns.
+
+The 66 proved are rows 804 to 867, the 63 rows of memory safety and row 867 on the waits a read
+shown clears, with 512 and 513:
+- 48 in their published form: 804 to 823, 825, 834 to 840, 843 to 854, 856 to 862 and 866;
+- 18 with one premise stated more exactly than the published contract, so described in prose: 824,
+  826 to 833, 841, 842, 855, 863, 864, 865, 867, 512 and 513. The premise is that
+  `g_object_get_data(window, "tailspin-focus-told")` gives NULL or `GINT_TO_POINTER(TRUE)`, that is,
+  that no other code stores another value under that key on Tailspin's windows. The dispatcher read
+  that `window.c`'s line 3126 is the only store under that key in `src`, and stores that value.
+
+Rows 829 to 833 no longer ask anything of a window out of the application, which presents nothing;
+in the application they keep "a kept dialog is open on no window but the full window", as
+`switch_window` force-closes the mini window's dialogs. Row 512 now also covers freeing a floating
+dialog out of the application, asking nothing more there. Row 513 promises that the dialog is
+presented on the full window only in the application, adds that out of it nothing is presented or
+closed, and asks less of its caller. Row 800 keeps its promise.
+
+Caveats on the proved rows:
+- `g_steal_pointer(&snapshot->error)`, `window.c` 3296, reads and clears a `char *` through a `void
+  *` lvalue, which ISO C's aliasing rules don't define; rows 864, 865 and 867 assume GLib's
+  documented behaviour under GCC and Clang;
+- every row whose function reaches `get_mini` or `drop_mini`, the present chain, the toast and
+  `stop_work` among them, assumes GLib clears the weak pointer at `self->mini` (4149, 4165) when the
+  mini window is finalized, as documented;
+- rows 845 to 848 cover less than the whole call: `ts_window_start_hidden` only with no wait under
+  way, as `window.h` now says it's called; `stop_work` keeps its caller condition on `ping_peer`,
+  checked by reading; `ts_window_finalize` up to the return of the parent class's `finalize`; and
+  `ts_window_init` the instance before `ts_window_new` completes it;
+- row 865 takes a premise its result doesn't need, that a translation of "%s: %s" keeps both `%s`;
+- rows 864 and 867 hold whenever the main loop meets `on_fetched`'s caller condition, and that it
+  always does isn't among the results.
+
+The 16 unresolved are rows 788 to 803, all the prose rows, each with sentences proved and sentences
+checked only by reading. What's open in most is outside these results: GLib's dispatch and the order
+of events, GTK's and libadwaita's behaviour, `main.c`, `mini-window.c`, which wasn't sent, and the
+body of `ts_window_new`. Row by row:
+- 788, item 366: the 23 actions, why-locked and the two handlers are proved; how GApplication
+  exports and dispatches the actions, and show-offline's first state from the settings, are open;
+- 789, item 367: the call is proved; its sentence that no other code changes the main menu or the
+  tray's is false as worded, as `update_policy` (3023) and `update_tray` (2980) change other
+  sections of them; what holds is that no other code changes the accounts section, which sections
+  the menus hold, or the account action's state;
+- 790, item 368: the switch condition and each kind's calls are proved; the row's wording leaves out
+  `mini_in_use` from `switch_window`'s condition; what `ts_window_show_peer` shows, the full window
+  shown after the switch and the branch out of the application rest on calls not yet composed and on
+  `mini-window.c`;
+- 791, item 371: the dialog's body is proved; that no other code sets it is read;
+- 792, item 372: the closing paths are proved; open are GTK's visibility and `main.c`'s part, and
+  one state: with the full window and the mini window in use both visible, a second quit would hide
+  the mini window. The thread read that this state can't arise: `present` shows only the window in
+  use, `switch_window` shows the new one and hides the old in one call, a failed logout's answer
+  switches to the full window, and while Tailspin quits `adw_dialog_present` adds a dialog to the
+  hidden full window's dialog host without showing it, as libadwaita's source reads, in a copy whose
+  version the thread didn't confirm. The dispatcher read the same in `window.c`. That's reading, not
+  proof;
+- 793, item 375: each callback is proved; the sequence over GLib's timer, shown after 10 seconds
+  unless a tray shows the icon, isn't;
+- 794, item 376: open are the sentences on `ts_window_new`'s body, which isn't proved yet;
+- 795, item 383: open are the composition through `switch_window(self, TRUE)`, the branch out of the
+  application, and `ts_mini_window_new` filling the mini window;
+- 796, item 370: `ts_window_logout_confirmed` is proved; part rests on D1's row 778;
+- 797, item 378: where the tray is freed is proved; it rests on D1's rows 760 and 774, and its
+  wording for #87 should add `ts_tray_device_address` and say that `ts_tray_set_status` isn't
+  reached at once from the tray's handlers;
+- 798, item 379: the callers of `ts_actions_run` are proved; it rests on D1's row 774, and its
+  wording for #87 should except `ts_actions_error_quark`, say that `ts_window_new` connects the
+  handlers, and allow `g_object_unref` from the networks' handlers;
+- 799, item 380: `on_account_changed` is proved; it rests on D1's row 778;
+- 800, item 382: its dialog bullets rest on D1's rows 738, 739 and 741, and its wording for #87
+  should name the six functions that emit the window's own signals, none reachable from these
+  handlers;
+- 801, item 384: `update_actions`' table and its callers are proved; "whenever the window returns to
+  the main loop" is read;
+- 802, item 385: the locks are proved; that only `ts_window_policy_read` changes the item states
+  rests on D1's row 718, and "at every return" is read;
+- 803, item 386: the table and the logout's path are proved; it rests on D1's row 778, and that
+  `on_action_sent` runs `update_actions` after `ts_window_changes_switch_sent` on the same path is
+  read, as the dispatcher read it too.
+
+So seven of the 16 rest on part D1's unresolved rows: 796, 799 and 803 on 778; 797 on 760 and 774;
+798 on 774; 800 on 738, 739 and 741; and 802 on 718. No proved row rests on any of them, and rows
+788 to 795 and 801 rest on none. The wording findings on 789, 790, 797, 798 and 800 are of the rows,
+not of the code.
+
+The run's report lists its statement corrections in groups A to K, none for a fault in the code. Its
+report says each was put to the thread and approved; only A was, as the answer to the run's one
+question. The thread checked the others after the run, against 07a4cd6, with the owner's leave to
+read the report: whether every real caller meets each added condition, and whether any narrows what
+a row promises the user. None narrows a promise to the user, and every real caller meets each
+condition, by reading:
+- A, the whole-window restatement, approved: less for callers, same promise; the window owns the
+  structs it lends from the end of `ts_window_init` until dispose begins, and the policy's texts
+  meet part D1's size conditions;
+- B, the policy rows: `update_policy` states more; 808 and 809 take read shares of the snapshot
+  members they read, less for callers. Checked by the thread after the run;
+- C, the tray rows: 817 and the token's contract state more; 819 drops the leak and its first-call
+  condition, as 2a61e64 frees the old ID. Checked by the thread after the run;
+- D, accounts and logout: 823 names the share it reads, the same promise; 825, 826 and 827 assume or
+  ask more (the window's members of their C types, a new alert dialog aligned as a dialog, GTK's
+  state lent) or state more; 824 rests on the published contracts of `window.c`'s handlers, which
+  states more. Checked by the thread after the run;
+- E, the dialog actions: the condition applies only in the application, less asked;
+  `g_object_ref_sink` and `g_object_unref` added; the window and the mini window distinct objects;
+  `ts_about_dialog_new` giving a window open on no window. The thread traced every presenter of the
+  kept dialogs: preferences, offer_route, share_port, control_server and the About window are
+  presented only through `ts_window_present_dialog`, on the full window (696, 826, 4693, 4703,
+  4714), and `switch_window` closes the full window's dialogs before the mini window shows, so none
+  is ever open on the mini window and 829 to 833's condition holds. Checked by the thread after the
+  run;
+- F, files, networks, bus and notifications: a non-NULL `files` or page member lent live (837, 839,
+  841, 843, 844), more asked. `files` is set once in `ts_window_new` and cleared to NULL in
+  `stop_work` with `g_clear_pointer`, the page set in `ts_window_init` and cleared to NULL in
+  dispose the same way, so either is NULL or live at every call, teardown included. The click
+  callback lent the whole window replaces part D1's narrower frame. Checked by the thread after the
+  run;
+- G, the sidebar, sharing and device watch: 851 to 854's translations keep their conversions; 855's
+  corrections, as its row lists them (`ts_watcher_due`'s range, `g_strconcat`'s call form, GLib's
+  `GPtrArray` layout, typed GTK queries, the notifier clause stating slightly less, the snapshot's
+  share, the focus literal lent), assume more or state more or slightly less of memory safety; 856's
+  25 are in its docstring, of which its row names GTK's and GLib's premises in more detail and
+  caller conditions on the sidebar's rows, devices `ts_peer`s and services `ts_service`s, and counts
+  that fit a `size_t`; the rest aren't listed in the report. Checked by the thread after the run as
+  far as the rows list them;
+- H, start, stop, finalize and init: less for callers (alignment for GTK's casts, live members, the
+  parent class's `finalize`); 845 takes `window.h`'s condition, which `main.c` meets, calling
+  `ts_window_start_hidden` once, on the window it has just made (440). Checked by the thread after
+  the run;
+- I, `ts_window_present_dialog`, 512 and 513: the window and mini window apart, a dialog aligned as
+  D1's constructors and libadwaita's return it, the share of a dialog already presented coming back,
+  which states more. Checked by the thread after the run;
+- J, reads, changes and action handlers: 862's `prefs.want_running` holds 0 or 1, as it's a C `bool`
+  (`prefs.h` 12); 863's platform data, when non-NULL, is live: `actions.c` holds it with
+  `g_variant_ref_sink` in the run (721) and emits "done" (172) before the task and its data go; the
+  ping, connection check and page are live when set, as `g_clear_pointer` clears each. Checked by
+  the thread after the run;
+- K, `apply_snapshot` and `ts_window_logout_confirmed` (865 to 867): missing premises now stated,
+  all assuming more, among them device names readable and devices `ts_peer`s, service labels
+  readable and Mullvad's elements `ts_peer`s, which `status.h` and `services.h` say (strings never
+  NULL, arrays of their counts), and typed results of eleven functions; its `ApplyBack` widened to
+  allow the window presented, which says less of the memory-safety result; the rest are in
+  `apply_snapshot`'s docstring, not listed in the report. Checked by the thread after the run as far
+  as the row lists them.
+
+No further run is planned for the 16: what's open in most is GLib's and GTK's behaviour or files
+outside the run's upload.
+
 ## HTTP responses
 
 `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with the static helpers they
