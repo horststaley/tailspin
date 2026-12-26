@@ -159,10 +159,11 @@ const ts_peer *ts_status_find_peer(const ts_status *status, const char *id);
 /*
  * Whether node, one of status's peers or Mullvad nodes, is the first the status lists with its
  * stable ID, so that a list of the peers, or of the Mullvad nodes and the peers that aren't
- * Mullvad's, shows an ID listed twice once: a peer when ts_status_find_peer gives it; a Mullvad
- * node when no peer that isn't Mullvad's has its ID and no Mullvad node before it does. The Mullvad
- * node in use, among the peers too, is first in both lists, so that a list of all the peers and all
- * the Mullvad nodes leaves out the Mullvad nodes a peer has the ID of.
+ * Mullvad's, shows an ID listed twice once, as the device ts_status_find_peer gives: a peer when
+ * ts_status_find_peer gives it; a Mullvad node when no peer that isn't Mullvad's has its ID and,
+ * if the Mullvad node in use has it, when it's that node's copy, else when no Mullvad node before
+ * it has it. The Mullvad node in use is first in both lists, so that a list taking all the peers
+ * and all the Mullvad nodes must also leave out the Mullvad nodes a peer has the ID of.
  */
 bool ts_status_lists_first(const ts_status *status, const ts_peer *node);
 

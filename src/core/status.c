@@ -368,8 +368,11 @@ bool ts_status_lists_first(const ts_status *status, const ts_peer *node)
         return true;
     if (!ts_peer_is_mullvad(node) || (peer != NULL && !ts_peer_is_mullvad(peer)))
         return false;
+    /* With a peer of its ID, the Mullvad node in use, that peer's copy in the Mullvad list, which
+     * alone of them is in use; else the first with its ID. */
     for (size_t i = 0; i < status->n_mullvad; i++) {
-        if (strcmp(status->mullvad[i].id, node->id) == 0)
+        if (strcmp(status->mullvad[i].id, node->id) == 0 &&
+            (peer == NULL || status->mullvad[i].exit_node))
             return &status->mullvad[i] == node;
     }
     return false;

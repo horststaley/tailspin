@@ -10,7 +10,8 @@
   tailnet name and the other's tailnet is named like the first's server. This loses them once for
   some accounts: one whose tailnet name or server holds a space or `%`, and one that has no tailnet
   name and a control server other than Tailscale's, start again with no pins, watched devices,
-  collapsed groups or SSH user names, as what was saved for them before isn't read.
+  collapsed groups or SSH user names, as what was saved for them before isn't read. What two
+  accounts saved under the key they shared stays with the one whose key is unchanged.
 - **Sidebar:** a status that lists one device's stable ID twice gives it one row, the first
   device's, which the device's page, the exit node menu and the search act on, and no longer counts
   the second in a person's group, where a group could show with no device under it. The

@@ -472,6 +472,8 @@ does with what it read.
   turned on until the next update that succeeds. Group 6's PR makes the keys unambiguous in
   5870e4b: each string goes after its length, in `src/ui/row-keys.c`, which a test with GLib alone
   checks, failing without the lengths, and a network's key holds whether it's Wi-Fi or wired too.
+  The preferences' two keys, of its exit nodes and its networks, which `preferences.c` builds with
+  the same `ts_row_key_add`, have no test of their own, as the dialog needs GTK.
   Its 1d80fa9 has `ts_sidebar_build` give a stable ID listed twice one row, the first peer's, so
   that the sidebar, the exit node menu and the search agree with `ts_status_find_peer` and
   `find_node`, with tests that fail without it; and its 67cb1aa, after spec run 114 found that
@@ -1132,7 +1134,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   that account's pins. Each new key, one with a space or `%` in its tailnet's name or URL, or with
   the tailnet's part left empty, now starts with `%`, as no key written before does, since those
   start with the user ID's digits; every other key stays as it was, byte for byte, with tests that
-  fail without it. Its run is to prove the key unambiguous.
+  fail without it. So what two accounts saved under the key they shared stays with the one whose
+  key is unchanged, as user 1001 on tailnet `a` with the server `https://b` keeps what was pinned
+  under `1001 a https://b` by either, and the other starts again; the key is shared no longer. Its
+  run is to prove the key unambiguous.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
   `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
@@ -1886,7 +1891,10 @@ node in use first among the peers:
   a test. Rows 257, 267, 272 and 308, proved by group 2's pass B, no longer cover it; 267's list of
   the devices searched now says more.
 `ts_status_lists_first`, in `src/core/status.c`, has no row yet; it goes with the rows above on
-`src/core` to the next run.
+`src/core` to the next run. Review round 3 found that it counted two Mullvad nodes first when
+another with the ID of the one in use was listed before it, so that the preferences named one and
+the exit node set was the other; it now counts the copy of the one in use, with a test. No other
+row changes for it.
 
 It also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account said such a
 dialog acts only while Tailscale is on no account, where a failed read of the accounts gives none

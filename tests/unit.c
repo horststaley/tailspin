@@ -934,11 +934,13 @@ static void test_status_lists_first(void)
     ts_peer peers[] = {
         {.id = "n1", .name = "A", .dns_name = "a.example.ts.net", .exit_node_option = true},
         {.id = "n1", .name = "B", .dns_name = "b.example.ts.net", .exit_node_option = true},
-        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node_option = true},
+        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node = true,
+         .exit_node_option = true},
         {.id = "n2", .name = "C", .dns_name = "c.example.ts.net", .exit_node_option = true},
     };
     ts_peer mullvad[] = {
-        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node_option = true},
+        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node = true,
+         .exit_node_option = true},
         {.id = "m2", .name = "de-ber", .dns_name = "de-ber.mullvad.ts.net", .exit_node_option = true},
         {.id = "m2", .name = "de-fra", .dns_name = "de-fra.mullvad.ts.net", .exit_node_option = true},
         {.id = "n2", .name = "us-nyc", .dns_name = "us-nyc.mullvad.ts.net", .exit_node_option = true},
@@ -954,6 +956,22 @@ static void test_status_lists_first(void)
     CHECK(ts_status_lists_first(&s, &mullvad[1]) && !ts_status_lists_first(&s, &mullvad[2]));
     /* An ID both a peer and a Mullvad node have is the peer's. */
     CHECK(!ts_status_lists_first(&s, &mullvad[3]));
+
+    /* The Mullvad node in use with an ID another Mullvad node listed before it has too: the one in
+     * use, in both lists, as ts_status_find_peer gives it, and not the other. */
+    {
+        ts_peer in_use = {.id = "m1", .name = "de-ber", .dns_name = "de-ber.mullvad.ts.net",
+                          .exit_node = true, .exit_node_option = true};
+        ts_peer nodes[] = {
+            {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net",
+             .exit_node_option = true},
+            in_use,
+        };
+        ts_status t = {.peers = &in_use, .n_peers = 1, .mullvad = nodes, .n_mullvad = 2};
+
+        CHECK(ts_status_lists_first(&t, &in_use));
+        CHECK(!ts_status_lists_first(&t, &nodes[0]) && ts_status_lists_first(&t, &nodes[1]));
+    }
 }
 
 static void check_connection(const ts_peer *p, const char *want)
