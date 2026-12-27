@@ -1244,6 +1244,68 @@ static void test_missing_socket(void)
     ts_localapi_response_free(&r);
 }
 
+/* An IPv6 address: the connection reaches the port asked for, which listens but never answers,
+ * so the request times out once connected. Left out where the machine has no IPv6 loopback. */
+static void test_ipv6_address(void)
+{
+    struct sockaddr_in6 sin6;
+    socklen_t len = sizeof sin6;
+    int fd = socket(AF_INET6, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0), peer;
+    char spec[80];
+    ts_localapi_addr addr;
+    ts_localapi_response r;
+
+    memset(&sin6, 0, sizeof sin6);
+    sin6.sin6_family = AF_INET6;
+    sin6.sin6_addr = in6addr_loopback;
+    if (fd < 0 || bind(fd, (struct sockaddr *)&sin6, sizeof sin6) != 0 || listen(fd, 1) != 0 ||
+        getsockname(fd, (struct sockaddr *)&sin6, &len) != 0) {
+        fprintf(stderr, "integration: no IPv6 loopback here, so no IPv6 address is tried\n");
+        if (fd >= 0)
+            close(fd);
+        return;
+    }
+    snprintf(spec, sizeof spec, "tcp:[::1]:%u", (unsigned)ntohs(sin6.sin6_port));
+    CHECK(ts_localapi_addr_parse(spec, &addr));
+    ts_localapi_request(&addr, "GET", "/localapi/v0/status", NULL, 0, 300,
+                        TS_LOCALAPI_MAX_RESPONSE, &r);
+    CHECK(r.error == TS_LOCALAPI_ERR_TIMEOUT);
+    ts_localapi_response_free(&r);
+    peer = accept(fd, NULL, NULL); /* the request's connection came to this port */
+    CHECK(peer >= 0);
+    if (peer >= 0)
+        close(peer);
+    close(fd);
+}
+
+/* Addresses ts_localapi_addr_parse doesn't give, made by hand: a host that isn't a numeric address
+ * fails with EINVAL before any socket is made, and the longest path that fits is taken whole, to
+ * a socket that isn't there. A longer path can't be held, so ENAMETOOLONG can't be reached. */
+static void test_unparsed_addresses(void)
+{
+    ts_localapi_addr addr;
+    ts_localapi_response r;
+
+    memset(&addr, 0, sizeof addr);
+    addr.kind = TS_ADDR_TCP;
+    snprintf(addr.host, sizeof addr.host, "localhost");
+    snprintf(addr.port, sizeof addr.port, "80");
+    ts_localapi_request(&addr, "GET", "/localapi/v0/status", NULL, 0, TIMEOUT_MS,
+                        TS_LOCALAPI_MAX_RESPONSE, &r);
+    CHECK(r.error == TS_LOCALAPI_ERR_SOCKET && r.sys_errno == EINVAL);
+    ts_localapi_response_free(&r);
+
+    memset(&addr, 0, sizeof addr);
+    addr.kind = TS_ADDR_UNIX;
+    addr.path[0] = '/';
+    memset(addr.path + 1, 'x', sizeof addr.path - 2);
+    ts_localapi_request(&addr, "GET", "/localapi/v0/status", NULL, 0, TIMEOUT_MS,
+                        TS_LOCALAPI_MAX_RESPONSE, &r);
+    /* EPERM where a sandbox forbids Unix sockets altogether. */
+    CHECK(r.error == TS_LOCALAPI_ERR_SOCKET && (r.sys_errno == ENOENT || r.sys_errno == EPERM));
+    ts_localapi_response_free(&r);
+}
+
 static int compare_ignoring_case(const char *a, const char *b)
 {
     for (;; a++, b++) {
@@ -3491,6 +3553,8 @@ int main(int argc, char **argv)
 
     test_refused();
     test_missing_socket();
+    test_ipv6_address();
+    test_unparsed_addresses();
     test_unix_transport();
     return check_report("integration");
 }

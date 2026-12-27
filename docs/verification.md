@@ -69,7 +69,8 @@ does with what it read.
   `receive_body_to_fd`, `write_all` and `watch_ended`, and `ts_localapi_read_fd`,
   `ts_localapi_response_free`, `ts_localapi_succeeded`, and `error_detail` and
   `ts_localapi_describe_failure`, which put an error answer's text in a message, with the static
-  `format_addr`, `make_utf8` and `utf8_sequence_length`: no run. To prove:
+  `format_addr`, `make_utf8` and `utf8_sequence_length`: no run before run 179, which proved what
+  follows at #91's 6e7a8f5, under the conditions group 3's part A, below, records. To prove:
   for any bytes the socket gives, in reads of any size, ending or reset anywhere, no undefined
   behaviour and no leak; for `ts_localapi_request`, `ts_localapi_request_if_match` and
   `ts_localapi_request_stream`, the buffer never holds more than `max_response` and a byte more,
@@ -98,20 +99,21 @@ does with what it read.
   [#90](https://github.com/horststaley/tailspin/pull/90), in `main` as 122a230, checks `snprintf`,
   giving "" where one fails, makes the path's and `strerror`'s text valid UTF-8, each byte that
   begins no UTF-8 character a `?`, and refuses such an ETag value as `TS_LOCALAPI_ERR_PROTOCOL`,
-  each with a test that fails without it. No run has checked these fixes yet: group 3's run, on a
-  PR from a `main` that has [#87](https://github.com/horststaley/tailspin/pull/87), once loopd can
-  read `src/core` again, is to prove the clauses.
+  each with a test that fails without it. Run 179 proved the clauses at #91's 6e7a8f5, as group
+  3's part A, below, records.
 - `ts_http_parse_head` and `ts_http_parse_response` in `src/core/http.c`, with their static helpers:
   proved at #7's 80a6a9c2, in the section on HTTP responses, on code that has changed since:
   [#44](https://github.com/horststaley/tailspin/pull/44) has had both keep where the last ETag's
   value is. To prove: #7's properties again, and that `etag_off` and `etag_len` give the last ETag
-  header's value within the head. `ts_http_build_request`, `ts_http_build_conditional_request` and
-  `ts_http_build_upload_head`, with `append_head`, `valid_method`, `valid_path`, `valid_tag`,
-  `visible_ascii` and `is_tchar`: no run. To prove: no undefined behaviour; NULL for a method or a
-  path the request line's grammar refuses, or an If-Match tag that's empty or holds anything but
-  visible ASCII, as `http.h` says, so that no CR, LF or other control byte gets into the request
-  line or the headers, and NULL too when memory runs out; else exactly the request line, the headers
-  and the body, which goes as the caller gave it.
+  header's value within the head; run 179 proved them at #91's 6e7a8f5, below.
+  `ts_http_build_request`, `ts_http_build_conditional_request` and `ts_http_build_upload_head`, with
+  `append_head`, `valid_method`, `valid_path`, `valid_tag`, `visible_ascii` and `is_tchar`: no run
+  before run 179, which proved at #91's 6e7a8f5, below, for a body that's NULL or points to a live
+  object, what was asked: no undefined behaviour; NULL for a method or a path the request line's
+  grammar refuses, or an If-Match tag that's empty or holds anything but visible ASCII, as `http.h`
+  says, so that no CR, LF or other control byte gets into the request line or the headers, and
+  otherwise NULL only when memory runs out, `strbuf.c` assumed never to fail there; else exactly the
+  request line, the headers and the body, which goes as the caller gave it.
 - `src/core/ipnbus.c`, the event stream: the reader, `ts_notify_parse`, `ts_notify_clear`,
   `ts_ipnbus_unstreamed_reads`, `ts_ipnbus_read_all` and `ts_ipnbus_backoff_ms` proved at `main`'s
   code, in the section on the event stream; `ts_notify_reads` and `ts_notify_spaced` proved at #47's
@@ -515,6 +517,104 @@ does with what it read.
   `/localapi/v0/profiles/` and the ID, letters and digits as they are and every other byte as `%XX`,
   so that no ID makes a `.` or `..` segment.
 
+Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
+`main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
+entries, above, and `localapi.c`'s address functions, which the section on D-Bus calls lists. Of
+them, 44 are new rows on `localapi.c` and `http.c`, 14 for the ten properties asked for, three of
+which cover several functions, and 30 for their helpers, all unresolved till the PR's proof run;
+the other 14 restate rows on `mullvad.c`, `pins.c`, `services.c` and `status.c` that #87's runs
+proved, as the module's project now holds them. The run proved none and refuted none. Its rows on
+`open_socket` state the PR's 75d65df, not
+`main`'s code, which writes the `sockaddr_storage` through casts to `sockaddr_un`, `sockaddr_in`
+and `sockaddr_in6`, as C's aliasing rules don't allow: the commit builds each address as its own
+type, zero-initialised, and copies its bytes into the zeroed storage, reading back only
+`ss_family`, as `netcheck.c` does since group 4, with tests of an IPv6 address, a host that's no
+number and a path at `sun_path`'s limit. During the run the thread answered that the rows assume:
+- every translation `gettext` gives is valid UTF-8 and keeps its message's conversions exactly, in
+  order and unnumbered, and no thread changes the locale during a call, as for group 6; nothing is
+  assumed of `strerror`'s text or the socket's path;
+- `clock_gettime(CLOCK_MONOTONIC)` succeeds, with 0 <= `tv_sec` < 2^62 / 10^6, and never goes
+  back, as for group 4, so that no deadline overflows, `INT64_MAX` among them;
+- a stream's `read` writes at most `n` bytes, only into `buf`, and returns how many, 0 or -1 with
+  `errno` set; `fn` reads only the `len` bytes it's given, as `ipnbus.h` says, keeping none; and no
+  callback touches the call's response, stream, reader, buffers or descriptors, and each returns;
+- `ipnbus.c`'s reader, `ts_format_trim`, `json.c`'s functions and `strbuf.c`'s behave as their
+  headers say, premises the runs in their sections have proved, `ts_strbuf_free` by run 118;
+- a system call reads or writes only the object it's given, for the length given, and `inet_pton`
+  only the address it's given, as for group 4;
+- `cancel_fd` is -1 or stays open for the call and is made readable to stop it, as Tailspin's
+  callers do: `bus.c` writes a byte to its pipe and `client.c` passes `g_cancellable_get_fd`'s
+  descriptor, released after the call. One that only hangs up or fails stops nothing, and the
+  call's waits then return at once; `localapi.h` now says so;
+- `snprintf` fails only as C lets it, so that `append_head`'s `%llu` never does.
+
+It restated row 4 at the thread's answer, saying less, the code unchanged: in
+`ts_localapi_request_stream`, an answer it refuses after a reset once its head has come, or before
+the upload's body was all sent, gives `TS_LOCALAPI_ERR_IO` with `ECONNRESET` or `EPIPE`, not
+`keep_response`'s error; `body` and `etag` stay NULL, and no such call succeeds. Row 9 states the
+parsers from `http.h`, with models of their exact results, keeping #7's first property word for
+word, and covers a NULL `buf` of length 0, which `ipnbus.c`'s reader starts with. No row states on
+its own five of #7's other properties, from the run's own property list: that `ts_http_parse_head`'s
+`TS_HTTP_OK` or `TS_HTTP_ERR_MALFORMED` stays as bytes are added, which `stream_receive` and
+`ipnbus.c`'s reader rely on as they parse the head again, the ETag's place now among what stays;
+that `ts_http_parse_response` agrees with `ts_http_parse_head`; that an answer of a length parses
+the same whatever follows it; that a chunked answer cut short is never `TS_HTTP_ERR_MALFORMED`; and
+`ts_http_parse_head`'s result in words, the head ending at the first CR LF CR LF, header names
+tokens, and Content-Length values equal and never wrapping. The PR's proof request asks for them, at
+today's code. The rows state the code's differences from the headers and RFC 9112 as it has them,
+none calling for a change, among them: `ts_localapi_addr_format` writes `[HOST]:PORT` for an IPv6
+host, which `localapi.h` now says; the parsers take any byte in a reason phrase or a header's value,
+an ETag's NUL among them, which `keep_response` refuses, and a status line without a reason; only
+the last Transfer-Encoding header's last element counts, an empty one too, so that `chunked,` frames
+by the connection's end; a 1xx answer is kept as if it were the last; and chunk extensions, trailers
+and bytes after the body go unchecked. With `response_fd` set, a reset during a body that the
+connection's end frames gives `TS_LOCALAPI_ERR_IO`, and a closed pipe there would raise `SIGPIPE`;
+Tailspin gives it a temporary file.
+
+Run 179, at #91's 6e7a8f5, took rows 433 to 490 for `localapi.c` and `http.c`, and #7's five
+properties, A to E, which it added as rows 497 to 501, as the PR's spec file now records under
+"Proof run 179": of the 55 properties in its scope, 49 proved, 1 refuted and 5 unresolved. loopd's
+count, 63 of 113 proved with 49 unresolved, also takes in the spec run's 44 first entries, which
+keep their mark though each has a newer one, and the 14 rows of other files, proved before and left
+as they were. Proved are each of `http.c`'s helpers, `append_head`, `ts_http_parse_head` and
+`ts_http_parse_response` with their memory-safety-only and NULL-with-length-0 contracts,
+`ts_http_build_upload_head`, A to E, both as contracts on the C functions and on the published model
+of the parsers, and `localapi.c`'s address and text functions and its transport: rows 1 to 5 (479,
+482, 447, 490 and 481) with their helpers, `open_socket` among them, on the PR's code. Row 494, 436
+restated, and rows 450, 465 and 480 are proved against prose alone, with no published contract; the
+others, or their Lean parts, against published Lean statements.
+
+The one refuted property is row 460's first wording, for `copy_bounded`: with a length of 0 it
+allowed a source pointer to no object, and `memcpy` on such a pointer is undefined, even for no
+bytes. The wording was wrong, not the code: both callers, in `ts_localapi_addr_parse`, pass a
+pointer into the address's own string. Row 491 states it again so, the source valid even for a
+length of 0, and is proved; row 483 rests on it. Under the same rule, the thread's answer that a
+non-NULL pointer passed with a length of 0 still points into, or one past the end of, a live
+object, as every caller's does, rows 442, 449, 436, 464 and 474 are restated as rows 492 to 496,
+each proved; their first wordings stay unresolved for that one case only. Row 494, for
+`ts_localapi_describe_failure`, asks it of the body only when the error is `TS_LOCALAPI_OK`, the
+one case that reads it.
+
+The results rest on these, besides the assumptions the spec run's thread gave, above: the C library
+as C11 and POSIX document it, allocations allowed to fail, and `strndup` reading at most its `n`
+bytes, as `keep_response` copies an ETag that needn't end in a NUL; the system calls each touching
+only the object they're given and failing with any `errno`; and, as premises, `strbuf.c`, `json.c`,
+`ts_format_trim` and `ipnbus.c`'s reader, which the runs in their own sections proved, the reader's
+`status` as `ipnbus.h` states it among them; but who owns the reader's refusal, a block of
+`TS_IPNBUS_MAX_REFUSAL` + 1 bytes the reader frees unless its caller takes it, as `watch_ended`
+does, is the thread's answer during the run, which no run has stated and `ipnbus.h` doesn't say.
+`http.c`'s part of rows 1 to 5 is no premise: the run proved those contracts itself. The clause
+"NULL only when memory runs out" of rows 435, 495 and 496 holds only if `strbuf.c` never fails to
+allocate, which the run assumes for that clause alone. No proved row needed the condition on
+`cancel_fd`, which `localapi.h` still states. Row 465's clause on `ENAMETOOLONG` holds as no parsed
+path is longer than 107 bytes. The run doesn't cover `SIGPIPE`, which a `write` to a closed pipe at
+`response_fd` raises unless the app ignores it; no pipe reaches it, as `response_fd` is -1 but in
+`client.c`'s save of a received file, where it's the file `open_temp` makes, with `O_TMPFILE` or
+`g_mkstemp_full`. No row says a call returns: `ts_localapi_read_fd` would loop for ever if every
+read were interrupted. The results are for x86-64 Linux with strict aliasing, C11,
+`_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64`, and rest on Aristotle's model of C and its
+library.
+
 ### D-Bus calls
 
 Any program on the session bus can call Tailspin's objects, and send the signals it listens to.
@@ -759,8 +859,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   is proved at `main`'s code, in the section on notifying a failed action. And
   `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
   `copy_bounded`, `parse_port` and `format_addr`, which read `--socket` and `$TAILSPIN_SOCKET`: no
-  run. To prove: `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only
-  within the address's fields, each NUL-terminated.
+  run before run 179, which proved it at #91's 6e7a8f5, `copy_bounded` and `format_addr` as
+  restated, in the section on replies over the LocalAPI socket. To prove: `ts_localapi_addr_parse`
+  takes exactly the forms `localapi.h` lists, writing only within the address's fields, each
+  NUL-terminated.
 - The desktop's notification server's answers and signals, in `src/ui/notifier.c`:
   `on_action_invoked`, `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`,
   `on_portal_added`, `on_server_vanished` and `forget_server`, and the notifications Tailspin sends,
@@ -1097,8 +1199,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - `ts_sidebar_group_rows` in `src/core/sidebar.c` with no rows: #60's run left unresolved that it
   has no undefined behaviour for a `row_groups` that points to no `size_t` it can write, such as one
   past an array's end, in the section on devices by person. To prove: that case.
-- `ts_strbuf_free` in `src/core/strbuf.c`: no run. To prove: it frees what the buffer holds, once,
-  and leaves it as `ts_strbuf_init` does.
+- `ts_strbuf_free` in `src/core/strbuf.c`: proved by run 118, at #87's fa267d7, as rows 276 and
+  277, below: it frees what the buffer holds, once, and leaves it as `ts_strbuf_init` does.
 - `ts_relay_describe` in `src/core/relay.c`, which gives each reason a connection is relayed its
   texts: proved at #41's 7652e90, in the section on why a connection is relayed, on code that has
   changed since: [#51](https://github.com/horststaley/tailspin/pull/51) has marked its texts for
@@ -2201,9 +2303,10 @@ call, at 80a6a9c2 in [#7](https://github.com/horststaley/tailspin/pull/7), a run
 them, as 95af029, which rewrote the parser, and `main` kept them so until
 [#44](https://github.com/horststaley/tailspin/pull/44), merged as 79522fe, had both functions keep
 where the last ETag header's value is, in two new fields of `ts_http_head` and `ts_http_response`,
-which no run has checked, reading every other header as before, and added
-`ts_http_build_conditional_request`, which asks with an If-Match header, to the requests `http.c`
-writes, which no run has verified either. `strbuf.c` and `strbuf.h` are the same as on `main`. So
+which no run checked before run 179, at #91's 6e7a8f5, in the section on replies over the LocalAPI
+socket, reading every other header as before, and added `ts_http_build_conditional_request`, which
+asks with an If-Match header, to the requests `http.c` writes, which no run proved before run 179
+either. `strbuf.c` and `strbuf.h` are the same as on `main`. So
 were the Makefile's rules that build the core, until
 [#13](https://github.com/horststaley/tailspin/pull/13), merged as 82a79c2, added
 `-Werror=implicit-function-declaration` to the warnings every compile rule uses and
@@ -2221,7 +2324,14 @@ x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway thr
 property, on memory safety and what each call touches: for every `len`, including 0, and every
 content of `buf[0, len)`, neither function has undefined behaviour or reads `buf` outside
 `[0, len)`, and `ts_http_parse_head` never writes `buf`, writes only `*head`, and leaves `*head`
-unchanged on an error. It doesn't say what the other properties are; it lists the run's files as
+unchanged on an error. The run's own property list gives all 15. Eight were asked for: each
+function's memory safety and result; that once `ts_http_parse_head` gives `TS_HTTP_OK` or
+`TS_HTTP_ERR_MALFORMED`, more bytes never change its answer; that `ts_http_parse_response` agrees
+with `ts_http_parse_head` on the same bytes, gives `TS_HTTP_ERR_TRUNCATED` for a body shorter than
+its Content-Length, and parses an answer of a length the same whatever follows it; and the edge
+cases of the head and of a chunked body, among them that a chunked answer cut short gives the same
+answer or `TS_HTTP_ERR_TRUNCATED`, never `TS_HTTP_ERR_MALFORMED`. The other seven, which Aristotle
+added, give the static helpers' memory safety and results. The comment lists the run's files as
 `http.c`, `http.h` and the Makefile, which #7 changed, with `strbuf.c` and `strbuf.h` as context.
 
 The run before, on `ts_http_parse_response` and its seven helpers at 42b3f915a4, which
