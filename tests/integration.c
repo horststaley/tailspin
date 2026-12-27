@@ -2286,29 +2286,37 @@ static void test_netcheck(const fake_daemon *fake)
 {
     ts_netcheck_report report;
     netcheck_fake where;
-    int64_t t0;
+    const ts_netcheck_latency *fra, *lhr;
+    int64_t t0, took_us;
     int cancel[2];
     char json[1024];
 
-    /* Four regions answering, the router answering NAT-PMP and UPnP. */
+    /* Four regions answering, the router answering NAT-PMP and UPnP. A latency is a round trip the
+     * fake makes as long as its region's delay at least, and the check's time at most: load may
+     * lengthen it, and so order the nearest regions otherwise, or bring a region's answer over one
+     * IP version after the check, which needs it no longer, has ended. */
     scenario(fake, "{}");
     t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
-    CHECK(now_ms() - t0 < 2000);
+    took_us = (now_ms() - t0 + 1) * 1000;
+    CHECK(took_us < 2000000);
     CHECK(report.udp && report.stun_sent && report.ipv4 && !report.over_tcp);
     CHECK_STR(report.global_v4, "203.0.113.10:41641");
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO);
     CHECK(report.nat_pmp == TS_FOUND_YES && report.upnp == TS_FOUND_YES && report.pcp == TS_FOUND_NO);
     CHECK(report.captive_portal == TS_FOUND_UNKNOWN); /* three regions answered first */
-    CHECK(report.preferred_region == 1);
     CHECK(report.n_latencies == 4);
     if (report.n_latencies == 4) {
-        static const int64_t delays_ms[] = {12, 21, 83, 161};
+        static const int64_t delays_ms[] = {12, 21, 83, 161}; /* regions 1 to 4's */
+        CHECK(report.preferred_region == report.latencies[0].region_id); /* the nearest */
         for (size_t i = 0; i < 4; i++) {
-            const ts_netcheck_latency *lat = &report.latencies[i];
-            CHECK(lat->region_id == (int64_t)i + 1); /* shortest first */
-            CHECK(lat->latency_us >= delays_ms[i] * 1000 && lat->latency_us < delays_ms[i] * 1000 + 400000);
-            CHECK(lat->v4_us >= lat->latency_us);
+            const ts_netcheck_latency *lat = latency_of(&report, (int64_t)i + 1);
+            CHECK(lat != NULL && lat->latency_us >= delays_ms[i] * 1000 && lat->latency_us < took_us &&
+                  (lat->latency_us == lat->v4_us || lat->latency_us == lat->v6_us) &&
+                  (lat->v4_us == -1 || lat->v4_us >= lat->latency_us) &&
+                  (lat->v6_us == -1 || lat->v6_us >= lat->latency_us));
+            if (i > 0) /* shortest first */
+                CHECK(report.latencies[i - 1].latency_us <= report.latencies[i].latency_us);
         }
     }
     CHECK(fake_netcheck(fake, &where));
@@ -2326,17 +2334,26 @@ static void test_netcheck(const fake_daemon *fake)
     ts_netcheck_report_clear(&report);
 
     /* London's STUN server sees this device at another port: the mapping varies by destination.
-     * Scores scale latencies: Frankfurt's 5 makes London preferred, while Frankfurt stays first.
-     * Frankfurt's first two requests are lost: the third, 200 ms in, gets there. */
+     * Scores scale latencies: Frankfurt's 5 makes London preferred, while Frankfurt stays first,
+     * unless load lengthens London's round trip fivefold, or Frankfurt's past London's. Frankfurt's
+     * first two requests are lost: the third, 200 ms in, gets there, its round trip counted from it. */
     scenario(fake, "{\"netcheck\":{\"pcp\":true,\"upnp\":false,\"pmp\":false,\"scores\":{\"1\":5},\"regions\":["
                    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01,\"drop\":2},"
                    "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"delay\":0.03,"
                    "\"mapped\":\"203.0.113.10:50000\",\"answer\":\"mapped\"}]}}");
+    t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    took_us = (now_ms() - t0 + 1) * 1000;
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_YES);
-    CHECK(report.preferred_region == 2);
-    CHECK(report.n_latencies == 2 && report.latencies[0].region_id == 1 &&
-          report.latencies[0].latency_us >= 0 && report.latencies[0].latency_us < 200000);
+    fra = latency_of(&report, 1);
+    lhr = latency_of(&report, 2);
+    CHECK(report.n_latencies == 2 && fra != NULL && lhr != NULL);
+    if (report.n_latencies == 2 && fra != NULL && lhr != NULL) {
+        CHECK(report.latencies[0].latency_us <= report.latencies[1].latency_us);
+        CHECK(report.preferred_region == (fra->latency_us * 5 <= lhr->latency_us ? 1 : 2));
+        CHECK(fra->latency_us >= 10000 && fra->latency_us <= took_us - 200000);
+        CHECK(lhr->latency_us >= 30000);
+    }
     CHECK(report.pcp == TS_FOUND_YES && report.nat_pmp == TS_FOUND_NO && report.upnp == TS_FOUND_NO);
     CHECK(report.captive_portal == TS_FOUND_NO); /* one region had answered 200 ms in */
     ts_netcheck_report_clear(&report);
@@ -2353,9 +2370,14 @@ static void test_netcheck(const fake_daemon *fake)
     t0 = now_ms();
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
     CHECK(now_ms() - t0 >= 2900 && now_ms() - t0 < 4500);
-    CHECK(report.udp && report.preferred_region == 9 && report.n_latencies == 4);
+    CHECK(report.udp && report.n_latencies == 4);
     if (report.n_latencies == 4) {
-        CHECK(report.latencies[0].region_id == 9 && report.latencies[1].region_id == 5);
+        /* E's and A's first, nearest first, as load may make A's; the nearest preferred */
+        int64_t first = report.latencies[0].region_id, second = report.latencies[1].region_id;
+        CHECK(((first == 9 && second == 5) || (first == 5 && second == 9)) &&
+              report.latencies[0].latency_us <= report.latencies[1].latency_us &&
+              latency_of(&report, 9)->latency_us >= 10000 && latency_of(&report, 5)->latency_us >= 20000);
+        CHECK(report.preferred_region == first);
         CHECK(report.latencies[2].region_id == 6 && report.latencies[2].latency_us == -1 &&
               report.latencies[2].v4_us == -1 && report.latencies[2].v6_us == -1);
         CHECK(report.latencies[3].region_id == 7 && report.latencies[3].latency_us == -1);
