@@ -2153,12 +2153,12 @@ static void netcheck_fake_clear(netcheck_fake *f)
     free(f->pcp_client);
 }
 
-/* Checks the network against the fake's DERP map, its router and its HTTP server: never this
- * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look; with
- * no_router, asking no router about port mapping, as where none is found. */
 /* When the last check run began: no later than its own start. */
 static int64_t netcheck_began_us;
 
+/* Checks the network against the fake's DERP map, its router and its HTTP server: never this
+ * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look; with
+ * no_router, asking no router about port mapping, as where none is found. */
 static ts_netcheck_error run_netcheck_with(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
                                            ts_found system_v6, bool no_router, ts_netcheck_report *report)
 {
