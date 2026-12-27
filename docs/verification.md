@@ -69,7 +69,8 @@ does with what it read.
   `receive_body_to_fd`, `write_all` and `watch_ended`, and `ts_localapi_read_fd`,
   `ts_localapi_response_free`, `ts_localapi_succeeded`, and `error_detail` and
   `ts_localapi_describe_failure`, which put an error answer's text in a message, with the static
-  `format_addr`, `make_utf8` and `utf8_sequence_length`: no run. To prove:
+  `format_addr`, `make_utf8` and `utf8_sequence_length`: no run before run 179, which proved what
+  follows at #91's 6e7a8f5, under the conditions group 3's part A, below, records. To prove:
   for any bytes the socket gives, in reads of any size, ending or reset anywhere, no undefined
   behaviour and no leak; for `ts_localapi_request`, `ts_localapi_request_if_match` and
   `ts_localapi_request_stream`, the buffer never holds more than `max_response` and a byte more,
@@ -518,10 +519,12 @@ does with what it read.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
 `main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
-entries, above. Of them, 44 are new rows on `localapi.c` and `http.c`, the ten asked for and one
-for each helper, all unresolved till the PR's proof run; the other 14 restate rows on `mullvad.c`,
-`pins.c`, `services.c` and `status.c` that #87's runs proved, as the module's project now holds
-them. The run proved none and refuted none. Its rows on `open_socket` state the PR's 75d65df, not
+entries, above, and `localapi.c`'s address functions, which the section on D-Bus calls lists. Of
+them, 44 are new rows on `localapi.c` and `http.c`, 14 for the ten properties asked for, three of
+which cover several functions, and 30 for their helpers, all unresolved till the PR's proof run;
+the other 14 restate rows on `mullvad.c`, `pins.c`, `services.c` and `status.c` that #87's runs
+proved, as the module's project now holds them. The run proved none and refuted none. Its rows on
+`open_socket` state the PR's 75d65df, not
 `main`'s code, which writes the `sockaddr_storage` through casts to `sockaddr_un`, `sockaddr_in`
 and `sockaddr_in6`, as C's aliasing rules don't allow: the commit builds each address as its own
 type, zero-initialised, and copies its bytes into the zeroed storage, reading back only
@@ -856,8 +859,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   is proved at `main`'s code, in the section on notifying a failed action. And
   `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
   `copy_bounded`, `parse_port` and `format_addr`, which read `--socket` and `$TAILSPIN_SOCKET`: no
-  run. To prove: `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only
-  within the address's fields, each NUL-terminated.
+  run before run 179, which proved it at #91's 6e7a8f5, `copy_bounded` and `format_addr` as
+  restated, in the section on replies over the LocalAPI socket. To prove: `ts_localapi_addr_parse`
+  takes exactly the forms `localapi.h` lists, writing only within the address's fields, each
+  NUL-terminated.
 - The desktop's notification server's answers and signals, in `src/ui/notifier.c`:
   `on_action_invoked`, `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`,
   `on_portal_added`, `on_server_vanished` and `forget_server`, and the notifications Tailspin sends,
@@ -2298,9 +2303,10 @@ call, at 80a6a9c2 in [#7](https://github.com/horststaley/tailspin/pull/7), a run
 them, as 95af029, which rewrote the parser, and `main` kept them so until
 [#44](https://github.com/horststaley/tailspin/pull/44), merged as 79522fe, had both functions keep
 where the last ETag header's value is, in two new fields of `ts_http_head` and `ts_http_response`,
-which no run has checked, reading every other header as before, and added
-`ts_http_build_conditional_request`, which asks with an If-Match header, to the requests `http.c`
-writes, which no run has verified either. `strbuf.c` and `strbuf.h` are the same as on `main`. So
+which no run checked before run 179, at #91's 6e7a8f5, in the section on replies over the LocalAPI
+socket, reading every other header as before, and added `ts_http_build_conditional_request`, which
+asks with an If-Match header, to the requests `http.c` writes, which no run proved before run 179
+either. `strbuf.c` and `strbuf.h` are the same as on `main`. So
 were the Makefile's rules that build the core, until
 [#13](https://github.com/horststaley/tailspin/pull/13), merged as 82a79c2, added
 `-Werror=implicit-function-declaration` to the warnings every compile rule uses and
