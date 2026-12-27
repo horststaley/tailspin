@@ -140,18 +140,18 @@ does with what it read.
   `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
   on devices by person, but for the leaks and the property above. `status.c`'s others, which read
   what it gives: `ts_status_find_peer`, `ts_peer_route_approved` with `contains`,
-  `ts_peer_describe_connection`, `ts_status_self_has_cap`, `ts_status_debug_line`, `ts_logged_in`,
-  `ts_logged_out` and `ts_can_log_out`, and `debug_info` and `ts_about_dialog_new` in
-  `src/ui/about.c`, which put `ts_status_debug_line`'s line after the versions of Tailspin and its
-  libraries in the text the About window offers to copy or save: no run. To prove: no undefined
-  behaviour for a status `ts_status_parse` gave; `ts_peer_describe_connection` writes nothing for a
-  `size` of 0, else a NUL-terminated, valid UTF-8 string within `buf[0, size)`, as the rows on
-  sizes, rates and times put it; and `ts_status_find_peer` gives the first peer with the ID, or
-  NULL; and `debug_info`'s text is the versions and that line, as its comment says, whatever the
-  status holds. The code as it is doesn't meet the clause on `ts_peer_describe_connection` where
-  `snprintf` fails, for a text longer than `INT_MAX` bytes: it calls `ts_format_trim` on what
-  `snprintf` left without checking, as `format.c`'s `finish` does. Group 6's PR's 3baa1ca checks it,
-  writing `""` where `snprintf` failed, with a test that fails without it; its run is to prove it.
+  `ts_peer_describe_connection`, `ts_status_self_has_cap`, `ts_status_debug_line`, `ts_logged_out`
+  and `ts_can_log_out`: proved by run 118, at #87's fa267d7, as rows 244 to 259, below, with
+  `ts_logged_in`'s memory safety as row 260: no undefined behaviour for a status `ts_status_parse`
+  gave; `ts_peer_describe_connection` writes nothing for a `size` of 0, else a NUL-terminated,
+  valid UTF-8 string within `buf[0, size)`, `""` where `snprintf` failed, as #87's 3baa1ca has it
+  check; and `ts_status_find_peer` gives the first peer with the ID, or NULL. Run 163's move of the
+  Lean project left these rows, and those above, out of its build, as the section on what Tailspin
+  does with what it read records: group 3's run on the parsers is to prove them again.
+  `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`, which put `ts_status_debug_line`'s
+  line after the versions of Tailspin and its libraries in the text the About window offers to copy
+  or save: no run. To prove: `debug_info`'s text is the versions and that line, as its comment
+  says, whatever the status holds.
 - `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
   whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
   object, nested at most `TS_JSON_MAX_DEPTH` deep, as `ts_json_parse` takes it, memory allowing,
@@ -1196,9 +1196,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `src/core/strbuf.c`, which build the text of the requests and the messages, their contracts proved
   as those of functions `drive.c` calls, in the section on Taildrive's shares, `strbuf.c` reading
   the same since Tailspin's first commit.
-- `ts_sidebar_group_rows` in `src/core/sidebar.c` with no rows: #60's run left unresolved that it
-  has no undefined behaviour for a `row_groups` that points to no `size_t` it can write, such as one
-  past an array's end, in the section on devices by person. To prove: that case.
+- `ts_sidebar_group_rows` in `src/core/sidebar.c` with no rows: proved by run 118, at #87's
+  fa267d7, as row 81, below, as spec run 114 restated it, saying more: for a `row_groups` that
+  points to no `size_t` it can write, such as one past an array's end, no undefined behaviour,
+  nothing written and none of the other arguments read. #60's run had left that case unresolved,
+  in the section on devices by person. Run 163's move of the Lean project left the row out of its
+  build; it stands on run 118's result, as the owner chose for such rows.
 - `ts_strbuf_free` in `src/core/strbuf.c`: proved by run 118, at #87's fa267d7, as rows 276 and
   277, below: it frees what the buffer holds, once, and leaves it as `ts_strbuf_init` does.
 - `ts_relay_describe` in `src/core/relay.c`, which gives each reason a connection is relayed its
