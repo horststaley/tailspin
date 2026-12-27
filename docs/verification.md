@@ -619,6 +619,54 @@ read were interrupted. The results are for x86-64 Linux with strict aliasing, C1
 `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64`, and rest on Aristotle's model of C and its
 library.
 
+Group 3's part B, in [#92](https://github.com/horststaley/tailspin/pull/92): spec run 185, at
+`main`'s d7b3a53, stated rows 502 to 548 of `src/core`'s spec for this section's entries on
+`status.c`, `prefs.c`, `profiles.c`, `ts_suggestion_parse` and `ping.c`, above, none with a result
+yet: 41 as Lean and 6 mixed, none as prose alone. 31 of them, rows 509 to 539, restate on this code
+`status.c`'s rows that run 163's move of the Lean project left out of its build: rows 2, 3, 5, 6,
+54 to 62, 244 to 260 and 102. Row 540 states that `ts_status_parse` and `ts_status_clear` leak
+nothing, which no row had claimed, and row 541 states `ts_status_parse`'s whole result, in the
+place of row 4, which the owner set aside, as the entry on `ts_status_parse`, above, says. The rest
+are the other parsers' rows: 502 to 508 for `prefs.c` and `profiles.c`, 542 for
+`ts_suggestion_parse` and 543 to 548 for `ping.c`. Each restated row says it keeps the old claim
+word for word. Rows 509 to 521 and 539 do. Rows 522 to 538 put the claims of rows 244 to 260 in the
+terms of the run's model, and say less in words than the old rows in places: the rows on memory
+safety say each call gives everything back, where the old ones said what it reads and that it
+writes and allocates nothing; row 530 doesn't say that for a `size` of 0 `buf` may be any pointer;
+and row 532 names the row's debug line for the text row 254 spelled out, without saying that the
+call changes neither argument, or reads no `error` when it has a status.
+
+The rows rest on the thread's answers during the run. A non-NULL pointer passed with a length of 0
+still points into, or one past the end of, a live object, as every caller's does: each passes a
+body `ts_localapi_request` kept, never NULL, or, in the tests, a string literal. The rows on what
+the parsers give when they return true or false take `len` to be at most (`SIZE_MAX` - 1) / 3,
+over which `ts_json_get_string` refuses a string without an allocation failing, as `json.c`'s and
+`fields.c`'s rows state too; no body comes near it. The rows on leaks take as premises the
+contracts of `ts_json_parse`, `ts_json_free`, `ts_json_get_string`, `copy_string`,
+`ts_field_string`, `ts_field_strings`, `ts_field_time` and `ts_strings_free` that #48's run proved,
+in the section on fields when memory runs out: nothing stays allocated when they fail, and nothing
+but what they give when they don't. `json.c` and `fields.c` are unchanged since, and run 163's move
+left those rows out of its build too; #48's row on `ts_json_parse` takes `ts_json_tokenize`'s
+contract, which #60's run proved, as a premise. For an answer to a ping whose `Err` isn't `""`,
+`ts_ping_parse` reads only `Err` and `IsLocalIP`, so that no field of a reply's can refuse it;
+3e90e3e, a comment only, has `ping.h` say so. Row 543 says more than `ping.h`: for such an answer,
+a latency of 0, no way it came, and `endpoint` and `derp_code` `""`; and a region of 0 and
+`derp_code` `""` whenever the way isn't DERP. The run's informal tests of `main` found no input that
+breaks any row; they linked `json.c`, `fields.c`, `strbuf.c`, `format.c`, `taildrop.c` and
+`prefix.c` as earlier runs had uploaded them. Of the functions the parsers call in those files, none
+has changed since 28 November: `taildrop.c` changed since only in #84, outside
+`ts_taildrop_target_from_int`, the one function of it `status.c` calls.
+
+Readings of the code, which no row breaks: `ts_peer_is_mullvad` takes any MagicDNS name ending in
+`mullvad.ts.net`, a bare suffix, as `tailscale status` does, which tests
+`HasSuffix(DNSName, "mullvad.ts.net.")` with `ExitNodeOption`; "in mullvad.ts.net", in `status.h`,
+says no more. A node without a `UserID` reads as user 0, whose `User` entry, if the status has one,
+gives its owner. `peers` and `mullvad`, allocated for every member of `Peer`, stay allocated with a
+count of 0 when every member is left out, as `self_caps` does in `parse_caps`' case, above;
+`ts_status_clear` frees them all the same. `ts_json_object_get` gives a key's first member where an
+object repeats it, and `ts_json_get_string` reads an escaped surrogate without its other half as
+U+FFFD.
+
 ### D-Bus calls
 
 Any program on the session bus can call Tailspin's objects, and send the signals it listens to.
