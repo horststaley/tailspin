@@ -2046,6 +2046,36 @@ check them again, so this record isn't one current build of the whole module. No
 for this alone, as the move changes no code they state. `status.c`'s other rows go with group 3's
 run on the parsers; the rest stay on their own runs, by the owner's choice.
 
+Run A, on `src/ui` without `window.c`, at 7edf478, proved all 39 of its rows, none refuted, with no
+code changed: `tray-status.c`'s 639, 656, 657 and 659, `preferences.c`'s 644 and 668 and
+`mullvad-page.c`'s 645, 646 and 671 as published Lean; `actions.c`'s 13, `files.c`'s 5 and
+`search-provider.c`'s 12 as prose only. 639 and 656 are restated for the tooltip's new exit node,
+and all four tray rows take `ts_status_find_peer`'s contract, rows 244, 245 and 292, as a premise.
+267, 381, 644 and 645 promise more: a stable ID listed twice is searched, offered or listed once, as
+the device `ts_status_find_peer` gives, and the Mullvad page's countries are cleared with its
+cities; 644's choices, and 645, 646 and 671 whole, are stated for statuses whose stable IDs are all
+non-empty, as `ts_status_parse` gives them, so 671 claims no memory safety for any other. The three
+Mullvad page rows rest on 372 as run 163 proved it, with its `qsort` assumption, for the list's
+layout and names, on 373 for its blocks and for the status left as it was, and on the library
+assumption `gettext_spec`. The `files.c` rows take two facts of GTK and libadwaita as assumptions (a
+new alert dialog holds its floating reference and only reads its strings; a dialog never presented
+is open on no window), and take six of `window.c`'s functions as `window.h` states them, not as
+proved of `window.c`: `ts_window_get_files`, `ts_window_get_snapshot`, `ts_window_get_policy`,
+`ts_window_toast`, `ts_window_files_changed` and `ts_window_report_files_refused`. All of it is
+partial correctness.
+
+The run also found, and proved, that if the window were outside its application when `ask_where`
+presents the chooser, nothing would be presented and `asking` would stay set, so later files would
+wait unasked. By reading, not by proof, that can't happen: a window is made only by `ts_window_new`,
+in its application, with its files made after and `on_window_removed` connected before it returns;
+it leaves only through `gtk_window_destroy`, whose removal frees its files in `stop_work`, and every
+way into `ask_where` from `window.c` checks the files first.
+
+With 461 and 671 proved at this head and still promising what their proofs took, 402, and 368, 374,
+416, 452, 453 and 676, with 843 and 844 on 452, keep their result, the rows on 671 for statuses as
+`ts_status_parse` gives them; 376 keeps its, on 659. So 47 of the 58 rows are proved again, and
+`window.c`'s 11 wait on run B.
+
 What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
 Mullvad nodes at this head. These are the limits kept on purpose:
 - the lookups by ID give `ts_status_find_peer`'s device, some of them else the first Mullvad node
