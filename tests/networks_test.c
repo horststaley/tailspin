@@ -820,11 +820,13 @@ static gboolean on_holding(gpointer data)
     return ((Watch *)data)->holding;
 }
 
-/* Lets the reads the fake holds go. */
+/* Lets the reads the fake holds go, and holds none at the next rule's action, though the hold
+ * waited for one that never came. */
 static void let_reads_go(const fake_daemon *fake, Watch *w)
 {
     CHECK(fake_control(fake, "POST", "/fake/hold-reads", "{\"held\": false}") == 200);
-    w->holding = FALSE;
+    w->hold_fake = NULL;
+    w->hold_armed = w->holding = FALSE;
 }
 
 /* Takes the one exit node tailscaled may recommend offline, or brings it back, so that tailscaled

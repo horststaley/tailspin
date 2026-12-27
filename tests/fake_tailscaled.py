@@ -996,7 +996,6 @@ class Daemon:
         self.held_pings = 0  # pings waiting for their clients to hang up
         # Set but while a test holds the reads, which wait for it: see /fake/hold-reads.
         self.reads_let_go = threading.Event()
-        self.reads_let_go.set()
         # The IPN bus's watches, the numeric node IDs it gives devices by their stable IDs, and what
         # it last told them of (see publish).
         self.watchers = []
@@ -1005,6 +1004,7 @@ class Daemon:
         self.reset({})
 
     def reset(self, options):
+        self.reads_let_go.set()  # a scenario's reads aren't held
         state = options.get("state", "running")
         if state not in BACKEND_STATES:
             raise ValueError("unknown state %r" % state)
