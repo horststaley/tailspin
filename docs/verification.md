@@ -2032,22 +2032,22 @@ rows of `tray-status.c`, `actions.c`, `files.c`, `preferences.c`, `mullvad-page.
 639 as restated. A's rows that use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core`
 run's statements as premises, and count as proved only if that run proves them as worded.
 
-The `src/core` run, at 7edf478, proved all 14 of its properties, none refuted or unresolved: rows
-329, 330, 331, 338, 432, 372, 373 and 389 as restated, three new rows on `ts_status_lists_first`
-(its result, the consequences `status.h` states, and its memory safety), two on `ts_service_hosts`
-(its result and memory safety) and one on its helper `ts_peer_hosts_service`. It corrected the
-statements, each correction stating less, the code unchanged: with every Mullvad node left out, the
-list's blocks are allocated, with no entries, not NULL; the cases of 389 from before the filter hold
-for nodes with distinct stable IDs no peer has; and the results of `ts_status_lists_first` and
-`ts_service_hosts`, and which Mullvad nodes 372 and 389 keep, take every peer's and Mullvad node's
-stable ID as non-empty, as `ts_status_parse` gives it, while their memory safety holds for any
-status. 373 takes `ts_status_lists_first`'s contract, which the run proved from `status.c`, as a
-premise. Rows 372 and 389 are prose only, resting on one added assumption, that `qsort` leaves the
-array sorted by the comparison's order; 329 is mixed, its "NULL only when memory runs out" prose,
-for keys shorter than `SIZE_MAX` bytes. All of it is partial correctness. With 331, 372 and 373
-proved at this head and still promising what their proofs took, 672, 673, 374 and 375, and 855, 856,
-339, 275 and 277, keep their result, 672 and 673, on 372's layout, for statuses as `ts_status_parse`
-gives them and under 372's `qsort` assumption.
+The `src/core` run, run 163, at 7edf478, proved all 14 of its properties, none refuted or
+unresolved: rows 329, 330, 331, 338, 432, 372, 373 and 389 as restated, three new rows on
+`ts_status_lists_first` (its result, the consequences `status.h` states, and its memory safety), two
+on `ts_service_hosts` (its result and memory safety) and one on its helper `ts_peer_hosts_service`.
+It corrected the statements, each correction stating less, the code unchanged: with every Mullvad
+node left out, the list's blocks are allocated, with no entries, not NULL; the cases of 389 from
+before the filter hold for nodes with distinct stable IDs no peer has; and the results of
+`ts_status_lists_first` and `ts_service_hosts`, and which Mullvad nodes 372 and 389 keep, take every
+peer's and Mullvad node's stable ID as non-empty, as `ts_status_parse` gives it, while their memory
+safety holds for any status. 373 takes `ts_status_lists_first`'s contract, which the run proved from
+`status.c`, as a premise. Rows 372 and 389 are prose only, resting on one added assumption, that
+`qsort` leaves the array sorted by the comparison's order; 329 is mixed, its "NULL only when memory
+runs out" prose, for keys shorter than `SIZE_MAX` bytes. All of it is partial correctness. With 331,
+372 and 373 proved at this head and still promising what their proofs took, 672, 673, 374 and 375,
+and 855, 856, 339, 275 and 277, keep their result, 672 and 673, on 372's layout, for statuses as
+`ts_status_parse` gives them and under 372's `qsort` assumption.
 
 For this run Aristotle moved `src/core`'s Lean project to the current Lean release and Mathlib, and
 translated again at 7edf478 only the C files the run needed. In the run's words: "Older rows you
@@ -2060,8 +2060,8 @@ check them again, so this record isn't one current build of the whole module. No
 for this alone, as the move changes no code they state. `status.c`'s other rows go with group 3's
 run on the parsers; the rest stay on their own runs, by the owner's choice.
 
-Run A, on `src/ui` without `window.c`, at 7edf478, proved all 39 of its rows, none refuted, with no
-code changed: `tray-status.c`'s 639, 656, 657 and 659, `preferences.c`'s 644 and 668 and
+Run A, run 165, on `src/ui` without `window.c`, at 7edf478, proved all 39 of its rows, none refuted,
+with no code changed: `tray-status.c`'s 639, 656, 657 and 659, `preferences.c`'s 644 and 668 and
 `mullvad-page.c`'s 645, 646 and 671 as published Lean; `actions.c`'s 13, `files.c`'s 5 and
 `search-provider.c`'s 12 as prose only. 639 and 656 are restated for the tooltip's new exit node,
 and all four tray rows take `ts_status_find_peer`'s contract, rows 244, 245 and 292, as a premise.
@@ -2102,33 +2102,33 @@ only what `window.c`'s own code is proved to give, and its other conditions hold
 its, on 659, which takes `ts_status_find_peer`'s proved contract. So 47 of the 58 rows were proved
 again, and `window.c`'s 11 waited on run B.
 
-Run B, on `window.c`, at 7edf478, proved all 11 of its rows, none refuted, with no code changed and
-no header missing; `window.c` gives the same model as the code run 158 proved. 815, 818, 819, 820,
-836, 435 and 396 are published Lean; 864, 865 and 867 are prose only, each the published statement
-with run 158's one added premise, that `g_object_get_data(window, "tailspin-focus-told")` gives NULL
-or `GINT_TO_POINTER(TRUE)`; 373 is mixed. The four tray rows and the tray parts of 864, 865 and 867
-take `ts_status_find_peer`'s proved contract as a premise, as run A's 639 names it, with the same
-promise. 864, 865, 867 and 435 take the Mullvad page's update not as 671 but as 671u, a stronger
-form the run proved from `mullvad-page.c` and showed to imply 671, which asks of the window only
-what `window.c`'s own code is proved to give; they state less: when the read worked, every peer and
-Mullvad node of its status has a non-empty stable ID, the page's texts are under `INT_MAX`, and the
-window's page is the one `ts_window_init` made. 435, 373 and 396 take `ts_pins_account` as `pins.h`
-now states it, run 163's 329 and 331; 435 no longer takes `main`'s premise that the window's account
-key is a fixed function of the status and preferences, and 373 and 396 take `ts_settings_set_pinned`
-as `settings.h` states it, `settings.c` not proved here. 396's "in any state of the window" is read
-as any window that meets `apply_snapshot`'s caller conditions. 373 keeps "It sends tailscaled
-nothing" as worded: in the run's words, "on_pin_changed logs no request, and every window member
-that tracks reads is unchanged". The path the run first reported, a failed pin's toast opening the
-mini window, which reads, can't be taken: the toast needs a snapshot, and the mini window reads only
-without one. 373's limits are those of `main`'s proof: the list's redraw is stated only as
-`update_sidebar`'s contract, 856, which leaves the sidebar consistent but doesn't say which rows
-show as pinned, and of the Pin button only the action's enabled flag is stated. 836 takes `client.h`
-as it now reads. Run 158's caveats stay: `g_steal_pointer` on the snapshot's error (3296) is taken
-as GLib documents it, though strict ISO C aliasing doesn't define that access, and 864 and 867 hold
-while the main loop meets `on_fetched`'s condition. All of it is partial correctness. The run's edit
-to the documentation in `Spec/UiWindowD2Safety5.lean` moved its later declarations down by 2 or 3
-lines, so the line ranges earlier runs' rows give into it, 829 to 835 among them, are in its earlier
-published version.
+Run B, run 168, on `window.c`, at 7edf478, proved all 11 of its rows, none refuted, with no code
+changed and no header missing; `window.c` gives the same model as the code run 158 proved. 815, 818,
+819, 820, 836, 435 and 396 are published Lean; 864, 865 and 867 are prose only, each the published
+statement with run 158's one added premise, that `g_object_get_data(window, "tailspin-focus-told")`
+gives NULL or `GINT_TO_POINTER(TRUE)`; 373 is mixed. The four tray rows and the tray parts of 864,
+865 and 867 take `ts_status_find_peer`'s proved contract as a premise, as run A's 639 names it, with
+the same promise. 864, 865, 867 and 435 take the Mullvad page's update not as 671 but as 671u, a
+stronger form the run proved from `mullvad-page.c` and showed to imply 671, which asks of the window
+only what `window.c`'s own code is proved to give; they state less: when the read worked, every peer
+and Mullvad node of its status has a non-empty stable ID, the page's texts are under `INT_MAX`, and
+the window's page is the one `ts_window_init` made. 435, 373 and 396 take `ts_pins_account` as
+`pins.h` now states it, run 163's 329 and 331; 435 no longer takes `main`'s premise that the
+window's account key is a fixed function of the status and preferences, and 373 and 396 take
+`ts_settings_set_pinned` as `settings.h` states it, `settings.c` not proved here. 396's "in any
+state of the window" is read as any window that meets `apply_snapshot`'s caller conditions. 373
+keeps "It sends tailscaled nothing" as worded: in the run's words, "on_pin_changed logs no request,
+and every window member that tracks reads is unchanged". The path the run first reported, a failed
+pin's toast opening the mini window, which reads, can't be taken: the toast needs a snapshot, and
+the mini window reads only without one. 373's limits are those of `main`'s proof: the list's redraw
+is stated only as `update_sidebar`'s contract, 856, which leaves the sidebar consistent but doesn't
+say which rows show as pinned, and of the Pin button only the action's enabled flag is stated. 836
+takes `client.h` as it now reads. Run 158's caveats stay: `g_steal_pointer` on the snapshot's error
+(3296) is taken as GLib documents it, though strict ISO C aliasing doesn't define that access, and
+864 and 867 hold while the main loop meets `on_fetched`'s condition. All of it is partial
+correctness. The run's edit to the documentation in `Spec/UiWindowD2Safety5.lean` moved its later
+declarations down by 2 or 3 lines, so the line ranges earlier runs' rows give into it, 829 to 835
+among them, are in its earlier published version.
 
 So, with the three runs, all 58 rows are proved again at 7edf478, and the 19 on condition keep their
 result, under the conditions above: none is out or on condition now, 11 are superseded, each
@@ -2137,15 +2137,19 @@ counting as the row that supersedes it, and `main`'s nine sidebar rows are repla
 452's.
 
 What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
-Mullvad nodes at this head. These are the limits kept on purpose:
+Mullvad nodes at this head in Tailspin as installed; `screenshot.c`, which only the test build's
+screenshot mode runs, isn't among them. These are the limits kept on purpose:
 - the lookups by ID give `ts_status_find_peer`'s device, some of them else the first Mullvad node
   with the ID: the device the lists show. They are `find_node` and `ssh_host_for` in `window.c`,
   `find_exit_node` in `networks.c`, `ts_suggestion_find` in `suggest.c`, `ts_watch_find` in
   `watch.c`, `ts_pins_listed` in `pins.c`, `ts_exit_node_label` in `exit-node-menu.c`,
   `update_settings` and `ts_peer_page_update_files` in `peer-page.c`, `peer_name` and `add` in
-  `files.c`, `exit_node_name` in `tray-status.c`, and the sidebar's recommended Mullvad node; so,
-  when only the second device with an ID can take files, the device's page, showing the first,
-  offers no send;
+  `files.c`, `exit_node_name` in `tray-status.c`, and the sidebar's recommended Mullvad node, for
+  the ID its callers pass, the node `ts_suggestion_find` gives, if any; so, when only the second
+  device with an ID can take files, the device's page, showing the first, offers no send;
+  `recommended_mullvad_node` in `sidebar.c`, as `main` has it, passes over only the peers with the
+  ID that offer to be an exit node, so that a call naming the ID of a peer that doesn't, which no
+  caller makes, would list a Mullvad node with it as recommended (a reading, not a proof);
 - `ts_watch_find` and `ts_watch_listed` in `watch.c` give `ts_status_find_peer`'s device unless
   it's Mullvad's, and then none, so that a device listed after the Mullvad node in use with its ID
   can't be watched;
@@ -2163,8 +2167,11 @@ Mullvad nodes at this head. These are the limits kept on purpose:
   devices with one ID mix their counts into one device's traffic;
 - `online_exit_nodes` in `suggest.c` counts each entry, the Mullvad node in use twice, which only
   changes when Tailspin asks `tailscaled` for a suggestion again;
-- a device's row in the window and in the search marks it in use from its own entry, so that,
-  when the second device with an ID is the one in use, the first's row shows no mark;
+- a device's row in the window and in the search marks it in use from its own entry, as
+  `ts_sidebar_section` in `sidebar.c` puts it among the exit nodes and the recommended row in
+  `window.c` offers its Use button, so that, when the second device with an ID is the one in use,
+  the first's row shows no mark, is among the exit nodes only if it offers to be one, and,
+  recommended, offers Use;
 - the device's page's Use This Exit Node switch, in `ts_peer_page_update`, is on when its own entry
   is flagged in use or the preferences' ID is its ID, so that it's on for the first device with the
   ID, the one the page shows, when the second is in use; it's shown by that first device alone,
