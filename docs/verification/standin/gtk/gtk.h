@@ -31,6 +31,7 @@ typedef struct _GtkButton GtkButton;
 typedef struct _GtkEventController GtkEventController;
 typedef struct _GtkEventControllerLegacy GtkEventControllerLegacy;
 typedef struct _GtkDropTarget GtkDropTarget;
+typedef struct _GtkExpression GtkExpression;
 typedef struct _GtkFileDialog GtkFileDialog;
 typedef struct _GtkImage GtkImage;
 typedef struct _GtkLabel GtkLabel;
@@ -45,6 +46,8 @@ typedef struct _GtkSearchEntry GtkSearchEntry;
 typedef struct _GtkSpinner GtkSpinner;
 typedef struct _GtkStack GtkStack;
 typedef struct _GtkStackPage GtkStackPage;
+typedef struct _GtkStringList GtkStringList;
+typedef struct _GtkStringObject GtkStringObject;
 typedef struct _GtkSwitch GtkSwitch;
 typedef struct _GtkUriLauncher GtkUriLauncher;
 typedef struct _GtkViewport GtkViewport;
@@ -131,6 +134,9 @@ GType gtk_spinner_get_type(void) G_GNUC_CONST;
 GType gtk_stack_get_type(void) G_GNUC_CONST;
 #define GTK_STACK(o) (G_TYPE_CHECK_INSTANCE_CAST((o), gtk_stack_get_type(), GtkStack))
 GType gtk_stack_page_get_type(void) G_GNUC_CONST;
+GType gtk_string_list_get_type(void) G_GNUC_CONST;
+GType gtk_string_object_get_type(void) G_GNUC_CONST;
+#define GTK_TYPE_STRING_OBJECT (gtk_string_object_get_type())
 GType gtk_switch_get_type(void) G_GNUC_CONST;
 #define GTK_SWITCH(o) (G_TYPE_CHECK_INSTANCE_CAST((o), gtk_switch_get_type(), GtkSwitch))
 GType gtk_uri_launcher_get_type(void) G_GNUC_CONST;
@@ -333,6 +339,12 @@ GtkWidget *gtk_search_entry_new(void);
 void gtk_search_entry_set_placeholder_text(GtkSearchEntry *entry, const char *text);
 GtkWidget *gtk_spinner_new(void);
 void gtk_spinner_set_spinning(GtkSpinner *spinner, gboolean spinning);
+void gtk_expression_unref(GtkExpression *self);
+GtkExpression *gtk_property_expression_new(GType this_type, GtkExpression *expression,
+                                           const char *property_name);
+GtkStringList *gtk_string_list_new(const char *const *strings);
+void gtk_string_list_append(GtkStringList *self, const char *string);
+const char *gtk_string_list_get_string(GtkStringList *self, guint position);
 GtkWidget *gtk_stack_new(void);
 GtkStackPage *gtk_stack_add_child(GtkStack *stack, GtkWidget *child);
 GtkStackPage *gtk_stack_add_named(GtkStack *stack, GtkWidget *child, const char *name);
@@ -361,6 +373,7 @@ gboolean gtk_widget_compute_point(GtkWidget *widget, GtkWidget *target,
 gboolean gtk_widget_get_child_visible(GtkWidget *widget);
 GdkClipboard *gtk_widget_get_clipboard(GtkWidget *widget);
 GdkDisplay *gtk_widget_get_display(GtkWidget *widget);
+GtkWidget *gtk_widget_get_ancestor(GtkWidget *widget, GType widget_type);
 GtkWidget *gtk_widget_get_first_child(GtkWidget *widget);
 GtkWidget *gtk_widget_get_next_sibling(GtkWidget *widget);
 GtkWidget *gtk_widget_get_parent(GtkWidget *widget);

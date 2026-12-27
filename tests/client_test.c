@@ -1849,6 +1849,13 @@ static void test_pins_settings(void)
      * %XX, % too, so no other account's group is its. */
     CHECK(ts_settings_set_pinned(s, odd, "nD", TRUE, NULL));
     CHECK(file_has(path, "[Pins 3 https://%5Bfd7a::1%5D:8080/a%25b caf%C3%A9]\n"));
+    /* A key ts_pins_account marks with a % is kept apart from the key it marks, as any other. */
+    CHECK(ts_settings_set_pinned(s, "1 a%20b https://h", "nE", TRUE, NULL));
+    CHECK(pins_are(ts_settings_get_pins(s, "%1 a%20b https://h"), none));
+    CHECK(ts_settings_set_pinned(s, "%1 a%20b https://h", "nF", TRUE, NULL));
+    CHECK(file_has(path, "[Pins %251 a%2520b https://h]\nPinned=nF;\n"));
+    CHECK(pins_are(ts_settings_get_pins(s, "1 a%20b https://h"), PINS("nE")));
+    CHECK(pins_are(ts_settings_get_pins(s, "%1 a%20b https://h"), PINS("nF")));
     ts_settings_free(s);
 
     /* Kept across restarts. */

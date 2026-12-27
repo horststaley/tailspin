@@ -4210,6 +4210,13 @@ gboolean ts_window_shows_last_change(TsWindow *self)
 
 void ts_window_present_dialog(TsWindow *self, AdwDialog *dialog)
 {
+    /* A window that has left the application shows nothing more: with no mini window to make,
+     * switch_window would close this one's dialogs, the one given among them, before it shows. A
+     * new dialog, floating, goes; one a window holds stays held. */
+    if (gtk_window_get_application(GTK_WINDOW(self)) == NULL) {
+        g_object_unref(g_object_ref_sink(dialog));
+        return;
+    }
     /* Not while Tailspin quits, its windows hidden till a logout's answer, as reveal doesn't. */
     if (self->mini_in_use && !self->quitting)
         switch_window(self, FALSE);

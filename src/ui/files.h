@@ -83,7 +83,9 @@ void ts_files_set_auto_save(TsFiles *files, gboolean on);
 gboolean ts_files_set_receive_folder(TsFiles *files, const char *path);
 
 /* Follows what the window read: saves new files into the folder chosen, and
- * asks where to send files opened before it knew the devices. */
+ * asks where to send files opened before it knew the devices. It changes
+ * neither that folder nor whether one is being asked for, so what
+ * ts_files_get_auto_save says stays as it was. */
 void ts_files_update(TsFiles *files, const TsSnapshot *snapshot);
 
 /* The transfers, in the order they began: TsFileTransfer *s, owned by files. */

@@ -376,10 +376,14 @@ static const ts_peer *find_exit_node(const ts_status *status, const char *text, 
 
     if (status->have_self) /* else it's all zeros, its strings NULL */
         g_ptr_array_add(nodes, (gpointer)&status->self);
-    for (size_t i = 0; i < status->n_peers; i++)
-        g_ptr_array_add(nodes, &status->peers[i]);
+    /* A stable ID listed twice names the first device alone, which the exit node set by it is. */
+    for (size_t i = 0; i < status->n_peers; i++) {
+        if (ts_status_lists_first(status, &status->peers[i]))
+            g_ptr_array_add(nodes, &status->peers[i]);
+    }
     for (size_t i = 0; i < status->n_mullvad; i++) { /* the one in use is among the peers too */
-        if (ts_status_find_peer(status, status->mullvad[i].id) == NULL)
+        if (ts_status_find_peer(status, status->mullvad[i].id) == NULL &&
+            ts_status_lists_first(status, &status->mullvad[i]))
             g_ptr_array_add(nodes, &status->mullvad[i]);
     }
     target_init(&t, text);

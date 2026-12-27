@@ -926,6 +926,54 @@ static void test_status_fixture(void)
     CHECK(s.peers == NULL && s.n_peers == 0 && s.version == NULL);
 }
 
+/* A list showing each node once shows a stable ID listed twice once: the first peer's; a Mullvad
+ * node's unless a peer that isn't Mullvad's has its ID; and the Mullvad node in use, which peers
+ * lists too, once. */
+static void test_status_lists_first(void)
+{
+    ts_peer peers[] = {
+        {.id = "n1", .name = "A", .dns_name = "a.example.ts.net", .exit_node_option = true},
+        {.id = "n1", .name = "B", .dns_name = "b.example.ts.net", .exit_node_option = true},
+        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node = true,
+         .exit_node_option = true},
+        {.id = "n2", .name = "C", .dns_name = "c.example.ts.net", .exit_node_option = true},
+    };
+    ts_peer mullvad[] = {
+        {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net", .exit_node = true,
+         .exit_node_option = true},
+        {.id = "m2", .name = "de-ber", .dns_name = "de-ber.mullvad.ts.net", .exit_node_option = true},
+        {.id = "m2", .name = "de-fra", .dns_name = "de-fra.mullvad.ts.net", .exit_node_option = true},
+        {.id = "n2", .name = "us-nyc", .dns_name = "us-nyc.mullvad.ts.net", .exit_node_option = true},
+    };
+    ts_status s = {.peers = peers, .n_peers = 4, .mullvad = mullvad, .n_mullvad = 4};
+
+    CHECK(ts_status_lists_first(&s, &peers[0]) && !ts_status_lists_first(&s, &peers[1]));
+    CHECK(ts_status_lists_first(&s, &peers[3]));
+    /* The Mullvad node in use: first among the peers, as ts_status_find_peer gives it. */
+    CHECK(ts_status_lists_first(&s, &peers[2]));
+    /* The Mullvad node in use: in the Mullvad list, where it's listed first. */
+    CHECK(ts_status_lists_first(&s, &mullvad[0]));
+    CHECK(ts_status_lists_first(&s, &mullvad[1]) && !ts_status_lists_first(&s, &mullvad[2]));
+    /* An ID both a peer and a Mullvad node have is the peer's. */
+    CHECK(!ts_status_lists_first(&s, &mullvad[3]));
+
+    /* The Mullvad node in use with an ID another Mullvad node listed before it has too: the one in
+     * use, in both lists, as ts_status_find_peer gives it, and not the other. */
+    {
+        ts_peer in_use = {.id = "m1", .name = "de-ber", .dns_name = "de-ber.mullvad.ts.net",
+                          .exit_node = true, .exit_node_option = true};
+        ts_peer nodes[] = {
+            {.id = "m1", .name = "se-sto", .dns_name = "se-sto.mullvad.ts.net",
+             .exit_node_option = true},
+            in_use,
+        };
+        ts_status t = {.peers = &in_use, .n_peers = 1, .mullvad = nodes, .n_mullvad = 2};
+
+        CHECK(ts_status_lists_first(&t, &in_use));
+        CHECK(!ts_status_lists_first(&t, &nodes[0]) && ts_status_lists_first(&t, &nodes[1]));
+    }
+}
+
 static void check_connection(const ts_peer *p, const char *want)
 {
     char text[160];
@@ -2874,6 +2922,68 @@ static void test_mullvad_list(void)
         CHECK(list.cities[i].n_nodes == 1 && list.cities[i].node == i);
     }
     ts_mullvad_clear(&list);
+
+    /* A stable ID listed twice is listed once, as ts_status_lists_first takes it. */
+    {
+        ts_peer listed[] = {
+            mullvad_peer("m1", "Sweden", "SE", "Stockholm", "STO", 0, true),
+            mullvad_peer("m1", "Germany", "DE", "Berlin", "BER", 0, true),
+            mullvad_peer("n1", "Japan", "JP", "Tokyo", "TYO", 0, true),
+            mullvad_peer("m2", "Germany", "DE", "Frankfurt", "FRA", 0, true),
+            mullvad_peer("m2", "USA", "US", "Seattle", "SEA", 0, true),
+        };
+        ts_peer plain = {.id = "n1", .name = "gateway", .dns_name = "gateway.example.ts.net",
+                         .exit_node_option = true};
+        ts_peer in_use = mullvad_peer("m2", "USA", "US", "Seattle", "SEA", 0, true);
+
+        /* Stockholm and Berlin share m1: Stockholm, listed first. */
+        in_use.dns_name = (char *)"us-sea-wg-001.mullvad.ts.net";
+        in_use.exit_node = true;
+        listed[4] = in_use;
+        memset(&s, 0, sizeof s);
+        s.mullvad = listed;
+        s.n_mullvad = 2;
+        CHECK(ts_mullvad_build(&s, "m1", &list));
+        CHECK(list.n_countries == 1 && list.n_cities == 1);
+        if (list.n_cities == 1) {
+            CHECK_STR(list.countries[0].name, "Sweden");
+            check_city(&s, &list.cities[0], "Stockholm", "m1", 1);
+            CHECK(list.cities[0].node == 0 && list.cities[0].in_use_node == 0);
+        }
+        ts_mullvad_clear(&list);
+
+        /* Tokyo's n1 is a plain peer's: left out, and, the exit node in use by the prefs, no
+         * city in use. With every node left out, no countries or cities. */
+        s.peers = &plain;
+        s.n_peers = 1;
+        s.mullvad = &listed[2];
+        s.n_mullvad = 1;
+        CHECK(ts_mullvad_build(&s, "n1", &list));
+        CHECK(list.n_countries == 0 && list.n_cities == 0);
+        ts_mullvad_clear(&list);
+        s.mullvad = listed;
+        s.n_mullvad = 3;
+        CHECK(ts_mullvad_build(&s, "n1", &list));
+        CHECK(list.n_countries == 1 && list.n_cities == 1);
+        if (list.n_countries == 1)
+            CHECK(list.countries[0].in_use_city == TS_MULLVAD_NONE &&
+                  list.cities[0].in_use_node == TS_MULLVAD_NONE);
+        ts_mullvad_clear(&list);
+
+        /* The node in use, among the peers too, after another with its ID: Seattle, in use. */
+        s.peers = &in_use;
+        s.n_peers = 1;
+        s.mullvad = &listed[3];
+        s.n_mullvad = 2;
+        CHECK(ts_mullvad_build(&s, NULL, &list));
+        CHECK(list.n_countries == 1 && list.n_cities == 1);
+        if (list.n_countries == 1 && list.n_cities == 1) {
+            CHECK_STR(list.countries[0].name, "USA");
+            CHECK(list.cities[0].node == 1 && list.cities[0].in_use_node == 1);
+            CHECK(list.countries[0].in_use_city == 0);
+        }
+        ts_mullvad_clear(&list);
+    }
 }
 
 /* Builds a list of nodes and checks its countries' names and number of cities. */
@@ -3047,6 +3157,12 @@ static void test_sidebar(void)
     s.n_peers = 2;
     n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
     CHECK(n == 2 && rows[0].peer == 1 && rows[1].peer == 0);
+    /* A stable ID listed twice gets one row, the first peer's, as ts_status_find_peer gives, though
+     * the later one's name comes first. */
+    twins[0].id = "n1";
+    n = ts_sidebar_build(&s, NULL, NULL, NULL, false, rows, 8);
+    CHECK(n == 1 && rows[0].peer == 0 && ts_status_find_peer(&s, "n1") == &twins[0]);
+    twins[0].id = "n2";
 
     /* With no exit node but Mullvad's, their row comes before the devices online. */
     s.n_mullvad = 1;
@@ -3339,7 +3455,8 @@ static void test_sidebar_pins(void)
     ts_status_clear(&s);
 
     /* Pinned, a device goes before one whose name comes first; a status that lists one stable ID
-     * twice gives both rows its place, and a search lists them in the order they're in. */
+     * twice gives the first peer alone a row, in its place, as ts_status_find_peer gives it, and a
+     * search lists it. */
     memset(&s, 0, sizeof s);
     memset(twins, 0, sizeof twins);
     twins[0].name = "Twin";
@@ -3356,9 +3473,9 @@ static void test_sidebar_pins(void)
           rows[1].pin == TS_PINS_NONE);
     twins[1].id = "n2";
     n = ts_sidebar_build(&s, NULL, &pins, NULL, false, rows, 8);
-    CHECK(n == 2 && rows[0].pin == 0 && rows[1].pin == 0);
+    CHECK(n == 1 && rows[0].peer == 0 && rows[0].pin == 0);
     ts_sidebar_search_order(rows, n, searched);
-    CHECK(searched[0] == 0 && searched[1] == 1);
+    CHECK(searched[0] == 0);
     ts_sidebar_search_order(rows, 0, searched);
 }
 
@@ -3683,13 +3800,24 @@ static void test_sidebar_groups(void)
               "5:zed-phone 6:emile 7:ci 7:router 8:anon");
     s.have_self = true;
 
-    /* One stable ID listed twice: in one group, which names the first. */
+    /* One stable ID listed twice: in one group, which names the first, and one row, the first's. */
     peers[5] = owned_device("zed-phone", "zed@example.com", "Zed", 30);
     n_groups = ts_sidebar_groups(&s, groups, n_peers);
     CHECK(n_groups == 8 && groups[5].peer == 0);
     CHECK_STR(grouped(&s, NULL, n_peers),
               "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
-              "5:zed-phone 5:zed-phone 6:emile 7:ci 7:router");
+              "5:zed-phone 6:emile 7:ci 7:router");
+    /* The later peer with that ID owned by another person of the same name: still one group, the
+     * first's, not named as sharing its name, and no group for the later peer alone, which has no
+     * row. */
+    peers[5] = owned_device("zed-phone", "zed@other.example", "Zed", 31);
+    n_groups = ts_sidebar_groups(&s, groups, n_peers);
+    CHECK(n_groups == 8 && groups[5].peer == 0 && !groups[5].same_name);
+    for (size_t g = 0; g < n_groups; g++)
+        CHECK(groups[g].peer != 5);
+    CHECK_STR(grouped(&s, NULL, n_peers),
+              "0:my-desktop 0:my-laptop 0:my-phone 1:alpha 2:login-only 3:sam-lee-1 4:sam-lee-2 "
+              "5:zed-phone 6:emile 7:ci 7:router");
 
     /* Only exit nodes, or no devices: no groups. */
     for (size_t i = 0; i < n_peers; i++)
@@ -4169,8 +4297,61 @@ static void test_pins(void)
     tailnet = s.tailnet;
     s.tailnet = "";
     account = ts_pins_account(&s, &p);
-    CHECK_STR(account, "1001 https://hs.example.com");
+    CHECK_STR(account, "%1001  https://hs.example.com");
     free(account);
+    /* A space or a % in the tailnet's name or the URL is escaped, so that user 1001 on tailnet
+     * "a https://b" with Tailscale's server isn't user 1001 on tailnet "a" with the server
+     * "https://b"; the keys above, which hold neither, are as they were. Such a key, and one with no
+     * tailnet's name and a server, starts with a %. */
+    s.tailnet = "a https://b";
+    p.control_url = NULL;
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 a%20https://b");
+    free(account);
+    s.tailnet = "a";
+    p.control_url = "https://b";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 a https://b");
+    free(account);
+    /* Nor is user 1001 on tailnet "https://b" with Tailscale's server user 1001 with no tailnet's
+     * name and the server "https://b", whose tailnet's part is left empty. */
+    s.tailnet = "https://b";
+    p.control_url = NULL;
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 https://b");
+    free(account);
+    s.tailnet = "";
+    p.control_url = "https://b/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001  https://b");
+    free(account);
+    s.tailnet = "50% off";
+    p.control_url = "https://hs.example.com/a b%/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 50%25%20off https://hs.example.com/a%20b%25");
+    free(account);
+    /* Each key written otherwise than before starts with a %, as no key written before does: user
+     * 1001 on tailnet "a b" doesn't get the key user 1001 on tailnet "a%20b" had before. */
+    s.tailnet = "a b";
+    p.control_url = "https://h";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 a%20b https://h");
+    free(account);
+    s.tailnet = "a%20b";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 a%2520b https://h");
+    free(account);
+    /* A space in the URL alone marks the key too; a tailnet's name and URL without either don't. */
+    s.tailnet = "t";
+    p.control_url = "https://h/a b";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "%1001 t https://h/a%20b");
+    free(account);
+    p.control_url = "https://h/";
+    account = ts_pins_account(&s, &p);
+    CHECK_STR(account, "1001 t https://h");
+    free(account);
+    p.control_url = "https://hs.example.com";
     s.tailnet = tailnet;
     /* None without a node ID, as before a network map, a user, or this device. */
     s.self.id = "";
@@ -4529,6 +4710,21 @@ static void test_service_hosts(void)
     CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
     service.n_addrs = 0;
     CHECK(ts_service_hosts(&status, &service, hosts, 5) == 0);
+
+    /* A stable ID listed twice is the first peer's alone, counted and written alike, at any cap:
+     * the router with the nas's ID, or with the ID of the wide one, which hosts nothing, is left
+     * out. */
+    service.addrs = addrs;
+    service.n_addrs = 2;
+    peers[3].dns_name = "";
+    for (int twin = 1; twin <= 2; twin++) {
+        peers[3].id = peers[twin].id;
+        CHECK(ts_service_hosts(&status, &service, hosts, 5) == 3);
+        CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 0);
+        hosts[2] = 99;
+        CHECK(ts_service_hosts(&status, &service, hosts, 2) == 3);
+        CHECK(hosts[0] == TS_SERVICE_HOST_SELF && hosts[1] == 1 && hosts[2] == 99);
+    }
 }
 
 /* The fixture's services, and the device whose routes carry their addresses. */
@@ -9809,6 +10005,60 @@ static void test_snprintf_failure(void)
     ts_drive_shares_clear(&taken);
 }
 
+/*
+ * The connection's and the traffic's texts, each snprintf they make failing in turn, alone: they
+ * never read what snprintf left in its buffer, which AddressSanitizer would catch, and what they
+ * give holds none of the 'x's the wrapper leaves there; a size of 0 gets nothing written.
+ */
+static void test_snprintf_failure_texts(void)
+{
+    const size_t sizes[] = {0, 1, 2, 160};
+    ts_traffic_hour busy = {.end = SECONDS(300), .since = 0, .rx_total = 5000, .tx_total = 2000,
+                            .rx_peak = 100, .tx_peak = 50, .have_now = true, .rx_now = 10,
+                            .tx_now = 5};
+    ts_traffic_hour quiet = {.end = SECONDS(300), .since = 0};
+    const ts_traffic_hour *hours[] = {&busy, &quiet};
+    char buf[160];
+    ts_status s;
+
+    load_status(&s);
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        memset(buf, 'x', sizeof buf);
+        snprintf_calls = 0;
+        snprintf_fail_at = 1;
+        ts_peer_describe_connection(peer(&s, "nLaptop2CNTRL"), buf, sizes[i]);
+        snprintf_fail_at = 0;
+        CHECK(sizes[i] == 0 ? buf[0] == 'x' && snprintf_calls == 0 : buf[0] == '\0');
+        memset(buf, 'x', sizeof buf);
+        snprintf_calls = 0;
+        snprintf_fail_at = 1;
+        ts_traffic_format_scale(5000, buf, sizes[i]);
+        snprintf_fail_at = 0;
+        CHECK(sizes[i] == 0 ? buf[0] == 'x' : buf[0] == '\0');
+    }
+    ts_status_clear(&s);
+    for (size_t h = 0; h < sizeof hours / sizeof hours[0]; h++) {
+        size_t made;
+        char *text;
+
+        snprintf_calls = 0;
+        snprintf_fail_at = SIZE_MAX;
+        text = ts_traffic_describe(hours[h]);
+        snprintf_fail_at = 0;
+        made = snprintf_calls;
+        CHECK(text != NULL && strchr(text, 'x') == NULL && made >= 2);
+        free(text);
+        for (size_t n = 1; n <= made; n++) {
+            snprintf_calls = 0;
+            snprintf_fail_at = n;
+            text = ts_traffic_describe(hours[h]);
+            snprintf_fail_at = 0;
+            CHECK(text != NULL && strchr(text, 'x') == NULL);
+            free(text);
+        }
+    }
+}
+
 /* A history whose room is full: seven devices, then the laptop, as many as its first room for
  * devices holds, the laptop with eight samples, as many as its first room for samples holds, its
  * counters climbing, so that no sample is idle. */
@@ -9920,6 +10170,7 @@ int main(int argc, char **argv)
     test_time();
     test_format();
     test_status_fixture();
+    test_status_lists_first();
     test_connection();
     test_route_approval();
     test_status_variants();
@@ -10022,6 +10273,7 @@ int main(int argc, char **argv)
     test_tar_read_out_of_memory();
     test_ssh_text_out_of_memory();
     test_snprintf_failure();
+    test_snprintf_failure_texts();
     test_traffic_out_of_memory();
     test_ipnbus_reader();
     test_notify_parse();

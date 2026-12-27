@@ -7,6 +7,7 @@
 
 #include "core/serve.h"
 #include "ui/accounts.h"
+#include "ui/row-keys.h"
 
 struct _TsSharingPage {
     TsWindow *window;
@@ -205,25 +206,11 @@ static GtkWidget *problem_row(TsSharingPage *page, ts_sharing_problem problem)
     return row;
 }
 
-/* What the rows show, as a key: the problem, then each share. */
-static char *rows_key(const TsSnapshot *snapshot, const char *problem)
-{
-    const char *name = snapshot->status.self.dns_name; /* NULL without this device's details */
-    GString *key = g_string_new(problem != NULL ? problem : "");
-
-    g_string_append_printf(key, "\n%s\n%d\n", name != NULL ? name : "", snapshot->have_shares);
-    for (size_t i = 0; snapshot->have_shares && i < snapshot->shares.n_shares; i++) {
-        const ts_share *s = &snapshot->shares.shares[i];
-
-        g_string_append_printf(key, "%d %u %d %d %d %s %s %s\n", (int)s->kind, (unsigned)s->port,
-                               s->https, s->funnel, s->foreground, s->host, s->mount, s->target);
-    }
-    return g_string_free(key, FALSE);
-}
-
 static void rebuild(TsSharingPage *page, const TsSnapshot *snapshot, ts_sharing_problem problem)
 {
-    char *key = rows_key(snapshot, ts_sharing_problem_text(problem));
+    char *key = ts_share_rows_key(ts_sharing_problem_text(problem), snapshot->status.self.dns_name,
+                                  snapshot->have_shares, snapshot->shares.shares,
+                                  snapshot->shares.n_shares);
 
     if (page->key != NULL && strcmp(page->key, key) == 0) {
         g_free(key);

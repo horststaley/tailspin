@@ -62,7 +62,8 @@ static void test_offer_add(void)
     CHECK(!ts_accounts_offer_add(&fresh));
 }
 
-/* A dialog acts on the account it spoke of alone; with none named, on any. */
+/* A dialog acts on the account it spoke of alone; with none named, only while tailscaled still
+ * shows none, as the account it shows since may not be the one current as the dialog opened. */
 static void test_is_current(void)
 {
     ts_profile alex = {"a1b2", "alex@example.com", "Example Tailnet"};
@@ -75,7 +76,7 @@ static void test_is_current(void)
     CHECK(!ts_account_is_current("a1b2", &near));
     CHECK(!ts_account_is_current("a1b2", &longer));
     CHECK(!ts_account_is_current("a1b2", NULL));
-    CHECK(ts_account_is_current(NULL, &work));
+    CHECK(!ts_account_is_current(NULL, &work));
     CHECK(ts_account_is_current(NULL, NULL));
 }
 

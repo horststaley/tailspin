@@ -89,7 +89,7 @@ static size_t node_in_use(const ts_status *status, const char *exit_node_id)
 
 bool ts_mullvad_build(const ts_status *status, const char *exit_node_id, ts_mullvad_list *out)
 {
-    size_t n = status->n_mullvad, in_use = node_in_use(status, exit_node_id);
+    size_t n = status->n_mullvad, in_use = node_in_use(status, exit_node_id), m = 0;
     Entry *entries;
 
     memset(out, 0, sizeof *out);
@@ -107,17 +107,21 @@ bool ts_mullvad_build(const ts_status *status, const char *exit_node_id, ts_mull
         const ts_peer *p = &status->mullvad[i];
         const ts_location *loc = &p->location;
 
-        entries[i].peer = p;
-        entries[i].node = i;
+        /* A stable ID listed twice is the first node's alone, as everywhere else. */
+        if (!ts_status_lists_first(status, p))
+            continue;
+        entries[m].peer = p;
+        entries[m].node = i;
         /* Translators: the country of Mullvad's servers whose country isn't known. */
-        entries[i].country = first_set(loc->country, loc->country_code, _("Other"));
-        entries[i].country_key = first_set(loc->country_code, loc->country, "");
-        entries[i].city = first_set(loc->city, loc->city_code, p->name);
-        entries[i].city_key = first_set(loc->city_code, loc->city, p->id);
+        entries[m].country = first_set(loc->country, loc->country_code, _("Other"));
+        entries[m].country_key = first_set(loc->country_code, loc->country, "");
+        entries[m].city = first_set(loc->city, loc->city_code, p->name);
+        entries[m].city_key = first_set(loc->city_code, loc->city, p->id);
+        m++;
     }
-    qsort(entries, n, sizeof *entries, compare_entries);
+    qsort(entries, m, sizeof *entries, compare_entries);
 
-    for (size_t k = 0; k < n; k++) {
+    for (size_t k = 0; k < m; k++) {
         const Entry *e = &entries[k];
         bool new_country = k == 0 || !same_country(e, &entries[k - 1]);
         ts_mullvad_country *country;

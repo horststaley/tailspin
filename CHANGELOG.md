@@ -4,6 +4,33 @@
 
 ### Fixed
 
+- **Pins:** two accounts no longer share their pins, watched devices, collapsed groups and SSH user
+  names when one's tailnet or control server holds a space, as user 1001 on tailnet `a https://b`
+  and user 1001 on tailnet `a` with the server `https://b` did, nor when one has no tailnet name and
+  the other's tailnet is named like the first's server. This loses them once for some accounts: one
+  whose tailnet name or server holds a space or `%`, and one that has no tailnet name and a control
+  server other than Tailscale's whose URL isn't just `/`, start again with no pins, watched devices,
+  collapsed groups or SSH user names, as what was saved for them before isn't read. What two
+  accounts saved under the key they shared stays with the one whose key is unchanged, if either's
+  is; if both keys change, both start again.
+- **Sidebar:** a status that lists one device's stable ID twice gives it one row, the first
+  device's, which the device's page, the exit node menu and the search act on, and no longer counts
+  the second in a person's group, where a group could show with no device under it. The
+  preferences' exit nodes, the devices to send files to, a service's hosts, the exit node named on
+  the command line, the Mullvad page, the exit node menu's Mullvad cities and the tray's exit node
+  take such an ID once too, as the first device, where the second's name could stand for the
+  first, or two devices make one name ambiguous.
+- **Pages:** the Web Sharing page, a device's addresses, routes and health messages, and the
+  preferences' networks and exit nodes show new rows whenever what they list changes, where two
+  lists whose names held spaces, line breaks or other separators could keep the old rows, with
+  their Stop, Copy and choices.
+- **Accounts:** a dialog opened before Tailspin had read which account Tailscale is on, such as
+  a route, a port, a folder, a share's new name or a logout, acts only while `tailscaled` still
+  shows no account, as when its accounts can't be read, where it acted on whichever account
+  Tailscale was on by the time it was sent.
+- **Mullvad:** when memory runs out while the Mullvad page lists its cities, every city's switch
+  is off and can't be used, and no country says a city is in use, until the next update lists
+  them, where a switch could use a node no longer listed or turn off the one in use.
 - **Errors:** a message saying why Tailspin couldn't reach `tailscaled`, or why a file couldn't be
   read or written, shows a `?` for each byte of the socket's path, or of the system's text for the
   error, that doesn't begin a UTF-8 character, as with a path named in another charset or a locale

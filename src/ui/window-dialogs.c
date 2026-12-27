@@ -31,11 +31,25 @@ static void forget(AdwDialog **dialog)
         g_object_remove_weak_pointer(G_OBJECT(*dialog), (gpointer *)dialog);
 }
 
+/* Keeps a dialog just made in *dialog till it goes. */
+static AdwDialog *keep(AdwDialog **dialog, AdwDialog *made)
+{
+    *dialog = made;
+    g_object_add_weak_pointer(G_OBJECT(made), (gpointer *)dialog);
+    return made;
+}
+
 void ts_window_dialogs_free(TsWindowDialogs *dialogs)
 {
     /* The About window outlives the window, kept as long as the application runs. */
     if (dialogs->about != NULL)
         g_signal_handlers_disconnect_by_data(dialogs->about, dialogs);
+    /* A permission dialog still open mustn't tell this struct, freed, that it closed. Its pointer
+     * is the dialog's or NULL here, as keep() has it: libadwaita drops a dialog whose window goes
+     * without emitting "closed". */
+    if (dialogs->permission_dialog != NULL)
+        g_signal_handlers_disconnect_by_data(dialogs->permission_dialog, dialogs);
+    forget(&dialogs->permission_dialog);
     forget(&dialogs->preferences);
     forget(&dialogs->offer_route);
     forget(&dialogs->share_port);
@@ -59,6 +73,7 @@ static void on_permission_dialog_closed(AdwDialog *dialog, gpointer data)
     TsWindowDialogs *dialogs = data;
 
     (void)dialog;
+    forget(&dialogs->permission_dialog);
     dialogs->permission_dialog = NULL;
 }
 
@@ -69,7 +84,7 @@ void ts_window_dialogs_show_operator(TsWindowDialogs *dialogs, GtkWidget *parent
 
     if (dialogs->permission_dialog != NULL)
         return;
-    dialogs->permission_dialog = adw_alert_dialog_new(heading, NULL);
+    keep(&dialogs->permission_dialog, adw_alert_dialog_new(heading, NULL));
     adw_alert_dialog_set_body(ADW_ALERT_DIALOG(dialogs->permission_dialog), body);
     text = ts_operator_command(g_get_user_name());
     adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialogs->permission_dialog),
@@ -145,14 +160,6 @@ AdwDialog *ts_window_dialogs_about(TsWindowDialogs *dialogs, TsWindow *window,
         g_signal_connect(dialogs->about, "closed", G_CALLBACK(on_about_closed), dialogs);
     }
     return dialogs->about;
-}
-
-/* Keeps a dialog just made in *dialog till it goes. */
-static AdwDialog *keep(AdwDialog **dialog, AdwDialog *made)
-{
-    *dialog = made;
-    g_object_add_weak_pointer(G_OBJECT(made), (gpointer *)dialog);
-    return made;
 }
 
 /* One at a time: asked again while it's open, each stays as it is. */

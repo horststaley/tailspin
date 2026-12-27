@@ -22,13 +22,14 @@ struct _TsMullvadPage {
 static void on_city_toggled(GObject *row, GParamSpec *pspec, gpointer data)
 {
     TsMullvadPage *page = data;
+    gboolean active = adw_switch_row_get_active(ADW_SWITCH_ROW(row));
+    const char *id = active ? g_object_get_data(row, "node-id") : NULL;
 
     (void)pspec;
-    if (ts_window_is_updating(page->window))
+    /* Turned on without a node, as after an update that couldn't build the list, it uses none. */
+    if (ts_window_is_updating(page->window) || (active && id == NULL))
         return;
-    ts_window_use_exit_node(page->window, adw_switch_row_get_active(ADW_SWITCH_ROW(row))
-                                              ? g_object_get_data(row, "node-id")
-                                              : NULL);
+    ts_window_use_exit_node(page->window, id);
 }
 
 TsMullvadPage *ts_mullvad_page_new(TsWindow *window)
@@ -132,8 +133,21 @@ void ts_mullvad_page_update(TsMullvadPage *page, const ts_status *status, const 
     /* Locked, the switches show the exit node in use, but can't change it. */
     adw_preferences_group_set_description(page->group, locked != NULL ? locked : DESCRIPTION);
 
-    if (!ts_mullvad_build(status, prefs->exit_node_id, &list))
+    /* Without the list, as when memory runs out, no row acts on the one before: each city's switch
+     * shows off and can't be turned on, and has no node, until an update that succeeds, and no
+     * country tells of a city in use. */
+    if (!ts_mullvad_build(status, prefs->exit_node_id, &list)) {
+        for (guint i = 0; i < page->countries->len; i++)
+            adw_expander_row_set_subtitle(g_ptr_array_index(page->countries, i), "");
+        for (guint i = 0; i < page->cities->len; i++) {
+            GObject *row = g_ptr_array_index(page->cities, i);
+
+            g_object_set_data(row, "node-id", NULL);
+            adw_switch_row_set_active(ADW_SWITCH_ROW(row), FALSE);
+            gtk_widget_set_sensitive(GTK_WIDGET(row), FALSE);
+        }
         return;
+    }
     shape = list_shape(&list);
     if (page->shape == NULL || strcmp(shape, page->shape) != 0) {
         make_rows(page, &list);
