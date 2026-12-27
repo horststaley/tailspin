@@ -548,17 +548,24 @@ It restated row 4 at the thread's answer, saying less, the code unchanged: in
 `ts_localapi_request_stream`, an answer it refuses after a reset once its head has come, or before
 the upload's body was all sent, gives `TS_LOCALAPI_ERR_IO` with `ECONNRESET` or `EPIPE`, not
 `keep_response`'s error; `body` and `etag` stay NULL, and no such call succeeds. Row 9 states the
-parsers from `http.h`, keeping #7's first property word for word, as the record holds no more of
-#7's, and covers a NULL `buf` of length 0, which `ipnbus.c`'s reader starts with. The rows state the
-code's differences from the headers and RFC 9112 as it has them, none calling for a change, among
-them: `ts_localapi_addr_format` writes `[HOST]:PORT` for an IPv6 host, which `localapi.h` now says;
-the parsers take any byte in a reason phrase or a header's value, an ETag's NUL among them, which
-`keep_response` refuses, and a status line without a reason; only the last Transfer-Encoding
-header's last element counts, an empty one too, so that `chunked,` frames by the connection's end; a
-1xx answer is kept as if it were the last; and chunk extensions, trailers and bytes after the body
-go unchecked. With `response_fd` set, a reset during a body that the connection's end frames gives
-`TS_LOCALAPI_ERR_IO`, and a closed pipe there would raise `SIGPIPE`; Tailspin gives it a temporary
-file.
+parsers from `http.h`, with models of their exact results, keeping #7's first property word for
+word, and covers a NULL `buf` of length 0, which `ipnbus.c`'s reader starts with. No row states on
+its own five of #7's other properties, from the run's own property list: that `ts_http_parse_head`'s
+`TS_HTTP_OK` or `TS_HTTP_ERR_MALFORMED` stays as bytes are added, which `stream_receive` and
+`ipnbus.c`'s reader rely on as they parse the head again, the ETag's place now among what stays;
+that `ts_http_parse_response` agrees with `ts_http_parse_head`; that an answer of a length parses
+the same whatever follows it; that a chunked answer cut short is never `TS_HTTP_ERR_MALFORMED`; and
+`ts_http_parse_head`'s result in words, the head ending at the first CR LF CR LF, header names
+tokens, and Content-Length values equal and never wrapping. The PR's proof request asks for them, at
+today's code. The rows state the code's differences from the headers and RFC 9112 as it has them,
+none calling for a change, among them: `ts_localapi_addr_format` writes `[HOST]:PORT` for an IPv6
+host, which `localapi.h` now says; the parsers take any byte in a reason phrase or a header's value,
+an ETag's NUL among them, which `keep_response` refuses, and a status line without a reason; only
+the last Transfer-Encoding header's last element counts, an empty one too, so that `chunked,` frames
+by the connection's end; a 1xx answer is kept as if it were the last; and chunk extensions, trailers
+and bytes after the body go unchecked. With `response_fd` set, a reset during a body that the
+connection's end frames gives `TS_LOCALAPI_ERR_IO`, and a closed pipe there would raise `SIGPIPE`;
+Tailspin gives it a temporary file.
 
 ### D-Bus calls
 
@@ -2266,7 +2273,14 @@ x86-64 Linux, with signed `char` and 64-bit `size_t`. Its text stops partway thr
 property, on memory safety and what each call touches: for every `len`, including 0, and every
 content of `buf[0, len)`, neither function has undefined behaviour or reads `buf` outside
 `[0, len)`, and `ts_http_parse_head` never writes `buf`, writes only `*head`, and leaves `*head`
-unchanged on an error. It doesn't say what the other properties are; it lists the run's files as
+unchanged on an error. The run's own property list gives all 15. Eight were asked for: each
+function's memory safety and result; that once `ts_http_parse_head` gives `TS_HTTP_OK` or
+`TS_HTTP_ERR_MALFORMED`, more bytes never change its answer; that `ts_http_parse_response` agrees
+with `ts_http_parse_head` on the same bytes, gives `TS_HTTP_ERR_TRUNCATED` for a body shorter than
+its Content-Length, and parses an answer of a length the same whatever follows it; and the edge
+cases of the head and of a chunked body, among them that a chunked answer cut short gives the same
+answer or `TS_HTTP_ERR_TRUNCATED`, never `TS_HTTP_ERR_MALFORMED`. The other seven, which Aristotle
+added, give the static helpers' memory safety and results. The comment lists the run's files as
 `http.c`, `http.h` and the Makefile, which #7 changed, with `strbuf.c` and `strbuf.h` as context.
 
 The run before, on `ts_http_parse_response` and its seven helpers at 42b3f915a4, which
