@@ -152,7 +152,10 @@ typedef struct {
     guint done;       /* the actions' "done" signals, and whether the last was a network's rule's,
                        * and asked for no failure to be said for it */
     gboolean network_rule, reports_failures, action_failed;
-    guint rule_actions; /* the actions' "started" signals for a network's rule */
+    /* The fake whose reads are held as the next rule's action starts, once a rule failed, till the
+     * test lets them go; and whether they're held now. */
+    const fake_daemon *hold_fake;
+    gboolean hold_armed, holding;
 } Watch;
 
 static void on_ruled(TsNetworks *networks, gboolean failed, const char *summary, const char *body,
@@ -163,23 +166,31 @@ static void on_ruled(TsNetworks *networks, gboolean failed, const char *summary,
     (void)networks;
     w->ruled++;
     w->failed = failed;
+    if (failed && w->hold_fake != NULL)
+        w->hold_armed = TRUE;
     g_free(w->summary);
     g_free(w->body);
     w->summary = g_strdup(summary);
     w->body = g_strdup(body);
 }
 
+/* Emitted before the action reads tailscaled's state: the reads held from then on are all its. */
 static void on_action_started(TsActions *actions, int action, GVariant *platform_data,
                               gpointer data)
 {
+    Watch *w = data;
     gboolean rule = FALSE;
 
     (void)actions;
     (void)action;
     if (platform_data != NULL)
         g_variant_lookup(platform_data, "network-rule", "b", &rule);
-    if (rule)
-        ((Watch *)data)->rule_actions++;
+    if (rule && w->hold_armed) {
+        CHECK(fake_control(w->hold_fake, "POST", "/fake/hold-reads", "{\"held\": true}") == 200);
+        w->hold_fake = NULL;
+        w->hold_armed = FALSE;
+        w->holding = TRUE;
+    }
 }
 
 static void on_action_done(TsActions *actions, int action, gboolean sent, const GError *error,
@@ -804,11 +815,16 @@ static gboolean on_ruled_reached(gpointer data)
     return w->ruled >= w->until;
 }
 
-static gboolean on_rule_action_reached(gpointer data)
+static gboolean on_holding(gpointer data)
 {
-    Watch *w = data;
+    return ((Watch *)data)->holding;
+}
 
-    return w->rule_actions >= w->until;
+/* Lets the reads the fake holds go. */
+static void let_reads_go(const fake_daemon *fake, Watch *w)
+{
+    CHECK(fake_control(fake, "POST", "/fake/hold-reads", "{\"held\": false}") == 200);
+    w->holding = FALSE;
 }
 
 /* Takes the one exit node tailscaled may recommend offline, or brings it back, so that tailscaled
@@ -1015,11 +1031,12 @@ static void test_retry(const fake_daemon *fake, FakeNM *nm, Watch *w, const Conn
     /* A try whose action fails after the exit node for untrusted networks was chosen anew isn't
      * tried again, though the computer joins another network meanwhile, and then the café again:
      * the new choice's rule goes instead, which the marks, hidden by then, keep from acting; shown
-     * again, they leave the exit node be till the computer joins another network. */
-    fail_on_cafe(fake, nm, w, c, TRUE);
+     * again, they leave the exit node be till the computer joins another network. The next try's
+     * action waits for tailscaled's state till then. */
+    w->hold_fake = fake;
+    fail_on_cafe(fake, nm, w, c, FALSE);
     ruled = w->ruled;
-    w->until = w->rule_actions + 1;
-    CHECK(wait_until(on_rule_action_reached, w)); /* the next try's action */
+    CHECK(wait_until(on_holding, w));
     CHECK(ts_networks_set_exit_node(w->networks, EXIT_NODE, NULL));
     set_policy("[Policy]\nTrustedNetworks=hide\n");
     fake_nm_set_active(nm, &c->office, NULL, 1);
@@ -1031,6 +1048,7 @@ static void test_retry(const fake_daemon *fake, FakeNM *nm, Watch *w, const Conn
     w->want = CAFE_KEY;
     CHECK(wait_until(on_current, w));
     CHECK(ts_networks_is_ruling(w->networks));
+    let_reads_go(fake, w);
     CHECK(wait_until(on_idle, w));
     clear_policy();
     recommendable(fake, TRUE);

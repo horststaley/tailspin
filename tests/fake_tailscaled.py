@@ -994,6 +994,9 @@ class Daemon:
             self.base_services = json.load(f)
         self.netcheck = Netcheck()
         self.held_pings = 0  # pings waiting for their clients to hang up
+        # Set but while a test holds the reads, which wait for it: see /fake/hold-reads.
+        self.reads_let_go = threading.Event()
+        self.reads_let_go.set()
         # The IPN bus's watches, the numeric node IDs it gives devices by their stable IDs, and what
         # it last told them of (see publish).
         self.watchers = []
@@ -2030,6 +2033,8 @@ class Handler(BaseHTTPRequestHandler):
         # Deleting a waiting file, or a read, takes this long; the request is
         # listed first, so that a test sees it begin.
         time.sleep(delay)
+        if method == "GET":
+            d.reads_let_go.wait()
         self.paced = None
         self.ping_plan = None
         self.watching = None
@@ -2683,6 +2688,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, sent)
         elif method == "GET" and url.path == "/fake/netcheck":
             self.send_json(200, d.netcheck.where())
+        elif method == "POST" and url.path == "/fake/hold-reads":
+            # {"held": true} has the LocalAPI's reads wait, as a stalled tailscaled's would, till
+            # {"held": false} lets them go: a test acts while a read is under way, however long
+            # that takes.
+            if json.loads(body or b"{}").get("held", False):
+                d.reads_let_go.clear()
+            else:
+                d.reads_let_go.set()
+            self.send_json(200, {})
         elif method == "GET" and url.path == "/fake/held-pings":
             with d.lock:
                 self.send_json(200, {"held": d.held_pings})
