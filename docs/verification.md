@@ -1746,7 +1746,8 @@ Caveats on the proved rows:
   `TS_SERVE_INVALID` and sends nothing back. That holds once tailscaled's serve configuration is
   read; a read that fails leaves `TS_SERVE_EDITED` with its response, as for any host, and sends
   nothing back either. `client.h` says so since round 1 of this PR's review, with no code changed,
-  so 836 is out of the proved count until a run proves it again (below).
+  so 836 was out of the proved count until run B proved it again, on `client.h` as it now reads
+  (below).
 
 The 16 unresolved are rows 788 to 803, all the prose rows, each with sentences proved and sentences
 checked only by reading. What's open in most is outside these results: GLib's dispatch and the order
@@ -1958,7 +1959,7 @@ didn't. Also out, so 58 rows in all:
   `ts_client_share_port_async` gives `TS_SERVE_INVALID` for a NULL or empty host, as `client.h` then
   said with no condition; since 3759e50 it says so only once the configuration is read, so the
   premise isn't promised as the proof took it.
-These stay on condition, each waiting on the rows named:
+These were on condition until the runs below, each waiting on the rows named:
 - 672 and 673, the Mullvad page's `list_shape` and `make_rows`, on 372 and 373: the run's published
   statement took the list's layout, which 372 still promises, and nothing on its count of nodes;
 - 855 and 856, `watch_devices` and `update_sidebar`, and 339, `main.c`'s `search_state`, and 275, on
@@ -2010,14 +2011,14 @@ take row 8's grouped devices; and row 12, `ts_sidebar_groups`' memory safety, wa
 316 state these functions as #87 has them, and run 118 proved them, as above. The counts of rows
 held against the whole spec that runs 118 and 125 report are loopd's, which keep `main`'s results.
 
-That's 58 rows out, 19 on condition, 11 superseded and `main`'s nine sidebar rows replaced. The runs
-to prove the 58 again, each on the owner's own card, after a review round that needs no change to
-the code: one on `src/core`, for its 8 rows and new rows for `ts_status_lists_first` and
-`ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 39 rows of `tray-status.c`,
-`actions.c`, `files.c`, `preferences.c`, `mullvad-page.c` and `search-provider.c`, after the
-first; and one on `window.c` (B), for its 11 rows, once A has proved 639 as restated. A's rows that
-use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core` run's statements as premises,
-and count as proved only if that run proves them as worded.
+Before the runs below, that made 58 rows out, 19 on condition, 11 superseded and `main`'s nine
+sidebar rows replaced. The runs to prove the 58 again, each on the owner's own card, after a review
+round that needs no change to the code: one on `src/core`, for its 8 rows and new rows for
+`ts_status_lists_first` and `ts_service_hosts`; one on `src/ui` without `window.c` (A), for the 39
+rows of `tray-status.c`, `actions.c`, `files.c`, `preferences.c`, `mullvad-page.c` and
+`search-provider.c`, after the first; and one on `window.c` (B), for its 11 rows, once A has proved
+639 as restated. A's rows that use `ts_status_lists_first` or `ts_mullvad_build` take the `src/core`
+run's statements as premises, and count as proved only if that run proves them as worded.
 
 The `src/core` run, at 7edf478, proved all 14 of its properties, none refuted or unresolved: rows
 329, 330, 331, 338, 432, 372, 373 and 389 as restated, three new rows on `ts_status_lists_first`
@@ -2033,7 +2034,8 @@ premise. Rows 372 and 389 are prose only, resting on one added assumption, that 
 array sorted by the comparison's order; 329 is mixed, its "NULL only when memory runs out" prose,
 for keys shorter than `SIZE_MAX` bytes. All of it is partial correctness. With 331, 372 and 373
 proved at this head and still promising what their proofs took, 672, 673, 374 and 375, and 855, 856,
-339, 275 and 277, keep their result.
+339, 275 and 277, keep their result, 672 and 673, on 372's layout, for statuses as `ts_status_parse`
+gives them and under 372's `qsort` assumption.
 
 For this run Aristotle moved `src/core`'s Lean project to the current Lean release and Mathlib, and
 translated again at 7edf478 only the C files the run needed. In the run's words: "Older rows you
@@ -2073,8 +2075,44 @@ way into `ask_where` from `window.c` checks the files first.
 
 With 461 and 671 proved at this head and still promising what their proofs took, 402, and 368, 374,
 416, 452, 453 and 676, with 843 and 844 on 452, keep their result, the rows on 671 for statuses as
-`ts_status_parse` gives them; 376 keeps its, on 659. So 47 of the 58 rows are proved again, and
-`window.c`'s 11 wait on run B.
+`ts_status_parse` gives them. 461 states as its caller condition that `ts_files_send_opened` is
+called on the window's files, and `ts_window_send_opened` calls it only when the window has them;
+671 asks that the update run while the window is updating, and `update_content` sets that flag
+around its call. 376 keeps its, on 659, which takes `ts_status_find_peer`'s proved contract. So 47
+of the 58 rows were proved again, and `window.c`'s 11 waited on run B.
+
+Run B, on `window.c`, at 7edf478, proved all 11 of its rows, none refuted, with no code changed and
+no header missing; `window.c` gives the same model as the code run 158 proved. 815, 818, 819, 820,
+836, 435 and 396 are published Lean; 864, 865 and 867 are prose only, each the published statement
+with run 158's one added premise, that `g_object_get_data(window, "tailspin-focus-told")` gives NULL
+or `GINT_TO_POINTER(TRUE)`; 373 is mixed. The four tray rows and the tray parts of 864, 865 and 867
+take `ts_status_find_peer`'s proved contract as a premise, as run A's 639 names it, with the same
+promise. 864, 865, 867 and 435 take the Mullvad page's update not as 671 but as 671u, a stronger
+form the run proved from `mullvad-page.c` and showed to imply 671, which asks of the window only
+what `window.c`'s own code is proved to give; they state less: when the read worked, every peer and
+Mullvad node of its status has a non-empty stable ID, the page's texts are under `INT_MAX`, and the
+window's page is the one `ts_window_init` made. 435, 373 and 396 take `ts_pins_account` as `pins.h`
+now states it, run 163's 329 and 331; 435 no longer takes `main`'s premise that the window's account
+key is a fixed function of the status and preferences, and 373 and 396 take `ts_settings_set_pinned`
+as `settings.h` states it, `settings.c` not proved here. 396's "in any state of the window" is read
+as any window that meets `apply_snapshot`'s caller conditions. 373 keeps "It sends tailscaled
+nothing" as worded: in the run's words, "on_pin_changed logs no request, and every window member
+that tracks reads is unchanged". The path the run first reported, a failed pin's toast opening the
+mini window, which reads, can't be taken: the toast needs a snapshot, and the mini window reads only
+without one. 373's limits are those of `main`'s proof: the list's redraw is stated only as
+`update_sidebar`'s contract, 856, which leaves the sidebar consistent but doesn't say which rows
+show as pinned, and of the Pin button only the action's enabled flag is stated. 836 takes `client.h`
+as it now reads. Run 158's caveats stay: `g_steal_pointer` on the snapshot's error (3296) is taken
+as GLib documents it, though strict ISO C aliasing doesn't define that access, and 864 and 867 hold
+while the main loop meets `on_fetched`'s condition. All of it is partial correctness. The run's edit
+to the documentation in `Spec/UiWindowD2Safety5.lean` moved its later declarations down by 2 or 3
+lines, so the line ranges earlier runs' rows give into it, 829 to 835 among them, are in its earlier
+published version.
+
+So, with the three runs, all 58 rows are proved again at 7edf478, and the 19 on condition keep their
+result, under the conditions above: none is out or on condition now, 11 are superseded, each
+counting as the row that supersedes it, and `main`'s nine sidebar rows are replaced. All 66 of run
+158's proved rows count again, 864, 865 and 867 under 671u's conditions.
 
 What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
 Mullvad nodes at this head. These are the limits kept on purpose:
