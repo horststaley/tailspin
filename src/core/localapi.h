@@ -34,7 +34,10 @@ typedef struct {
  */
 bool ts_localapi_addr_parse(const char *spec, ts_localapi_addr *out);
 
-/* The address as people read it: the socket path, or HOST:PORT; "" if snprintf fails. */
+/*
+ * The address as people read it: the socket path, HOST:PORT, or [HOST]:PORT for an IPv6 host; ""
+ * if snprintf fails.
+ */
 void ts_localapi_addr_format(const ts_localapi_addr *addr, char *buf, size_t size);
 
 typedef enum {
@@ -94,7 +97,10 @@ typedef struct {
     void *read_data;
     uint64_t body_len;
     int response_fd;     /* a 2xx response's body is written here; -1: kept in resp->body */
-    int cancel_fd;       /* the request stops once this is readable; -1: never */
+    /* The request stops once this is readable; -1: never. Unless -1, it stays open till the call
+     * returns, and is made readable to stop it: one that only hangs up or fails, as a pipe whose
+     * write end is closed does, stops nothing, and the call's waits then return at once. */
+    int cancel_fd;
     int idle_timeout_ms; /* it stops when nothing moves for this long; 0 or less: never */
     /* How long to wait for the answer once the body is sent, as the receiver may
      * take a while to finish with it; 0 or less: as long as it takes. */
@@ -124,13 +130,13 @@ ssize_t ts_localapi_read_fd(void *data, char *buf, size_t n);
 /*
  * Watches tailscaled's IPN bus (ipnbus.h): GETs path, such as TS_IPNBUS_PATH, and hands each
  * message to fn, a ts_ipnbus_message_fn, with data, on this thread, as it comes, till the stream
- * ends, fn returns false, or cancel_fd, unless -1, is readable. Connecting, sending and the
- * answer's head wait up to timeout_ms; the stream may then be quiet as long as it lasts. Returns
- * resp->error: TS_LOCALAPI_OK with resp->status 200 once the stream ran, and ended or fn stopped
- * it; with another status and resp->body what tailscaled said, as it refused;
- * TS_LOCALAPI_ERR_PROTOCOL for an answer that isn't one it can read; else why tailscaled couldn't
- * be reached, or the connection failed, or TS_LOCALAPI_ERR_CANCELLED. Free resp with
- * ts_localapi_response_free whatever the result.
+ * ends, fn returns false, or cancel_fd, unless -1, is readable, cancel_fd kept open as
+ * ts_localapi_stream's is. Connecting, sending and the answer's head wait up to timeout_ms; the
+ * stream may then be quiet as long as it lasts. Returns resp->error: TS_LOCALAPI_OK with
+ * resp->status 200 once the stream ran, and ended or fn stopped it; with another status and
+ * resp->body what tailscaled said, as it refused; TS_LOCALAPI_ERR_PROTOCOL for an answer that
+ * isn't one it can read; else why tailscaled couldn't be reached, or the connection failed, or
+ * TS_LOCALAPI_ERR_CANCELLED. Free resp with ts_localapi_response_free whatever the result.
  */
 ts_localapi_error ts_localapi_watch(const ts_localapi_addr *addr, const char *path, int timeout_ms,
                                     int cancel_fd,
