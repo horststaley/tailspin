@@ -2078,8 +2078,14 @@ With 461 and 671 proved at this head and still promising what their proofs took,
 `ts_status_parse` gives them. 461 states as its caller condition that `ts_files_send_opened` is
 called on the window's files, and `ts_window_send_opened` calls it only when the window has them;
 671 asks that the update run while the window is updating, and `update_content` sets that flag
-around its call. 376 keeps its, on 659, which takes `ts_status_find_peer`'s proved contract. So 47
-of the 58 rows were proved again, and `window.c`'s 11 waited on run B.
+around its call. 671 also asks for `ts_window_use_exit_node`'s contract in every state of the
+window, while it's updating too, and for the item getters for any item, which run B didn't show of
+`window.c` (row 395 states only `ts_window_use_exit_node`'s memory safety). 671u, which run B proved
+from the same code and showed to imply 671, asks of the window only what `window.c`'s own code is
+proved to give, and its other conditions hold at `update_content`'s call for those statuses: texts
+under `INT_MAX`, and the page the one `ts_window_init` made, kept until dispose; so these rows keep
+their result through 671u. 376 keeps its, on 659, which takes `ts_status_find_peer`'s proved
+contract. So 47 of the 58 rows were proved again, and `window.c`'s 11 waited on run B.
 
 Run B, on `window.c`, at 7edf478, proved all 11 of its rows, none refuted, with no code changed and
 no header missing; `window.c` gives the same model as the code run 158 proved. 815, 818, 819, 820,
