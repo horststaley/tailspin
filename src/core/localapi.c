@@ -173,27 +173,28 @@ static int open_socket(const ts_localapi_addr *addr, int64_t deadline, int cance
     int fd, err = 0;
     socklen_t err_len = sizeof err;
 
+    /* Each address is built as its own type and its bytes copied into the storage, of which only
+     * its own ss_family is read back: no object is read or written as another struct type, which
+     * strict aliasing makes undefined. */
     memset(&storage, 0, sizeof storage);
     if (addr->kind == TS_ADDR_UNIX) {
-        struct sockaddr_un *su = (struct sockaddr_un *)&storage;
+        struct sockaddr_un su = {.sun_family = AF_UNIX};
         size_t n = strlen(addr->path);
-        if (n >= sizeof su->sun_path)
+        if (n >= sizeof su.sun_path)
             return fail_socket(resp, TS_LOCALAPI_ERR_SOCKET, ENAMETOOLONG, -1);
-        su->sun_family = AF_UNIX;
-        memcpy(su->sun_path, addr->path, n + 1);
-        storage_len = (socklen_t)sizeof *su;
+        memcpy(su.sun_path, addr->path, n + 1);
+        memcpy(&storage, &su, sizeof su);
+        storage_len = (socklen_t)sizeof su;
     } else {
-        unsigned long port = strtoul(addr->port, NULL, 10);
-        struct sockaddr_in *sin = (struct sockaddr_in *)&storage;
-        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&storage;
-        if (inet_pton(AF_INET, addr->host, &sin->sin_addr) == 1) {
-            sin->sin_family = AF_INET;
-            sin->sin_port = htons((uint16_t)port);
-            storage_len = (socklen_t)sizeof *sin;
-        } else if (inet_pton(AF_INET6, addr->host, &sin6->sin6_addr) == 1) {
-            sin6->sin6_family = AF_INET6;
-            sin6->sin6_port = htons((uint16_t)port);
-            storage_len = (socklen_t)sizeof *sin6;
+        uint16_t port = htons((uint16_t)strtoul(addr->port, NULL, 10));
+        struct sockaddr_in sin = {.sin_family = AF_INET, .sin_port = port};
+        struct sockaddr_in6 sin6 = {.sin6_family = AF_INET6, .sin6_port = port};
+        if (inet_pton(AF_INET, addr->host, &sin.sin_addr) == 1) {
+            memcpy(&storage, &sin, sizeof sin);
+            storage_len = (socklen_t)sizeof sin;
+        } else if (inet_pton(AF_INET6, addr->host, &sin6.sin6_addr) == 1) {
+            memcpy(&storage, &sin6, sizeof sin6);
+            storage_len = (socklen_t)sizeof sin6;
         } else {
             return fail_socket(resp, TS_LOCALAPI_ERR_SOCKET, EINVAL, -1);
         }
