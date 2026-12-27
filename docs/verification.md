@@ -1925,18 +1925,30 @@ or contract they state, until a run proves them again: `src/core`'s 329, 330, 33
 
 The rule for rows that rest on others. A row whose proof took a premise about a function another row
 states keeps its result, on condition, while that row, as now worded, still promises every premise
-the proof took, exactly as it took it, and is proved again at this head; it's counted as proved only
-then, and is listed here until it is. A row proved before the function it calls had a row of its own
-took that function's header comment as it then was, and stays on the same condition if #87 keeps
-every promise that comment made. If a premise is no longer promised as the proof took it, or if what
-the proof took can't be read, the row is out until a run proves it again. The thread looked at every
-function whose code or header comment #87 changes, in the review's fixes and in those before it
-(3baa1ca, 9914b30, db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33, 2a61e64, 00b0d3a and
-36811b4), at its callers, and through helpers in the same file, a run covering those by their
-bodies; it stopped where a call goes into another file through a function whose code and header
-comment #87 leaves alone. A row past that point is on condition if what it stands on is, and
-otherwise unaffected. A row whose own words take its input as another function leaves it waits on
-that function's row too, until that row is proved at this head.
+the proof took, exactly as it took it, and is proved again at this head, or itself keeps its result
+by this rule, #87 leaving its own code and contract alone, so that each chain ends at rows proved at
+this head; it's counted as proved only then, and is listed here until it is. Where that row now
+promises a premise only under a narrower condition that every caller at this head meets, the row
+keeps its result under that condition, and is listed with it. A row proved before the function it
+calls had a row of its own took that function's header comment as it then was, and stays on the same
+condition if #87 keeps every promise that comment made. If a premise is no longer promised as the
+proof took it, or if what the proof took can't be read, the row is out until a run proves it again.
+The thread looked at every function whose code or header comment #87 changes, in the review's fixes
+and in those before it (3baa1ca, 9914b30, db35192, 5870e4b, 1d80fa9, 4560d37, 67cb1aa, c016b33,
+2a61e64, 00b0d3a and 36811b4), at its callers, and through helpers in the same file, a run covering
+those by their bodies; it stopped where a call goes into another file through a function whose code
+and header comment #87 leaves alone. A row past that point is on condition if what it stands on is,
+and otherwise unaffected. A row whose own words take its input as another function leaves it waits
+on that function's row too, until that row is proved at this head or keeps its result by this rule.
+
+The rule's clauses on a row that rests on a row the rule keeps, and on a premise now promised under
+a narrower condition, were added after the three runs below, in round 11 of the review: the record
+keeps 843 and 844 on 452, itself kept, and rows on 671 and 372 only for statuses as
+`ts_status_parse` gives them, which the rule as first worded didn't allow. The counts before the
+runs used the first wording. The added clauses would have kept in none of the rows counted out: each
+changed in its own code or in a contract its proof took, or its proof's premises can't be read, or
+it rests on such a row, and 836's premise now holds only once the configuration is read, which no
+caller can ensure.
 
 So rows 815, 818 to 820, 864, 865 and 867 above are out: the run's published statement took
 `ts_tray_status_text`'s whole contract, 639, which changed, though they use only its part that
@@ -2074,18 +2086,21 @@ it leaves only through `gtk_window_destroy`, whose removal frees its files in `s
 way into `ask_where` from `window.c` checks the files first.
 
 With 461 and 671 proved at this head and still promising what their proofs took, 402, and 368, 374,
-416, 452, 453 and 676, with 843 and 844 on 452, keep their result, the rows on 671 for statuses as
-`ts_status_parse` gives them. 461 states as its caller condition that `ts_files_send_opened` is
-called on the window's files, and `ts_window_send_opened` calls it only when the window has them;
-671 asks that the update run while the window is updating, and `update_content` sets that flag
-around its call. 671 also asks for `ts_window_use_exit_node`'s contract in every state of the
-window, while it's updating too, and for the item getters for any item, which run B didn't show of
-`window.c` (row 395 states only `ts_window_use_exit_node`'s memory safety). 671u, which run B proved
-from the same code and showed to imply 671, asks of the window only what `window.c`'s own code is
-proved to give, and its other conditions hold at `update_content`'s call for those statuses: texts
-under `INT_MAX`, and the page the one `ts_window_init` made, kept until dispose; so these rows keep
-their result through 671u. 376 keeps its, on 659, which takes `ts_status_find_peer`'s proved
-contract. So 47 of the 58 rows were proved again, and `window.c`'s 11 waited on run B.
+416, 452, 453 and 676, with 843 and 844 on 452, keep their result, the rows on 671 and 843 and 844,
+so 400 and 401 with them, for statuses as `ts_status_parse` gives them. In Tailspin as installed,
+without the screenshot mode, the window's statuses come only from `ts_status_parse`, which
+`client.c` calls on each read; that's a reading, not proved by a run. 461 states as its caller
+condition that `ts_files_send_opened` is called on the window's files, and `ts_window_send_opened`
+calls it only when the window has them; 671 asks that the update run while the window is updating,
+and `update_content` sets that flag around its call. 671 also asks for `ts_window_use_exit_node`'s
+contract in every state of the window, while it's updating too, and for the item getters for any
+item, which run B didn't show of `window.c` (row 395 states only `ts_window_use_exit_node`'s memory
+safety). 671u, which run B proved from the same code and showed to imply 671, asks of the window
+only what `window.c`'s own code is proved to give, and its other conditions hold at
+`update_content`'s call for those statuses: texts under `INT_MAX`, and the page the one
+`ts_window_init` made, kept until dispose; so these rows keep their result through 671u. 376 keeps
+its, on 659, which takes `ts_status_find_peer`'s proved contract. So 47 of the 58 rows were proved
+again, and `window.c`'s 11 waited on run B.
 
 Run B, on `window.c`, at 7edf478, proved all 11 of its rows, none refuted, with no code changed and
 no header missing; `window.c` gives the same model as the code run 158 proved. 815, 818, 819, 820,
@@ -2118,7 +2133,8 @@ published version.
 So, with the three runs, all 58 rows are proved again at 7edf478, and the 19 on condition keep their
 result, under the conditions above: none is out or on condition now, 11 are superseded, each
 counting as the row that supersedes it, and `main`'s nine sidebar rows are replaced. All 66 of run
-158's proved rows count again, 864, 865 and 867 under 671u's conditions.
+158's proved rows count again, 864, 865 and 867 under 671u's conditions, and 843 and 844 under
+452's.
 
 What a repeated stable ID does elsewhere, as the thread read every use of the status's peers and
 Mullvad nodes at this head. These are the limits kept on purpose:
