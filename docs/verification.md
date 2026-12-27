@@ -2000,7 +2000,7 @@ cancelled read, which returns before `own_state`, so it reaches nothing #87 chan
 377, `on_exit_node_changed.only_enabled_through_actions`, stands: its proof took `ts_actions_run` as
 `actions.h` states it, which #87 leaves alone with `ts_actions_run`'s code, and its words leave what
 an action then sends, and when it refuses a target, to items 267 and 272, claiming nothing of it;
-267, restated for a stable ID listed twice, is proved again above.
+267, restated for a stable ID listed twice, is proved again below.
 Superseded by rows that state the same functions at #87's code, each counting as that row does and
 not twice: 507 by 855, 387 by 848, 459 by 818, 460 by 819, 479 by 865, 480 by 864, 400 by 844, 401
 by 843, 492 by 854, 493 by 836 and 495 by 826. Unaffected: 848 and 366, as `ts_window_init` calls
