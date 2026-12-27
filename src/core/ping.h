@@ -37,10 +37,13 @@ typedef struct {
 char *ts_ping_path(const char *ip);
 
 /*
- * Parses tailscaled's answer to a ping. False, leaving *out empty, if it isn't
- * a JSON object, a field Tailspin reads has another type, or holds U+0000, a
- * reply's latency isn't a number of seconds from 0 to an hour, its DERP
- * region's ID is less than 0, or memory runs out.
+ * Parses tailscaled's answer to a ping. One whose Err is a string other than
+ * "", saying why there's no reply, is read only for Err and IsLocalIP; any
+ * other is a reply, read for its latency and the way it came too. False,
+ * leaving *out empty, if it isn't a JSON object, a field Tailspin reads has
+ * another type or holds U+0000, a reply's latency isn't a number of seconds
+ * from 0 to an hour, a reply's DERP region's ID is less than 0, or memory
+ * runs out.
  */
 bool ts_ping_parse(const char *json, size_t len, ts_ping_result *out);
 void ts_ping_result_clear(ts_ping_result *r);
