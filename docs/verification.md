@@ -515,6 +515,51 @@ does with what it read.
   `/localapi/v0/profiles/` and the ID, letters and digits as they are and every other byte as `%XX`,
   so that no ID makes a `.` or `..` segment.
 
+Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
+`main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
+entries, above. Of them, 44 are new rows on `localapi.c` and `http.c`, the ten asked for and one
+for each helper, all unresolved till the PR's proof run; the other 14 restate rows on `mullvad.c`,
+`pins.c`, `services.c` and `status.c` that #87's runs proved, as the module's project now holds
+them. The run proved none and refuted none. Its rows on `open_socket` state the PR's 75d65df, not
+`main`'s code, which writes the `sockaddr_storage` through casts to `sockaddr_un`, `sockaddr_in`
+and `sockaddr_in6`, as C's aliasing rules don't allow: the commit builds each address as its own
+type, zero-initialised, and copies its bytes into the zeroed storage, reading back only
+`ss_family`, as `netcheck.c` does since group 4, with tests of an IPv6 address, a host that's no
+number and a path at `sun_path`'s limit. During the run the thread answered that the rows assume:
+- every translation `gettext` gives is valid UTF-8 and keeps its message's conversions exactly, in
+  order and unnumbered, and no thread changes the locale during a call, as for group 6; nothing is
+  assumed of `strerror`'s text or the socket's path;
+- `clock_gettime(CLOCK_MONOTONIC)` succeeds, with 0 <= `tv_sec` < 2^62 / 10^6, and never goes
+  back, as for group 4, so that no deadline overflows, `INT64_MAX` among them;
+- a stream's `read` writes at most `n` bytes, only into `buf`, and returns how many, 0 or -1 with
+  `errno` set; `fn` reads only the `len` bytes it's given, as `ipnbus.h` says, keeping none; and no
+  callback touches the call's response, stream, reader, buffers or descriptors, and each returns;
+- `ipnbus.c`'s reader, `ts_format_trim`, `json.c`'s functions and `strbuf.c`'s behave as their
+  headers say, premises the runs in their sections have proved, `ts_strbuf_free` by run 118;
+- a system call reads or writes only the object it's given, for the length given, and `inet_pton`
+  only the address it's given, as for group 4;
+- `cancel_fd` is -1 or stays open for the call and is made readable to stop it, as Tailspin's
+  callers do: `bus.c` writes a byte to its pipe and `client.c` passes `g_cancellable_get_fd`'s
+  descriptor, released after the call. One that only hangs up or fails stops nothing, and the
+  call's waits then return at once; `localapi.h` now says so;
+- `snprintf` fails only as C lets it, so that `append_head`'s `%llu` never does.
+
+It restated row 4 at the thread's answer, saying less, the code unchanged: in
+`ts_localapi_request_stream`, an answer it refuses after a reset once its head has come, or before
+the upload's body was all sent, gives `TS_LOCALAPI_ERR_IO` with `ECONNRESET` or `EPIPE`, not
+`keep_response`'s error; `body` and `etag` stay NULL, and no such call succeeds. Row 9 states the
+parsers from `http.h`, keeping #7's first property word for word, as the record holds no more of
+#7's, and covers a NULL `buf` of length 0, which `ipnbus.c`'s reader starts with. The rows state the
+code's differences from the headers and RFC 9112 as it has them, none calling for a change, among
+them: `ts_localapi_addr_format` writes `[HOST]:PORT` for an IPv6 host, which `localapi.h` now says;
+the parsers take any byte in a reason phrase or a header's value, an ETag's NUL among them, which
+`keep_response` refuses, and a status line without a reason; only the last Transfer-Encoding
+header's last element counts, an empty one too, so that `chunked,` frames by the connection's end; a
+1xx answer is kept as if it were the last; and chunk extensions, trailers and bytes after the body
+go unchecked. With `response_fd` set, a reset during a body that the connection's end frames gives
+`TS_LOCALAPI_ERR_IO`, and a closed pipe there would raise `SIGPIPE`; Tailspin gives it a temporary
+file.
+
 ### D-Bus calls
 
 Any program on the session bus can call Tailspin's objects, and send the signals it listens to.
@@ -1097,8 +1142,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - `ts_sidebar_group_rows` in `src/core/sidebar.c` with no rows: #60's run left unresolved that it
   has no undefined behaviour for a `row_groups` that points to no `size_t` it can write, such as one
   past an array's end, in the section on devices by person. To prove: that case.
-- `ts_strbuf_free` in `src/core/strbuf.c`: no run. To prove: it frees what the buffer holds, once,
-  and leaves it as `ts_strbuf_init` does.
+- `ts_strbuf_free` in `src/core/strbuf.c`: proved by run 118, at #87's fa267d7, as rows 276 and
+  277, below: it frees what the buffer holds, once, and leaves it as `ts_strbuf_init` does.
 - `ts_relay_describe` in `src/core/relay.c`, which gives each reason a connection is relayed its
   texts: proved at #41's 7652e90, in the section on why a connection is relayed, on code that has
   changed since: [#51](https://github.com/horststaley/tailspin/pull/51) has marked its texts for
