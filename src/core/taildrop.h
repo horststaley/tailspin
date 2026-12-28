@@ -54,8 +54,9 @@ char *ts_taildrop_file_path(const char *name);
  * takes at most 255 bytes, cut before the extension; and for Windows, without
  * '?', which becomes '_' too, and not a device's name, such as "con" or "aux.c",
  * which gets a '_' after it. Without Unicode's tables, a character Unicode
- * hasn't assigned stays, and the receiver refuses the name. malloc'd, NULL if
- * memory ran out.
+ * hasn't assigned stays, and the receiver refuses the name; but U+2065, which
+ * lies among the format characters U+2060 to U+206F, becomes '_' with them.
+ * malloc'd, NULL if memory ran out.
  */
 char *ts_taildrop_send_name(const char *local_name, const char *sender_id, bool to_windows);
 
