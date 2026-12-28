@@ -626,38 +626,47 @@ yet: 41 as Lean and 6 mixed, none as prose alone. 31 of them, rows 509 to 539, r
 `status.c`'s rows that run 163's move of the Lean project left out of its build: rows 2, 3, 5, 6,
 54 to 62, 244 to 260 and 102. Row 540 states that `ts_status_parse` leaks nothing, which no row had
 claimed, resting for `ts_status_clear` on rows 511 and 513, which free every block, and row 541
-states `ts_status_parse`'s whole result, in the place of row 4, which the owner set aside, as the
-entry on `ts_status_parse`, above, says. The rest are the other parsers' rows: 502 to 508 for
-`prefs.c` and `profiles.c`, 542 for `ts_suggestion_parse` and 543 to 548 for `ping.c`. Each restated
-row says it keeps the old claim word for word. Rows 509 to 521 and 539 do, but rows 511 and 520 each
-add a sentence in brackets: that every block the status owned is freed, and that a `parse_caps`
-keeping no name leaves an allocated array with a count of 0. Rows 522 to 538 put the claims of rows
-244 to 260 in the terms of the run's model, and say less in words than the old rows in places: the
-rows on memory safety say each call gives everything back, where the old ones said what it reads and
-that it writes and allocates nothing; row 530 doesn't say that for a `size` of 0 `buf` may be any
-pointer; and row 532 names the row's debug line for the text row 254 spelled out, without saying
-that the call changes neither argument, or reads no `error` when it has a status.
+states what `ts_status_parse` gives, in the place of row 4, which the owner set aside, as the entry
+on `ts_status_parse`, above, says. Row 541 is short of the whole result the request asked for: it
+names `backend_state` among the strings read from the top level, where `ts_field_string` reads
+`BackendState` into `backend_state_text` and `backend_state` is `ts_backend_state_from_string` of
+that, and it leaves `backend_state_text` out; and it gives `tailnet` and `magic_dns` as
+`CurrentTailnet`'s `Name` and `MagicDNSEnabled` without saying that they are read as
+`ts_field_string` and `ts_field_bool` read them, a `MagicDNSEnabled` of 1 reading as false. The rest
+are the other parsers' rows: 502 to 508 for `prefs.c` and `profiles.c`, 542 for
+`ts_suggestion_parse` and 543 to 548 for `ping.c`. Each restated row says it keeps the old claim
+word for word. Rows 509 to 521 and 539 do, but rows 511 and 520 each add a sentence in brackets:
+that every block the status owned is freed, and that a `parse_caps` that finds members but keeps
+none leaves an allocated array with a count of 0. Rows 522 to 538 put the claims of rows 244 to 260
+in the terms of the run's model, and say less in words than the old rows in places: rows 523, 525,
+527, 529, 535, 537 and 538, on memory safety, say each call gives everything back, where the old
+ones said what it reads and that it writes and allocates nothing; row 531 says the call writes only
+into `buf[0, size)`, but not that it reads only the peer; row 530 doesn't say that for a `size` of 0
+`buf` may be any pointer; rows 532 and 533 don't say that the call changes neither argument; and row
+532 names the row's debug line for the text row 254 spelled out, without saying that it reads no
+`error` when it has a status.
 
 The rows rest on the thread's answers during the run. A non-NULL pointer passed with a length of 0
-still points into, or one past the end of, a live object, as every caller's does: each passes a
-body `ts_localapi_request` kept, never NULL, or, in the tests, a string literal. The rows on what
-the parsers give when they return true or false take `len` to be at most (`SIZE_MAX` - 1) / 3,
-over which `ts_json_get_string` refuses a string without an allocation failing, as `json.c`'s and
-`fields.c`'s rows state too; no body comes near it. The rows on leaks take as premises the
-contracts of `ts_json_parse`, `ts_json_free`, `ts_json_get_string`, `copy_string`,
-`ts_field_string`, `ts_field_strings`, `ts_field_time` and `ts_strings_free` that #48's run proved,
-in the section on fields when memory runs out: nothing stays allocated when they fail, and nothing
-but what they give when they don't. `json.c` and `fields.c` are unchanged since, and run 163's move
-left those rows out of its build too; #48's row on `ts_json_parse` takes `ts_json_tokenize`'s
-contract, which #60's run proved, as a premise. For an answer to a ping whose `Err` is a string
-other than `""`, `ts_ping_parse` reads only `Err` and `IsLocalIP`, so that no field of a reply's can
-refuse it; 3e90e3e, a comment only, has `ping.h` say so. Row 543 says more than `ping.h`: for such
-an answer, a latency of 0, no way it came, and `endpoint` and `derp_code` `""`; and a region of 0
-and `derp_code` `""` whenever the way isn't DERP. The run's informal tests of `main` found no input
-that breaks any row; they linked `json.c`, `fields.c`, `strbuf.c`, `format.c`, `taildrop.c` and
-`prefix.c` as earlier runs had uploaded them. Of the functions the parsers call in those files, none
-has changed since 28 November: `taildrop.c` changed since only in #70 and #84, outside
-`ts_taildrop_target_from_int`, the one function of it `status.c` calls.
+still points into, or one past the end of, a live object, as every caller's does: each passes a body
+`ts_localapi_request` kept, never NULL, or, in the tests, a string literal, a static array or a
+fixture file read into memory. The rows on what the parsers give when they return true or false take
+`len` to be at most (`SIZE_MAX` - 1) / 3, over which `ts_json_get_string` refuses a string without
+an allocation failing, as `json.c`'s and `fields.c`'s rows state too; no body comes near it. The
+rows on leaks take as premises the contracts of `ts_json_parse`, `ts_json_free`,
+`ts_json_get_string`, `copy_string`, `ts_field_string`, `ts_field_strings`, `ts_field_time` and
+`ts_strings_free` that #48's run proved, in the section on fields when memory runs out: nothing
+stays allocated when they fail, and nothing but what they give when they don't. `json.c` and
+`fields.c` are unchanged since, and run 163's move left those rows out of its build too; #48's row
+on `ts_json_parse` takes `ts_json_tokenize`'s contract, which #60's run proved, as a premise. For an
+answer to a ping whose `Err` is a string other than `""`, `ts_ping_parse` reads only `Err` and
+`IsLocalIP`, so that no field of a reply's can refuse it; 3e90e3e, a comment only, has `ping.h` say
+so. Row 543 says more than `ping.h`: for such an answer, a latency of 0, no way it came, and
+`endpoint` and `derp_code` `""`; and a region of 0 and `derp_code` `""` whenever the way isn't DERP.
+The run's informal tests of `main` found no input that breaks any row; they linked `json.c`,
+`fields.c`, `strbuf.c`, `format.c`, `taildrop.c` and `prefix.c` as earlier runs had uploaded them.
+Of the functions the parsers call in those files, none has changed since 28 November: `taildrop.c`
+changed since only in #70 and #84, outside `ts_taildrop_target_from_int`, the one function of it
+`status.c` calls.
 
 Readings of the code, which no row breaks: `ts_peer_is_mullvad` takes any MagicDNS name ending in
 `mullvad.ts.net`, a bare suffix, as `tailscale status` does, which tests
