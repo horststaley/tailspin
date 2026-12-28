@@ -2117,6 +2117,7 @@ typedef struct {
     bool ipv6;
     int64_t stun_requests, bad_requests;
     size_t http_requests;
+    bool answered_at_group; /* the router answered UPnP at the group, and NAT-PMP, to one client */
     char *challenge; /* the first captive portal request's X-Tailscale-Challenge */
     char *pcp_client;
 } netcheck_fake;
@@ -2131,6 +2132,8 @@ static bool fake_netcheck(const fake_daemon *fake, netcheck_fake *out)
     if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
         ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
         size_t requests = ts_json_object_get(&doc, 0, "http_requests");
+        char **answers = NULL;
+        size_t n_answers = 0;
         out->pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
         out->upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
         out->http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
@@ -2138,7 +2141,18 @@ static bool fake_netcheck(const fake_daemon *fake, netcheck_fake *out)
         out->stun_requests = ts_field_int64(&doc, 0, "stun_requests");
         out->bad_requests = ts_field_int64(&doc, 0, "bad_requests");
         out->http_requests = ts_json_count(&doc, requests);
-        ok = ts_field_string(&doc, 0, "pcp_client", &out->pcp_client);
+        ok = ts_field_strings(&doc, 0, "router_answers", &answers, &n_answers);
+        for (size_t g = 0; g < n_answers; g++) {
+            char want[64];
+
+            if (strncmp(answers[g], "upnp_group ", 11) != 0)
+                continue;
+            snprintf(want, sizeof want, "nat_pmp %s", answers[g] + 11);
+            for (size_t p = 0; p < n_answers; p++)
+                out->answered_at_group = out->answered_at_group || strcmp(answers[p], want) == 0;
+        }
+        ts_strings_free(answers, n_answers);
+        ok = ok && ts_field_string(&doc, 0, "pcp_client", &out->pcp_client);
         if (out->http_requests > 0)
             ok = ok && ts_field_string(&doc, ts_json_first(&doc, requests), "challenge", &out->challenge);
         ts_json_free(&doc);
@@ -2230,7 +2244,8 @@ static ts_found captive_check(const fake_daemon *fake, const char *mode)
 
 /*
  * poll, which this test is linked with wrapped: the C library's, but that, once armed by the test
- * below, it makes the network check's cancel fd readable just as tcp_start looks at it. Only
+ * below, it makes the network check's cancel fd readable just as tcp_start looks at it; and once
+ * armed with router_fake, it holds the check's first wait for the router's answers. Only
  * tcp_start polls the cancel fd alone, without a timeout, right after the main loop's own such
  * poll, with no poll of the sockets between: that second poll in a row gets the byte first.
  */
@@ -2240,9 +2255,41 @@ int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout);
 static int cancel_read = -1, cancel_write = -1;
 static bool cancel_polled_last, cancel_written;
 
+/*
+ * Armed with the fake, the next poll that waits, the network check main loop's first, is held till
+ * the fake's router has answered UPnP's discovery at the group and NAT-PMP's request, both to one
+ * client, which only this check asks at the group: asking for 2 s at most. That poll asks for the
+ * router's socket already, as the check's 250 ms for the router were still to come as it began,
+ * so the check reads the answers however late the fake sent them.
+ */
+static const fake_daemon *router_fake;
+
+static void wait_for_router(const fake_daemon *fake)
+{
+    const struct timespec pause = {0, 5000000};
+    int64_t until = now_ms() + 2000;
+
+    for (;;) {
+        netcheck_fake where;
+        bool sent = fake_netcheck(fake, &where) && where.answered_at_group;
+
+        netcheck_fake_clear(&where);
+        if (sent || now_ms() >= until)
+            return;
+        nanosleep(&pause, NULL);
+    }
+}
+
 int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout)
 {
     bool cancel_poll = cancel_read >= 0 && n == 1 && timeout == 0 && fds[0].fd == cancel_read;
+
+    if (router_fake != NULL && timeout != 0) {
+        const fake_daemon *fake = router_fake;
+
+        router_fake = NULL; /* once, and not for the fake's own requests */
+        wait_for_router(fake);
+    }
 
     if (cancel_poll && cancel_polled_last && !cancel_written) {
         char b = 'x';
@@ -2671,7 +2718,9 @@ static void test_netcheck(const fake_daemon *fake)
         ts_localapi_response_free(&r);
         CHECK(fake_netcheck_options(fake, &o));
         CHECK(inet_pton(AF_INET, "127.0.0.2", &o.upnp_group) == 1);
+        router_fake = fake;
         CHECK(ts_netcheck_run(&map, &o, -1, &report) == TS_NETCHECK_OK);
+        router_fake = NULL;
         CHECK(report.upnp == TS_FOUND_YES && report.nat_pmp == TS_FOUND_YES);
         ts_netcheck_report_clear(&report);
         o.upnp_group.s_addr = o.gateway.s_addr; /* asked at the router alone, it doesn't answer */
@@ -2806,11 +2855,11 @@ static void test_relay_reasons(const fake_daemon *fake)
                       "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
                       "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01}]}}",
                       false, NULL) == TS_RELAY_UNKNOWN);
-    /* Nor with one server's answers alone: Frankfurt's, slower than the requests sent it, answer
-     * each, and the check, as tailscale's, takes the address for not varying, London being silent;
-     * but no two servers were compared. */
+    /* Nor with one server's answers alone: Frankfurt's, held till its second request over IPv4 came,
+     * answer each, and the check, as tailscale's, takes the address for not varying, London being
+     * silent; but no two servers were compared. */
     scenario(fake, "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
-                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.25},"
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"hold4\":2},"
                    "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO && report.upnp == TS_FOUND_NO);
