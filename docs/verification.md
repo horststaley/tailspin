@@ -1163,23 +1163,25 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `delete_thread`,
   `place`, `open_temp`, `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `on_account`
   (`account_error` on `main`) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
-  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: `ts_taildrop_name_ok`
-  proved at `main`'s code, in the section on Taildrop's names, the tar archive and the received
-  files' notices, and `ts_taildrop_file_path` unresolved there; the rest no run. To prove: a name
-  that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only in the
-  folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999, never over another file
-  nor through a link at that name, but where the file system can make neither a hard link nor a
-  rename that refuses to replace one, where a file made between `rename_new`'s check and its
-  `rename` may be replaced, and a file there already counts as this one only when it holds just what
-  this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and the name, each byte but RFC
-  3986's unreserved ones as `%XX`, never a `.` or `..` segment. The code as it is doesn't meet that
-  last clause: `append_escaped` keeps `.`, and `delete_thread` refuses none of the names
-  `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name and `append_escaped`
-  writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of `.` or `..`; the
-  group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok` takes a name
-  that's one path segment, not empty, `.` or `..` and holding no `/`; `ts_taildrop_file_path` and
-  `ts_taildrop_put_path` give no path for a name, or a stable ID, that isn't one; and
-  `delete_thread` refuses such a name, as `save_thread` does, before any request.
+  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped` until #84:
+  `ts_taildrop_name_ok` proved at #71's code, in the section on Taildrop's names, the tar archive
+  and the received files' notices, and unchanged since; `ts_taildrop_file_path` unresolved there,
+  and changed since by #84, in the section on the window's code split, which replaced
+  `append_escaped` with `put_escaped`, so that group 3's part C states its row again; the rest no
+  run. To prove: a name that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file
+  is written only in the folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999,
+  never over another file nor through a link at that name, but where the file system can make
+  neither a hard link nor a rename that refuses to replace one, where a file made between
+  `rename_new`'s check and its `rename` may be replaced, and a file there already counts as this one
+  only when it holds just what this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and
+  the name, each byte but RFC 3986's unreserved ones as `%XX`, never a `.` or `..` segment. The code
+  as it is doesn't meet that last clause: `append_escaped` keeps `.`, and `delete_thread` refuses
+  none of the names `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name
+  and `append_escaped` writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of
+  `.` or `..`; the group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok`
+  takes a name that's one path segment, not empty, `.` or `..` and holding no `/`;
+  `ts_taildrop_file_path` and `ts_taildrop_put_path` give no path for a name, or a stable ID, that
+  isn't one; and `delete_thread` refuses such a name, as `save_thread` does, before any request.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -1234,10 +1236,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_taildrop_target_reason` in `src/core/taildrop.c`; and `ts_client_send_file_async`,
   `send_file_thread` and `read_stream` in `src/ui/client.c`: `ts_taildrop_send_name`'s result,
   `ts_taildrop_can_send`, `ts_taildrop_target_from_int` and `ts_taildrop_target_reason` proved at
-  `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
-  notices; `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and
-  `ts_taildrop_put_path`, unresolved there; `client.c`'s no run. To prove, what's left of: for any
-  local name, no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character
+  #71's code, in the section on Taildrop's names, the tar archive and the received files' notices;
+  `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and `ts_taildrop_put_path`,
+  unresolved there; `client.c`'s no run. Since then #84 has changed `ts_taildrop_send_name` and
+  `ts_taildrop_put_path`, so that group 3's part C states their rows again; the static helpers and
+  the other three are unchanged, and their results stand. To prove, what's left of: for any local
+  name, no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character
   `tailscaled` refuses but one Unicode hasn't assigned, which `taildrop.h` says stays, as Tailspin
   has no Unicode tables, and the receiver refuses, nor `?` for a Windows device, is at most the
   bytes that leave room for `.SENDER_ID.partial` within 255, or 16 when the sender's ID leaves less,
@@ -1246,11 +1250,14 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   segment, as above.
 - A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
   `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: `ts_tar_open`'s
-  refusal of a folder name that isn't one segment proved at `main`'s code, in the section on
-  Taildrop's names, the tar archive and the received files' notices, the rest unresolved there. To
-  prove, what's left of: for any folder, no undefined behaviour and no leak; every header's fields
-  within their bytes and its checksum right, a name too long for one given in a PAX record; every
-  entry's name relative, with no leading `/`, under the folder's own, with no `..` segment; and
+  refusal of a folder name that isn't one segment proved at #71's code, in the section on Taildrop's
+  names, the tar archive and the received files' notices, the rest unresolved there. Since then #84
+  has moved the deciding out of the I/O and changed `ts_tar_open`, `ts_tar_read`, `walk`,
+  `list_names`, `join`, `entry_head`, `put_name` and `decimal_digits`, so that group 3's part C
+  states #71's rows on them again; the helpers #84 left as they were keep their results. To prove,
+  what's left of: for any folder, no undefined behaviour and no leak; every header's fields within
+  their bytes and its checksum right, a name too long for one given in a PAX record; every entry's
+  name relative, with no leading `/`, under the folder's own, with no `..` segment; and
   `ts_tar_read` gives exactly `ts_tar_size` bytes, or says which file failed. The code as it is
   doesn't meet the clause on relative names for the root folder: `send_file_thread` in
   `src/ui/client.c` gives `ts_tar_open` the folder's basename, which GLib gives as `/` for `/`, so
