@@ -1285,6 +1285,42 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   freedom from undefined behaviour and leaks, and what they do with the access and the mount's
   result, proved at #81's code, in the section on the window's actions without a target.
 
+Group 3's part C, in [#95](https://github.com/horststaley/tailspin/pull/95): spec run 190, at
+`main`'s bb7528f, stated rows 562 to 616 of `src/core`'s spec for `tar.c` and `taildrop.c` as #84
+split them, in the section on the window's code split, and for `ts_taildrop_parse_waiting`,
+`ts_waiting_files_free` and `ts_taildrop_access_denied`, in the section on replies from
+`tailscaled`. All are unresolved till the PR's proof run: 39 as Lean, 14 mixed and 2 as prose. Rows
+562 to 579 and 583 state again #71's rows on the functions #84 changed: 84 to 87, 91 to 96, 101, in
+two parts, 104, 105, 108, 126, 127, 130 and 133. Rows 584 to 616 are the 33 static functions #84
+added, each its own row, and rows 580 to 582 the parser's, with its edge cases. #71's rows on the
+functions #84 left as they were, 83, 88 to 90, 113 to 125, 129, 131, 132 and 134 to 138, are
+premises, not stated again; rows 106 and 128, whose functions #84 removed, are dropped. The mixed
+rows give in words what the run's formal statements can't express: values of `errno`, what `lstat`
+and `readdir` reported, open descriptors, and that a call gives NULL only when `malloc` does. These
+are the clauses #71's runs left unresolved.
+
+The spec file records the run's rows with three corrections, each noted under its row. Rows 562 to
+564, 568 to 572 and 583 gave their old rows' results as proved by #71's runs, and rows 569 and 570
+named cced063 as where the spec run refuted the old rows; as the section on Taildrop's names, the
+tar archive and the received files' notices records, each old row was unresolved, proved but for the
+clauses above, and the refutations were at 6728ff7. loopd's copy of the run's text masked the paths
+in rows 562, 563 and 587 to 590, which are `/localapi/v0/files/` and `/localapi/v0/file-put/`, as
+the code has them. And row 574 says less than row 105, which it calls as worded but for the length:
+that `*where` may be set to a copy of a path, where row 105 says a copy of the path that couldn't be
+read. The proof run is asked for row 105's words.
+
+The rows rest on the request's rules. A non-NULL pointer passed with a length of 0 still points
+into, or one past the end of, a live object. "Memory allowing" means that where a row's condition
+holds, a call may still give false, but only when an allocation during it returned NULL; and "only
+when memory runs out" that every path to such a result has one, besides the length checks some rows
+name. `json.c`'s and `fields.c`'s contracts, as #48's run proved them, and #71's rows on unchanged
+functions are premises. The C library's calls may fail, setting `errno`; `readdir`'s names are
+non-empty, hold no `/` and are at most 255 bytes, and it may give a name twice; `stat` and `lstat`
+succeed only for paths shorter than 4096 bytes; and the model keeps the set of open descriptors. An
+entry's path in the archive and its link's target together are shorter than 8 GiB less 64 bytes, and
+no object is larger than `PTRDIFF_MAX` bytes. No row says a call returns. The run asked no questions
+and read no defect at bb7528f.
+
 ### What Tailspin does with what it read
 
 - What Tailspin launches from what it read, in `src/ui/window.c`: the login page, whose URL comes
