@@ -708,10 +708,11 @@ contracts on `user_entry`, `add_cap` and `parse_caps`; but those on `parse_peer`
 take any token index, where the leak-free contracts of `ts_field_string` and `ts_field_strings` they
 rest on claim nothing but for `TS_JSON_NONE` or a token that begins a value. Rows 557 and 558 state
 the two again for such indices, and are proved; and every call passes one. `ts_status_parse` calls
-`parse_peer` with `Self`'s value only when it's an object, and `parse_peers` with `*out` zeroed and
-token 0, which it has checked is an object; `parse_peers` calls `parse_peer` only with a value of
-`Peer`'s that's an object; and for both, `users` is the value of token 0's `User` member, as
-`ts_json_object_get` gives it, or `TS_JSON_NONE`.
+`parse_peer` with `Self`'s value only when it's an object, and `parse_peers` with token 0, which it
+has checked is an object, and `*out`'s `peers` and `mullvad` still NULL with counts of 0, as it
+zeroed them; `parse_peers` calls `parse_peer` only with a value of `Peer`'s that's an object; and
+for both, `users` is the value of token 0's `User` member, as `ts_json_object_get` gives it, or
+`TS_JSON_NONE`.
 
 Rows 549, 554, 556, 559, 560 and 561 are checked theorems with no published contract, and all but
 row 554 take an added premise, which each names: row 549 that `ts_profiles_parse`'s own `calloc`
