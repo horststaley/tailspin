@@ -752,21 +752,20 @@ class Netcheck:
                 kind = r.get("answer6" if v6 else "answer", "xor")
                 mapped = r.get("mapped6" if v6 else "mapped", "[2001:db8::10]:41641" if v6 else DEFAULT_MAPPED)
                 delay = float(r.get("delay", 0))
-                # The answers a region holds, over each IP version, till this many requests came, then
-                # sends together: "hold" for both, or "hold4" and "hold6" for one.
-                came = "came6" if v6 else "came4"
-                r[came] = r.get(came, 0) + 1
-                held = r.setdefault("held6" if v6 else "held4", [])
-                held.append((s, data[8:20], addr))
-                if r[came] < int(r.get("hold6" if v6 else "hold4", r.get("hold", 0))):
+                # The answers a region holds, over each IP version, till this many requests came from
+                # one client, then sends together: "hold" for both, or "hold4" and "hold6" for one.
+                # Counted for each client, so an earlier check's requests, read late, don't count.
+                client = r.setdefault("clients", {}).setdefault(addr, {"came": 0, "held": []})
+                client["came"] += 1
+                client["held"].append((s, data[8:20]))
+                if client["came"] < int(r.get("hold6" if v6 else "hold4", r.get("hold", 0))):
                     continue
-                answers = list(held)
-                del held[:]
+                answers, client["held"] = client["held"], []
             if kind == "none":
                 continue
-            for at, txid, to in answers:
+            for at, txid in answers:
                 reply = stun_response(txid, mapped, kind)
-                threading.Timer(delay, at.sendto, args=(reply, to)).start()
+                threading.Timer(delay, at.sendto, args=(reply, addr)).start()
 
     def serve_pxp(self):
         while True:
