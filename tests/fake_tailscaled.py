@@ -645,9 +645,10 @@ class Netcheck:
             self.bad_requests = 0
             self.http_requests = []
             self.pcp_client = ""
-            # What the router answered, in order, each once sent: "nat_pmp", "pcp", "upnp" or
-            # "upnp_group", and the port it went to, as "nat_pmp 41234".
-            self.router_answers = []
+            # Each request the router has dealt with, in order, once read and, where it answers that
+            # protocol, answered: "nat_pmp", "pcp", "upnp" or "upnp_group", UPnP's discovery at the
+            # group, and the port it came from, as "nat_pmp 41234".
+            self.router_handled = []
 
     def derp_map(self):
         with self.lock:
@@ -725,7 +726,7 @@ class Netcheck:
                 "bad_requests": self.bad_requests,
                 "http_requests": list(self.http_requests),
                 "pcp_client": self.pcp_client,
-                "router_answers": list(self.router_answers),
+                "router_handled": list(self.router_handled),
             }
 
     def serve_stun(self, s, slot):
@@ -777,12 +778,14 @@ class Netcheck:
                 pmp, pcp = self.pmp, self.pcp
                 if len(data) == 24 and data[0] == 2:
                     self.pcp_client = socket.inet_ntop(socket.AF_INET6, data[8:24])
-            if data == b"\x00\x00" and pmp:  # NAT-PMP: the external address
-                self.pxp.sendto(b"\x00\x80\x00\x00" + (1234).to_bytes(4, "big") + bytes([203, 0, 113, 10]), addr)
-                self.router_answered("nat_pmp", addr)
-            elif len(data) == 24 and data[0] == 2 and data[1] == 0 and pcp:  # PCP: ANNOUNCE
-                self.pxp.sendto(b"\x02\x80\x00\x00" + bytes(4) + (1234).to_bytes(4, "big") + bytes(12), addr)
-                self.router_answered("pcp", addr)
+            if data == b"\x00\x00":  # NAT-PMP: the external address
+                if pmp:
+                    self.pxp.sendto(b"\x00\x80\x00\x00" + (1234).to_bytes(4, "big") + bytes([203, 0, 113, 10]), addr)
+                self.router_handled_one("nat_pmp", addr)
+            elif len(data) == 24 and data[0] == 2 and data[1] == 0:  # PCP: ANNOUNCE
+                if pcp:
+                    self.pxp.sendto(b"\x02\x80\x00\x00" + bytes(4) + (1234).to_bytes(4, "big") + bytes(12), addr)
+                self.router_handled_one("pcp", addr)
 
     def serve_upnp(self, sock, group):
         while True:
@@ -792,19 +795,20 @@ class Netcheck:
                 return
             with self.lock:
                 on = self.upnp_on and (group or not self.upnp_group_only)
-            if on and data.startswith(b"M-SEARCH") and b":InternetGatewayDevice:" in data:
-                sock.sendto(
-                    b"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\n"
-                    b"ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
-                    b"USN: uuid:fake-router::urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
-                    b"LOCATION: http://127.0.0.1:1/rootDesc.xml\r\n\r\n",
-                    addr,
-                )
-                self.router_answered("upnp_group" if group else "upnp", addr)
+            if data.startswith(b"M-SEARCH") and b":InternetGatewayDevice:" in data:
+                if on:
+                    sock.sendto(
+                        b"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\n"
+                        b"ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+                        b"USN: uuid:fake-router::urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+                        b"LOCATION: http://127.0.0.1:1/rootDesc.xml\r\n\r\n",
+                        addr,
+                    )
+                self.router_handled_one("upnp_group" if group else "upnp", addr)
 
-    def router_answered(self, what, addr):
+    def router_handled_one(self, what, addr):
         with self.lock:
-            self.router_answers.append("%s %d" % (what, addr[1]))
+            self.router_handled.append("%s %d" % (what, addr[1]))
 
     def serve_http(self):
         while True:

@@ -2117,7 +2117,8 @@ typedef struct {
     bool ipv6;
     int64_t stun_requests, bad_requests;
     size_t http_requests;
-    bool answered_at_group; /* the router answered UPnP at the group, and NAT-PMP, to one client */
+    char **router_handled; /* each request the router has dealt with, as "nat_pmp 41234" */
+    size_t n_router_handled;
     char *challenge; /* the first captive portal request's X-Tailscale-Challenge */
     char *pcp_client;
 } netcheck_fake;
@@ -2132,8 +2133,6 @@ static bool fake_netcheck(const fake_daemon *fake, netcheck_fake *out)
     if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
         ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
         size_t requests = ts_json_object_get(&doc, 0, "http_requests");
-        char **answers = NULL;
-        size_t n_answers = 0;
         out->pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
         out->upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
         out->http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
@@ -2141,17 +2140,7 @@ static bool fake_netcheck(const fake_daemon *fake, netcheck_fake *out)
         out->stun_requests = ts_field_int64(&doc, 0, "stun_requests");
         out->bad_requests = ts_field_int64(&doc, 0, "bad_requests");
         out->http_requests = ts_json_count(&doc, requests);
-        ok = ts_field_strings(&doc, 0, "router_answers", &answers, &n_answers);
-        for (size_t g = 0; g < n_answers; g++) {
-            char want[64];
-
-            if (strncmp(answers[g], "upnp_group ", 11) != 0)
-                continue;
-            snprintf(want, sizeof want, "nat_pmp %s", answers[g] + 11);
-            for (size_t p = 0; p < n_answers; p++)
-                out->answered_at_group = out->answered_at_group || strcmp(answers[p], want) == 0;
-        }
-        ts_strings_free(answers, n_answers);
+        ok = ts_field_strings(&doc, 0, "router_handled", &out->router_handled, &out->n_router_handled);
         ok = ok && ts_field_string(&doc, 0, "pcp_client", &out->pcp_client);
         if (out->http_requests > 0)
             ok = ok && ts_field_string(&doc, ts_json_first(&doc, requests), "challenge", &out->challenge);
@@ -2165,16 +2154,26 @@ static void netcheck_fake_clear(netcheck_fake *f)
 {
     free(f->challenge);
     free(f->pcp_client);
+    ts_strings_free(f->router_handled, f->n_router_handled);
 }
 
 /* When the last check run began: no later than its own start. */
 static int64_t netcheck_began_us;
 
+/* How a check asks the fake's router about port mapping. */
+typedef enum {
+    ROUTER_UNASKED, /* not at all, as where no router is found */
+    ROUTER_ASKED,   /* as the check does, which counts the answers that come in its 250 ms */
+    ROUTER_AWAITED, /* so, with the check's first wait held till the router has dealt with each request */
+} router_ask;
+
+static const fake_daemon *router_fake;
+
 /* Checks the network against the fake's DERP map, its router and its HTTP server: never this
- * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look; with
- * no_router, asking no router about port mapping, as where none is found. */
+ * machine's; the system's IP versions as system_v4 and system_v6 say, unknown to look; asking the
+ * router as router says. */
 static ts_netcheck_error run_netcheck_with(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
-                                           ts_found system_v6, bool no_router, ts_netcheck_report *report)
+                                           ts_found system_v6, router_ask router, ts_netcheck_report *report)
 {
     ts_localapi_response r;
     ts_derp_map map;
@@ -2188,9 +2187,11 @@ static ts_netcheck_error run_netcheck_with(const fake_daemon *fake, int cancel_f
     CHECK(fake_netcheck_options(fake, &o));
     o.system_v4 = system_v4;
     o.system_v6 = system_v6;
-    o.no_router = no_router;
+    o.no_router = router == ROUTER_UNASKED;
+    router_fake = router == ROUTER_AWAITED ? fake : NULL;
     netcheck_began_us = now_us();
     err = ts_netcheck_run(&map, &o, cancel_fd, report);
+    router_fake = NULL;
     ts_derp_map_clear(&map);
     return err;
 }
@@ -2198,12 +2199,19 @@ static ts_netcheck_error run_netcheck_with(const fake_daemon *fake, int cancel_f
 static ts_netcheck_error run_netcheck_as(const fake_daemon *fake, int cancel_fd, ts_found system_v4,
                                          ts_found system_v6, ts_netcheck_report *report)
 {
-    return run_netcheck_with(fake, cancel_fd, system_v4, system_v6, false, report);
+    return run_netcheck_with(fake, cancel_fd, system_v4, system_v6, ROUTER_ASKED, report);
 }
 
 static ts_netcheck_error run_netcheck(const fake_daemon *fake, int cancel_fd, ts_netcheck_report *report)
 {
     return run_netcheck_as(fake, cancel_fd, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, report);
+}
+
+/* A check whose test needs the router's answers, or the record of its requests: as run_netcheck,
+ * but waiting for the router. */
+static ts_netcheck_error run_netcheck_awaiting_router(const fake_daemon *fake, ts_netcheck_report *report)
+{
+    return run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, ROUTER_AWAITED, report);
 }
 
 static const ts_netcheck_latency *latency_of(const ts_netcheck_report *r, int64_t id)
@@ -2245,7 +2253,7 @@ static ts_found captive_check(const fake_daemon *fake, const char *mode)
 /*
  * poll, which this test is linked with wrapped: the C library's, but that, once armed by the test
  * below, it makes the network check's cancel fd readable just as tcp_start looks at it; and once
- * armed with router_fake, it holds the check's first wait for the router's answers. Only
+ * armed with router_fake, it holds the check's first wait for the router. Only
  * tcp_start polls the cancel fd alone, without a timeout, right after the main loop's own such
  * poll, with no poll of the sockets between: that second poll in a row gets the byte first.
  */
@@ -2257,27 +2265,54 @@ static bool cancel_polled_last, cancel_written;
 
 /*
  * Armed with the fake, the next poll that waits, the network check main loop's first, is held till
- * the fake's router has answered UPnP's discovery at the group and NAT-PMP's request, both to one
- * client, which only this check asks at the group: asking for 2 s at most. That poll asks for the
- * router's socket already, as the check's 250 ms for the router were still to come as it began,
- * so the check reads the answers however late the fake sent them.
+ * the fake's router has dealt with, read and answered if it answers, each of the check's requests:
+ * NAT-PMP's, PCP's, and UPnP's discovery at the router and at the group. They're told from an
+ * earlier check's, which the fake may read late, by the port they came from, one of the polled
+ * sockets'. It asks for 2 s at most. That poll asks for the router's socket already, as the check's
+ * 250 ms for the router were still to come as it began, so the check reads the answers however late
+ * the fake sent them.
  */
-static const fake_daemon *router_fake;
+#define ROUTER_REQUESTS 4
 
-static void wait_for_router(const fake_daemon *fake)
+/* Whether the fake's router has dealt with all the check's requests, from a port in ports. */
+static bool router_done(const fake_daemon *fake, const uint16_t *ports, size_t n_ports)
+{
+    netcheck_fake where;
+    bool done = false;
+
+    if (fake_netcheck(fake, &where)) {
+        for (size_t p = 0; p < n_ports && !done; p++) {
+            size_t n = 0;
+            for (size_t i = 0; i < where.n_router_handled; i++) {
+                const char *port = strrchr(where.router_handled[i], ' ');
+                n += port != NULL && strtol(port + 1, NULL, 10) == ports[p];
+            }
+            done = n >= ROUTER_REQUESTS;
+        }
+    }
+    netcheck_fake_clear(&where);
+    return done;
+}
+
+static void wait_for_router(const fake_daemon *fake, const struct pollfd *fds, nfds_t n)
 {
     const struct timespec pause = {0, 5000000};
     int64_t until = now_ms() + 2000;
+    uint16_t ports[8];
+    size_t n_ports = 0;
 
-    for (;;) {
-        netcheck_fake where;
-        bool sent = fake_netcheck(fake, &where) && where.answered_at_group;
+    for (nfds_t i = 0; i < n && n_ports < sizeof ports / sizeof ports[0]; i++) {
+        struct sockaddr_storage at;
+        socklen_t len = sizeof at;
+        int type = 0;
+        socklen_t type_len = sizeof type;
 
-        netcheck_fake_clear(&where);
-        if (sent || now_ms() >= until)
-            return;
-        nanosleep(&pause, NULL);
+        if (getsockopt(fds[i].fd, SOL_SOCKET, SO_TYPE, &type, &type_len) == 0 && type == SOCK_DGRAM &&
+            getsockname(fds[i].fd, (struct sockaddr *)&at, &len) == 0 && at.ss_family == AF_INET)
+            ports[n_ports++] = ntohs(((const struct sockaddr_in *)&at)->sin_port);
     }
+    while (!router_done(fake, ports, n_ports) && now_ms() < until)
+        nanosleep(&pause, NULL);
 }
 
 int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout)
@@ -2288,7 +2323,7 @@ int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout)
         const fake_daemon *fake = router_fake;
 
         router_fake = NULL; /* once, and not for the fake's own requests */
-        wait_for_router(fake);
+        wait_for_router(fake, fds, n);
     }
 
     if (cancel_poll && cancel_polled_last && !cancel_written) {
@@ -2356,7 +2391,7 @@ static void test_netcheck(const fake_daemon *fake)
      * IP version after the check, which needs it no longer, has ended. */
     scenario(fake, "{}");
     t0 = now_ms();
-    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(run_netcheck_awaiting_router(fake, &report) == TS_NETCHECK_OK);
     took_us = now_us() - netcheck_began_us;
     CHECK(now_ms() - t0 < 2000);
     CHECK(report.udp && report.stun_sent && report.ipv4 && !report.over_tcp);
@@ -2404,7 +2439,7 @@ static void test_netcheck(const fake_daemon *fake)
                    "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01,\"drop\":2},"
                    "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"delay\":0.03,"
                    "\"mapped\":\"203.0.113.10:50000\",\"answer\":\"mapped\"}]}}");
-    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(run_netcheck_awaiting_router(fake, &report) == TS_NETCHECK_OK);
     took_us = now_us() - netcheck_began_us;
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_YES);
     fra = latency_of(&report, 1);
@@ -2733,7 +2768,7 @@ static void test_netcheck(const fake_daemon *fake)
     /* A router that answers none of them, the fake's: none of the port mapping protocols found,
      * though it was asked. */
     scenario(fake, "{\"netcheck\":{\"pmp\":false,\"pcp\":false,\"upnp\":false}}");
-    CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
+    CHECK(run_netcheck_awaiting_router(fake, &report) == TS_NETCHECK_OK);
     CHECK(report.upnp == TS_FOUND_NO && report.nat_pmp == TS_FOUND_NO && report.pcp == TS_FOUND_NO);
     CHECK(report.udp);
     ts_netcheck_report_clear(&report);
@@ -2744,15 +2779,15 @@ static void test_netcheck(const fake_daemon *fake)
 
 /* The likely reason a relayed connection has, from a network check against the fake's servers
  * as scenario stages them, its reply having come through DERP, over TCP, asking the fake's router
- * about port mapping unless no_router; with expect, the explanation it gives is checked too. */
-static ts_relay_cause relay_cause(const fake_daemon *fake, const char *scenario_json, bool no_router,
+ * about port mapping as router says; with expect, the explanation it gives is checked too. */
+static ts_relay_cause relay_cause(const fake_daemon *fake, const char *scenario_json, router_ask router,
                                   const char *expect)
 {
     ts_netcheck_report report;
     ts_relay_cause cause = TS_RELAY_UNKNOWN;
 
     scenario(fake, scenario_json);
-    CHECK(run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, no_router, &report) ==
+    CHECK(run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, router, &report) ==
           TS_NETCHECK_OK);
     if (report.latencies != NULL) {
         cause = ts_relay_cause_of(&report, false);
@@ -2783,7 +2818,7 @@ static void test_relay_reasons(const fake_daemon *fake)
     ts_netcheck_report report;
 
     /* No STUN server answers over UDP: blocked. */
-    CHECK(relay_cause(fake, udp_blocked, false,
+    CHECK(relay_cause(fake, udp_blocked, ROUTER_ASKED,
                       "No DERP server answered this device over UDP, which direct connections need.") ==
           TS_RELAY_UDP_BLOCKED);
     /* But a reply that came over UDP, through a peer relay, shows UDP gets out: it can't tell. */
@@ -2801,17 +2836,17 @@ static void test_relay_reasons(const fake_daemon *fake)
 
     /* London's server sees this device at another port than Frankfurt's, and the router, asked,
      * maps no port: a hard NAT, which may be the router's or a provider's past it. */
-    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), false,
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), ROUTER_ASKED,
                       "The DERP servers it talks to see it at different addresses or ports, so other "
                       "devices can't tell where to reach it, and its router offers no port mapping to "
                       "get past that.") ==
           TS_RELAY_HARD_NAT);
     /* And at another address. */
-    CHECK(relay_cause(fake, RELAY_SCENARIO("198.51.100.20:41641", NO_ROUTER_MAPPING), false, NULL) ==
+    CHECK(relay_cause(fake, RELAY_SCENARIO("198.51.100.20:41641", NO_ROUTER_MAPPING), ROUTER_ASKED, NULL) ==
           TS_RELAY_HARD_NAT);
     /* Where no router is asked, as where the gateway isn't a private address, a hard NAT still,
      * whose advice isn't the router's, as tailscaled maps no port then either. */
-    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), true,
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", NO_ROUTER_MAPPING), ROUTER_UNASKED,
                       "The DERP servers it talks to see it at different addresses or ports, so other "
                       "devices can't tell where to reach it, and no router was found at a private "
                       "address, as a home router's is, the only kind Tailscale maps a port through.") ==
@@ -2819,15 +2854,15 @@ static void test_relay_reasons(const fake_daemon *fake)
     /* With a router that maps ports, UPnP's, NAT-PMP's or PCP's, tailscaled gets past it: it can't
      * tell. */
     CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", "\"pmp\":false,\"pcp\":false,\"upnp\":true"),
-                      false, NULL) == TS_RELAY_UNKNOWN);
+                      ROUTER_AWAITED, NULL) == TS_RELAY_UNKNOWN);
     CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", "\"pmp\":true,\"pcp\":false,\"upnp\":false"),
-                      false, NULL) == TS_RELAY_UNKNOWN);
+                      ROUTER_AWAITED, NULL) == TS_RELAY_UNKNOWN);
     CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:50000", "\"pmp\":false,\"pcp\":true,\"upnp\":false"),
-                      false, NULL) == TS_RELAY_UNKNOWN);
+                      ROUTER_AWAITED, NULL) == TS_RELAY_UNKNOWN);
 
     /* Both servers see this device at one address, the fake's default, but the router maps no
-     * port. */
-    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:41641", NO_ROUTER_MAPPING), false,
+     * port. Its requests awaited, so that none reaches the next check's router late. */
+    CHECK(relay_cause(fake, RELAY_SCENARIO("203.0.113.10:41641", NO_ROUTER_MAPPING), ROUTER_AWAITED,
                       "This device's address and port don't vary with the server, but its router offers "
                       "no UPnP, NAT-PMP or PCP, through which a device behind a hard NAT could still "
                       "reach it directly.") == TS_RELAY_NO_PORT_MAPPING);
@@ -2835,7 +2870,8 @@ static void test_relay_reasons(const fake_daemon *fake)
     /* One address, but no router asked: port mapping is unknown, the fake's router hears nothing,
      * and it can't tell. */
     scenario(fake, RELAY_SCENARIO("203.0.113.10:41641", NO_ROUTER_MAPPING));
-    CHECK(run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, true, &report) == TS_NETCHECK_OK);
+    CHECK(run_netcheck_with(fake, -1, TS_FOUND_UNKNOWN, TS_FOUND_UNKNOWN, ROUTER_UNASKED, &report) ==
+          TS_NETCHECK_OK);
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO && report.upnp == TS_FOUND_UNKNOWN &&
           report.nat_pmp == TS_FOUND_UNKNOWN && report.pcp == TS_FOUND_UNKNOWN);
     CHECK(ts_relay_cause_of(&report, false) == TS_RELAY_UNKNOWN);
@@ -2846,7 +2882,7 @@ static void test_relay_reasons(const fake_daemon *fake)
 
     /* Nothing found here: UDP gets through at one address, and the router maps ports, as the fake's
      * does unless told otherwise. */
-    CHECK(relay_cause(fake, "{}", false,
+    CHECK(relay_cause(fake, "{}", ROUTER_AWAITED,
                       "This device's network check doesn't show what keeps the connection from being "
                       "direct: the cause may be on the device's own network.") == TS_RELAY_UNKNOWN);
     /* One region, so too few answers to tell whether the address varies: it can't tell, though the
@@ -2854,7 +2890,7 @@ static void test_relay_reasons(const fake_daemon *fake)
     CHECK(relay_cause(fake,
                       "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
                       "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01}]}}",
-                      false, NULL) == TS_RELAY_UNKNOWN);
+                      ROUTER_ASKED, NULL) == TS_RELAY_UNKNOWN);
     /* Nor with one server's answers alone: Frankfurt's, held till its second request over IPv4 came,
      * answer each, and the check, as tailscale's, takes the address for not varying, London being
      * silent; but no two servers were compared. */
@@ -2872,7 +2908,7 @@ static void test_relay_reasons(const fake_daemon *fake)
                           "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
                           "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"answer\":\"none\"},"
                           "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\"}]}}",
-                          false, NULL) == TS_RELAY_UNKNOWN);
+                          ROUTER_ASKED, NULL) == TS_RELAY_UNKNOWN);
     netcheck_fake_clear(&where);
 }
 
