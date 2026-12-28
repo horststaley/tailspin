@@ -116,7 +116,8 @@ typedef struct {
     ts_ipnbus_result result; /* once it isn't TS_IPNBUS_MORE, every call returns it */
     int status;       /* the answer's status, once its head came; 0 before */
     char *refusal;    /* a refusal's body, at most TS_IPNBUS_MAX_REFUSAL bytes, NUL-terminated; NULL
-                       * till the answer's head says it's one */
+                       * till the answer's head says it's one. ts_ipnbus_reader_free frees it,
+                       * unless the caller takes it, setting it to NULL, to free it itself */
     size_t refusal_len;
 } ts_ipnbus_reader;
 
@@ -201,10 +202,11 @@ enum {
 /*
  * Whether a message that tells this calls for a read of tailscaled's state, and of what, in *reads
  * (TS_READ_*): everything after a change of state or prefs, a login finished, an error, or one
- * unread; the services and the exit node recommended after the devices change; the files as they
- * come; its policy as it changes; Taildrive's shares as they change; the status alone for a login
- * awaited and its problems. Engine updates, which another watch may ask for, call for none, nor
- * files said to wait, which the reader that knows of none adds as TS_NOTIFY_FILES.
+ * unread; the services and the exit node recommended after the devices change; the exit node
+ * recommended when a message tells of one; the files as they come; its policy as it changes;
+ * Taildrive's shares as they change; the status alone for a login awaited and its problems. Engine
+ * updates, which another watch may ask for, call for none, nor files said to wait, which the reader
+ * that knows of none adds as TS_NOTIFY_FILES.
  */
 bool ts_notify_reads(unsigned tells, unsigned *reads);
 
