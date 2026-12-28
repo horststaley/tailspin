@@ -118,13 +118,13 @@ does with what it read.
   `ts_ipnbus_unstreamed_reads`, `ts_ipnbus_read_all` and `ts_ipnbus_backoff_ms` proved at `main`'s
   code, in the section on the event stream; `ts_notify_reads` and `ts_notify_spaced` proved at #47's
   b22ce9a, on code that has changed since: [#50](https://github.com/horststaley/tailspin/pull/50)
-  added Taildrive's shares to both. To prove: #47's rows on the two again. `src/ui/bus.c`, which
-  watches the stream on a thread of its own and hands what it tells to the main loop:
-  `watch_thread`, `on_message`, `post`, `deliver`, `event_free`, `describe_down`, `wait_to_retry`,
-  `drain`, `shared_ref`, `shared_unref`, `stopping`, `open_pipe`, `poke`, `ts_bus_new`,
-  `ts_bus_retry` and `ts_bus_free`: no run. To prove: each message reaches the main loop at most
-  once, in order, and is freed once; nothing reaches a bus once `ts_bus_free` has returned; and the
-  thread holds the shared state till it ends.
+  added Taildrive's shares to both. To prove: rows 646 and 647, which group 3's part D, below,
+  states for the code as it is. `src/ui/bus.c`, which watches the stream on a thread of its own and
+  hands what it tells to the main loop: `watch_thread`, `on_message`, `post`, `deliver`,
+  `event_free`, `describe_down`, `wait_to_retry`, `drain`, `shared_ref`, `shared_unref`, `stopping`,
+  `open_pipe`, `poke`, `ts_bus_new`, `ts_bus_retry` and `ts_bus_free`: no run. To prove: each
+  message reaches the main loop at most once, in order, and is freed once; nothing reaches a bus
+  once `ts_bus_free` has returned; and the thread holds the shared state till it ends.
 - `ts_json_tokenize`, `ts_json_parse`, its accessors and `ts_json_free` in `src/core/json.c`, and
   `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
   in those on JSON and on fields when memory runs out, the latter's run proving that `ts_json_parse`
@@ -211,7 +211,9 @@ does with what it read.
   say. Run 86 proved, at #85's d93f3b8, in the section on the network check, with a published Lean
   statement, that the map's regions have IDs above 0, each once and in ascending order, and each
   score is 0 or finite and above 0. The earlier runs' other rows on `parse_scores` and
-  `ts_derp_map_parse`, of the code before the change, haven't been run again.
+  `ts_derp_map_parse`, of the code before the change, haven't been run again. Group 3's part D,
+  below, states every function of `derpmap.c` again, as rows 634 to 645, for the code as it is. To
+  prove: those rows.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -730,6 +732,65 @@ every function the rows call in their own files is proved from its code, `ts_pin
 `profile_from` and `ts_suggestion_clear` among them. No row says a call returns. The results are for
 x86-64 Linux with strict aliasing, C11 and a signed `char`, and rest on Aristotle's model of C and
 its library.
+
+Group 3's part D, in [#97](https://github.com/horststaley/tailspin/pull/97): spec run 194, at
+`main`'s 7865505, stated rows 634 to 647 of `src/core`'s spec for every function of `derpmap.c`,
+each its own row, and for `ts_notify_reads` and `ts_notify_spaced` in `ipnbus.c`, none with a result
+before the PR's proof run: 8 as Lean and 6 mixed, none as prose alone. #97, at d018a55, changes only
+comments, so the rows hold for its code as for `main`'s. Rows 634 to 636 are `node_clear`,
+`region_clear` and `ts_derp_map_clear`, each stated for the partial states a parse that failed
+leaves too; rows 637 to 644 are `region_id`, `number_value`, `parse_node`, `parse_region`,
+`compare_regions`, `parse_scores`, `ts_derp_map_parse` and `ts_derp_map_find`; and row 645 is the
+parser's edge cases. Rows 646 and 647 are `ipnbus.c`'s two, for any `unsigned` the stream tells of.
+They state for the code as #85 and #50 left it what the earlier runs' rows, in the survey's entries
+above, stated of the code before.
+
+The mixed rows give in words what their Lean doesn't state. In rows 640 and 643, it's that a false
+with no failure in `json.c` or `fields.c` means the function's own `calloc` returned NULL: the Lean
+says false only when memory ran out there or, for `parse_region`, `Nodes` is a non-empty array, and
+for `ts_derp_map_parse`, `Regions` is an object with a member, the only cases in which each calls
+`calloc`. In row 641, it's that `compare_regions`' result is a consistent total order for `qsort`,
+which follows from the result the Lean states; that `qsort`'s calls through the pointer behave as a
+direct call does is left to row 643. In row 644, it's that for a map `ts_derp_map_parse` built, the
+region found is the only one with that ID, which follows from row 643's strictly ascending IDs; in
+row 645, whose Lean states its cases as facts about the published description of the map the parser
+builds, that the call is false, with nothing left allocated, when each allocation in turn fails, by
+row 643; and in row 646, that `ts_notify_reads` calls no allocation function.
+
+Three rows say more than the request asked, and the code bears them out. Row 638 takes
+`number_value` for any token of a document, requiring the token to lie within the text only when
+it's a number, and spells out its reading: whole-part digits taken while the value is below 1e17,
+later ones raising the exponent; fraction digits taken while it's below 1e17, later ones dropped;
+exponent digits while the exponent read so far is below 10000, so that it can't overflow; `-` giving
+-0.0 for zero; and 0 on underflow. Row 639 says that when `parse_node` fails, the strings before the
+one whose copy failed are copied, that one and those after it NULL, the ports 0 and the flags false.
+Row 642 takes `parse_scores` for any map whose members hold values of their types, not only the one
+the parser built from the same document, a later score for a region overriding an earlier one. Rows
+643 and 645 say of the keys what the request asked: row 643, as d018a55's comment in `derpmap.h` now
+does, that of the members of `Regions` whose keys read as one ID, the first whose value is an object
+is kept, so that in `{"1":5,"1":{...}}` the second is; and row 645 that `007` reads as 7, and that
+2^53 - 1 is kept and 2^53 left out.
+
+The rows rest on the request's rules. A non-NULL pointer passed with a length of 0 still points
+into, or one past the end of, a live object, as both of `ts_derp_map_parse`'s callers' do:
+`netcheck_thread` and `region_name`, in `src/ui/client.c`, pass the body of an answer they asked for
+with a limit of `TS_LOCALAPI_MAX_RESPONSE` bytes, 64 MiB, NULL or a block `malloc` gave. Rows 638 to
+640, 642 and 643 take the text to be shorter than 2^62 bytes, as these answers are; below that, the
+(`SIZE_MAX` - 1) / 3 bytes over which `ts_json_get_string` refuses a string without an allocation
+failing are out of reach. `json.c`'s and `fields.c`'s contracts, rows 36 to 53, in the leak-free
+form #48's run proved, are premises, not proved again: nothing stays allocated when they fail, and
+nothing but what they give when they don't. The C library is as C11 has it: `free(NULL)` does
+nothing, `calloc` may fail and its bytes read as NULL, 0, false and +0.0, `memset` and `isfinite` do
+as specified, and `qsort` sorts with the comparison it's given, an explicit premise of row 643's
+statement. Doubles are IEEE 754, each operation rounded to nearest, ties to even, with no multiply
+and add contracted, as the Makefile's `-std=c11` has GCC do. No object is larger than `PTRDIFF_MAX`
+bytes. No row says a call returns. The rows are for x86-64 Linux with strict aliasing, C11 and a
+32-bit `unsigned`, and rest on Aristotle's model of C and its library. The run asked no questions.
+
+d018a55, comments only, has `derpmap.h` say which regions the parser keeps, as above, and `ipnbus.h`
+say that `ts_notify_reads` calls for reading the exit node recommended when a message tells of one,
+as it does, and that `ts_ipnbus_reader_free` frees a refusal's body unless the caller takes it, as
+`watch_ended`, in `localapi.c`, does.
 
 ### D-Bus calls
 
