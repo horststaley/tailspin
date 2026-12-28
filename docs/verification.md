@@ -131,16 +131,17 @@ does with what it read.
   leaks nothing, whether or not memory runs out.
 - `ts_status_parse` in `src/core/status.c`, with its static helpers: #60's run, in the section on
   devices by person, claims no freedom from leaks for `ts_status_parse`, nor for `user_entry`,
-  `parse_peer`, `parse_peers` and `parse_caps`, and no other run has proved it; and it left
-  unresolved, as row 4, that nothing else `ts_status_parse` gives changes, compared with its code
-  at 0948c3f. The owner chose to set row 4 aside, not proved: it compares the code with a version
-  no longer in the tree, which a run would need besides `main`'s files, and the parse hasn't
-  changed since #60. Until group 3's part B, no row stated the rest of what `ts_status_parse` gives,
-  which row 4 pinned only against that version: its top-level fields, when it returns true, and
-  `have_self`. In row 4's place, that part's spec run, in #92, stated row 541, which falls short of
-  the whole result, as the part's record, below, says: its proof run is asked for the whole result,
-  as a new row where row 541 falls short. To prove, in that run: for any bytes, whether or not
-  memory runs out, no leak; and that result.
+  `parse_peer`, `parse_peers` and `parse_caps`, and no run proved it before run 188; and it left
+  unresolved, as row 4, that nothing else `ts_status_parse` gives changes, compared with its code at
+  0948c3f. The owner chose to set row 4 aside, not proved: it compares the code with a version no
+  longer in the tree, which a run would need besides `main`'s files, and the parse hasn't changed
+  since #60. Until group 3's part B, no row stated the rest of what `ts_status_parse` gives, which
+  row 4 pinned only against that version: its top-level fields, when it returns true, and
+  `have_self`. In row 4's place, that part's spec run, in #92, stated row 541, whose words fall
+  short of the whole result, though its Lean gives it whole; run 188 proved row 541 at #92's
+  9f77e6e, and that `ts_status_parse` leaks nothing, for any bytes, whether or not memory runs out,
+  which row 540 claims; row 540 stays unresolved as worded, for two of its contracts on static
+  functions, which rows 557 and 558 state again and prove, as the part's record, below, says.
 - `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
   `parse_peer`, `parse_peers`, `add_cap`, `parse_caps`, `peer_clear` and `ends_with`, and
   `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
@@ -149,22 +150,25 @@ does with what it read.
   `ts_peer_describe_connection`, `ts_status_self_has_cap`, `ts_status_debug_line`, `ts_logged_out`
   and `ts_can_log_out`: proved by run 118, at #87's fa267d7, as rows 244 to 259, below, with
   `ts_logged_in`'s memory safety as row 260: no undefined behaviour for a status `ts_status_parse`
-  gave; `ts_peer_describe_connection` writes nothing for a `size` of 0, else a NUL-terminated,
-  valid UTF-8 string within `buf[0, size)`, `""` where `snprintf` failed, as #87's 3baa1ca has it
-  check; and `ts_status_find_peer` gives the first peer with the ID, or NULL. Run 163's move of the
-  Lean project left these rows, and those above, out of its build, as the section on what Tailspin
-  does with what it read records: group 3's run on the parsers is to prove them again.
-  `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`, which put `ts_status_debug_line`'s
-  line after the versions of Tailspin and its libraries in the text the About window offers to copy
-  or save: no run. To prove: `debug_info`'s text is the versions and that line, as its comment
-  says, whatever the status holds.
-- `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run. To prove: for any bytes,
-  whether or not memory runs out, no undefined behaviour and no leak; true exactly for a JSON
-  object, nested at most `TS_JSON_MAX_DEPTH` deep, as `ts_json_parse` takes it, memory allowing,
-  with each string and list as `ts_field_string` and `ts_field_strings` read them and each flag as
-  `ts_field_bool` does; on false, `*out` zeroed.
+  gave; `ts_peer_describe_connection` writes nothing for a `size` of 0, else a NUL-terminated, valid
+  UTF-8 string within `buf[0, size)`, `""` where `snprintf` failed, as #87's 3baa1ca has it check;
+  and `ts_status_find_peer` gives the first peer with the ID, or NULL. Run 163's move of the Lean
+  project left these rows, and those above, out of its build, as the section on what Tailspin does
+  with what it read records; run 188 proved them again at #92's 9f77e6e, as rows 509 to 539, below,
+  with rows 550 to 556 for the clauses of rows 245 to 254 that the new rows leave out. `debug_info`
+  and `ts_about_dialog_new` in `src/ui/about.c`, which put `ts_status_debug_line`'s line after the
+  versions of Tailspin and its libraries in the text the About window offers to copy or save: no
+  run. To prove: `debug_info`'s text is the versions and that line, as its comment says, whatever
+  the status holds.
+- `ts_prefs_parse` and `ts_prefs_clear` in `src/core/prefs.c`: no run before run 188, which proved
+  what follows at #92's 9f77e6e, as rows 502 and 503, below. To prove: for any bytes, whether or not
+  memory runs out, no undefined behaviour and no leak; true exactly for a JSON object, nested at
+  most `TS_JSON_MAX_DEPTH` deep, as `ts_json_parse` takes it, memory allowing, with each string and
+  list as `ts_field_string` and `ts_field_strings` read them and each flag as `ts_field_bool` does;
+  on false, `*out` zeroed.
 - `ts_profile_parse`, `ts_profiles_parse`, `ts_profile_clear` and `ts_profiles_free` in
-  `src/core/profiles.c`, with the static `profile_from`: no run. To prove: for any bytes, whether or
+  `src/core/profiles.c`, with the static `profile_from`: no run before run 188, which proved what
+  follows at #92's 9f77e6e, as rows 504 to 508 and 549, below. To prove: for any bytes, whether or
   not memory runs out, no undefined behaviour and no leak; `ts_profile_parse` reads `null` as the
   new profile and otherwise takes an object, and `ts_profiles_parse` reads `null` as none and
   otherwise takes an array, skipping elements that aren't objects or have no ID, as `profiles.h`
@@ -176,22 +180,25 @@ does with what it read.
   `ts_json_parse` takes it, each with a `Name` that `ts_field_string` reads as non-empty, as it
   doesn't one holding U+0000, memory allowing, giving one file for each, in order, its name a copy
   of `Name` and its size `Size` as `ts_field_int64` reads it; on false, `*out` NULL and `*n` 0.
-- `ts_suggestion_parse` in `src/core/suggest.c`: no run; `suggest.c`'s other functions are proved at
-  `main`'s code, in the section on the recommended exit node on main. To prove: for any bytes, no
-  undefined behaviour and no leak; the ID and name as `ts_field_string` reads them, or none, and on
-  false the suggestion cleared.
+- `ts_suggestion_parse` in `src/core/suggest.c`: no run before run 188, which proved what follows at
+  #92's 9f77e6e, as row 542, below; `suggest.c`'s other functions are proved at `main`'s code, in
+  the section on the recommended exit node on main. To prove: for any bytes, no undefined behaviour
+  and no leak; the ID and name as `ts_field_string` reads them, or none, and on false the suggestion
+  cleared.
 - `ts_ping_parse` and `ts_ping_result_clear` in `src/core/ping.c`, with the static `get_string`,
-  `get_bool`, `get_region` and `get_latency`: no run; `ts_ping_parse_seconds`, with `is_digit` and
-  `take_digit`, is proved at `main`'s code, in the section on ping latency. To prove: for any bytes,
-  no undefined behaviour and no leak; true exactly as `ping.h` says, but that a text nested deeper
-  than `TS_JSON_MAX_DEPTH` is refused, as `ts_json_parse` refuses it, a reply's latency taken when
-  it's at most an hour once rounded to the microsecond, and refused where `ts_ping_parse_seconds`
-  refuses its number, as one longer than 256 characters, and the region's ID where
-  `ts_json_get_int64` does, as one with a fraction or an exponent or past 64 bits, and on false
-  `*out` empty; `local_ip` as `IsLocalIP` says; for a reply, the latency as `ts_ping_parse_seconds`
-  reads it, and the way it came a peer relay when `PeerRelay` names one, with it as the endpoint,
-  else DERP when the region's ID is more than 0, with that ID and `DERPRegionCode`, else direct when
-  `Endpoint` names one, with it, else unknown; and each string a copy, "" for none.
+  `get_bool`, `get_region` and `get_latency`: no run before run 188, which proved what follows at
+  #92's 9f77e6e, as rows 543 to 548, 560 and 561, below; `ts_ping_parse_seconds`, with `is_digit`
+  and `take_digit`, is proved at `main`'s code, in the section on ping latency. To prove: for any
+  bytes, no undefined behaviour and no leak; true exactly as `ping.h` says, but that a text nested
+  deeper than `TS_JSON_MAX_DEPTH` is refused, as `ts_json_parse` refuses it, a reply's latency taken
+  when it's at most an hour once rounded to the microsecond, and refused where
+  `ts_ping_parse_seconds` refuses its number, as one longer than 256 characters, and the region's ID
+  where `ts_json_get_int64` does, as one with a fraction or an exponent or past 64 bits, and on
+  false `*out` empty; `local_ip` as `IsLocalIP` says; for a reply, the latency as
+  `ts_ping_parse_seconds` reads it, and the way it came a peer relay when `PeerRelay` names one,
+  with it as the endpoint, else DERP when the region's ID is more than 0, with that ID and
+  `DERPRegionCode`, else direct when `Endpoint` names one, with it, else unknown; and each string a
+  copy, "" for none.
 - `ts_services_parse` and `src/core/services.c`, `ts_shares_parse` and `src/core/serve.c`,
   `ts_drive_shares_parse` and `src/core/drive.c`, and `ts_derp_map_parse` in `src/core/derpmap.c`,
   with the static functions it calls: proved at `main`'s code, in the sections on Tailscale
@@ -624,18 +631,18 @@ library.
 Group 3's part B, in [#92](https://github.com/horststaley/tailspin/pull/92): spec run 185, at
 `main`'s d7b3a53, stated rows 502 to 548 of `src/core`'s spec for this section's entries on
 `status.c`, `prefs.c`, `profiles.c`, `ts_suggestion_parse` and `ping.c`, above, none with a result
-yet: 41 as Lean and 6 mixed, none as prose alone. 31 of them, rows 509 to 539, restate on this code
-`status.c`'s rows that run 163's move of the Lean project left out of its build: rows 2, 3, 5, 6,
-54 to 62, 244 to 260 and 102. Row 540 states that `ts_status_parse` leaks nothing, which no row had
-claimed, resting for `ts_status_clear` on rows 511 and 513, which free every block, and row 541
-states what `ts_status_parse` gives, in the place of row 4, which the owner set aside, as the entry
-on `ts_status_parse`, above, says. Row 541 is short of the whole result the request asked for: it
-names `backend_state` among the strings read from the top level, where `ts_field_string` reads
-`BackendState` into `backend_state_text` and `backend_state` is `ts_backend_state_from_string` of
-that, and it leaves `backend_state_text` out; and it gives `tailnet` and `magic_dns` as
-`CurrentTailnet`'s `Name` and `MagicDNSEnabled` without saying that they are read as
-`ts_field_string` and `ts_field_bool` read them, a `MagicDNSEnabled` of 1 reading as false. The rest
-are the other parsers' rows: 502 to 508 for `prefs.c` and `profiles.c`, 542 for
+before run 188, below: 41 as Lean and 6 mixed, none as prose alone. 31 of them, rows 509 to 539,
+restate on this code `status.c`'s rows that run 163's move of the Lean project left out of its
+build: rows 2, 3, 5, 6, 54 to 62, 244 to 260 and 102. Row 540 states that `ts_status_parse` leaks
+nothing, which no row had claimed, resting for `ts_status_clear` on rows 511 and 513, which free
+every block, and row 541 states what `ts_status_parse` gives, in the place of row 4, which the owner
+set aside, as the entry on `ts_status_parse`, above, says. Row 541's words are short of the whole
+result the request asked for: it names `backend_state` among the strings read from the top level,
+where `ts_field_string` reads `BackendState` into `backend_state_text` and `backend_state` is
+`ts_backend_state_from_string` of that, and it leaves `backend_state_text` out; and it gives
+`tailnet` and `magic_dns` as `CurrentTailnet`'s `Name` and `MagicDNSEnabled` without saying that
+they are read as `ts_field_string` and `ts_field_bool` read them, a `MagicDNSEnabled` of 1 reading
+as false. The rest are the other parsers' rows: 502 to 508 for `prefs.c` and `profiles.c`, 542 for
 `ts_suggestion_parse` and 543 to 548 for `ping.c`. Each restated row says it keeps the old claim
 word for word. Rows 509 to 521 and 539 do, but rows 511 and 520 each add a sentence in brackets:
 that every block the status owned is freed, and that a `parse_caps` that finds members but keeps
@@ -679,6 +686,46 @@ count of 0 when every member is left out, as `self_caps` does in `parse_caps`' c
 `ts_status_clear` frees them all the same. `ts_json_object_get` gives a key's first member where an
 object repeats it, and `ts_json_get_string` reads an escaped surrogate without its other half as
 U+FFFD.
+
+Run 188, at #92's 9f77e6e, took rows 502 to 548, as the PR's spec file records under "Proof run
+188": of the 60 properties in its scope, those 47 and 13 rows it added, 549 to 561, 59 proved and 1
+unresolved, none refuted. loopd's count, 122 of 220 proved, 1 refuted and 97 unresolved, takes in
+the module's older entries, the refuted one row 460's first wording, from run 179. The run numbered
+its entries for rows 506 to 521 otherwise; the spec file matches them on the spec-run entry each
+names. Every row but 540 is proved, row 541 among them, whose Lean gives `ts_status_parse`'s whole
+result as `status.c` computes it, `backend_state_text` and `ts_field_bool`'s `magic_dns` included:
+the shortfall was in its words alone. Rows 522 to 538 imply rows 244 to 260 as worded, the run says,
+some clauses through the rows it added alone: what rows 245, 247, 249 and 251 say each call reads,
+in rows 550 to 553; row 252's exact text and its cut, in row 554; that row 254's call reads no
+`error` when it has a status, in row 555, and returns NULL only when memory runs out, in row 556.
+Row 530's condition that `buf` not overlap the peer is needed only for the string `snprintf`'s `%s`
+reads, where overlap is undefined; elsewhere in the peer it isn't, but writing there would change
+the peer, which "reads only the peer" rules out.
+
+Row 540 stays unresolved as worded, for a gap in its premises, not in the code. It's proved that
+`ts_status_parse` leaks nothing, for any bytes, whatever allocation fails, as are the row's
+contracts on `user_entry`, `add_cap` and `parse_caps`; but those on `parse_peer` and `parse_peers`
+take any token index, where the leak-free contracts of `ts_field_string` and `ts_field_strings` they
+rest on claim nothing but for `TS_JSON_NONE` or a token that begins a value. Rows 557 and 558 state
+the two again for such indices, and are proved; and every call passes one. `ts_status_parse` calls
+`parse_peer` with `Self`'s value only when it's an object, and `parse_peers` with `*out` zeroed and
+token 0, which it has checked is an object; `parse_peers` calls `parse_peer` only with a value of
+`Peer`'s that's an object; and for both, `users` is the value of token 0's `User` member, as
+`ts_json_object_get` gives it, or `TS_JSON_NONE`.
+
+Rows 549, 554, 556, 559, 560 and 561 are checked theorems with no published contract, and all but
+row 554 take an added premise, which each names: row 549 that `ts_profiles_parse`'s own `calloc`
+succeeds; row 556 that `strbuf.c`'s appends fail only when memory runs out, and the line is shorter
+than `SIZE_MAX`; row 559 that `ts_field_time` is false only when memory runs out, and `calloc`,
+`strdup` and `strndup` give NULL only when an allocation fails; rows 560 and 561 that `strdup`
+succeeds. Row 554 takes `ts_format_trim` as `format.h` states it, and each translation as keeping
+its message's arguments. `json.c`'s and `fields.c`'s contracts are premises, as #48's run proved
+them; `ts_prefs_hold_login`, `ts_format_trim`, `ts_time_parse_rfc3339`,
+`ts_taildrop_target_from_int`, `strbuf.c` and gettext are taken as their headers and documents say;
+every function the rows call in their own files is proved from its code, `ts_ping_parse_seconds`,
+`profile_from` and `ts_suggestion_clear` among them. No row says a call returns. The results are for
+x86-64 Linux with strict aliasing, C11 and a signed `char`, and rest on Aristotle's model of C and
+its library.
 
 ### D-Bus calls
 
