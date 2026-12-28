@@ -81,7 +81,8 @@ static bool is_recommended(const ts_peer *node, const char *recommended)
 }
 
 /* The index in status->mullvad of the recommended node, if it's one of Mullvad's the status lists
- * apart and not among the peers, as the one in use is; else SIZE_MAX. */
+ * apart and not among the peers that offer to be an exit node, as the one in use is; else
+ * SIZE_MAX. */
 static size_t recommended_mullvad_node(const ts_status *status, const char *recommended)
 {
     for (size_t i = 0; i < status->n_peers; i++) {
