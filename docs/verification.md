@@ -135,10 +135,12 @@ does with what it read.
   unresolved, as row 4, that nothing else `ts_status_parse` gives changes, compared with its code
   at 0948c3f. The owner chose to set row 4 aside, not proved: it compares the code with a version
   no longer in the tree, which a run would need besides `main`'s files, and the parse hasn't
-  changed since #60. No row states the rest of what `ts_status_parse` gives, which row 4 pinned
-  only against that version: its top-level fields, when it returns true, and `have_self`. So in
-  row 4's place, group 3's part B, in #92, asks for a row stating its whole result. To prove, in
-  that part's run: for any bytes, whether or not memory runs out, no leak; and that result.
+  changed since #60. Until group 3's part B, no row stated the rest of what `ts_status_parse` gives,
+  which row 4 pinned only against that version: its top-level fields, when it returns true, and
+  `have_self`. In row 4's place, that part's spec run, in #92, stated row 541, which falls short of
+  the whole result, as the part's record, below, says: its proof run is asked for the whole result,
+  as a new row where row 541 falls short. To prove, in that run: for any bytes, whether or not
+  memory runs out, no leak; and that result.
 - `ts_status_parse` and `ts_status_clear` in `src/core/status.c`, with the static `user_entry`,
   `parse_peer`, `parse_peers`, `add_cap`, `parse_caps`, `peer_clear` and `ends_with`, and
   `ts_peer_is_mullvad` and `ts_backend_state_from_string`: proved at `main`'s code, in the section
