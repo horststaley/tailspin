@@ -175,9 +175,12 @@ does with what it read.
   says, `*n` the number it gives; each string as `ts_field_string` reads it; and on false, `*out`
   empty.
 - `ts_taildrop_parse_waiting`, `ts_waiting_files_free` and `ts_taildrop_access_denied` in
-  `src/core/taildrop.c`: no run. To prove: for any bytes, no undefined behaviour and no leak; true
-  exactly for `null` or an array of objects, nested at most `TS_JSON_MAX_DEPTH` deep, as
-  `ts_json_parse` takes it, each with a `Name` that `ts_field_string` reads as non-empty, as it
+  `src/core/taildrop.c`: no run before run 191, which proved what follows at #95's 24fa096, as rows
+  580 and 582, "memory allowing" by a result it didn't publish, and `ts_taildrop_access_denied` as
+  row 628, for a body that's NULL or points to a live object, as every caller's does, in the section
+  on names and paths for Taildrop and Taildrive. To prove: for any bytes, no undefined behaviour and
+  no leak; true exactly for `null` or an array of objects, nested at most `TS_JSON_MAX_DEPTH` deep,
+  as `ts_json_parse` takes it, each with a `Name` that `ts_field_string` reads as non-empty, as it
   doesn't one holding U+0000, memory allowing, giving one file for each, in order, its name a copy
   of `Name` and its size `Size` as `ts_field_int64` reads it; on false, `*out` NULL and `*n` 0.
 - `ts_suggestion_parse` in `src/core/suggest.c`: no run before run 188, which proved what follows at
@@ -1163,23 +1166,28 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `delete_thread`,
   `place`, `open_temp`, `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `on_account`
   (`account_error` on `main`) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
-  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped`: `ts_taildrop_name_ok`
-  proved at `main`'s code, in the section on Taildrop's names, the tar archive and the received
-  files' notices, and `ts_taildrop_file_path` unresolved there; the rest no run. To prove: a name
-  that's empty, holds a `/`, or is `.` or `..` is refused; otherwise the file is written only in the
-  folder chosen, as the name, or as `STEM (N).EXT` for an N from 2 to 999, never over another file
-  nor through a link at that name, but where the file system can make neither a hard link nor a
-  rename that refuses to replace one, where a file made between `rename_new`'s check and its
-  `rename` may be replaced, and a file there already counts as this one only when it holds just what
-  this one does; and the request's path is `TS_TAILDROP_FILES_PATH` and the name, each byte but RFC
-  3986's unreserved ones as `%XX`, never a `.` or `..` segment. The code as it is doesn't meet that
-  last clause: `append_escaped` keeps `.`, and `delete_thread` refuses none of the names
-  `save_thread` refuses, though `ts_taildrop_parse_waiting` lists no empty name and `append_escaped`
-  writes a `/` as `%2F`, nor does `ts_taildrop_put_path` refuse a stable ID of `.` or `..`; the
-  group's PR is to make it, and its run to prove it. It does: `ts_taildrop_name_ok` takes a name
-  that's one path segment, not empty, `.` or `..` and holding no `/`; `ts_taildrop_file_path` and
-  `ts_taildrop_put_path` give no path for a name, or a stable ID, that isn't one; and
-  `delete_thread` refuses such a name, as `save_thread` does, before any request.
+  `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped` until #84:
+  `ts_taildrop_name_ok` proved at #71's code, in the section on Taildrop's names, the tar archive
+  and the received files' notices, and unchanged since; `ts_taildrop_file_path` unresolved there,
+  and changed since by #84, in the section on the window's code split, which replaced
+  `append_escaped` with `put_escaped`, so that group 3's part C states its row again, which run 191
+  proved at #95's 24fa096, below, as rows 562, 572 and 617, with the helpers #84 added for it as
+  rows 584 to 586, 589 and 590, its clause that it gives NULL only when `malloc` does argued in
+  words; the rest no run. To prove: a name that's empty, holds a `/`, or is `.` or `..` is refused;
+  otherwise the file is written only in the folder chosen, as the name, or as `STEM (N).EXT` for an
+  N from 2 to 999, never over another file nor through a link at that name, but where the file
+  system can make neither a hard link nor a rename that refuses to replace one, where a file made
+  between `rename_new`'s check and its `rename` may be replaced, and a file there already counts as
+  this one only when it holds just what this one does; and the request's path is
+  `TS_TAILDROP_FILES_PATH` and the name, each byte but RFC 3986's unreserved ones as `%XX`, never a
+  `.` or `..` segment. The code as it is doesn't meet that last clause: `append_escaped` keeps `.`,
+  and `delete_thread` refuses none of the names `save_thread` refuses, though
+  `ts_taildrop_parse_waiting` lists no empty name and `append_escaped` writes a `/` as `%2F`, nor
+  does `ts_taildrop_put_path` refuse a stable ID of `.` or `..`; the group's PR is to make it, and
+  its run to prove it. It does: `ts_taildrop_name_ok` takes a name that's one path segment, not
+  empty, `.` or `..` and holding no `/`; `ts_taildrop_file_path` and `ts_taildrop_put_path` give no
+  path for a name, or a stable ID, that isn't one; and `delete_thread` refuses such a name, as
+  `save_thread` does, before any request.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -1234,9 +1242,13 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_taildrop_target_reason` in `src/core/taildrop.c`; and `ts_client_send_file_async`,
   `send_file_thread` and `read_stream` in `src/ui/client.c`: `ts_taildrop_send_name`'s result,
   `ts_taildrop_can_send`, `ts_taildrop_target_from_int` and `ts_taildrop_target_reason` proved at
-  `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
-  notices; `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and
-  `ts_taildrop_put_path`, unresolved there; `client.c`'s no run. To prove, what's left of: for any
+  #71's code, in the section on Taildrop's names, the tar archive and the received files' notices;
+  `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and `ts_taildrop_put_path`,
+  unresolved there; `client.c`'s no run. Since then #84 has changed `ts_taildrop_send_name` and
+  `ts_taildrop_put_path`, so that group 3's part C states their rows again, which run 191 proved at
+  #95's 24fa096, below, as rows 563 to 565, 572 and 618, with the helpers #84 added for them as rows
+  584 to 588, 591 and 592, its clauses on when they give NULL argued in words; the static helpers
+  and the other three are unchanged, and their results stand. To prove, what's left of: for any
   local name, no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character
   `tailscaled` refuses but one Unicode hasn't assigned, which `taildrop.h` says stays, as Tailspin
   has no Unicode tables, and the receiver refuses, nor `?` for a Windows device, is at most the
@@ -1246,8 +1258,14 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   segment, as above.
 - A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
   `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: `ts_tar_open`'s
-  refusal of a folder name that isn't one segment proved at `main`'s code, in the section on
-  Taildrop's names, the tar archive and the received files' notices, the rest unresolved there. To
+  refusal of a folder name that isn't one segment proved at #71's code, in the section on Taildrop's
+  names, the tar archive and the received files' notices, the rest unresolved there. Since then #84
+  has moved the deciding out of the I/O and changed `ts_tar_open`, `ts_tar_read`, `walk`,
+  `list_names`, `join`, `entry_head`, `put_name` and `decimal_digits`, so that group 3's part C
+  states #71's rows on them again. Run 191, below, proved at #95's 24fa096 rows 566, 573, 576, 577,
+  579, 593 to 605, 607, 608 and 612 to 616 on them and the helpers #84 added; and, as rows 619 to
+  627 and 629 to 633, rows 567 to 571, 574, 575, 578, 583, 606 and 609 to 611, unresolved as worded,
+  with the rules their contracts left out. The helpers #84 left as they were keep their results. To
   prove, what's left of: for any folder, no undefined behaviour and no leak; every header's fields
   within their bytes and its checksum right, a name too long for one given in a PAX record; every
   entry's name relative, with no leading `/`, under the folder's own, with no `..` segment; and
@@ -1277,6 +1295,111 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the file manager to show it: no run, under what Tailspin launches, below, but for the first two's
   freedom from undefined behaviour and leaks, and what they do with the access and the mount's
   result, proved at #81's code, in the section on the window's actions without a target.
+
+Group 3's part C, in [#95](https://github.com/horststaley/tailspin/pull/95): spec run 190, at
+`main`'s bb7528f, stated rows 562 to 616 of `src/core`'s spec for `tar.c` and `taildrop.c` as #84
+split them, in the section on the window's code split, and for `ts_taildrop_parse_waiting`,
+`ts_waiting_files_free` and `ts_taildrop_access_denied`, in the section on replies from
+`tailscaled`. All are unresolved till the PR's proof run: 39 as Lean, 14 mixed and 2 as prose. Rows
+562 to 579 and 583 state again #71's rows on the functions #84 changed: 84 to 87, 91 to 96, 101, in
+two parts, 104, 105, 108, 126, 127, 130 and 133. Rows 584 to 616 are the 33 static functions #84
+added, each its own row, and rows 580 to 582 the parser's, with its edge cases. #71's rows on the
+functions #84 left as they were, 83, 88 to 90, 113 to 125, 129, 131, 132 and 134 to 138, are
+premises, not stated again; rows 106 and 128, whose functions #84 removed, are dropped. The mixed
+rows give in words what the run's formal statements can't express: values of `errno`, what `lstat`
+and `readdir` reported, open descriptors, and that a call gives NULL only when `malloc` does. These
+are the clauses #71's runs left unresolved.
+
+The spec file records the run's rows with three corrections, each noted under its row. Rows 562 to
+564, 568 to 572 and 583 gave their old rows' results as proved by #71's runs, and rows 569 and 570
+named cced063 as where the spec run refuted the old rows; as the section on Taildrop's names, the
+tar archive and the received files' notices records, each old row was unresolved, proved but for the
+clauses above, and the refutations were at 6728ff7. loopd's copy of the run's text masked the paths
+in rows 562, 563 and 587 to 590, which are `/localapi/v0/files/` and `/localapi/v0/file-put/`, as
+the code has them. And row 574 says less than row 105, which it calls as worded but for the length:
+that `*where` may be set to a copy of a path, where row 105 says a copy of the path that couldn't be
+read. The proof run is asked for row 105's words.
+
+The rows rest on the request's rules. A non-NULL pointer passed with a length of 0 still points
+into, or one past the end of, a live object. "Memory allowing" means that where a row's condition
+holds, a call may still give false, but only when an allocation during it returned NULL; and "only
+when memory runs out" that every path to such a result has one, besides the length checks some rows
+name. `json.c`'s and `fields.c`'s contracts, as #48's run proved them, and #71's rows on unchanged
+functions are premises. The C library's calls may fail, setting `errno`; `readdir`'s names are
+non-empty, hold no `/` and are at most 255 bytes, and it may give a name twice; `stat` and `lstat`
+succeed only for paths shorter than 4096 bytes; and the model keeps the set of open descriptors. An
+entry's path in the archive and its link's target together are shorter than 8 GiB less 64 bytes, and
+no object is larger than `PTRDIFF_MAX` bytes. No row says a call returns. The run asked no questions
+and read no defect at bb7528f.
+
+Run 191, at #95's 24fa096, took rows 562 to 616, as the PR's spec file records under "Proof run
+191": of the 72 properties in its scope, those 55 and 17 rows it added, 617 to 633, 58 proved and 14
+unresolved, none refuted. loopd's count, 180 of 347 proved, 1 refuted and 166 unresolved, takes in
+the module's older entries, the refuted one row 460's first wording, from run 179. `tar.c` and
+`taildrop.c` are as they were at `main`'s bb7528f, and the run found no defect in either. Of rows
+562 to 616, 41 are proved: 33 with every clause machine-checked against a published contract, and
+rows 562 to 564, 572, 573, 579, 580 and 616 mixed. Rows 562 to 564, 572, 573, 579 and 580 have
+clauses argued in words from the code. Those are, in rows 562 to 564, 573 and 579, that the call
+gives NULL only when `malloc` does or, but in row 573, a length doesn't fit, the length half
+machine-checked for rows 562 and 563, as rows 617 and 618, and in row 564 that it allocates nothing
+when the name's length is above `SIZE_MAX` - 3; in row 572, the step from its cases to the C calls,
+through rows 562 to 565, and the reading of "names of 255 bytes and more" as its length cases; and
+in row 580, that the parser is false for a text it takes only when an allocation failed. Rows 579,
+580 and 616 each have a clause checked by a result the run didn't publish; row 616 has no clause
+argued in words. For row 579, under an added assumption that no `malloc` fails, it's that `join`
+gives NULL exactly when the joined length doesn't fit a `size_t`. For row 580, under an added
+assumption that the parser's own `calloc` gives NULL only when memory ran out, as C11 allows, it's
+that `ts_taildrop_parse_waiting` is false for a text it takes only when an allocation failed. And
+for row 616, it's that `failed_read` sets `errno` to the archive's error, `errno` being the calling
+thread's, as glibc has it; the run's summary counts that row as machine-checked throughout, its
+entry as mixed. Row 582 is proved of the published models of rows 580 and 581. On the C calls it
+follows through row 580, and through row 628, below, which covers each of its cases on
+`ts_taildrop_access_denied`.
+
+The other 14 stay unresolved as worded, each for a gap in its published contract, not in the code:
+each leaves out rules of the request's that the code relies on. The run restated each with only
+those added, and proved it. Rows 567 to 571, the archive's, and 583, whose cases rest on them, leave
+out rule 5's facts on the C library. A failing `stat`, `lstat`, `fstat`, `read` or `readlink` sets
+`errno` to a positive value; `stat` and `lstat` succeed only for paths shorter than 4096 bytes;
+`readlink` returns -1 or a count no larger than its buffer and writes no NUL; `read` leaves the rest
+of its buffer as it was; `qsort` sorts; and `readdir`'s names are in `d_name`, a `char[256]`, not
+empty, with no `/` and at most 255 bytes. These rows also take rule 6 in two places their contract
+doesn't, for `ts_tar_open`'s size and for `ts_tar_read`: beyond it, `head_len`'s sums could wrap,
+with about 2^64 bytes of names. Rows 619 to 623 and 629 restate them. Row 574, `walk`'s, leaves out
+five of those facts, and row 575, the long names', those of row 567 but rule 6; rows 625 and 626
+restate them, and row 624 gives row 105's words for what `walk` sets `*where` to, as the request
+asked. Row 578, `list_names`', leaves out that `readdir`'s name is in `d_name`, and row 627 restates
+it. Rows 581, 606, 609, 610 and 611 leave out rule 1, that a non-NULL pointer given with a length of
+0 points into, or one past the end of, a live object. `ts_taildrop_access_denied` compares `body`
+with NULL for a 403 with a `len` of 0; `put_joined`, `copy_head` and `put_zeros` give their pointers
+to `memcpy` or `memset` with a count that may be 0; and `next_step` compares `head` with NULL when
+`head_len` may be 0. Rows 628 and 630 to 633 restate them, row 633 with one premise the request
+didn't name: when `*left` is 0, `buf`'s bytes hold `char` values or are indeterminate, as every
+`char` object's do.
+
+The rows the run added keep apart, row by row, what's machine-checked and what's argued in words.
+Argued in words: for rows 619 to 623 and 629, which descriptors are open and when, `errno`'s values,
+that an entry's `struct stat` is `lstat`'s, or `stat`'s for the chosen folder, that a name's
+segments are names `readdir` gave, and which causes end the archive early or give -1; for row 629,
+besides, that an empty folder lists nothing else, that `walk` never follows a link and that `_` is
+the caller's name for the root folder; for row 624, that the call that failed on an entry's path was
+its `lstat`, `open` or `readlink`; and for row 626, that `tar.c` has no `snprintf` call, copying
+names with `memcpy`, `strdup` and `strndup`. Row 627 rests on a theorem the run didn't publish, and
+rows 621 and 626 have their name clauses without rule 6 from another the run didn't publish, on
+`ts_tar_open`. Row 620 takes the run's words for row 568, which leave out that the `path` record
+obeys row 94's name rules. Every call in Tailspin meets rule 1 where rows 628 and 630 to 633 need
+it. `ts_window_report_failure` in `src/ui/window.c` and `on_saved` in `src/ui/files.c` pass a
+response's body before the transfer that holds it is freed, NULL or a block `malloc` gave, with at
+least a NUL. `join`, `put_joined`'s only caller, passes strings and a block `malloc` gave.
+`ts_tar_read` keeps `head` NULL or a block `entry_head` gave, of `head_len` bytes, at least 512; it
+calls `copy_head` only while `head_off` is below `head_len`, and `put_zeros` only with `*left` above
+0, and gives both `buf + done` and `n - done`, with `done` below `n`, in the buffer `send_body` in
+`src/core/localapi.c` allocated. `taildrop.h` said a character Unicode hasn't assigned stays in a
+sent name, but `refused_char` takes U+2065, which it hasn't, with the format characters U+2060 to
+U+206F around it, so that it becomes `_`; row 565 allows either, and ff5d6d8, a comment only, has
+`taildrop.h` say so. No row says a call returns. The results are for x86-64 Linux with strict
+aliasing, C11, `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64`, and rest on Aristotle's model
+of C and its library.
 
 ### What Tailspin does with what it read
 
