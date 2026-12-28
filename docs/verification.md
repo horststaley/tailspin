@@ -1386,10 +1386,12 @@ holds it is freed, NULL or a block `malloc` gave, with at least a NUL. `join`, `
 caller, passes strings and a block `malloc` gave. `ts_tar_read` keeps `head` NULL or a block
 `entry_head` gave, of `head_len` bytes, at least 512; it calls `copy_head` only while `head_off` is
 below `head_len`, and `put_zeros` only with `*left` above 0, and gives both `buf + done` and
-`n - done`, with `done` below `n`, in the buffer `send_body` in `src/core/localapi.c` allocated. No
-row says a call returns. The results are for x86-64 Linux with strict aliasing, C11,
-`_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64`, and rest on Aristotle's model of C and its
-library.
+`n - done`, with `done` below `n`, in the buffer `send_body` in `src/core/localapi.c` allocated.
+`taildrop.h` said a character Unicode hasn't assigned stays in a sent name, but `refused_char` takes
+U+2065, which it hasn't, with the format characters U+2060 to U+206F around it, so that it becomes
+`_`; row 565 allows either, and ff5d6d8, a comment only, has `taildrop.h` say so. No row says a call
+returns. The results are for x86-64 Linux with strict aliasing, C11, `_POSIX_C_SOURCE=200809L` and
+`_FILE_OFFSET_BITS=64`, and rest on Aristotle's model of C and its library.
 
 ### What Tailspin does with what it read
 
