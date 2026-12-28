@@ -26,6 +26,7 @@ static GPtrArray *toasts;   /* char *s */
 static GPtrArray *failures; /* char *s: what, and tailscaled's status */
 static int refused;         /* times the operator's command was shown for files */
 static gboolean changed;    /* a change was made: the window reads again */
+static gsize changes;       /* bumped as each is: a read begun before one isn't shown */
 static int overlaps;        /* times more ran at once than files.c means to */
 static GHashTable *shown;   /* a waiting file's name: why its row says it wasn't saved as it came */
 static TsPolicy policy;     /* the administrator's, as the window read it: none but in test_policy */
@@ -122,6 +123,7 @@ void ts_window_changed(TsWindow *self)
 {
     (void)self;
     changed = TRUE;
+    changes++;
 }
 
 /* The tests ask nothing a dialog asks, which needs GTK started. */
@@ -150,13 +152,24 @@ static void on_fetched(GObject *source, GAsyncResult *result, gpointer data)
 /* Whether the window's reads don't know tailscaled's account, as when its read of them failed. */
 static gboolean account_unknown;
 
-/* Reads tailscaled's state, as the window does, and shows files.c what it read. */
+/* Reads tailscaled's state, as the window does, and shows files.c what it read: not a read a
+ * change was made during, such as a save that deleted tailscaled's copy of a file the read may
+ * list, which the window drops (ts_window_changes_read_shows), but the next. */
 static void reread(void)
 {
     Fetch f = {g_main_loop_new(NULL, FALSE), NULL};
+    gsize begun;
 
-    ts_client_fetch_async(&the_fake->addr, NULL, NULL, on_fetched, &f);
-    g_main_loop_run(f.loop);
+    for (;;) {
+        begun = changes;
+        ts_client_fetch_async(&the_fake->addr, NULL, NULL, on_fetched, &f);
+        g_main_loop_run(f.loop);
+        if (begun == changes)
+            break;
+        if (f.snapshot != NULL)
+            ts_snapshot_free(f.snapshot);
+        f.snapshot = NULL;
+    }
     g_main_loop_unref(f.loop);
     /* Counted only when it fails: how many reads a run takes varies. */
     if (f.snapshot == NULL || !f.snapshot->ok)
