@@ -2117,6 +2117,7 @@ typedef struct {
     bool ipv6;
     int64_t stun_requests, bad_requests;
     size_t http_requests;
+    size_t router_answers; /* answers the router sent */
     char *challenge; /* the first captive portal request's X-Tailscale-Challenge */
     char *pcp_client;
 } netcheck_fake;
@@ -2131,6 +2132,7 @@ static bool fake_netcheck(const fake_daemon *fake, netcheck_fake *out)
     if (fake_control_body(fake, "GET", "/fake/netcheck", NULL, &body) == 200 && body != NULL &&
         ts_json_parse(&doc, body, strlen(body)) == TS_JSON_OK) {
         size_t requests = ts_json_object_get(&doc, 0, "http_requests");
+        size_t answers = ts_json_object_get(&doc, 0, "router_answers");
         out->pxp_port = (uint16_t)ts_field_int64(&doc, 0, "pxp_port");
         out->upnp_port = (uint16_t)ts_field_int64(&doc, 0, "upnp_port");
         out->http_port = (uint16_t)ts_field_int64(&doc, 0, "http_port");
@@ -2138,6 +2140,7 @@ static bool fake_netcheck(const fake_daemon *fake, netcheck_fake *out)
         out->stun_requests = ts_field_int64(&doc, 0, "stun_requests");
         out->bad_requests = ts_field_int64(&doc, 0, "bad_requests");
         out->http_requests = ts_json_count(&doc, requests);
+        out->router_answers = ts_json_count(&doc, answers);
         ok = ts_field_string(&doc, 0, "pcp_client", &out->pcp_client);
         if (out->http_requests > 0)
             ok = ok && ts_field_string(&doc, ts_json_first(&doc, requests), "challenge", &out->challenge);
@@ -2240,9 +2243,41 @@ int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout);
 static int cancel_read = -1, cancel_write = -1;
 static bool cancel_polled_last, cancel_written;
 
+/*
+ * Armed with the fake, the next poll that waits, the network check's main loop's first, first waits
+ * till the fake's router has sent router_wanted answers, for 2 s at most. That poll asks for the
+ * router's socket already, as the check's 250 ms for the router were still to come as it began, so
+ * the check reads the answers however late the fake sent them.
+ */
+static const fake_daemon *router_fake;
+static size_t router_wanted;
+
+static void wait_for_router(const fake_daemon *fake, size_t wanted)
+{
+    const struct timespec pause = {0, 5000000};
+    int64_t until = now_ms() + 2000;
+
+    for (;;) {
+        netcheck_fake where;
+        bool sent = fake_netcheck(fake, &where) && where.router_answers >= wanted;
+
+        netcheck_fake_clear(&where);
+        if (sent || now_ms() >= until)
+            return;
+        nanosleep(&pause, NULL);
+    }
+}
+
 int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout)
 {
     bool cancel_poll = cancel_read >= 0 && n == 1 && timeout == 0 && fds[0].fd == cancel_read;
+
+    if (router_fake != NULL && timeout != 0) {
+        const fake_daemon *fake = router_fake;
+
+        router_fake = NULL; /* once, and not for the fake's own requests */
+        wait_for_router(fake, router_wanted);
+    }
 
     if (cancel_poll && cancel_polled_last && !cancel_written) {
         char b = 'x';
@@ -2671,7 +2706,10 @@ static void test_netcheck(const fake_daemon *fake)
         ts_localapi_response_free(&r);
         CHECK(fake_netcheck_options(fake, &o));
         CHECK(inet_pton(AF_INET, "127.0.0.2", &o.upnp_group) == 1);
+        router_fake = fake; /* its NAT-PMP answer and UPnP's at the group */
+        router_wanted = 2;
         CHECK(ts_netcheck_run(&map, &o, -1, &report) == TS_NETCHECK_OK);
+        router_fake = NULL;
         CHECK(report.upnp == TS_FOUND_YES && report.nat_pmp == TS_FOUND_YES);
         ts_netcheck_report_clear(&report);
         o.upnp_group.s_addr = o.gateway.s_addr; /* asked at the router alone, it doesn't answer */
@@ -2806,11 +2844,11 @@ static void test_relay_reasons(const fake_daemon *fake)
                       "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
                       "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.01}]}}",
                       false, NULL) == TS_RELAY_UNKNOWN);
-    /* Nor with one server's answers alone: Frankfurt's, slower than the requests sent it, answer
-     * each, and the check, as tailscale's, takes the address for not varying, London being silent;
-     * but no two servers were compared. */
+    /* Nor with one server's answers alone: Frankfurt's, held till its second request over IPv4 came,
+     * answer each, and the check, as tailscale's, takes the address for not varying, London being
+     * silent; but no two servers were compared. */
     scenario(fake, "{\"netcheck\":{" NO_ROUTER_MAPPING ",\"regions\":["
-                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"delay\":0.25},"
+                   "{\"id\":1,\"code\":\"fra\",\"name\":\"Frankfurt\",\"hold4\":2},"
                    "{\"id\":2,\"code\":\"lhr\",\"name\":\"London\",\"answer\":\"none\",\"answer6\":\"none\"}]}}");
     CHECK(run_netcheck(fake, -1, &report) == TS_NETCHECK_OK);
     CHECK(report.mapping_varies_by_dest_ip == TS_FOUND_NO && report.upnp == TS_FOUND_NO);

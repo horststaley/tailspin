@@ -645,6 +645,8 @@ class Netcheck:
             self.bad_requests = 0
             self.http_requests = []
             self.pcp_client = ""
+            # What the router answered, in order: "nat_pmp", "pcp", "upnp" or "upnp_group", each once sent.
+            self.router_answers = []
 
     def derp_map(self):
         with self.lock:
@@ -722,6 +724,7 @@ class Netcheck:
                 "bad_requests": self.bad_requests,
                 "http_requests": list(self.http_requests),
                 "pcp_client": self.pcp_client,
+                "router_answers": list(self.router_answers),
             }
 
     def serve_stun(self, s, slot):
@@ -748,10 +751,21 @@ class Netcheck:
                 kind = r.get("answer6" if v6 else "answer", "xor")
                 mapped = r.get("mapped6" if v6 else "mapped", "[2001:db8::10]:41641" if v6 else DEFAULT_MAPPED)
                 delay = float(r.get("delay", 0))
+                # The answers a region holds, over each IP version, till this many requests came, then
+                # sends together: "hold" for both, or "hold4" and "hold6" for one.
+                came = "came6" if v6 else "came4"
+                r[came] = r.get(came, 0) + 1
+                held = r.setdefault("held6" if v6 else "held4", [])
+                held.append((data[8:20], addr))
+                if r[came] < int(r.get("hold6" if v6 else "hold4", r.get("hold", 0))):
+                    continue
+                answers = list(held)
+                del held[:]
             if kind == "none":
                 continue
-            reply = stun_response(data[8:20], mapped, kind)
-            threading.Timer(delay, s.sendto, args=(reply, addr)).start()
+            for txid, to in answers:
+                reply = stun_response(txid, mapped, kind)
+                threading.Timer(delay, s.sendto, args=(reply, to)).start()
 
     def serve_pxp(self):
         while True:
@@ -765,8 +779,10 @@ class Netcheck:
                     self.pcp_client = socket.inet_ntop(socket.AF_INET6, data[8:24])
             if data == b"\x00\x00" and pmp:  # NAT-PMP: the external address
                 self.pxp.sendto(b"\x00\x80\x00\x00" + (1234).to_bytes(4, "big") + bytes([203, 0, 113, 10]), addr)
+                self.router_answered("nat_pmp")
             elif len(data) == 24 and data[0] == 2 and data[1] == 0 and pcp:  # PCP: ANNOUNCE
                 self.pxp.sendto(b"\x02\x80\x00\x00" + bytes(4) + (1234).to_bytes(4, "big") + bytes(12), addr)
+                self.router_answered("pcp")
 
     def serve_upnp(self, sock, group):
         while True:
@@ -784,6 +800,11 @@ class Netcheck:
                     b"LOCATION: http://127.0.0.1:1/rootDesc.xml\r\n\r\n",
                     addr,
                 )
+                self.router_answered("upnp_group" if group else "upnp")
+
+    def router_answered(self, what):
+        with self.lock:
+            self.router_answers.append(what)
 
     def serve_http(self):
         while True:
