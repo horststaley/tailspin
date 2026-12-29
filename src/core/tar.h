@@ -19,7 +19,10 @@ typedef struct ts_tar ts_tar;
  * can't be read. NULL with *err set to an errno if something can't be read,
  * and *where to its path (malloc'd; NULL when memory ran out); else *where is
  * NULL. A long listing stops, NULL with ECANCELED, once cancel_fd, unless -1,
- * is readable.
+ * is readable. Nothing outside the folder is read: path may be a link, but
+ * every folder in it is opened without following one, so that a folder swapped
+ * for a link can't be read, ENOTDIR, and *where names it. At most 3 files are
+ * open at once, however deep the folder, 1 of them for as long as the archive.
  */
 ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err, char **where);
 
@@ -36,11 +39,13 @@ uint64_t ts_tar_size(const ts_tar *tar);
  * read or memory ran out; after that, every read of 1 byte or more fails the
  * same way. A call that read some bytes first returns those, and the next
  * fails. A file that shrank since ts_tar_open ends the archive early, with 0.
+ * A folder on the way to a file, swapped for a link since, fails it, ENOTDIR.
  */
 ssize_t ts_tar_read(void *tar, char *buf, size_t n);
 
-/* Where the file is here that ts_tar_read couldn't read, or that ended the
- * archive early; NULL while none has. */
+/* Where the file is here that ts_tar_read couldn't read, or the folder on the
+ * way to it that it couldn't open, or the file that ended the archive early;
+ * NULL while none has. */
 const char *ts_tar_failed(const ts_tar *tar);
 
 void ts_tar_free(ts_tar *tar);

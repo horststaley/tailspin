@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -11,13 +12,14 @@
 #include <unistd.h>
 
 /* The deciding is in plain functions given what the I/O read; only walk, list_names, join,
- * entry_head, add, failed_at, ts_tar_open, ts_tar_read and ts_tar_free call the file system or
- * allocate. */
+ * entry_head, add, failed_at, open_folder, open_listed, close_folder, open_file, ts_tar_open,
+ * ts_tar_read and ts_tar_free call the file system or allocate. */
 
 #define BLOCK 512
 #define END_BYTES (2 * BLOCK) /* two zero blocks end an archive */
 #define MAX_OCTAL 077777777777ULL /* the largest number a 12-byte header field holds */
 #define MAX_DECIMAL 20            /* the digits of the largest uint64_t */
+#define NAME_BYTES 256            /* readdir's d_name: a name of at most 255 bytes, and a NUL */
 
 /* Files of 2 GiB and more, which a 32-bit system's off_t can't hold without it. */
 _Static_assert(sizeof(off_t) == 8, "build with -D_FILE_OFFSET_BITS=64");
@@ -42,6 +44,8 @@ struct ts_tar {
     entry *entries;
     size_t n, cap;
     uint64_t size;
+    int root_fd;     /* the folder chosen, which every entry is opened under */
+    size_t root_len; /* its path's length: every entry's source starts with it */
     /* Reading: */
     size_t next;      /* the entry to start next */
     char *head;       /* the current entry's headers */
@@ -422,11 +426,13 @@ static size_t keep_unique(char **names, size_t n)
     return kept;
 }
 
-/* A folder's entry names, but "." and "..", in byte order, each once, though readdir may give one
- * twice while the folder changes: else a name could be a link and a folder, with entries under it. */
-static int list_names(const char *source, char ***out, size_t *count)
+/* The entry names of the folder open at fd, but "." and "..", in byte order, each once, though
+ * readdir may give one twice while the folder changes: else a name could be a link and a folder,
+ * with entries under it. The folder is opened again, so that its listing starts at its start. */
+static int list_names(int fd, char ***out, size_t *count)
 {
-    DIR *dir = opendir(source);
+    int again = openat(fd, ".", O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+    DIR *dir = again >= 0 ? fdopendir(again) : NULL;
     char **names = NULL;
     size_t n = 0, cap = 0, kept;
     struct dirent *d;
@@ -434,8 +440,12 @@ static int list_names(const char *source, char ***out, size_t *count)
 
     *out = NULL;
     *count = 0;
-    if (dir == NULL)
-        return errno;
+    if (dir == NULL) {
+        err = errno;
+        if (again >= 0)
+            close(again);
+        return err;
+    }
     for (;;) {
         errno = 0;
         d = readdir(dir);
@@ -493,19 +503,121 @@ static int failed_at(char **where, const char *source, int err)
     return err;
 }
 
+/* Whether an entry's source is shorter than PATH_MAX, as lstat would need it: else ENAMETOOLONG. */
+static bool source_fits(const char *source)
+{
+    return strlen(source) < PATH_MAX;
+}
+
+/* An entry's source below the folder chosen: its segments after the folder's path and a '/', or ""
+ * for the folder itself. */
+static const char *below(const ts_tar *t, const char *source)
+{
+    return source + t->root_len + (source[t->root_len] != '\0' ? 1 : 0);
+}
+
+/* The length of the first segment of s's first len bytes: up to a '/' or len. */
+static size_t segment_len(const char *s, size_t len)
+{
+    size_t i = 0;
+
+    while (i < len && s[i] != '/')
+        i++;
+    return i;
+}
+
+/* The length of rel's segments but its last, len bytes long, without the '/' after them: 0 for one
+ * segment. */
+static size_t folder_len(const char *rel, size_t len)
+{
+    while (len > 0 && rel[len - 1] != '/')
+        len--;
+    return len > 0 ? len - 1 : 0;
+}
+
+/* The last of the first n entries that's a folder whose source is source's first len bytes: n if
+ * none is. */
+static size_t folder_entry(const entry *entries, size_t n, const char *source, size_t len)
+{
+    for (size_t i = n; i > 0; i--) {
+        const entry *e = &entries[i - 1];
+
+        if (e->type == ENTRY_DIR && strlen(e->source) == len && memcmp(e->source, source, len) == 0)
+            return i - 1;
+    }
+    return n;
+}
+
+/*
+ * Opens the folder at rel's first len bytes, segment by segment from the folder chosen, each
+ * without following a link: 0 with *fd, the folder chosen's own for len 0, else an errno, with
+ * *upto the length of rel's part whose last segment couldn't be opened. At most two are open at
+ * once besides the folder chosen.
+ */
+static int open_folder(const ts_tar *t, const char *rel, size_t len, int *fd, size_t *upto)
+{
+    char name[NAME_BYTES];
+    size_t at = 0;
+    int dir = t->root_fd;
+
+    while (at < len) {
+        size_t seg = segment_len(rel + at, len - at);
+        int next = -1, err = ENAMETOOLONG;
+
+        *upto = at + seg;
+        if (seg < sizeof name) {
+            memcpy(name, rel + at, seg);
+            name[seg] = '\0';
+            next = openat(dir, name, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+            err = errno;
+        }
+        if (dir != t->root_fd)
+            close(dir);
+        if (next < 0)
+            return err;
+        dir = next;
+        at += seg + 1;
+    }
+    *fd = dir;
+    return 0;
+}
+
+/* Opens the folder at source, as open_folder does: an errno if it couldn't, after which *where
+ * names the folder on the way that couldn't be opened. */
+static int open_listed(const ts_tar *t, const char *source, int *fd, char **where)
+{
+    const char *rel = below(t, source);
+    size_t upto = 0, k;
+    int err = open_folder(t, rel, strlen(rel), fd, &upto);
+
+    if (err == 0)
+        return 0;
+    k = folder_entry(t->entries, t->n, source, (size_t)(rel - source) + upto);
+    return failed_at(where, k < t->n ? t->entries[k].source : source, err);
+}
+
+/* Closes the folder fd, unless it's the folder chosen's or -1. */
+static void close_folder(const ts_tar *t, int fd)
+{
+    if (fd >= 0 && fd != t->root_fd)
+        close(fd);
+}
+
 /*
  * Adds what the folder at source holds, as path/... in the archive. What
  * can't be read fails it, there and then, rather than once the archive gets
  * to it: *where then names it. It stops, ECANCELED, once cancel_fd says to.
+ * Each folder is opened from the folder chosen, without following a link,
+ * and closed while the folders in it are walked.
  */
 static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, char **where)
 {
-    char **names;
-    size_t n;
-    int err = list_names(source, &names, &n);
+    char **names = NULL;
+    size_t n = 0;
+    int fd = -1, err = open_listed(t, source, &fd, where);
 
-    if (err != 0)
-        return failed_at(where, source, err);
+    if (err == 0 && (err = list_names(fd, &names, &n)) != 0)
+        err = failed_at(where, source, err);
 
     for (size_t i = 0; err == 0 && i < n; i++) {
         entry e = {0};
@@ -515,14 +627,20 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
             err = ECANCELED;
             break;
         }
+        /* Opened again after a folder in it. */
+        if (fd < 0 && (err = open_listed(t, source, &fd, where)) != 0)
+            break;
 
         e.source = join(source, names[i], "");
         if (e.source == NULL) {
             err = ENOMEM;
             break;
         }
-        if (lstat(e.source, &st) != 0) {
+        if (!source_fits(e.source))
+            err = failed_at(where, e.source, ENAMETOOLONG);
+        else if (fstatat(fd, names[i], &st, AT_SYMLINK_NOFOLLOW) != 0)
             err = failed_at(where, e.source, errno);
+        if (err != 0) {
             entry_clear(&e);
             break;
         }
@@ -533,13 +651,13 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
         if (e.type == ENTRY_DIR) {
             e.path = join(path, names[i], "/");
         } else if (e.type == ENTRY_FILE) {
-            int fd = open(e.source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-            if (fd < 0) {
+            int file = openat(fd, names[i], O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+            if (file < 0) {
                 err = failed_at(where, e.source, errno);
                 entry_clear(&e);
                 break;
             }
-            close(fd);
+            close(file);
             e.path = join(path, names[i], "");
         } else {
             size_t cap = link_cap(&st);
@@ -551,7 +669,7 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
                 entry_clear(&e);
                 break;
             }
-            got = readlink(e.source, e.link, cap);
+            got = readlinkat(fd, names[i], e.link, cap);
             err = link_result(got, cap, errno);
             if (err != 0) {
                 err = failed_at(where, e.source, err);
@@ -568,16 +686,20 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
         if (e.type == ENTRY_DIR) {
             char *sub_source = strdup(e.source), *sub_path = strndup(e.path, strlen(e.path) - 1);
             err = sub_source != NULL && sub_path != NULL ? add(t, &e) : ENOMEM;
-            if (err == 0)
+            if (err == 0) {
+                close_folder(t, fd);
+                fd = -1;
                 err = walk(t, sub_source, sub_path, cancel_fd, where);
-            else if (sub_source == NULL || sub_path == NULL)
+            } else if (sub_source == NULL || sub_path == NULL) {
                 entry_clear(&e);
+            }
             free(sub_source);
             free(sub_path);
         } else {
             err = add(t, &e);
         }
     }
+    close_folder(t, fd);
     free_names(names, n);
     return err;
 }
@@ -602,10 +724,14 @@ ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err,
         return NULL;
     }
     t->fd = -1;
+    t->root_fd = -1;
+    t->root_len = strlen(path);
     if (stat(path, &st) != 0) {
         *err = failed_at(where, path, errno);
     } else if (!S_ISDIR(st.st_mode)) {
         *err = ENOTDIR;
+    } else if ((t->root_fd = open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY)) < 0) {
+        *err = failed_at(where, path, errno);
     } else {
         entry_from_stat(&top, &st);
         top.source = strdup(path);
@@ -730,6 +856,46 @@ static open_result opened(ts_tar *t, int err, const struct stat *st)
     return OPENED;
 }
 
+/* Decides as opened does, but when a folder on the way to the current file couldn't be opened, the
+ * one whose source is its first len bytes, len being less than all of it: that fails the read, and
+ * names the folder. */
+static open_result opened_under(ts_tar *t, int err, size_t len, const struct stat *st)
+{
+    size_t k;
+
+    if (len >= strlen(t->current->source))
+        return opened(t, err, st);
+    k = folder_entry(t->entries, t->next, t->current->source, len);
+    fail(t, err);
+    if (k < t->next)
+        t->failed = t->entries[k].source;
+    return OPEN_FAILED;
+}
+
+/*
+ * Opens the file at source under the folder chosen, each folder on the way as open_folder does,
+ * and the file without following a link, or waiting, should a pipe have taken its place: 0 with
+ * *fd, else an errno, with *upto the length of source's part that couldn't be opened, all of it
+ * when the file itself couldn't.
+ */
+static int open_file(const ts_tar *t, const char *source, int *fd, size_t *upto)
+{
+    const char *rel = below(t, source);
+    size_t len = strlen(rel), folder = folder_len(rel, len);
+    int dir = -1, err = open_folder(t, rel, folder, &dir, upto);
+
+    if (err != 0) {
+        *upto += (size_t)(rel - source);
+        return err;
+    }
+    *fd = openat(dir, rel + (folder > 0 ? folder + 1 : 0),
+                 O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    err = *fd < 0 ? errno : 0;
+    close_folder(t, dir);
+    *upto = strlen(source);
+    return err;
+}
+
 /* What a read of the current file's data found. */
 typedef enum {
     READ_AGAIN,  /* interrupted: it's read again */
@@ -788,15 +954,12 @@ ssize_t ts_tar_read(void *data, char *buf, size_t n)
             break;
         case STEP_OPEN: {
             struct stat st;
-            int err = 0;
+            size_t upto = 0;
+            int err = open_file(t, t->current->source, &t->fd, &upto);
 
-            /* Without waiting, should a pipe have taken the file's place. */
-            t->fd = open(t->current->source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-            if (t->fd < 0)
+            if (err == 0 && fstat(t->fd, &st) != 0)
                 err = errno;
-            else if (fstat(t->fd, &st) != 0)
-                err = errno;
-            if (opened(t, err, &st) == OPEN_FAILED)
+            if (opened_under(t, err, upto, &st) == OPEN_FAILED)
                 return failed_read(t, done);
             break;
         }
@@ -852,6 +1015,8 @@ void ts_tar_free(ts_tar *tar)
         return;
     if (tar->fd >= 0)
         close(tar->fd);
+    if (tar->root_fd >= 0)
+        close(tar->root_fd);
     for (size_t i = 0; i < tar->n; i++)
         entry_clear(&tar->entries[i]);
     free(tar->entries);

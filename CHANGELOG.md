@@ -37,6 +37,10 @@
   whose charset isn't UTF-8, where it put such bytes in as they were. An answer from `tailscaled`
   whose ETag holds a NUL byte, which `tailscaled` doesn't send, is refused as not a valid HTTP
   response, where a change made after it could be refused, or sent with the ETag cut short.
+- **Taildrop:** a folder sent holds only what's in it, even when another program swaps a folder in
+  it for a symbolic link while it's being sent: the send fails, naming that folder, where it sent
+  the files the link led to, outside the folder chosen, under the names it had listed. A symbolic
+  link that was there from the start is still sent as a link.
 
 ## 0.3.2 - 2026-12-23
 
