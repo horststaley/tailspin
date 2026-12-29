@@ -987,6 +987,48 @@ static void test_list_array(void)
         g_object_unref(f[i]);
 }
 
+/* The files chosen in the dialog become the same array, holding a reference to each; a choice of
+ * TS_FILES_MAX files or more (4 here) is refused before anything is allocated, so that
+ * on_chosen_to_send sends nothing, as on_drop does for such a drop. */
+static void test_model_array(void)
+{
+    GListStore *store = g_list_store_new(G_TYPE_FILE);
+    GFile *f[TS_FILES_MAX + 1];
+    GFile **array;
+    guint n = 99;
+
+    array = ts_files_model_array(G_LIST_MODEL(store), &n);
+    CHECK(array != NULL && n == 0 && array[0] == NULL);
+    g_free(array);
+    for (int i = 0; i <= TS_FILES_MAX; i++) {
+        char *path = g_strdup_printf("/chosen/%d", i);
+        f[i] = g_file_new_for_path(path);
+        g_free(path);
+    }
+    for (int i = 0; i < TS_FILES_MAX - 1; i++)
+        g_list_store_append(store, f[i]);
+    array = ts_files_model_array(G_LIST_MODEL(store), &n); /* the most it takes */
+    CHECK(array != NULL && n == TS_FILES_MAX - 1);
+    for (guint i = 0; array != NULL && i < n; i++) {
+        CHECK(array[i] == f[i]);
+        CHECK(G_OBJECT(f[i])->ref_count == 3); /* ours, the store's and the array's */
+        g_object_unref(array[i]);
+    }
+    CHECK(array != NULL && array[n] == NULL);
+    g_free(array);
+    g_list_store_append(store, f[TS_FILES_MAX - 1]);
+    n = 99;
+    CHECK(ts_files_model_array(G_LIST_MODEL(store), &n) == NULL && n == 0);
+    g_list_store_append(store, f[TS_FILES_MAX]);
+    n = 99;
+    CHECK(ts_files_model_array(G_LIST_MODEL(store), &n) == NULL && n == 0);
+    for (int i = 0; i <= TS_FILES_MAX; i++)
+        CHECK(G_OBJECT(f[i])->ref_count == 2); /* none taken by a refused choice */
+    g_object_unref(store);
+    for (int i = 0; i <= TS_FILES_MAX; i++)
+        g_object_unref(f[i]);
+}
+
 static void remove_tree(const char *path)
 {
     GDir *d = g_dir_open(path, 0, NULL);
@@ -1040,6 +1082,7 @@ int main(int argc, char **argv)
         test_opened_refused(dir);
         test_policy(settings, dir);
         test_list_array();
+        test_model_array();
         remove_tree(dir);
         g_free(dir);
     }

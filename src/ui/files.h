@@ -38,6 +38,11 @@ void ts_files_choose(TsFiles *files, const char *peer_id, gboolean folders);
  * build), which is refused. */
 GFile **ts_files_list_array(GSList *list, guint *n);
 
+/* The model's files, in order, in a new array ended by NULL, which holds a reference to each, and
+ * their number in n; or NULL, n 0, nothing allocated, for a model of G_MAXUINT files or more (fewer
+ * in the tests' build), which is refused, as ts_files_list_array refuses a list. */
+GFile **ts_files_model_array(GListModel *model, guint *n);
+
 /* Sends each file, or folder, to the peer: a few at a time, the rest waiting their turn. */
 void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n);
 
