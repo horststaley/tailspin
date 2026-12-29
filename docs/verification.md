@@ -1548,11 +1548,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `entry_head`, `put_name`, `decimal_digits` and `join`, which it left as they were, still are of
   the code. Run 213, at #101's ce5fcfa, whose `tar.c` is `main`'s, in group 3's part F, below,
   proved those rows again for that code, restated, with the functions #98 added and the rows on the
-  struct's new layout, and, in its Lean part, that every entry's name, link target and bytes come
-  from folders reached from the folder chosen, each opened without following a link. Open: the
-  system-call premises those results rest on, published in words only; and, argued in words, that
-  the record of calls agrees with the real file system and that a folder swapped for a link is
-  found, `ELOOP`.
+  struct's new layout but rows 660 and 661, which rows 667 and 668 replace, and, in its Lean part,
+  that every entry's name, link target and bytes come from folders reached from the folder chosen,
+  each opened without following a link. Open: the system-call premises those results rest on,
+  published in words only; and, argued in words, that the record of calls agrees with the real file
+  system and that a folder swapped for a link is found, `ELOOP`.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
@@ -1713,9 +1713,9 @@ byte even for a length of 0, as `memcmp` needs, which both callers meet, passing
 entry's source; and row 135, `failed_at`, with the copy its words give and its Lean left out, as row
 704. The public functions' bundle, rows 687 to 692 and 698, assumes no function of `tar.c`'s: every
 one they call is proved, at the new layout or restated. Its Lean is the first wording's but for the
-call premises and the names, so what row 649 kept in words stays in words: at most 3 descriptors
-open at once, the archive holding none but `root_fd` and its current file's between calls, and
-`errno`'s value after a failed call.
+call premises, `list_names`'s error stated as positive, as in row 695, and the names, so what row
+649 kept in words stays in words: at most 3 descriptors open at once, the archive holding none but
+`root_fd` and its current file's between calls, and `errno`'s value after a failed call.
 
 Row 703, CDT-95's property restated, is proved in its Lean part: the bundle, every archive state it
 hands back meeting the property for names of one segment, and the property's last sentence over a
