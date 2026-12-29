@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <math.h>
 #include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <stdarg.h>
@@ -9485,6 +9486,46 @@ void *__wrap_realloc(void *p, size_t size);
 char *__wrap_strdup(const char *s);
 char *__wrap_strndup(const char *s, size_t n);
 
+/* While swap_on is set, a strdup or strndup of that text first calls swap_then, once: so that a
+ * folder changes mid-listing, as walk copies a name it listed or a folder's path in the archive.
+ * swap_link swaps the folder at swap_from for a link to swap_to, moving it to swap_aside. While
+ * swap_on_size is set, a malloc of that many bytes does the same: as walk makes room for a link's
+ * target, between one entry and the next. */
+static const char *swap_on, *swap_from, *swap_aside, *swap_to;
+static size_t swap_on_size;
+static void (*swap_then)(void);
+
+static void swap_link(void)
+{
+    CHECK(rename(swap_from, swap_aside) == 0 && symlink(swap_to, swap_from) == 0);
+}
+
+/* Moves the folder at swap_from to swap_aside. */
+static void swap_away(void)
+{
+    CHECK(rename(swap_from, swap_aside) == 0);
+}
+
+/* Leaves the folder at swap_from searchable, not readable. */
+static void swap_search_only(void)
+{
+    CHECK(chmod(swap_from, 0100) == 0);
+}
+
+/* Leaves the folder at swap_from neither searchable nor readable. */
+static void swap_closed(void)
+{
+    CHECK(chmod(swap_from, 0) == 0);
+}
+
+static void swap_at(const char *s)
+{
+    if (swap_on != NULL && strcmp(s, swap_on) == 0) {
+        swap_on = NULL;
+        swap_then();
+    }
+}
+
 static bool alloc_fails(void)
 {
     return alloc_fail_at > 0 && ++alloc_calls == alloc_fail_at;
@@ -9492,6 +9533,10 @@ static bool alloc_fails(void)
 
 void *__wrap_malloc(size_t size)
 {
+    if (swap_on_size != 0 && size == swap_on_size) {
+        swap_on_size = 0;
+        swap_then();
+    }
     return alloc_fails() ? NULL : __real_malloc(size);
 }
 
@@ -9507,11 +9552,13 @@ void *__wrap_realloc(void *p, size_t size)
 
 char *__wrap_strdup(const char *s)
 {
+    swap_at(s);
     return alloc_fails() ? NULL : __real_strdup(s);
 }
 
 char *__wrap_strndup(const char *s, size_t n)
 {
+    swap_at(s);
     return alloc_fails() ? NULL : __real_strndup(s, n);
 }
 
@@ -9904,6 +9951,374 @@ static void test_tar_read_out_of_memory(void)
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }
 
+/* Reads the archive into out, at most cap bytes, *have of them: the last read's result. */
+static ssize_t read_into(ts_tar *t, char *out, size_t cap, size_t *have)
+{
+    ssize_t got;
+
+    *have = 0;
+    do {
+        got = ts_tar_read(t, out + *have, cap - *have < 700 ? cap - *have : 700);
+        if (got > 0)
+            *have += (size_t)got;
+    } while (got > 0);
+    return got;
+}
+
+/* Whether the len bytes at buf hold text. */
+static bool holds(const char *buf, size_t len, const char *text)
+{
+    size_t text_len = strlen(text);
+
+    for (size_t i = 0; i + text_len <= len; i++) {
+        if (memcmp(buf + i, text, text_len) == 0)
+            return true;
+    }
+    return false;
+}
+
+/* Swaps the folder at from for a link to to, moving it to aside. */
+static void swap_folder(const char *from, const char *aside, const char *to)
+{
+    CHECK(rename(from, aside) == 0 && symlink(to, from) == 0);
+}
+
+static void unswap_folder(const char *from, const char *aside)
+{
+    CHECK(unlink(from) == 0 && rename(aside, from) == 0);
+}
+
+/*
+ * A folder in the one sent swapped for a link to a folder outside it, between the listing and the
+ * reading, or during the listing, fails it, ELOOP, and names that folder, with no byte from
+ * outside sent: whether the folder swapped holds the entry, or is on the way to it.
+ */
+static void test_tar_swapped_folder(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    char root[256], docs[300], sub[300], deeper[300], flat[300], aside[300], outside[300], ro[310];
+    char path[400];
+    char out[16384];
+    char *where = NULL;
+    ts_tar *t;
+    int err = 0;
+    size_t have = 0;
+
+    snprintf(root, sizeof root, "%s/tailspin-tar-swap-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    CHECK(mkdtemp(root) != NULL);
+    snprintf(docs, sizeof docs, "%s/Docs", root);
+    snprintf(sub, sizeof sub, "%s/Docs/sub", root);
+    snprintf(deeper, sizeof deeper, "%s/Docs/sub/deeper", root);
+    snprintf(flat, sizeof flat, "%s/Docs/flat", root);
+    snprintf(aside, sizeof aside, "%s/aside", root);
+    snprintf(outside, sizeof outside, "%s/Outside", root);
+    CHECK(mkdir(docs, 0755) == 0 && mkdir(sub, 0755) == 0 && mkdir(deeper, 0755) == 0);
+    snprintf(path, sizeof path, "%s/a.txt", docs);
+    write_file(path, "hello", 5);
+    snprintf(path, sizeof path, "%s/c.txt", deeper);
+    write_file(path, "in", 2);
+    snprintf(path, sizeof path, "%s/e.txt", sub);
+    write_file(path, "inside", 6);
+    snprintf(path, sizeof path, "%s/z.txt", sub);
+    write_file(path, "last", 4);
+    /* Outside, the same names and sizes. */
+    snprintf(path, sizeof path, "%s/deeper", outside);
+    CHECK(mkdir(outside, 0755) == 0 && mkdir(path, 0755) == 0);
+    snprintf(path, sizeof path, "%s/deeper/c.txt", outside);
+    write_file(path, "XX", 2);
+    snprintf(path, sizeof path, "%s/e.txt", outside);
+    write_file(path, "SECRET", 6);
+    snprintf(path, sizeof path, "%s/z.txt", outside);
+    write_file(path, "LAST", 4);
+    /* And a folder with only an empty file, whose listing alone can find it swapped. */
+    CHECK(mkdir(flat, 0755) == 0);
+    snprintf(path, sizeof path, "%s/only.txt", flat);
+    write_file(path, "", 0);
+    snprintf(path, sizeof path, "%s/only.txt", outside);
+    write_file(path, "OUT!", 4);
+
+    /* Between the listing and the reading: the folder on the way to the next file, sub, ... */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        swap_folder(sub, aside, outside);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ELOOP);
+        CHECK_STR(ts_tar_failed(t), sub);
+        CHECK(!holds(out, have, "XX") && !holds(out, have, "SECRET") && !holds(out, have, "LAST"));
+        CHECK(holds(out, have, "hello"));
+        ts_tar_free(t);
+        unswap_folder(sub, aside);
+    }
+    /* ... and the one holding it, deeper. */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        snprintf(path, sizeof path, "%s/deeper", outside);
+        swap_folder(deeper, aside, path);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ELOOP);
+        CHECK_STR(ts_tar_failed(t), deeper);
+        CHECK(!holds(out, have, "XX"));
+        ts_tar_free(t);
+        unswap_folder(deeper, aside);
+    }
+
+    /* During the listing: sub, once it's found a folder and before it's listed; ... */
+    swap_on = "Docs/sub/";
+    swap_then = swap_link;
+    swap_from = sub;
+    swap_aside = aside;
+    swap_to = outside;
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+    CHECK(swap_on == NULL);
+    CHECK_STR(where, sub);
+    free(where);
+    unswap_folder(sub, aside);
+    /* sub again, on the way to deeper, before deeper is listed; ... */
+    swap_on = "Docs/sub/deeper/";
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+    CHECK(swap_on == NULL);
+    CHECK_STR(where, sub);
+    free(where);
+    unswap_folder(sub, aside);
+    /* and sub while deeper is listed, before the rest of sub is. */
+    swap_on = "c.txt";
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+    CHECK(swap_on == NULL);
+    CHECK_STR(where, sub);
+    free(where);
+    unswap_folder(sub, aside);
+    /* and flat while it's listed, though nothing under it is read after. */
+    swap_on = "only.txt";
+    swap_from = flat;
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+    CHECK(swap_on == NULL);
+    CHECK_STR(where, flat);
+    free(where);
+    unswap_folder(flat, aside);
+    /* and a folder between one entry and the next: links, after its link l, before m.txt. */
+    {
+        char links[310], target[334];
+
+        snprintf(links, sizeof links, "%s/links", docs);
+        CHECK(mkdir(links, 0755) == 0);
+        memset(target, 'x', sizeof target - 1);
+        target[sizeof target - 1] = '\0';
+        snprintf(path, sizeof path, "%s/l", links);
+        CHECK(symlink(target, path) == 0);
+        snprintf(path, sizeof path, "%s/m.txt", links);
+        write_file(path, "", 0);
+        snprintf(path, sizeof path, "%s/l", outside);
+        CHECK(symlink(target, path) == 0);
+        snprintf(path, sizeof path, "%s/m.txt", outside);
+        write_file(path, "MMMM", 4);
+        swap_on_size = sizeof target;
+        swap_from = links;
+        CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+        CHECK(swap_on_size == 0);
+        CHECK_STR(where, links);
+        free(where);
+        unswap_folder(links, aside);
+        swap_on_size = 0;
+        CHECK(nftw(links, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+    }
+    swap_from = sub;
+    swap_on = NULL;
+
+    /* Unswapped, it's all read. */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+        CHECK(holds(out, have, "inside") && !holds(out, have, "SECRET"));
+        ts_tar_free(t);
+    }
+
+    /* What isn't a swap fails as it did: a folder gone while it's listed names its first entry,
+     * ENOENT, ... */
+    swap_on = "only.txt";
+    swap_then = swap_away;
+    swap_from = flat;
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOENT);
+    CHECK(swap_on == NULL);
+    snprintf(path, sizeof path, "%s/only.txt", flat);
+    CHECK_STR(where, path);
+    free(where);
+    CHECK(rename(aside, flat) == 0);
+    swap_from = sub;
+    /* ... as does one on the way to a folder listed, ... */
+    swap_on = "c.txt";
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOENT);
+    CHECK(swap_on == NULL);
+    snprintf(path, sizeof path, "%s/c.txt", deeper);
+    CHECK_STR(where, path);
+    free(where);
+    CHECK(rename(aside, sub) == 0);
+    if (geteuid() != 0) {
+        /* ... one that can still be searched, not read, is listed through, ... */
+        swap_on = "c.txt";
+        swap_then = swap_search_only;
+        t = ts_tar_open(docs, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0 && swap_on == NULL);
+        if (t != NULL) {
+            CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+            ts_tar_free(t);
+        }
+        CHECK(chmod(sub, 0755) == 0);
+        /* ... one that can't be searched names that folder's first entry, EACCES, ... */
+        swap_on = "c.txt";
+        swap_then = swap_closed;
+        CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == EACCES);
+        CHECK(swap_on == NULL);
+        CHECK_STR(where, path);
+        free(where);
+        CHECK(chmod(sub, 0755) == 0);
+    }
+    swap_on = NULL;
+    /* ... a folder on the way gone since the listing names the file, ENOENT, ... */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        CHECK(rename(sub, aside) == 0);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ENOENT);
+        snprintf(path, sizeof path, "%s/c.txt", deeper);
+        CHECK_STR(ts_tar_failed(t), path);
+        ts_tar_free(t);
+        CHECK(rename(aside, sub) == 0);
+    }
+    /* ... and one that became a file names the file, ENOTDIR. */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        CHECK(rename(sub, aside) == 0);
+        write_file(sub, "file", 4);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ENOTDIR);
+        snprintf(path, sizeof path, "%s/c.txt", deeper);
+        CHECK_STR(ts_tar_failed(t), path);
+        ts_tar_free(t);
+        CHECK(unlink(sub) == 0 && rename(aside, sub) == 0);
+    }
+    if (geteuid() != 0) {
+        /* A folder on the way that can be searched, but no longer read, is read through, ... */
+        t = ts_tar_open(docs, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0);
+        if (t != NULL) {
+            CHECK(chmod(sub, 0100) == 0);
+            CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+            CHECK(ts_tar_failed(t) == NULL && holds(out, have, "inside"));
+            ts_tar_free(t);
+            CHECK(chmod(sub, 0755) == 0);
+        }
+        /* ... and one that can be read but not searched is sent empty, or fails on its first
+         * entry, EACCES, named. */
+        snprintf(ro, sizeof ro, "%s/ro", docs);
+        CHECK(mkdir(ro, 0755) == 0 && chmod(ro, 0400) == 0);
+        t = ts_tar_open(docs, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0 && where == NULL);
+        if (t != NULL) {
+            CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+            ts_tar_free(t);
+        }
+        snprintf(path, sizeof path, "%s/x.txt", ro);
+        CHECK(chmod(ro, 0700) == 0);
+        write_file(path, "x", 1);
+        CHECK(chmod(ro, 0400) == 0);
+        CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == EACCES);
+        CHECK_STR(where, path);
+        free(where);
+        CHECK(chmod(ro, 0700) == 0);
+    }
+    CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+}
+
+/*
+ * A folder 200 deep, each folder listed again after the one in it, is read under an open-file
+ * limit 3 above the descriptors open now, since the archive keeps at most 3 open at once. And an
+ * entry whose path here is PATH_MAX bytes or more fails it, ENAMETOOLONG, named, as lstat would.
+ */
+static void test_tar_deep(void)
+{
+    const char *tmp = getenv("TMPDIR");
+    char root[256], path[8192], name[201], buf[4096];
+    struct rlimit old, low;
+    char *where = NULL;
+    ts_tar *t;
+    int err = 0, highest = -1;
+    size_t len;
+
+    snprintf(root, sizeof root, "%s/tailspin-tar-deep-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    CHECK(mkdtemp(root) != NULL);
+    len = strlen(root);
+    memcpy(path, root, len + 1);
+    for (int i = 0; i < 200; i++) {
+        memcpy(path + len, "/z", 3);
+        write_file(path, "z", 1);
+        memcpy(path + len, "/d", 3);
+        len += 2;
+        CHECK(mkdir(path, 0755) == 0);
+    }
+
+    CHECK(getrlimit(RLIMIT_NOFILE, &old) == 0);
+    for (int fd = 0; fd < 65536 && (rlim_t)fd < old.rlim_cur; fd++) {
+        if (fcntl(fd, F_GETFD) != -1)
+            highest = fd;
+    }
+    low = old;
+    low.rlim_cur = (rlim_t)highest + 1 + 3;
+    CHECK(setrlimit(RLIMIT_NOFILE, &low) == 0);
+    t = ts_tar_open(root, "Deep", -1, &err, &where);
+    CHECK(t != NULL && err == 0 && where == NULL);
+    free(where);
+    where = NULL;
+    if (t != NULL) {
+        uint64_t total = 0;
+        ssize_t got;
+
+        while ((got = ts_tar_read(t, buf, sizeof buf)) > 0)
+            total += (uint64_t)got;
+        CHECK(got == 0 && total == ts_tar_size(t) && ts_tar_failed(t) == NULL);
+        /* Each of the 200 folders, files and the top: 401 entries, each a header at least. */
+        CHECK(total >= 401 * 512);
+        ts_tar_free(t);
+    }
+    CHECK(setrlimit(RLIMIT_NOFILE, &old) == 0);
+    CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+
+    /* Each name 200 bytes, till the path's PATH_MAX or more. */
+    {
+        int fds[32], levels = 0;
+
+        snprintf(root, sizeof root, "%s/tailspin-tar-long-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+        CHECK(mkdtemp(root) != NULL);
+        memset(name, 'n', 200);
+        name[200] = '\0';
+        len = strlen(root);
+        memcpy(path, root, len + 1);
+        fds[0] = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        CHECK(fds[0] >= 0);
+        while (fds[levels] >= 0 && len < PATH_MAX && levels < 31) {
+            CHECK(mkdirat(fds[levels], name, 0755) == 0);
+            fds[levels + 1] = openat(fds[levels], name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            CHECK(fds[levels + 1] >= 0);
+            levels++;
+            path[len] = '/';
+            memcpy(path + len + 1, name, 201);
+            len += 201;
+        }
+        CHECK(len >= PATH_MAX && ts_tar_open(root, "Long", -1, &err, &where) == NULL &&
+              err == ENAMETOOLONG);
+        CHECK_STR(where, path);
+        free(where);
+        for (int i = levels; i > 0; i--) {
+            if (fds[i] >= 0)
+                close(fds[i]);
+            CHECK(unlinkat(fds[i - 1], name, AT_REMOVEDIR) == 0);
+        }
+        if (fds[0] >= 0)
+            close(fds[0]);
+        CHECK(rmdir(root) == 0);
+    }
+}
+
 /* Copy Command's text, its allocations failing in turn: nothing, rather than a command cut short. */
 static void test_ssh_text_out_of_memory(void)
 {
@@ -10271,6 +10686,8 @@ int main(int argc, char **argv)
     test_drive_uri();
     test_drive_out_of_memory();
     test_tar_read_out_of_memory();
+    test_tar_swapped_folder();
+    test_tar_deep();
     test_ssh_text_out_of_memory();
     test_snprintf_failure();
     test_snprintf_failure_texts();
