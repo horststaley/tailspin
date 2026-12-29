@@ -9488,8 +9488,11 @@ char *__wrap_strndup(const char *s, size_t n);
 
 /* While swap_on is set, a strdup or strndup of that text first calls swap_then, once: so that a
  * folder changes mid-listing, as walk copies a name it listed or a folder's path in the archive.
- * swap_link swaps the folder at swap_from for a link to swap_to, moving it to swap_aside. */
+ * swap_link swaps the folder at swap_from for a link to swap_to, moving it to swap_aside. While
+ * swap_on_size is set, a malloc of that many bytes does the same: as walk makes room for a link's
+ * target, between one entry and the next. */
 static const char *swap_on, *swap_from, *swap_aside, *swap_to;
+static size_t swap_on_size;
 static void (*swap_then)(void);
 
 static void swap_link(void)
@@ -9530,6 +9533,10 @@ static bool alloc_fails(void)
 
 void *__wrap_malloc(size_t size)
 {
+    if (swap_on_size != 0 && size == swap_on_size) {
+        swap_on_size = 0;
+        swap_then();
+    }
     return alloc_fails() ? NULL : __real_malloc(size);
 }
 
@@ -10088,6 +10095,32 @@ static void test_tar_swapped_folder(void)
     CHECK_STR(where, flat);
     free(where);
     unswap_folder(flat, aside);
+    /* and a folder between one entry and the next: links, after its link l, before m.txt. */
+    {
+        char links[310], target[334];
+
+        snprintf(links, sizeof links, "%s/links", docs);
+        CHECK(mkdir(links, 0755) == 0);
+        memset(target, 'x', sizeof target - 1);
+        target[sizeof target - 1] = '\0';
+        snprintf(path, sizeof path, "%s/l", links);
+        CHECK(symlink(target, path) == 0);
+        snprintf(path, sizeof path, "%s/m.txt", links);
+        write_file(path, "", 0);
+        snprintf(path, sizeof path, "%s/l", outside);
+        CHECK(symlink(target, path) == 0);
+        snprintf(path, sizeof path, "%s/m.txt", outside);
+        write_file(path, "MMMM", 4);
+        swap_on_size = sizeof target;
+        swap_from = links;
+        CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+        CHECK(swap_on_size == 0);
+        CHECK_STR(where, links);
+        free(where);
+        unswap_folder(links, aside);
+        swap_on_size = 0;
+        CHECK(nftw(links, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
+    }
     swap_from = sub;
     swap_on = NULL;
 

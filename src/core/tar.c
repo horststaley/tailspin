@@ -640,8 +640,8 @@ static void close_folder(const ts_tar *t, int fd)
  * can't be read fails it, there and then, rather than once the archive gets
  * to it: *where then names it. It stops, ECANCELED, once cancel_fd says to.
  * Each folder is opened from the folder chosen, without following a link,
- * to list it, then again as a path to check its entries, and closed while
- * the folders in it are walked.
+ * to list it, then again as a path for each entry, as lstat found each by
+ * its path, and closed while the folders in it are walked.
  */
 static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, char **where)
 {
@@ -651,8 +651,6 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
 
     if (err == 0 && (err = list_names(fd, &names, &n)) != 0)
         err = failed_at(where, source, err);
-    close_folder(t, fd);
-    fd = -1;
 
     for (size_t i = 0; err == 0 && i < n; i++) {
         entry e = {0};
@@ -668,10 +666,13 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
             err = ENOMEM;
             break;
         }
-        if (!source_fits(e.source))
+        if (!source_fits(e.source)) {
             err = failed_at(where, e.source, ENAMETOOLONG);
-        else if (fd < 0) /* again, as lstat by path would find it: what fails names the entry */
+        } else { /* again, as lstat by path would find it: what fails names the entry */
+            close_folder(t, fd);
+            fd = -1;
             err = open_listed(t, source, false, e.source, &fd, where);
+        }
         if (err == 0 && fstatat(fd, names[i], &st, AT_SYMLINK_NOFOLLOW) != 0)
             err = failed_at(where, e.source, errno);
         if (err != 0) {
