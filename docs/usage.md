@@ -261,8 +261,10 @@ sticky bits; one holding something Tailspin can't read isn't sent, and the messa
 `./tailspin FILE...` asks which device to send the files to, waiting while Tailscale starts up and
 connects, and so does a Tailspin started again with files. Files sent to this device wait on its
 page till you save or delete them; saving never replaces a file, as one with the same name gets a
-number, nor saves one twice, as one the same to the byte is taken for it, and `tailscaled` deletes
-its copy once the file is on the disk. `tailscaled` keeps each account's files apart, under the same
+number, but on a file system with neither hard links nor a rename that refuses to replace one, where
+a file made under that name in the moment between Tailspin's check and its rename is replaced. Nor
+does it save a file twice, as one the same to the byte is taken for it, and `tailscaled` deletes its
+copy once the file is on the disk. `tailscaled` keeps each account's files apart, under the same
 names, so a file is saved, and deleted, only while Tailscale is on the account it came to, and files
 go only while it's on the account they were sent on: if Tailscale switches meanwhile, a save keeps
 `tailscaled`'s copy, and a delete or a send isn't made, nor is any while Tailspin couldn't read
