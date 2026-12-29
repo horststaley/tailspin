@@ -38,8 +38,11 @@ typedef struct {
 
 /*
  * Parses a DERP map. null, which tailscaled answers before it has a netmap,
- * is a map without regions. Regions keyed by anything but an integer more
- * than 0 are left out. False if it isn't a DERP map, or memory runs out.
+ * is a map without regions. A region is left out unless its key is an integer
+ * from 1 to 2^53 - 1, the largest ID tailscale takes, and its value an object;
+ * of members whose keys read as one ID, the first whose value is an object is
+ * kept. False if it isn't a DERP map, or memory runs out. *out mustn't overlap
+ * json's len bytes, as it's zeroed before they're read.
  */
 bool ts_derp_map_parse(const char *json, size_t len, ts_derp_map *out);
 void ts_derp_map_clear(ts_derp_map *map);
