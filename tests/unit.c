@@ -9486,16 +9486,40 @@ void *__wrap_realloc(void *p, size_t size);
 char *__wrap_strdup(const char *s);
 char *__wrap_strndup(const char *s, size_t n);
 
-/* While swap_on is set, a strdup or strndup of that text first swaps the folder at swap_from for a
- * link to swap_to, moving it to swap_aside, once: so that a folder is swapped mid-listing, as
- * walk copies a name it listed or a folder's path in the archive. */
+/* While swap_on is set, a strdup or strndup of that text first calls swap_then, once: so that a
+ * folder changes mid-listing, as walk copies a name it listed or a folder's path in the archive.
+ * swap_link swaps the folder at swap_from for a link to swap_to, moving it to swap_aside. */
 static const char *swap_on, *swap_from, *swap_aside, *swap_to;
+static void (*swap_then)(void);
+
+static void swap_link(void)
+{
+    CHECK(rename(swap_from, swap_aside) == 0 && symlink(swap_to, swap_from) == 0);
+}
+
+/* Moves the folder at swap_from to swap_aside. */
+static void swap_away(void)
+{
+    CHECK(rename(swap_from, swap_aside) == 0);
+}
+
+/* Leaves the folder at swap_from searchable, not readable. */
+static void swap_search_only(void)
+{
+    CHECK(chmod(swap_from, 0100) == 0);
+}
+
+/* Leaves the folder at swap_from neither searchable nor readable. */
+static void swap_closed(void)
+{
+    CHECK(chmod(swap_from, 0) == 0);
+}
 
 static void swap_at(const char *s)
 {
     if (swap_on != NULL && strcmp(s, swap_on) == 0) {
         swap_on = NULL;
-        CHECK(rename(swap_from, swap_aside) == 0 && symlink(swap_to, swap_from) == 0);
+        swap_then();
     }
 }
 
@@ -9959,7 +9983,7 @@ static void unswap_folder(const char *from, const char *aside)
 
 /*
  * A folder in the one sent swapped for a link to a folder outside it, between the listing and the
- * reading, or during the listing, fails it, ENOTDIR, and names that folder, with no byte from
+ * reading, or during the listing, fails it, ELOOP, and names that folder, with no byte from
  * outside sent: whether the folder swapped holds the entry, or is on the way to it.
  */
 static void test_tar_swapped_folder(void)
@@ -10003,7 +10027,7 @@ static void test_tar_swapped_folder(void)
     CHECK(t != NULL && err == 0);
     if (t != NULL) {
         swap_folder(sub, aside, outside);
-        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ENOTDIR);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ELOOP);
         CHECK_STR(ts_tar_failed(t), sub);
         CHECK(!holds(out, have, "XX") && !holds(out, have, "SECRET") && !holds(out, have, "LAST"));
         CHECK(holds(out, have, "hello"));
@@ -10016,7 +10040,7 @@ static void test_tar_swapped_folder(void)
     if (t != NULL) {
         snprintf(path, sizeof path, "%s/deeper", outside);
         swap_folder(deeper, aside, path);
-        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ENOTDIR);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ELOOP);
         CHECK_STR(ts_tar_failed(t), deeper);
         CHECK(!holds(out, have, "XX"));
         ts_tar_free(t);
@@ -10025,24 +10049,25 @@ static void test_tar_swapped_folder(void)
 
     /* During the listing: sub, once it's found a folder and before it's listed; ... */
     swap_on = "Docs/sub/";
+    swap_then = swap_link;
     swap_from = sub;
     swap_aside = aside;
     swap_to = outside;
-    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOTDIR);
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
     CHECK(swap_on == NULL);
     CHECK_STR(where, sub);
     free(where);
     unswap_folder(sub, aside);
     /* sub again, on the way to deeper, before deeper is listed; ... */
     swap_on = "Docs/sub/deeper/";
-    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOTDIR);
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
     CHECK(swap_on == NULL);
     CHECK_STR(where, sub);
     free(where);
     unswap_folder(sub, aside);
     /* and sub while deeper is listed, before the rest of sub is. */
     swap_on = "c.txt";
-    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOTDIR);
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
     CHECK(swap_on == NULL);
     CHECK_STR(where, sub);
     free(where);
@@ -10058,8 +10083,40 @@ static void test_tar_swapped_folder(void)
         ts_tar_free(t);
     }
 
-    /* What isn't a swap fails as it did: a folder on the way gone since the listing names the
-     * file, ENOENT. */
+    /* What isn't a swap fails as it did: a folder gone while a folder in it is listed names its
+     * next entry, ENOENT, ... (Main's code named deeper/c.txt, which it reached by its path through
+     * sub; deeper is read through the descriptor that lists it, so sub's next entry is the first
+     * that can't be reached.) */
+    swap_on = "c.txt";
+    swap_then = swap_away;
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOENT);
+    CHECK(swap_on == NULL);
+    snprintf(path, sizeof path, "%s/e.txt", sub);
+    CHECK_STR(where, path);
+    free(where);
+    CHECK(rename(aside, sub) == 0);
+    if (geteuid() != 0) {
+        /* ... one that can still be searched, not read, is listed through, ... */
+        swap_on = "c.txt";
+        swap_then = swap_search_only;
+        t = ts_tar_open(docs, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0 && swap_on == NULL);
+        if (t != NULL) {
+            CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+            ts_tar_free(t);
+        }
+        CHECK(chmod(sub, 0755) == 0);
+        /* ... one that can't be searched names its next entry, EACCES, ... */
+        swap_on = "c.txt";
+        swap_then = swap_closed;
+        CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == EACCES);
+        CHECK(swap_on == NULL);
+        CHECK_STR(where, path);
+        free(where);
+        CHECK(chmod(sub, 0755) == 0);
+    }
+    swap_on = NULL;
+    /* ... a folder on the way gone since the listing names the file, ENOENT, ... */
     t = ts_tar_open(docs, "Docs", -1, &err, &where);
     CHECK(t != NULL && err == 0);
     if (t != NULL) {
@@ -10069,6 +10126,18 @@ static void test_tar_swapped_folder(void)
         CHECK_STR(ts_tar_failed(t), path);
         ts_tar_free(t);
         CHECK(rename(aside, sub) == 0);
+    }
+    /* ... and one that became a file names the file, ENOTDIR. */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        CHECK(rename(sub, aside) == 0);
+        write_file(sub, "file", 4);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ENOTDIR);
+        snprintf(path, sizeof path, "%s/c.txt", deeper);
+        CHECK_STR(ts_tar_failed(t), path);
+        ts_tar_free(t);
+        CHECK(unlink(sub) == 0 && rename(aside, sub) == 0);
     }
     if (geteuid() != 0) {
         /* A folder on the way that can be searched, but no longer read, is read through, ... */

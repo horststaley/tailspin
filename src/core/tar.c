@@ -544,11 +544,18 @@ static int segment_flags(bool to_list)
     return O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW | (to_list ? O_RDONLY : O_PATH);
 }
 
-/* Whether opening a folder on the way failed as it does for one swapped for a link, or for
- * anything else but a folder: then the folder is named, rather than what was to be opened. */
+/* What opening a folder's segment failed with, err, means, given whether fstatat then found the
+ * segment, found, and what it found, st: ELOOP for a link, as for a file swapped for one, else err. */
+static int segment_error(int err, bool found, const struct stat *st)
+{
+    return err == ENOTDIR && found && S_ISLNK(st->st_mode) ? ELOOP : err;
+}
+
+/* Whether opening a folder on the way failed as it does for one swapped for a link: then the
+ * folder is named, rather than what was to be opened. */
 static bool swapped(int err)
 {
-    return err == ENOTDIR || err == ELOOP;
+    return err == ELOOP;
 }
 
 /* The last of the first n entries that's a folder whose source is source's first len bytes: n if
@@ -567,7 +574,8 @@ static size_t folder_entry(const entry *entries, size_t n, const char *source, s
 /*
  * Opens the folder at rel's first len bytes, segment by segment from the folder chosen, as
  * segment_flags says, the last to be listed if to_list: 0 with *fd, the folder chosen's own for
- * len 0, else an errno, with *upto the length of rel's part whose last segment couldn't be opened.
+ * len 0, else an errno, ELOOP for a link, with *upto the length of rel's part whose last segment
+ * couldn't be opened.
  * At most two are open at once besides the folder chosen.
  */
 static int open_folder(const ts_tar *t, const char *rel, size_t len, bool to_list, int *fd,
@@ -587,6 +595,12 @@ static int open_folder(const ts_tar *t, const char *rel, size_t len, bool to_lis
             name[seg] = '\0';
             next = openat(dir, name, segment_flags(to_list && at + seg == len));
             err = errno;
+            if (next < 0 && err == ENOTDIR) {
+                struct stat st;
+                bool found = fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) == 0;
+
+                err = segment_error(err, found, &st);
+            }
         }
         if (dir != t->root_fd)
             close(dir);
@@ -599,18 +613,19 @@ static int open_folder(const ts_tar *t, const char *rel, size_t len, bool to_lis
     return 0;
 }
 
-/* Opens the folder at source to list it, as open_folder does: an errno if it couldn't, after which
- * *where names it, or the folder on the way found swapped. */
-static int open_listed(const ts_tar *t, const char *source, int *fd, char **where)
+/* Opens the folder at source, as open_folder does, to list it if to_list: an errno if it couldn't,
+ * after which *where names the folder on the way found swapped, else named. */
+static int open_listed(const ts_tar *t, const char *source, bool to_list, const char *named, int *fd,
+                       char **where)
 {
     const char *rel = below(t, source);
     size_t upto = 0, k;
-    int err = open_folder(t, rel, strlen(rel), true, fd, &upto);
+    int err = open_folder(t, rel, strlen(rel), to_list, fd, &upto);
 
     if (err == 0)
         return 0;
     k = folder_entry(t->entries, t->n, source, (size_t)(rel - source) + upto);
-    return failed_at(where, swapped(err) && k < t->n ? t->entries[k].source : source, err);
+    return failed_at(where, swapped(err) && k < t->n ? t->entries[k].source : named, err);
 }
 
 /* Closes the folder fd, unless it's the folder chosen's or -1. */
@@ -631,7 +646,7 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
 {
     char **names = NULL;
     size_t n = 0;
-    int fd = -1, err = open_listed(t, source, &fd, where);
+    int fd = -1, err = open_listed(t, source, true, source, &fd, where);
 
     if (err == 0 && (err = list_names(fd, &names, &n)) != 0)
         err = failed_at(where, source, err);
@@ -644,9 +659,6 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
             err = ECANCELED;
             break;
         }
-        /* Opened again after a folder in it. */
-        if (fd < 0 && (err = open_listed(t, source, &fd, where)) != 0)
-            break;
 
         e.source = join(source, names[i], "");
         if (e.source == NULL) {
@@ -655,7 +667,9 @@ static int walk(ts_tar *t, const char *source, const char *path, int cancel_fd, 
         }
         if (!source_fits(e.source))
             err = failed_at(where, e.source, ENAMETOOLONG);
-        else if (fstatat(fd, names[i], &st, AT_SYMLINK_NOFOLLOW) != 0)
+        else if (fd < 0) /* again after a folder in it, not to list: what fails names the entry */
+            err = open_listed(t, source, false, e.source, &fd, where);
+        if (err == 0 && fstatat(fd, names[i], &st, AT_SYMLINK_NOFOLLOW) != 0)
             err = failed_at(where, e.source, errno);
         if (err != 0) {
             entry_clear(&e);
