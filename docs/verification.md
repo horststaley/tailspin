@@ -932,8 +932,8 @@ stronger than their first wording, each implying it; and rows 870 and 886 assume
 text stays under `INT_MAX` bytes, whose reason the spec file corrects in recording in one point: a
 message over 16 MiB reaches `on_message` as json NULL, with no error text. The error is shorter than
 its message, as `ts_notify_parse` refuses a message the tokenizer refuses before it decodes a
-string, and no decoding lengthens one: the three times a string's raw length that `json.c` allocates
-is its block's size, not its text's.
+string, and no decoding lengthens one: the three times a string's raw length and 1 that `json.c`
+allocates is its block's size, not its text's.
 
 Run 208, at #100's 7970bb6, took rows 868 to 898, as the PR's spec file records under "Proof run
 208": of the 31 as first worded, 25 proved, 4 refuted and 2 unresolved, with 24 restated statements
