@@ -1656,11 +1656,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `entry_head`, `put_name`, `decimal_digits` and `join`, which it left as they were, still are of
   the code. Run 213, at #101's ce5fcfa, whose `tar.c` is `main`'s, in group 3's part F, below,
   proved those rows again for that code, restated, with the functions #98 added and the rows on the
-  struct's new layout but rows 660 and 661, which rows 667 and 668 replace, and, in its Lean part,
-  that every entry's name, link target and bytes come from folders reached from the folder chosen,
-  each opened without following a link. Open: the system-call premises those results rest on,
-  published in words only; and, argued in words, that the record of calls agrees with the real file
-  system and that a folder swapped for a link is found, `ELOOP`.
+  struct's new layout but rows 660 and 661, which rows 667 and 668 replace. It also proved, in row
+  703's Lean part, that every entry's name, link target and bytes come from folders reached from the
+  folder chosen, each opened without following a link. Open: the system-call premises those results
+  rest on, published in words only; and, argued in words, that the record of calls agrees with the
+  real file system and that a folder still a link when next opened makes `walk`, or a read, fail
+  with `ELOOP`.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
@@ -1799,34 +1800,37 @@ them, its summary saying 19 proved and 19 unresolved; and the 18 statements it r
 rows 687 to 704, all proved. loopd's count, 230 of 471 proved, 2 refuted and 239 unresolved, takes
 in the module's older entries, the other refuted one row 460's first wording, from run 179. `tar.c`
 and `tar.h` are as they were at `main`'s 9d694e1. Proved as worded: rows 659 and 662 to 668, at the
-new layout, so that rows 134, 612 to 616, 631 and 632 are no longer premises, row 666's clause that
-`failed_read` sets `errno` to the archive's error being in words, which the run says it also
-checked, but only privately; rows 670 to 676, 680 and 682, of #98's functions; and row 684, of
-paths, linked to the code through rows 671 to 673 and the restated rows. Rows 660 and 661, which
-rows 667 and 668 replace, weren't attempted, as asked; row 685 is prose, and no result claims what
-it leaves out; and row 686 holds the premises. Every proved result, the run says, was rebuilt in one
-full build of all its proofs, with no step left unproved and no assumption but those it lists. The
-run found no bug in `tar.c`.
+new layout, so that rows 134, 612 to 616, 631 and 632 are no longer premises; rows 670 to 676, 680
+and 682, of #98's functions; and row 684, of paths, linked to the code through rows 671 to 673 and
+the restated rows. Row 666's clause that `failed_read` sets `errno` to the archive's error is in
+words; the run says it also checked that clause, but only privately. Row 648's part (i), the
+refusal, and row 657's part on flags and paths are proved as worded too, the rows as a whole not.
+Rows 660 and 661, which rows 667 and 668 replace, weren't attempted, as asked; row 685 is prose, and
+no result claims what it leaves out; and row 686 holds the premises. Every proved result, the run
+says, was rebuilt in one full build of all its proofs, with no step left unproved and no assumption
+but those it lists. The run found no bug in `tar.c`.
 
 Row 678, `open_folder`, is refuted as first worded, on an input no caller gives: with a NUL byte
 inside the `len` bytes it is given, it opens the name up to the NUL, as a program the run built on
-unchanged `tar.c` shows. Restated with the condition that those bytes hold no NUL, as row 700, it is
-proved; and the restated `open_listed` and `open_file`, rows 701 and 702, show that the condition
-holds at their calls, as one passes `strlen` bytes of a string and the other a prefix of them,
-without asking it of their callers. The rows built on them rest on row 700.
+unchanged `tar.c` shows. Restated with the condition that those bytes hold no NUL, as row 700, at
+the thread's answer to the run's question, which the run's text calls the user's, it is proved; and
+the restated `open_listed` and `open_file`, rows 701 and 702, show that the condition holds at their
+calls without asking it of their callers: one passes `strlen` bytes of a string and the other a
+prefix of them. The rows built on rows 701 and 702 rest on row 700.
 
-The other rows unresolved as worded need what the system calls return, which their published
-statements give only in its structure, and rows 654, 658 and 683 the bound of 255 bytes on a name
-too. Each is restated with the call premises as a named hypothesis and names of one segment, and
-proved. Row 657, the edge cases, is so in Lean but for its cases 2 and 5, that a folder still a link
-when next opened makes `walk`, or a read, fail with `ELOOP`, which rest on what `openat` does on a
-link and stay in words. Row 677, `folder_entry`, is restated to have its source point at a readable
-byte even for a length of 0, as `memcmp` needs, which both callers meet, passing the start of an
-entry's source; and row 135, `failed_at`, with the copy its words give and its Lean left out, as row
-704. The public functions' bundle, rows 687 to 692 and 698, assumes no function of `tar.c`'s: every
-one they call is proved, at the new layout or restated. Its Lean is the first wording's but for the
-call premises, `list_names`'s error stated as positive, as in row 695, and the names, so what row
-649 kept in words stays in words: at most 3 descriptors open at once, the archive holding none but
+Rows 648 to 656, 658, 669, 679, 681 and 683, unresolved as worded, need what the system calls
+return, which their published statements leave out but for the calls' structural premise, and rows
+654, 658 and 683 need the bound of 255 bytes on a name too. Each is restated with the call premises
+as a named hypothesis and names of one segment, and proved. Row 657, the edge cases, is restated and
+proved in Lean but for its cases 2 and 5, that a folder still a link when next opened makes `walk`,
+or a read, fail with `ELOOP`, which rest on what `openat` does on a link and stay in words. Row 677,
+`folder_entry`, is restated to have its source point at a readable byte even for a length of 0, as
+`memcmp` needs, which both callers meet, passing the start of an entry's source; and row 135,
+`failed_at`, with the copy its words give and its Lean left out, as row 704. The public functions'
+bundle, rows 687 to 692 and 698, assumes no function of `tar.c`'s: every one they call is proved, at
+the new layout or restated. Its Lean is the first wording's but for the call premises,
+`list_names`'s error stated as positive, as in row 695, and names of one segment, so what row 649
+kept in words stays in words: at most 3 descriptors open at once, the archive holding none but
 `root_fd` and its current file's between calls, and `errno`'s value after a failed call.
 
 Row 703, CDT-95's property restated, is proved in its Lean part: the bundle, every archive state it
@@ -1839,16 +1843,17 @@ call's own error.
 
 The limit that matters most is this. In the published Lean the system-call premises are a parameter
 whose content isn't published: what it says is in words only, in row 686's list and each row's text,
-so which premises a proof used can't be checked from the published statements, the no-link result's
-among them. That the premises can all hold together was checked with one model of a changing folder
+so which premises a proof used, the no-link result's among them, can't be checked from the published
+statements. That the premises can all hold together was checked with one model of a changing folder
 tree and of the calls that meets them all at once; it holds no memory but `errno`, reads no strings,
-never calls `qsort`'s comparison and isn't checked against the real kernel or C library. Part A's
-premises, the rows on the functions #98 left as they were, aren't proved again. The run notes two
-slips in published docstrings that change no statement: that `poll` only reads its `pollfd`, whose
-`revents` it writes too, and that case 1 of the edge cases says every entry for every entry but the
-first, the folder itself, as row 657's words do, which its note corrects. No row says a call
-returns. The results are for x86-64 Linux with strict aliasing, C11 with the Makefile's flags and
-`_GNU_SOURCE`, and rest on Aristotle's model of C, its library and the system calls.
+simplifies some records, never calls `qsort`'s comparison and isn't checked against the real kernel
+or C library. Part A's premises, the rows on the functions #98 left as they were, aren't proved
+again. The run notes two slips in published docstrings that change no statement: that `poll` only
+reads its `pollfd`, whose `revents` it writes too; and that case 1 of the edge cases says "every
+entry" for every entry but the first, the folder itself, as row 657's words do, which row 657's note
+corrects. No row says a call returns. The results are for x86-64 Linux with strict aliasing, C11
+with the Makefile's flags and `_GNU_SOURCE`, and rest on Aristotle's model of C, its library and the
+system calls.
 
 ### What Tailspin does with what it read
 
@@ -3076,7 +3081,7 @@ to another; and 23 have a part still open, each as its entry says:
   no run.
 - A folder sent, as a tar archive: the system-call premises run 213's results rest on, published
   only in words; and, argued in words, that the record of calls agrees with the real file system and
-  that a folder swapped for a link is found, `ELOOP`.
+  that a folder still a link when next opened makes `walk`, or a read, fail with `ELOOP`.
 
 Rows 788 to 803 are group 6's part D2's, and 718, 738, 739, 741, 760, 774 and 778 its part D1's,
 each unresolved: D2's mostly for GLib's or GTK's behaviour or code outside the run's files, with no
