@@ -21,8 +21,10 @@ typedef struct ts_tar ts_tar;
  * NULL. A long listing stops, NULL with ECANCELED, once cancel_fd, unless -1,
  * is readable. Nothing outside the folder is read: path may be a link, but
  * every folder in it is opened without following one, so that a folder swapped
- * for a link can't be read, ELOOP, and *where names it. At most 3 files are
- * open at once, however deep the folder, 1 of them for as long as the archive.
+ * for a link can't be read, ELOOP, and *where names it. A swap is found when
+ * that folder is next opened: one swapped back meanwhile, or not opened again,
+ * goes unnoticed, and nothing outside is read. At most 3 files are open at
+ * once, however deep the folder, 1 of them for as long as the archive.
  */
 ts_tar *ts_tar_open(const char *path, const char *name, int cancel_fd, int *err, char **where);
 
