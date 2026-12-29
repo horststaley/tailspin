@@ -1586,12 +1586,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   section states, in the section on what holds across the window's code, with `on_saved` telling a
   failed automatic save without bringing the window up. `on_chosen_to_send` counted the files chosen
   in a `guint`, so that a choice of `G_MAXUINT` files wrapped its `n + 1` to 0 and it wrote through
-  the NULL `g_new0` gave, as `on_drop`'s count did before #81. As the owner decided for drops on
-  card 800, [#102](https://github.com/horststaley/tailspin/pull/102) has it take the array from
-  `ts_files_model_array`, which refuses a choice of `G_MAXUINT` files or more before allocating
-  anything, its limit stated in `files.h`, so that nothing is sent and nothing shown, as for such a
-  drop; the files test checks it with the limit set to 4 in the tests' build. No run has checked it
-  yet.
+  the NULL that `g_new0` returned, as `on_drop`'s count did before #81. As the owner decided for
+  drops on card 800, [#102](https://github.com/horststaley/tailspin/pull/102) has it take the array
+  from `ts_files_model_array`, which refuses a choice of `G_MAXUINT` files or more before allocating
+  anything, its limit stated in `files.h`: nothing is sent and nothing shown, as for such a drop.
+  The files test checks it with the limit set to 4 in the tests' build; no run has checked it yet.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: proved
   at `main`'s code, in the section on Taildrop's names, the tar archive and the received files'

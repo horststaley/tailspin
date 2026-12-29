@@ -723,12 +723,11 @@ static void on_chosen_to_send(GObject *source, GAsyncResult *result, gpointer da
         guint n;
         GFile **list = ts_files_model_array(chosen, &n);
 
-        if (list != NULL) { /* NULL for too many to count: refused, nothing sent, as on_drop does */
+        if (list != NULL) /* NULL for too many to count: refused, nothing sent, as on_drop does */
             ts_files_send(files, ask->peer_id, list, n);
-            for (guint i = 0; i < n; i++)
-                g_object_unref(list[i]);
-            g_free(list);
-        }
+        for (guint i = 0; i < n; i++)
+            g_object_unref(list[i]);
+        g_free(list);
     }
     g_clear_object(&chosen);
     ask_free(ask);
