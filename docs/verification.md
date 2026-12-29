@@ -1546,9 +1546,13 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   629 of `src/core`'s spec, on `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`,
   and their results above, are of the code before CDT-95; the rows on the plain helpers and on
   `entry_head`, `put_name`, `decimal_digits` and `join`, which it left as they were, still are of
-  the code. To prove, at CDT-95's code: those rows again, with `fstatat`, `openat` and `readlinkat`
-  for `lstat`, `open` and `readlink`, and that every entry's bytes come from under the folder
-  chosen, each folder on the way opened without following a link.
+  the code. Run 213, at #101's ce5fcfa, whose `tar.c` is `main`'s, in group 3's part F, below,
+  proved those rows again for that code, restated, with the functions #98 added and the rows on the
+  struct's new layout, and, in its Lean part, that every entry's name, link target and bytes come
+  from folders reached from the folder chosen, each opened without following a link. Open: the
+  system-call premises those results rest on, published in words only; and, argued in words, that
+  the record of calls agrees with the real file system and that a folder swapped for a link is
+  found, `ELOOP`.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
@@ -1664,6 +1668,75 @@ U+206F around it, so that it becomes `_`; row 565 allows either, and ff5d6d8, a 
 `taildrop.h` say so. No row says a call returns. The results are for x86-64 Linux with strict
 aliasing, C11, `_POSIX_C_SOURCE=200809L` and `_FILE_OFFSET_BITS=64`, and rest on Aristotle's model
 of C and its library.
+
+Group 3's part F, in [#101](https://github.com/horststaley/tailspin/pull/101): spec run 209, at
+`main`'s 9d694e1, stated rows 648 to 686 of `src/core`'s spec for `tar.c` and `tar.h` as #98 changed
+them for CDT-95, none with a result before the PR's proof run. Rows 648 to 658 and 669 state again,
+for that code, rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629, on `ts_tar_open`,
+`ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, with `fstatat`, `openat` and `readlinkat` for
+`lstat`, `open` and `readlink`, and the folder chosen's descriptor, `root_fd`, held for the
+archive's life; rows 659 to 668 state rows 134, 609, 610, 612 to 616, 631 and 632 again for
+`struct ts_tar`'s new layout; rows 670 to 682 are the 13 functions #98 added; and rows 683 to 686
+are CDT-95's property and its limits: that every entry's name, link target and bytes are taken from
+folders reached from the folder chosen, each opened from the one before it without following a link
+(683); why no segment of a name leads out (684); what that doesn't claim, that a folder swapped for
+a link is found, or is still in the folder chosen when it's listed or read, or that the archive is
+one moment's state of the folder (685); and the premises on Linux's system calls it rests on
+(686). #101 changes no code.
+
+Run 213, at #101's ce5fcfa, took rows 648 to 686, as the PR's spec file records under "Proof run
+213": of the 39 as first worded, 18 proved, 1 refuted and 20 unresolved, as the run's entries give
+them, its summary saying 19 proved and 19 unresolved; and the 18 statements it restated beside them,
+rows 687 to 704, all proved. loopd's count, 230 of 471 proved, 2 refuted and 239 unresolved, takes
+in the module's older entries, the other refuted one row 460's first wording, from run 179. `tar.c`
+and `tar.h` are as they were at `main`'s 9d694e1. Proved as worded: rows 659 and 662 to 668, at the
+new layout, so that rows 134, 612 to 616, 631 and 632 are no longer premises; rows 670 to 676, 680
+and 682, of #98's functions; and row 684, of paths, linked to the code through rows 671 to 673 and
+the restated rows. Rows 660 and 661, which rows 667 and 668 replace, weren't attempted, as asked;
+row 685 is prose, and no result claims what it leaves out; and row 686 holds the premises. The run
+found no bug in `tar.c`.
+
+Row 678, `open_folder`, is refuted as first worded, on an input no caller gives: with a NUL byte
+inside the `len` bytes it is given, it opens the name up to the NUL, as a program the run built on
+unchanged `tar.c` shows. Restated with the condition that those bytes hold no NUL, as row 700, it is
+proved; and the restated `open_listed` and `open_file`, rows 701 and 702, show that the condition
+holds at their calls, as one passes `strlen` bytes of a string and the other a prefix of them,
+without asking it of their callers. The rows built on them rest on row 700.
+
+The other rows unresolved as worded need what the system calls return, which their published
+statements give only in its structure, and rows 654, 658 and 683 the bound of 255 bytes on a name
+too. Each is restated with the call premises as a named hypothesis and names of one segment, and
+proved. Row 657, the edge cases, is so in Lean but for its cases 2 and 5, that a folder still a link
+when next opened makes `walk`, or a read, fail with `ELOOP`, which rest on what `openat` does on a
+link and stay in words. Row 677, `folder_entry`, is restated to have its source point at a readable
+byte even for a length of 0, as `memcmp` needs, which both callers meet, passing the start of an
+entry's source; and row 135, `failed_at`, with the copy its words give and its Lean left out, as row
+704. The public functions' bundle, rows 687 to 692 and 698, assumes no function of `tar.c`'s: every
+one they call is proved, at the new layout or restated. Its Lean is the first wording's but for the
+call premises and the names, so what row 649 kept in words stays in words: at most 3 descriptors
+open at once, the archive holding none but `root_fd` and its current file's between calls, and
+`errno`'s value after a failed call.
+
+Row 703, CDT-95's property restated, is proved in its Lean part: the bundle, every archive state it
+hands back meeting the property for names of one segment, and the property's last sentence over a
+changing file system, each step derived in Lean from the contract it names, rows 700 to 702, 693 and
+695 and the bundle's. Argued in words, and not checked: that the record of the calls agrees with the
+real file system, as Linux's manual pages have the calls behave; which folder the path named when
+`ts_tar_open` opened it, the folder chosen being `root_fd`'s; and that `errno` holds the failing
+call's own error.
+
+The limit that matters most is this. In the published Lean the system-call premises are a parameter
+whose content isn't published: what it says is in words only, in row 686's list and each row's text,
+so which premises a proof used can't be checked from the published statements, the no-link result's
+among them. That the premises can all hold together was checked with one model of a changing folder
+tree and of the calls that meets them all at once; it holds no memory but `errno`, reads no strings,
+never calls `qsort`'s comparison and isn't checked against the real kernel or C library. Part A's
+premises, the rows on the functions #98 left as they were, aren't proved again. The run notes two
+slips in published docstrings that change no statement: that `poll` only reads its `pollfd`, whose
+`revents` it writes too, and that case 1 of the edge cases says every entry for every entry but the
+first, the folder itself, as row 657's words do, which its note corrects. No row says a call
+returns. The results are for x86-64 Linux with strict aliasing, C11 with the Makefile's flags and
+`_GNU_SOURCE`, and rest on Aristotle's model of C, its library and the system calls.
 
 ### What Tailspin does with what it read
 
@@ -2887,10 +2960,9 @@ to another; and 23 have a part still open, each as its entry says:
   `on_chosen_to_send`'s count of files is kept from wrapping, as the entry says.
 - A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`, with
   no run.
-- A folder sent, as a tar archive: rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629, on
-  `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, which are of the code before
-  CDT-95, and the functions #98 added, with no run; and that every entry's bytes come from under the
-  folder chosen, each folder on the way opened without following a link, still to prove.
+- A folder sent, as a tar archive: the system-call premises run 213's results rest on, published
+  only in words; and, argued in words, that the record of calls agrees with the real file system and
+  that a folder swapped for a link is found, `ELOOP`.
 
 Rows 788 to 803 are group 6's part D2's, and 718, 738, 739, 741, 760, 774 and 778 its part D1's,
 each unresolved: D2's mostly for GLib's or GTK's behaviour or code outside the run's files, with no
