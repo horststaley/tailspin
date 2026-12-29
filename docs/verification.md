@@ -1681,8 +1681,9 @@ are CDT-95's property and its limits: that every entry's name, link target and b
 folders reached from the folder chosen, each opened from the one before it without following a link
 (683); why no segment of a name leads out (684); what that doesn't claim, that a folder swapped for
 a link is found, or is still in the folder chosen when it's listed or read, or that the archive is
-one moment's state of the folder (685); and the premises on Linux's system calls it rests on
-(686). #101 changes no code.
+one moment's state of the folder, or that the first entry's header, from `stat` of the path, is of
+`root_fd`'s folder (685); and the premises on Linux's system calls it rests on (686). #101 changes
+no code.
 
 Run 213, at #101's ce5fcfa, took rows 648 to 686, as the PR's spec file records under "Proof run
 213": of the 39 as first worded, 18 proved, 1 refuted and 20 unresolved, as the run's entries give
@@ -1690,12 +1691,14 @@ them, its summary saying 19 proved and 19 unresolved; and the 18 statements it r
 rows 687 to 704, all proved. loopd's count, 230 of 471 proved, 2 refuted and 239 unresolved, takes
 in the module's older entries, the other refuted one row 460's first wording, from run 179. `tar.c`
 and `tar.h` are as they were at `main`'s 9d694e1. Proved as worded: rows 659 and 662 to 668, at the
-new layout, so that rows 134, 612 to 616, 631 and 632 are no longer premises; rows 670 to 676, 680
-and 682, of #98's functions; and row 684, of paths, linked to the code through rows 671 to 673 and
-the restated rows. Rows 660 and 661, which rows 667 and 668 replace, weren't attempted, as asked;
-row 685 is prose, and no result claims what it leaves out; and row 686 holds the premises. Every
-proved result, the run says, was rebuilt in one full build of all its proofs, with no step left
-unproved and no assumption but those it lists. The run found no bug in `tar.c`.
+new layout, so that rows 134, 612 to 616, 631 and 632 are no longer premises, row 666's clause that
+`failed_read` sets `errno` to the archive's error being in words, which the run says it also
+checked, but only privately; rows 670 to 676, 680 and 682, of #98's functions; and row 684, of
+paths, linked to the code through rows 671 to 673 and the restated rows. Rows 660 and 661, which
+rows 667 and 668 replace, weren't attempted, as asked; row 685 is prose, and no result claims what
+it leaves out; and row 686 holds the premises. Every proved result, the run says, was rebuilt in one
+full build of all its proofs, with no step left unproved and no assumption but those it lists. The
+run found no bug in `tar.c`.
 
 Row 678, `open_folder`, is refuted as first worded, on an input no caller gives: with a NUL byte
 inside the `len` bytes it is given, it opens the name up to the NUL, as a program the run built on
