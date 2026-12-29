@@ -748,11 +748,11 @@ They state for the code as #85 and #50 left it what the earlier runs' rows, in t
 above, stated of the code before.
 
 The mixed rows give in words what their Lean doesn't state. In rows 640 and 643, it's that a false
-with no failure in `json.c` or `fields.c`, in row 643 for a text whose value is null or an object,
-means a `calloc` in `derpmap.c` returned NULL, `parse_region`'s, or in row 643 `ts_derp_map_parse`'s
-own or one of `parse_region`'s: the Lean says false only when memory ran out there or, for
-`parse_region`, `Nodes` is a non-empty array, and for `ts_derp_map_parse`, `Regions` is an object
-with a member, the only cases in which each reaches `calloc`. In row 641, it's that
+with no failure in `json.c` or `fields.c`, in row 643 for a text `ts_json_parse` takes whose value
+is null or an object, means a `calloc` in `derpmap.c` returned NULL, `parse_region`'s, or in row 643
+`ts_derp_map_parse`'s own or one of `parse_region`'s: the Lean says false only when memory ran out
+there or, for `parse_region`, `Nodes` is a non-empty array, and for `ts_derp_map_parse`, `Regions`
+is an object with a member, the only cases in which each reaches `calloc`. In row 641, it's that
 `compare_regions`' result is a consistent total order for `qsort`, which follows from the result the
 Lean states; that `qsort`'s calls through the pointer behave as a direct call does is left to row
 643. In row 644, it's that for a map `ts_derp_map_parse` built, the region found is the only one
@@ -768,11 +768,12 @@ later ones raising the exponent; fraction digits taken while it's below 1e17, la
 exponent digits while the exponent read so far is below 10000, so that it can't overflow; `-` giving
 -0.0 for zero; and 0 on underflow. Row 639 says that when `parse_node` fails, the strings before the
 one whose copy failed are copied, that one and those after it NULL, the ports 0 and the flags false.
-Row 642 takes `parse_scores` for any map whose members hold values of their types, not only the one
-the parser built from the same document, a later score for a region overriding an earlier one. Rows
-643 and 645 say of the keys what the request asked: row 643 that of the members of `Regions` whose
-keys read as one ID, the first whose value is an object is kept, so that in `{"1":5,"1":{...}}` the
-second is; and row 645 that `007` reads as 7, and that 2^53 - 1 is kept and 2^53 left out.
+Row 642 takes `parse_scores` for any map whose `regions` point to `n_regions` regions of their
+types, not only the one the parser built from the same document, a later score for a region
+overriding an earlier one. Rows 643 and 645 say of the keys what the request asked: row 643 that of
+the members of `Regions` whose keys read as one ID, the first whose value is an object is kept, so
+that in `{"1":5,"1":{...}}` the second is; and row 645 that `007` reads as 7, and that 2^53 - 1 is
+kept and 2^53 left out.
 
 The rows rest on the request's rules. A non-NULL pointer passed with a length of 0 still points
 into, or one past the end of, a live object, as both of `ts_derp_map_parse`'s callers' do:
@@ -803,15 +804,15 @@ wording, from run 179; the 180 include these rows' spec-run entries, which stay 
 published contract, 13 as Lean and row 645 mixed. Of the clauses the spec run left in words, all but
 one are machine-checked by results the run didn't publish, which each row names: in rows 640 and
 643, that with no failure in `json.c` or `fields.c` a false comes only from a `calloc` in
-`derpmap.c`, at line 139, `parse_region`'s, or, in row 643, for a text whose value is null or an
-object, at line 210 or 139; in row 641, that `compare_regions` is a total order, and in rows 641 and
-643, that `qsort`'s calls through the pointer give a direct call's result, so that the regions come
-out sorted; in row 644, that a parsed map's IDs are distinct, so that `ts_derp_map_find` finds the
-one region; and in row 646, that `ts_notify_reads` calls no function at all. Row 645's facts are
-proved of the published description of the parser's map, and hold of the C function through row 643;
-its case of every allocation failing in turn is argued in words from row 643's contract. The run's
-entries word the claims of rows 634, 637, 639, 641 and 643 otherwise than the spec file, which keeps
-its own; no change of meaning was found.
+`derpmap.c`, at line 139, `parse_region`'s, or, in row 643, for a text `ts_json_parse` takes whose
+value is null or an object, at line 210 or 139; in row 641, that `compare_regions` is a total order,
+and in rows 641 and 643, that `qsort`'s calls through the pointer give a direct call's result, so
+that the regions come out sorted; in row 644, that a parsed map's IDs are distinct, so that
+`ts_derp_map_find` finds the one region; and in row 646, that `ts_notify_reads` calls no function at
+all. Row 645's facts are proved of the published description of the parser's map, and hold of the C
+function through row 643; its case of every allocation failing in turn is argued in words from row
+643's contract. The run's entries word the claims of rows 634, 637, 639, 641 and 643 otherwise than
+the spec file, which keeps its own; no change of meaning was found.
 
 The proofs rest on the premises above: `json.c`'s and `fields.c`'s contracts in #48's leak-free
 form; `qsort` sorting with its comparison, as the premise `qsort_sorts` that row 171 published,
@@ -823,10 +824,15 @@ implied, though neither row 643's text nor the run's report says so: the publish
 takes. Both callers meet it, passing a map of their own, apart from the body, and through
 `ts_derp_map_parse` the other rows' outputs, `*id`, `*out`, `*n`, `*r` and the map, are its locals,
 blocks it allocated or its `*out`, so that it covers them too; `derpmap.h` now says so for callers.
-`isfinite` is no premise: the run proved its body. Each function the run's report names as called in
-`derpmap.c` is used through its own proof, not assumed; the report's list leaves out
-`ts_derp_map_find`, which `ts_derp_map_parse` calls to keep an ID's first region, and which row 644
-proves. No published contract lacked a fact the code relies on. No row says a call returns. The
+In the same way the published contracts take what the rows call owned or writable as separate
+objects, which the rows' words don't spell out: in rows 634 to 636, no two of a node's, region's or
+map's pointers name one block, else a block would be freed twice; in row 642, `regions` points to
+`n_regions` regions it may read and write. Every state the parser builds meets both. `isfinite` is
+no premise: the run proved its body. Each function the run's report names as called in `derpmap.c`
+is used through its own proof, not assumed; the report's list leaves out `ts_derp_map_find`, which
+`ts_derp_map_parse` calls to keep an ID's first region, and `node_clear` and `region_clear`, which
+`region_clear` and `ts_derp_map_clear` call, proved in this run as rows 644, 634 and 635. The run
+found no published contract lacking a fact the code relies on. No row says a call returns. The
 results are for x86-64 Linux with strict aliasing, C11 and IEEE 754 doubles rounded to nearest, ties
 to even, without contraction, and rest on Aristotle's model of C and its library.
 
