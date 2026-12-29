@@ -29,11 +29,13 @@ are next changed, and until then don't say which kind they are.
 This section lists every place Tailspin's own C code takes input it doesn't control, and where a bug
 could leak data, corrupt memory or run the wrong action, with the functions that handle it, as
 `main` had them at d8ee2ea, Tailspin 0.3.0, with the runs made since, each entry checked again
-against the code `main` has at 7837911, which the section's last part counts. For each it says
-whether a run's proof covers those functions as `main` has them, naming the section that records it;
-or whether a run proved them on code that has changed since, which needs a run again; or that no run
-has. Each entry without a proof at `main`'s code gives a property to prove. The properties are
-proposals: each run's spec states them as Aristotle will check them, and the owner OKs it first.
+against the code `main` has at 0721c9b, which the section's last part counts; where an entry says
+what holds at `main`'s 7837911, it holds at 0721c9b too, as only `tar.c` and `tar.h` changed in
+`src` between them. For each it says whether a run's proof covers those functions as `main` has
+them, naming the section that records it; or whether a run proved them on code that has changed
+since, which needs a run again; or that no run has. Each entry without a proof at `main`'s code
+gives a property to prove. The properties are proposals: each run's spec states them as Aristotle
+will check them, and the owner OKs it first.
 
 The input comes from five places: `tailscaled`'s answers over the LocalAPI socket, which carry what
 other devices and their users chose, such as their names and the files they send; D-Bus calls and
@@ -1539,15 +1541,15 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   a path's lookup did, so that `tar.c` now defines `_GNU_SOURCE`; listed with `fdopendir`; and its
   entries checked with `fstatat`, `readlinkat` and `openat`, in the listing and in each file's
   reading alike. A folder found swapped for a link fails the send, `ELOOP`, as a file swapped for
-  one does, and is named; any other error names what it did before; an entry's path here of `PATH_MAX` bytes or more still fails it,
-  `ENAMETOOLONG`, as `lstat` did; and at most 3 descriptors are open at once, however deep the
-  folder. So rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629 of `src/core`'s spec, on
-  `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, and their results above,
-  are of the code before CDT-95; the rows on the plain helpers and on `entry_head`, `put_name`,
-  `decimal_digits` and `join`, which it left as they were, still are of the code. To prove, at
-  CDT-95's code: those rows again, with `fstatat`, `openat` and `readlinkat` for `lstat`, `open` and
-  `readlink`, and that every entry's bytes come from under the folder chosen, each folder on the
-  way opened without following a link.
+  one does, and is named; any other error names what it did before; an entry's path here of
+  `PATH_MAX` bytes or more still fails it, `ENAMETOOLONG`, as `lstat` did; and at most 3 descriptors
+  are open at once, however deep the folder. So rows 566 to 571, 574, 575, 578, 583, 619 to 627 and
+  629 of `src/core`'s spec, on `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`,
+  and their results above, are of the code before CDT-95; the rows on the plain helpers and on
+  `entry_head`, `put_name`, `decimal_digits` and `join`, which it left as they were, still are of
+  the code. To prove, at CDT-95's code: those rows again, with `fstatat`, `openat` and `readlinkat`
+  for `lstat`, `open` and `readlink`, and that every entry's bytes come from under the folder
+  chosen, each folder on the way opened without following a link.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
@@ -2838,16 +2840,14 @@ Review round 1 also found that `accounts.h`, CHANGELOG and the limit on dialogs 
 said such a dialog acts only while Tailscale is on no account, where a failed read of the accounts
 gives none too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
 
-### What's still open, at `main`'s 7837911
+### What's still open, at `main`'s 0721c9b
 
-Each entry above was checked against the run records and against `main`'s code at 7837911: a proof
-made at a PR's head or an older commit counts here only where `git diff` from that commit to 7837911
-leaves the functions it proved as they were, or a later run proved those that changed. Of the 57
-entries, 34 are proved whole at that code, under the assumptions and limits their sections state,
-one of them only pointing to another; "A folder sent, as a tar archive" waits on
-[#98](https://github.com/horststaley/tailspin/pull/98), which changes `tar.c` so that no folder
-under the one chosen is opened through a link, and rewrites that entry, so it isn't counted here;
-and 22 have a part still open, each as its entry says:
+Each entry above was checked against the run records and against `main`'s code at 7837911, and again
+at 0721c9b, from which only `tar.c` and `tar.h` differ in `src`: a proof made at a PR's head or an
+older commit counts here only where `git diff` from that commit to 0721c9b leaves the functions it
+proved as they were, or a later run proved those that changed. Of the 57 entries, 34 are proved
+whole at that code, under the assumptions and limits their sections state, one of them only pointing
+to another; and 23 have a part still open, each as its entry says:
 - The event stream's thread, `src/ui/bus.c`: no run.
 - `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`: no run.
 - `src/ui/client.c`'s reads, sends and transfers: no run but `get`'s row and `netcheck_thread`'s
@@ -2888,6 +2888,10 @@ and 22 have a part still open, each as its entry says:
   `on_chosen_to_send`'s count of files is kept from wrapping, as the entry says.
 - A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`, with
   no run.
+- A folder sent, as a tar archive: rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629, on
+  `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, which are of the code before
+  CDT-95, and the functions #98 added, with no run; and that every entry's bytes come from under the
+  folder chosen, each folder on the way opened without following a link, still to prove.
 
 Rows 788 to 803 are group 6's part D2's, and 718, 738, 739, 741, 760, 774 and 778 its part D1's,
 each unresolved: D2's mostly for GLib's or GTK's behaviour or code outside the run's files, with no
