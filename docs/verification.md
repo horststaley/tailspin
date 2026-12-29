@@ -1385,14 +1385,26 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   name `readdir` gives twice, while the folder changes, could make a link entry with entries under
   it, and a read that ran out of memory skipped an entry. The PR fixes both: `list_names` keeps each
   name once, and a read that runs out of memory, or can't open, `fstat` or read a file, fails, and
-  so does every read of 1 byte or more after it. Open, in group 1's area: a folder under the one
-  chosen that a program swaps for a symbolic link while Tailspin lists or reads it can bring in
-  files from outside. `walk` checks each name with `lstat`, then lists a folder with `opendir`,
-  which follows a link put in its place meanwhile; and `ts_tar_read` opens each file by its whole
-  path, `O_NOFOLLOW` guarding only the last part, so a folder on that path swapped for a link sends
-  the file where the link points, under the name listed. No property stated so far covers it, as the
-  entries' names stay right. To prove, once it's fixed: every entry's bytes come from under the
-  folder chosen, each folder on the way opened without following a link.
+  so does every read of 1 byte or more after it. Closed since, for CDT-95, in group 1's area: a
+  folder under the one chosen that a program swapped for a symbolic link while Tailspin listed or
+  read it could bring in files from outside. `walk` checked each name with `lstat`, then listed a
+  folder with `opendir`, which follows a link put in its place meanwhile; and `walk` and
+  `ts_tar_read` opened each file by its whole path, `O_NOFOLLOW` guarding only the last part. Now
+  `ts_tar_open` opens the folder chosen once, which may itself be a link, and keeps it open; every
+  folder under it is opened from there one segment at a time with `openat`, `O_NOFOLLOW` and
+  `O_DIRECTORY`, a folder on the way with Linux's `O_PATH`, which needs only search permission, as
+  a path's lookup did, so that `tar.c` now defines `_GNU_SOURCE`; listed with `fdopendir`; and its
+  entries checked with `fstatat`, `readlinkat` and `openat`, in the listing and in each file's
+  reading alike. A folder found swapped for a link fails the send, `ELOOP`, as a file swapped for
+  one does, and is named; any other error names what it did before; an entry's path here of `PATH_MAX` bytes or more still fails it,
+  `ENAMETOOLONG`, as `lstat` did; and at most 3 descriptors are open at once, however deep the
+  folder. So rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629 of `src/core`'s spec, on
+  `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, and their results above,
+  are of the code before CDT-95; the rows on the plain helpers and on `entry_head`, `put_name`,
+  `decimal_digits` and `join`, which it left as they were, still are of the code. To prove, at
+  CDT-95's code: those rows again, with `fstatat`, `openat` and `readlinkat` for `lstat`, `open` and
+  `readlink`, and that every entry's bytes come from under the folder chosen, each folder on the
+  way opened without following a link.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
