@@ -28,11 +28,13 @@ are next changed, and until then don't say which kind they are.
 
 This section lists every place Tailspin's own C code takes input it doesn't control, and where a bug
 could leak data, corrupt memory or run the wrong action, with the functions that handle it, as
-`main` has them at d8ee2ea, Tailspin 0.3.0. For each it says whether a run's proof covers those
-functions as `main` has them, naming the section that records it; or whether a run proved them on
-code that has changed since, which needs a run again; or that no run has. Each entry without a proof
-at `main`'s code gives a property to prove. The properties are proposals: each run's spec states
-them as Aristotle will check them, and the owner OKs it first.
+`main` had them at d8ee2ea, Tailspin 0.3.0, with the runs made since, each entry checked again
+against `main`'s 0721c9b, which the section's last part counts; what an entry says holds at `main`'s
+7837911 holds at 0721c9b too, as that part explains. For each it says whether a run's proof covers
+those functions as `main` has them, naming the section that records it; or whether a run proved them
+on code that has changed since, which needs a run again; or that no run has. Each entry without a
+proof at `main`'s code gives a property to prove. The properties are proposals: each run's spec
+states them as Aristotle will check them, and the owner OKs it first.
 
 The input comes from five places: `tailscaled`'s answers over the LocalAPI socket, which carry what
 other devices and their users chose, such as their names and the files they send; D-Bus calls and
@@ -215,12 +217,16 @@ does with what it read.
   `ts_derp_map_parse`, of the code before the change, haven't been run again. Run 196 proved every
   function of `derpmap.c`, `parse_scores` and `ts_derp_map_parse` among them, at #97's 20aa14c,
   whose `derpmap.c` reads as `main`'s, as rows 634 to 645, under the conditions group 3's part D,
-  below, records.
+  below, records. `ts_service_hosts` in `services.c`, which #87 changed to list only the first
+  device with each stable ID, was proved again by run 163, at #87's 7edf478, whose `services.c` is
+  `main`'s, in group 6's section below.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
   [#27](https://github.com/horststaley/tailspin/pull/27) has had it read `LoginURL` too. To prove,
-  with the file's other functions, under the files Tailspin reads below.
+  with the file's other functions, under the files Tailspin reads below. Run 107, at #86's c972f2a,
+  whose `policy.c` is `main`'s, proved the file's functions and its decisions 1 to 8, decision 8 as
+  row 229, as the section on the route tables and `policy.c`'s decisions records.
 - `src/ui/client.c`, which reads `tailscaled`'s state on a thread and hands each answer to its
   parser: `get`, `fetch_base`, `fetch_profiles`, `fetch_files`, `fetch_services`, `fetch_shares`,
   `fetch_drive`, `fetch_daemon_policy`, `fetch_suggestion`, `fetch_thread`, `request_new`,
@@ -247,7 +253,10 @@ does with what it read.
   condition, as `drive_share_thread` does, so that a share another program adds under that name in
   between is replaced; each answer, and each transfer's progress, is handed back once, its owner
   freeing it once, and no progress after the transfer's answer; and `ts_client_app_id` gives what
-  `client.h` states, a valid D-Bus name for any address.
+  `client.h` states, a valid D-Bus name for any address. At `main`'s 7837911, run 91, at #85's
+  01a8406, whose `client.c` is `main`'s, has proved `get`'s row 533 and `netcheck_thread`'s body as
+  the caller of the DERP servers' lookups, row 532, in the section on those lookups; the rest has no
+  run.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -329,7 +338,25 @@ does with what it read.
   of changes, and that `on_fetched` shows a read only while no change waits, when none was sent or
   answered since it began, and when it isn't stale, under assumptions on the rest of `window.c` that
   stay open until `window.c` is split (CDT-89), as the section on what holds across the window's
-  code states.
+  code states. That split has since put the logout's and switch's waits and the counts of
+  changes in `window-changes.c`, which alone names them, and changed `apply_snapshot`, `on_fetched`
+  and `ts_window_changed`, so that #81's results on those three no longer cover `main`'s code. At
+  `main`'s 7837911, group 6's runs 157 and 158, at #87's fe83759 and 07a4cd6, and 168, at 7edf478,
+  each with `main`'s code for these files, have proved free of undefined behaviour and leaks
+  `show_operator_dialog`, `show_logout_failure`, `on_fetched`, `apply_snapshot`, `on_bus_changed`,
+  `notify_changes`, `watch_devices`, `on_network_ruled`, `ts_window_tells_of_files`,
+  `update_policy`, `ts_window_read_policy`, `read_parts`, `ts_window_changed`,
+  `ts_window_shows_last_change`, `stop_work` and `ts_window_finalize`, and `make_notifier`,
+  `reading_of` and the two notices, now in `window-notify.c`, `make_notifier` as
+  `ts_window_notify_make`; and row 867, that `apply_snapshot` leaves the two waits alone,
+  `on_fetched` clearing them as it shows a read. #81's results on `on_change_sent`,
+  `on_logout_sent`, `on_control_server_read`, `window_active` and `surface_focused`, and its rows
+  496 to 498 and 501, that `show_permission_dialog`, `tell_failure`, `report_failure` and
+  `schedule_watch_due` are free of undefined behaviour and leaks, stand, their code unchanged. Still
+  open: the rest of what this entry asks, the memory safety of the other functions, `ping-run.c`'s,
+  `connection-check.c`'s and `watcher.c`'s among them, and what's left of the waits' frame now that
+  only `window-changes.c` names them: row 778, that its fields are its own, and rows 796, 799 and
+  803, which rest on it, unresolved, with no run planned, as group 6's part D2 records.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -385,7 +412,21 @@ does with what it read.
   counts of changes, with each answer counted once, for one change counted before it. And
   `on_action_started`, `on_action_sent` and `on_action_done`: proved free of undefined behaviour and
   leaks at #81's code, calling no `ts_actions_` function but `ts_actions_error_quark` and finalizing
-  nothing, in the section on the window's actions that change `tailscaled`.
+  nothing, in the section on the window's actions that change `tailscaled`. The split, CDT-89, has
+  since changed `ts_window_offer_route`, `ts_window_share_port`, `ts_window_stop_share`,
+  `ts_window_share_folder`, `ts_window_rename_share` and `ts_window_stop_sharing_folder`, each now
+  asking `window-changes.c` whether a logout or a switch waits; `change_sent`, `change_answered` and
+  the window's side of an action, which now count through it; and `allowed`, which reads the policy
+  through `window-policy.c`; and it moved `on_logout_response` into `window-dialogs.c`, its send now
+  `ts_window_logout_confirmed`'s. At `main`'s 7837911, runs
+  157, 158 and 168, at `main`'s code for these files, have proved those functions free of undefined
+  behaviour and leaks, and run 157 that each answer pairs with its send within `window-changes.c`,
+  row 785; #81's results on `send_change`, `on_control_url_set`, `on_share_changed`,
+  `on_folder_shared` and `drive_change_sent`, and its rows 499 and 500, that `report_share_change`
+  and `report_drive_change` are free of undefined behaviour and leaks, stand, their code unchanged.
+  Still open: what this entry asks to prove, the clause on a dialog's account among it; that the
+  window's side of an action calls no `ts_actions_` function but `ts_actions_error_quark`, row 798,
+  unresolved; and the other functions' memory safety.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
   sends it, with the constructors that keep the account, the share's name and the text the dialog
   opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
@@ -401,7 +442,10 @@ does with what it read.
   `ts_accounts_offer_add` in `src/ui/accounts.c`: no run. To prove: a dialog's button sends only
   text its check takes, as the core's check of it, `ts_prefs_check_control_url`,
   `ts_prefs_check_route` or `drive.c`'s, takes it, with the account it opened for; and
-  `ts_account_is_current` is true exactly as `accounts.h` states.
+  `ts_account_is_current` is true exactly as `accounts.h` states. At `main`'s 7837911, run 152, at
+  #87's ee3458b, whose `accounts.c` is `main`'s, has proved `ts_account_is_current` and
+  `ts_accounts_offer_add`, as rows 636, 653 and 654, in group 6's section below; the dialogs' own
+  functions have no run.
 - The pages' controls that ask the window for a change, a write of the settings file, a check or a
   launch, for the device, the service, the city or the network the page shows: `on_flag_toggled`,
   `on_advertise_toggled`, `on_use_exit_toggled`, `on_watch_toggled`, `keep_ssh_user`,
@@ -519,7 +563,17 @@ does with what it read.
   `accounts.c`, `row-keys.c`, the pages' keys and the Mullvad page at #87's ee3458b, under its
   assumptions. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
-  proved at #81's code, in the section on the window's actions without a target.
+  proved at #81's code, in the section on the window's actions without a target. At `main`'s
+  7837911: run 118, at #87's fa267d7, has proved rows 285 to 316, its `relay.c` reading as `main`'s
+  and its `sidebar.c` but for a comment; `sharing-page.c`'s `rows_key` is gone, its key now
+  `ts_share_rows_key` in `row-keys.c`, row 643; of run 152's rows, those on `update_exit_node` and
+  the Mullvad page's update, which #87's review changed after ee3458b, 644, 645, 646, 668 and 671,
+  were proved again by run 165, at 7edf478, `main`'s code, and the others stand, their code
+  unchanged; and `update_sidebar` and `ts_window_set_tray_icon`, which the split changed, are proved
+  free of undefined behaviour and leaks, rows 856 and 820, by runs 158 and 168, in group 6's
+  section. `list_shape`'s injectivity and the page's indexes in bounds are row 671's, so proved, for
+  statuses as `ts_status_parse` gives them. Still open: the rest of what this entry asks,
+  `ts_menu_shape` injective among it, and the memory safety of the functions no row names.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
@@ -528,14 +582,20 @@ does with what it read.
   `ts_prefs_edit_flag`, `ts_prefs_edit_exit_node`, `ts_prefs_edit_auto_exit_node`,
   `ts_prefs_use_exit_node_path`, `ts_prefs_admin_console_url`, `ts_prefs_tailscale_control` and
   `is_tailscale_control` in `src/core/prefs.c`, and `ts_profile_switch_path` in
-  `src/core/profiles.c`: no run; `ts_strbuf_append_json_string`, which escapes their JSON strings,
-  is proved at `main`'s code, in the section on Taildrive's shares. To prove: `ts_ping_path` gives
+  `src/core/profiles.c`: no run at `main`'s d8ee2ea; `ts_strbuf_append_json_string`, which escapes
+  their JSON strings, is proved at `main`'s code, in the section on Taildrive's shares. To prove:
+  `ts_ping_path` gives
   NULL unless `inet_pton` takes the address and memory allows, else the path with each `:` as `%3A`;
   the file's path as `ts_taildrop_file_path` gives it, below; `ts_prefs_check_control_url` takes
   exactly the URLs its header states; each edit, memory allowing, is a JSON object of exactly its
   fields, its strings escaped; and `ts_profile_switch_path` gives, memory allowing,
   `/localapi/v0/profiles/` and the ID, letters and digits as they are and every other byte as `%XX`,
-  so that no ID makes a `.` or `..` segment.
+  so that no ID makes a `.` or `..` segment. Run 125, at #87's 75db70a, whose `prefs.c` is `main`'s,
+  has proved `ts_prefs_check_control_url`, with its seven helpers, and `ts_prefs_tailscale_control`,
+  with `is_tailscale_control`, as rows 339, 350 to 367 and 369, in group 6's section below, row 369,
+  that the check takes exactly the URLs `prefs.h` states, in prose, on the `strncasecmp` reading.
+  The
+  others have no run at `main`'s 7837911.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
 `main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
@@ -844,7 +904,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - The tray's menu, all of `src/ui/dbusmenu.c`: proved at `main`'s code, in the section on the tray's
   menu and icon and GNOME's search, on `main`, #10's three properties again and that a second export
   fails, setting the error, before it allocates anything but that error, under conditions on its
-  callers that pass B of this group is to check, as that section says.
+  callers that pass B of this group is to check, as that section says. Pass B has checked them in
+  part: `main.c`'s, as row 276, at #78's 66b0b65, whose `main.c` is `main`'s; and of `window.c`'s,
+  that only `stop_work` and `ts_window_set_tray_icon` free the tray, by run 79, at #81's code, and,
+  since the split, that only three functions of `window-menus.c` do, as run 157's row 761. Open:
+  that no handler a click or the tray's callbacks reach can reach those functions while the tray is
+  in use, row 797, which rests on rows 760 and 774, all three unresolved.
 - The tray's icon, `src/ui/tray.c`, as a StatusNotifierItem: `on_method_call`, `on_get_property`,
   `ts_tray_take_token`, `on_menu_click`, `emit`, `update_state`, `read_host`, `on_host_read`,
   `on_host_signal`, `try_register`, `on_registered`, `on_name_acquired`, `on_name_lost`,
@@ -857,7 +922,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   reply to the icon's registration that comes after it lost its bus name still counts it as
   registered, which, as the code reads, can't happen at `main`'s code. And `on_tray_activate` in
   `src/ui/window.c`, which presents the window with that token: no run; to prove, it presents the
-  window, with the token if any, and does nothing else.
+  window, with the token if any, and does nothing else. Pass B's checks of the tray's callers'
+  conditions, and what's left of them, are as for the tray's menu, above; at `main`'s 7837911
+  `on_tray_activate` still has no run.
 - The tray icon's pixmaps, all of `src/ui/tray-icon.c`, `ts_tray_icon_pixmaps`, `pixmap`,
   `draw_icon`, `swirl_centre` and `swirl_edge`: proved at `main`'s code, in the section on the
   tray's icon.
@@ -869,7 +936,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   from their owners' names: `ts_search_fold`, `ts_search_has_words`, `ts_search_matches`,
   `ts_search_text`, `ts_search_service_text`, `ts_search_device_icon`, `ts_search_row_device`,
   `group_person`, `ts_search_group_name`, `ts_search_group_login` and `ts_search_group_title`:
-  proved at `main`'s code, in the same section.
+  proved at `main`'s code, in the same section. `search-provider.c`'s rows 43 to 45, 47, 48, 51, 74
+  to 78 and 82, whose proofs took `pins.c` and `sidebar.c` as #87 has since changed them, were
+  proved again by run 165, at #87's 7edf478, `main`'s code, in group 6's section below. Its callers'
+  conditions: `main.c`'s callbacks and its one free, proved by pass B1, as rows 276 and 277, at
+  `main`'s code; that `window.c` gives `ts_search_row_device` only devices' rows is read, not
+  proved.
 - What GNOME's search and the application's own D-Bus calls reach in `src/ui/main.c`:
   `search_state`, `search_hold`, `search_release`, `search_show_device`, `search_show_service`,
   `search_in_window`, `ts_application_dbus_register` and `ts_application_dbus_unregister`; and the
@@ -898,7 +970,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the section on what shows the window. Open: that a window started hidden isn't otherwise presented
   unless asked, which the section on what holds across the window's code argues from the call graph,
   and `on_tray_state_changed`, `ts_window_get_snapshot`, `ts_window_get_pins` and
-  `ts_window_shows_offline`.
+  `ts_window_shows_offline`. At `main`'s 7837911: `ts_window_start_hidden` and
+  `on_tray_state_changed`, which the split changed, are proved free of undefined behaviour and leaks
+  by run 158, rows 845 and 816, the first only with no wait under way, as `window.h` now says it's
+  called; `ts_window_get_snapshot`, `ts_window_get_pins` and `ts_window_shows_offline` have no run;
+  and that a window started hidden isn't otherwise presented is row 793, unresolved, the sequence
+  over GLib's timer open.
 - The application's actions, which GLib and GTK export over D-Bus, so that any program can activate
   them, a target with them if they take one, and all of `src/ui/actions.c`, which runs them:
   `ts_actions_add_to`, `on_action_activated`, `ts_action_from_name`, `ts_action_takes_target`,
@@ -928,7 +1005,13 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   none is recommended; and the account's switch POSTs to `ts_profile_switch_path` of the account
   `find_account` found, nothing when it's the account current, and fails when the accounts are
   refused or couldn't be read. The proofs assume that allocation never fails, so they don't cover
-  what an action sends when memory runs out.
+  what an action sends when memory runs out. `find_exit_node`, which #87 changed to match only the
+  first device with each stable ID, and the 13 rows that reach it were proved again by run 165, at
+  #87's 7edf478, `main`'s code, in group 6's section below; the other functions read as at 66b0b65.
+  Of their callers' conditions, pass B1 checked `main.c`'s and `command-line.c`'s; `window.c`'s,
+  which run 75 checked at #81's code, are row 798's for `main`'s, whose sentences on the callers of
+  `ts_actions_run` run 158 proved, the row unresolved as it rests on row 774; and no run has checked
+  `networks.c`'s call against them.
 - The actions' export: `ts_application_class_init` in `src/ui/main.c`, which installs the
   application's registration, unregistration and platform data callbacks, `on_startup`, which adds
   the application's actions, connects `on_action_done` and starts the command line's D-Bus service,
@@ -946,8 +1029,18 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   it. To prove, once `window.c` is split (CDT-89): that the window's other functions leave the
   accounts' menus alone between its calls, but through the functions that section names; the section
   on what holds across the window's code has the facts a run checked of the code's text and the
-  argument from them. `ts_exit_node_can_pick`, which enables the exit node's action, and
-  `ts_exit_node_choice`, against which `on_exit_node_changed` checks a caller's target, in
+  argument from them. That split has changed `ts_window_init` and moved `update_accounts`'
+  work into `window-menus.c`, whose menus and accounts' fields only it and `ts_window_policy_read`
+  change. At `main`'s 7837911, runs 157 and 158 have proved `ts_window_init`, `update_accounts` and
+  `ts_window_menus_update_accounts` free of undefined behaviour and leaks, rows 848, 823 and 751,
+  `ts_window_init` before `ts_window_new` completes it; item 366 for `main`'s code, row 788, is
+  unresolved, with how GApplication exports and dispatches the actions and show-offline's first
+  state open; each account's target its profile's ID isn't stated again for `main`'s code; and
+  what's left of the accounts' menus is row 789, with row 760, that `window-menus.c`'s fields are
+  its own, both unresolved, and that no caller casts a menu the getters give back to a `GMenu` to
+  change it, which row 789 takes as an assumption and no run proves. `ts_exit_node_can_pick`, which
+  enables the exit node's action, and `ts_exit_node_choice`, against which `on_exit_node_changed`
+  checks a caller's target, in
   `src/ui/exit-node-menu.c`: proved at `main`'s code, in the section on the mini window's exit node
   picker, as `exit-node-menu.c` has changed since #22's a02c2db only in an include and other
   functions' texts.
@@ -1050,7 +1143,31 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   while a logout or a switch waits. Proved in the section on what enables the window's actions, for
   each call of those functions: that each keeps the actions enabled as their items would be, and
   that `update_actions` enables no action the policy locks or hides; left until `window.c` is split
-  (CDT-89), as the owner chose on card 896, that the rest of `window.c` keeps them so.
+  (CDT-89), as the owner chose on card 896, that the rest of `window.c` keeps them so. That split
+  has made the flags' and counts' frame one of scoping, as only `window-changes.c` names
+  them; left only `window-dialogs.c` and `files.c` connecting a handler to a dialog's `closed` or
+  `response`; and has the item states change only in `ts_window_policy_read`. At `main`'s 7837911:
+  `ts_notifier_clicked` is proved, at #76's b8f330b, `main`'s code, as row 175, in the section on
+  the command line's service, the desktop's notifications and NetworkManager's networks;
+  `on_pin_changed`'s rows and `show_peers`', 373, 396 and 435, whose proofs took `pins.h` as #87 has
+  since changed it, and the rows of `ask_where`, which #87 changed, were proved again by runs 168
+  and 165, at 7edf478; of the
+  functions the split changed or moved, `on_account_changed`, `ts_window_open_notification`,
+  `on_notification_clicked`, `on_logout_action`, `on_logout_response`, `tray_shown`, six of the
+  sixteen actions, `update_actions`, `can_change_control_server`, `logged_out_idle`, the getters of
+  the items and the policy, `update_policy`, `ts_window_read_policy`, `present_from_tray` and
+  `show_control_server`, with `logout_body`, `has_other_accounts`, `has_account` and
+  `command_label`, now in `window-accounts.c` and `window-dialogs.c`, are proved free of undefined
+  behaviour and leaks by runs 157 and 158, at `main`'s code. Still open: the frame, rows 778, 796
+  and 799; what a notification's kind shows, row 790; that no other code sets the logout dialog's
+  text, row 791, read, not proved; quitting, row 792, with `close_hidden` and
+  `on_mini_close_request`, which have no run; the fact on the dialogs' handlers, proved for
+  `window-dialogs.c`'s connections as row 737, with rows 738, 739, 741 and 800 unresolved and
+  `files.c`'s part with no run, which `on_present_action`, `on_mini_window_action` and
+  `on_search_action` still rest on; `main.c`'s part of what `on_mini_window` does, which row 795,
+  unresolved too, leaves out; each action enabled as its item would be, rows 801 to 803, with row
+  718; and `ts_window_is_updating`, `ts_window_get_snapshot`, `ts_window_get_files` and
+  `ts_window_get_ssh_user`, with no run.
 - The command line: `main`, which hands GLib the arguments and adds the options and actions,
   `on_handle_local_options`, `run_action`, `show_mini_window` and `open_files` in `src/ui/main.c`,
   which read the options, the socket and the files named, and `show_window`, which makes the window
@@ -1065,7 +1182,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   icon at the bus's address under the application's ID: what they keep and where they make the icon
   proved at #81's code, in the section on what shows the window, and `make_tray`'s and
   `ts_window_add_tray`'s rows, for a window given its tray once, as `main.c` gives it. To prove: no
-  undefined behaviour in `ts_window_new` for any arguments. `ts_command_line_add_options`,
+  undefined behaviour in `ts_window_new` for any arguments. At `main`'s 7837911 that is row 388,
+  with no run, and item 376 for `main`'s code is row 794, unresolved; `make_tray` and
+  `ts_window_add_tray`, which the split changed, are proved free of undefined behaviour and leaks by
+  run 168, at #87's 7edf478, rows 818 and 819. `ts_command_line_add_options`,
   `ts_command_line_get_action`, `ts_command_line_run`, `hand_over`, `run_here`, `on_ran_here`,
   `object_path`, `platform_data`, `nobody_answers` and `report` in `src/ui/command-line.c`, and its
   D-Bus service, through which a Tailspin started with an action hands it to the one running:
@@ -1082,9 +1202,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_localapi_addr_parse` and `ts_localapi_addr_format` in `src/core/localapi.c`, with the static
   `copy_bounded`, `parse_port` and `format_addr`, which read `--socket` and `$TAILSPIN_SOCKET`: no
   run before run 179, which proved it at #91's 6e7a8f5, `copy_bounded` and `format_addr` as
-  restated, in the section on replies over the LocalAPI socket. To prove: `ts_localapi_addr_parse`
-  takes exactly the forms `localapi.h` lists, writing only within the address's fields, each
-  NUL-terminated.
+  restated, in the section on replies over the LocalAPI socket. Run 179's row 483 is that
+  `ts_localapi_addr_parse` takes exactly the forms `localapi.h` lists, writing only within the
+  address's fields, each NUL-terminated.
 - The desktop's notification server's answers and signals, in `src/ui/notifier.c`:
   `on_action_invoked`, `on_activation_token`, `on_closed`, `on_notified`, `on_capabilities`,
   `on_portal_added`, `on_server_vanished` and `forget_server`, and the notifications Tailspin sends,
@@ -1095,7 +1215,12 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   and NetworkManager's networks, once #76 fixed a late answer from a server since gone counting for
   the server after it, under a condition on its callers that pass B of this group is to check, and
   with a limit stated there: a notification sent after another server took the name, but before
-  Tailspin's watch of the name reports it, goes out with the old server's markup and actions.
+  Tailspin's watch of the name reports it, goes out with the old server's markup and actions. Pass
+  B's run 79 checked that condition in part, at #81's code, proving that only `stop_work` frees the
+  notifier and that its handlers return with the window in its application; and run 157 that only
+  two functions free the notifier, row 773; that nothing a click reaches frees it during the call is
+  row 798, which rests
+  on row 774, both unresolved.
 - NetworkManager, on the system bus, which says which network the computer is on, a Wi-Fi network's
   name being whatever its access point sends, all of `src/ui/networks.c`: `id_name`,
   `on_manager_read`, `read_current`, `read_candidate`, `on_active_read`, `on_wifi_settings`,
@@ -1124,7 +1249,15 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the window's side, `ts_window_follow_networks`, `on_system_bus`, `on_networks_changed`,
   `on_network_ruled`, `ts_window_set_network_trust` and `ts_window_set_untrusted_exit_node` in
   `src/ui/window.c`: no run. To prove: no undefined behaviour; nothing reaches a window once it's
-  gone; and a rule's notification holds the network's name as text.
+  gone; and a rule's notification holds the network's name as text. At `main`'s 7837911:
+  `on_networks_changed` and `on_network_ruled`, which the split changed, are proved free of
+  undefined behaviour and leaks by run 158, rows 838 and 842; `ts_window_follow_networks`,
+  `on_system_bus` and `ts_window_set_untrusted_exit_node` have no run, and
+  `ts_window_set_network_trust` only run 79's check, below; and nothing reaching a window once it's
+  gone is row 798, unresolved. Of `networks.c`'s callers'
+  conditions, pass B's run 79 checked at #81's code that only `stop_work` disposes of the networks
+  and that `ts_window_set_network_trust` passes its key on unchanged; that the handlers don't is row
+  798; and that `ts_client_fetch_finish` gives NULL after a cancel is `client.c`'s, with no run.
 
 ### Network replies
 
@@ -1140,8 +1273,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `send_probe`, `port_map_start`, `finish`, `plan`, `abandon`, `check_free`, `ts_netcheck_run` and
   `ts_netcheck_report_clear`, with `ts_netcheck_address_version`, which reads the interfaces' names,
   flags and addresses the kernel gives, and `ts_netcheck_private_ipv4`, which decides whether the
-  gateway may be probed: no run. To prove: for any datagrams and bytes, from any host, in any order
-  and cut anyhow, no undefined behaviour and no leak; a STUN answer counts only for a request still
+  gateway may be probed: no run at `main`'s d8ee2ea. To prove: for any datagrams and bytes, from any
+  host, in any order and cut anyhow, no undefined behaviour and no leak; a STUN answer counts only
+  for a request still
   waiting with its transaction ID, once; a connection's answer is read only into its buffer; STUN
   probes go only to the addresses and ports the DERP map gives its nodes, or the test's, and the
   port mapping's only to the default route's gateway when it's a private address, and UPnP's search
@@ -1167,10 +1301,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   row 172 on one case, a cancel that `tcp_start` sees, which #85 has since fixed. Run 90, at #85's
   88452fa, proved that case at the fixed code, and the 16 other rows again; row 172 stays
   unresolved only for three cases the proof can't state. The section on the network check records
-  them.
+  them. #85 merged 88452fa's code, and `main`'s reads the same in each of these functions.
 - The DERP servers' addresses, which `look_up_servers`, `on_looked_up`, `cancel_lookups` and
-  `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run. To
-  prove: each address found goes to the node it was asked for, and nothing reaches a check once it's
+  `on_lookups_late` in `src/ui/client.c` ask the system's resolver for, through GLib: no run at
+  `main`'s d8ee2ea. To prove: each address found goes to the node it was asked for, and nothing
+  reaches a check once it's
   freed. Spec run 85, on `main` at 0b4bb05, a run for CDT-81, group 4, stated these as rows 526
   to 532 of the spec run that `src/ui/aristotle-spec.md` names, which #85 brings in, and refuted
   none. Run 91, at #85's 01a8406, whose `client.c` is `main`'s, proved all seven: six with a
@@ -1185,21 +1320,25 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the build's `TS_POLICY_FILE`: `ts_policy_file_path`, `ts_policy_read`, `read_contents`,
   `nothing_there`, `take_values`, `quoted`, `parse_error`, `fail`, `ts_policy_free`,
   `ts_policy_refusal`, `ts_policy_lock_reason`, `ts_policy_enforced_reason` and `ts_policy_banner`:
-  no run. All of `src/core/policy.c`: proved at #23's 78e7fce, in the section on the administrator's
-  policy, but for decisions 6 to 8, on code that has changed since, as that section says. To prove:
+  no run at `main`'s d8ee2ea. All of `src/core/policy.c`: proved at #23's 78e7fce, in the section on
+  the administrator's policy, but for decisions 6 to 8, on code that has changed since, as that
+  section says. To prove:
   for any file or anything else at the path, no undefined behaviour and no leak; it reads at most 64
   KiB and a byte; nothing on the path, up to a folder that's there, is no policy; anything else that
   isn't exactly a `[Policy]` group of known keys, each once, set to `show`, `lock` or `hide`, locks
   every item; and #23's decisions again, with the sixteen items and the keys, for buffers that don't
   overlap. Spec run 92, on `main` at c685831, a run for CDT-81, group 5, stated `policy-file.c`'s
-  properties as rows 534 to 538 and 540 of its spec, which #86 brings in, and refuted none. The run asked whether a file with its `[Policy]` group's header
-  twice is one group, as GLib loads it, or isn't a policy; the owner chose one group (card 1066), as
+  properties as rows 534 to 538 and 540 of its spec, numbered 534 to 538 and 542 to 553 in the spec
+  file now, which #86 brings in, and refuted none. The run asked whether a file with its `[Policy]`
+  group's header twice is one group, as GLib loads it, or isn't a policy; the owner chose one group
+  (card 1066), as
   the code reads it: every key still applies, and a key set under both headers still fails as set
   twice. Row 537 states it so. Run 94, at #86's 11d076f, proved all six rows on `main`'s code, as
   the section on the policy file and the Flatpak functions records. Spec run 93, on `main` at c685831,
   stated `policy.c`'s decisions 1 to 8 as rows 225 to 229 of the spec run that
   `src/core/aristotle-spec.md` names, which #86 brings in, and refuted none. Run 107, at #86's
   c972f2a, proved them, as the section on the route tables and `policy.c`'s decisions records.
+  `main` has the code both runs proved.
 - Tailspin's settings file, `src/ui/settings.c`, at the path `ts_settings_default_path` makes from
   the user's configuration folder, which `get_settings` in `src/ui/main.c` opens:
   `ts_settings_default_path`, `ts_settings_new`, `read_general`, `read_boolean`, `clamp_refresh`,
@@ -1211,8 +1350,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `change_pins`, `edit_pins`, `change_account_pins`, `drop_gone`, `edit_remove_keys`,
   `edit_network_list`, `list_readable` and `edit_trust`, with the setters and droppers of
   `settings.h` that call them, which read the file again before each change and write it back, with
-  IDs `tailscaled` gave and keys `ts_pins_account` made: no run; `ts_network_key` and
-  `ts_network_key_parse`, which they call, are proved at `main`'s code, in the section on exit node
+  IDs `tailscaled` gave and keys `ts_pins_account` made: no run at `main`'s d8ee2ea;
+  `ts_network_key` and `ts_network_key_parse`, which they call, are proved at `main`'s code, in the
+  section on exit node
   by network. To prove: for any contents, no undefined behaviour and no leak; the refresh interval
   within its bounds; an SSH user kept only when `ts_ssh_user_problem` takes it; a network kept only
   as `ts_network_key` writes its key; and a change written over the file as it is then, changing
@@ -1229,7 +1369,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   writes nothing and fails, saying why. Rows 558 and 559 state the fixed code. Run 108, at #86's
   1fa5b53, proved six of the eight rows and refuted two, as the section on the settings file
   records; #86's 24cd4f6 fixes what it found, and 80bdff4 leaves a list it can't read as it is, as
-  the owner chose on card 1130. Run 109, at #86's 58f2a42, proved all eight rows at the fixed code.
+  the owner chose on card 1130. Run 109, at #86's 58f2a42, proved all eight rows at the fixed code,
+  which `main` has.
 - The routing tables, which `ts_netcheck_default_route_files`, `ts_netcheck_default_route`,
   `ts_netcheck_default_route6`, `read_text`, `next_line` and `tunnel_interface` in
   `src/core/netcheck.c` read from `/proc`: no run at `main`'s d8ee2ea. To prove: for any contents,
@@ -1254,16 +1395,18 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   lines and a negative metric. Rows 220 to 223 and 230 state the lines as `sscanf` reads them, so
   the proof run restates them for the fixed code; rows 215 to 219 and 224 are on code it doesn't
   change. Run 107, at #86's c972f2a, proved them at the fixed code, as the section on the route
-  tables and `policy.c`'s decisions records.
+  tables and `policy.c`'s decisions records, with rows 231 and 232 for the new `route_fields` and
+  `route_number`. `main` has that code.
 - The paths a Flatpak's portal lends: `ts_flatpak_host_path` in `src/ui/flatpak.c`, with `lent`,
   proved at `main`'s code, in the section on a Flatpak's lent paths. `ts_flatpak_display_name`; and
   `ts_flatpak_sandboxed`, which reads whether `/.flatpak-info` is there, and
-  `ts_flatpak_unreachable_hint`, which looks for the socket at the path given: no run. To prove: no
-  undefined behaviour and no leak; the host's path, else the path, as text; and the hint only for a
+  `ts_flatpak_unreachable_hint`, which looks for the socket at the path given: no run at `main`'s
+  d8ee2ea. To prove: no undefined behaviour and no leak; the host's path, else the path, as text;
+  and the hint only for a
   Unix socket's path, in a Flatpak, with nothing there, as `flatpak.h` states. Spec run 92, on
   `main` at c685831, a run for CDT-81, group 5, stated these as rows 539, 541 and 542 of its spec,
-  which #86 brings in, and refuted none. Run 94, at
-  #86's 11d076f, proved all three on `main`'s code, as the section on the policy file and the
+  539 to 541 in the spec file now, which #86 brings in, and refuted none. Run 94, at #86's 11d076f,
+  proved all three on `main`'s code, as the section on the policy file and the
   Flatpak functions records.
 
 ### Names and paths for Taildrop and Taildrive
@@ -1271,7 +1414,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
 - A file received, which its sender names: `ts_client_save_file_async`,
   `ts_client_delete_file_async`, `ts_client_transfer_finish`, `save_thread`, `delete_thread`,
   `place`, `open_temp`, `link_temp`, `rename_new`, `same_contents`, `sync_folder` and `on_account`
-  (`account_error` on `main`) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
+  (`account_error` at d8ee2ea) in `src/ui/client.c`, and `ts_taildrop_name_ok` and
   `ts_taildrop_file_path` in `src/core/taildrop.c`, with `append_escaped` until #84:
   `ts_taildrop_name_ok` proved at #71's code, in the section on Taildrop's names, the tar archive
   and the received files' notices, and unchanged since; `ts_taildrop_file_path` unresolved there,
@@ -1293,7 +1436,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   its run to prove it. It does: `ts_taildrop_name_ok` takes a name that's one path segment, not
   empty, `.` or `..` and holding no `/`; `ts_taildrop_file_path` and `ts_taildrop_put_path` give no
   path for a name, or a stable ID, that isn't one; and `delete_thread` refuses such a name, as
-  `save_thread` does, before any request.
+  `save_thread` does, before any request. At `main`'s 7837911 `client.c`'s functions here still have
+  no run.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -1396,15 +1540,15 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   a path's lookup did, so that `tar.c` now defines `_GNU_SOURCE`; listed with `fdopendir`; and its
   entries checked with `fstatat`, `readlinkat` and `openat`, in the listing and in each file's
   reading alike. A folder found swapped for a link fails the send, `ELOOP`, as a file swapped for
-  one does, and is named; any other error names what it did before; an entry's path here of `PATH_MAX` bytes or more still fails it,
-  `ENAMETOOLONG`, as `lstat` did; and at most 3 descriptors are open at once, however deep the
-  folder. So rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629 of `src/core`'s spec, on
-  `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, and their results above,
-  are of the code before CDT-95; the rows on the plain helpers and on `entry_head`, `put_name`,
-  `decimal_digits` and `join`, which it left as they were, still are of the code. To prove, at
-  CDT-95's code: those rows again, with `fstatat`, `openat` and `readlinkat` for `lstat`, `open` and
-  `readlink`, and that every entry's bytes come from under the folder chosen, each folder on the
-  way opened without following a link.
+  one does, and is named; any other error names what it did before; an entry's path here of
+  `PATH_MAX` bytes or more still fails it, `ENAMETOOLONG`, as `lstat` did; and at most 3 descriptors
+  are open at once, however deep the folder. So rows 566 to 571, 574, 575, 578, 583, 619 to 627 and
+  629 of `src/core`'s spec, on `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`,
+  and their results above, are of the code before CDT-95; the rows on the plain helpers and on
+  `entry_head`, `put_name`, `decimal_digits` and `join`, which it left as they were, still are of
+  the code. To prove, at CDT-95's code: those rows again, with `fstatat`, `openat` and `readlinkat`
+  for `lstat`, `open` and `readlink`, and that every entry's bytes come from under the folder
+  chosen, each folder on the way opened without following a link.
 - Taildrive's names and requests, all of `src/core/drive.c`: proved at `main`'s code, in the section
   on Taildrive's shares, with `ts_strbuf_append_json_string`, which escapes the JSON strings of
   every request Tailspin builds. `on_open_shared_folders_action`, `on_shared_folders_mounted` and
@@ -1412,7 +1556,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_drive_folder_uri` gives, and `show_shared_folders` and `on_shared_folders_shown`, which ask
   the file manager to show it: no run, under what Tailspin launches, below, but for the first two's
   freedom from undefined behaviour and leaks, and what they do with the access and the mount's
-  result, proved at #81's code, in the section on the window's actions without a target.
+  result, proved at #81's code, in the section on the window's actions without a target. Run 152, at
+  #87's ee3458b, whose code for these five is `main`'s, has proved them with what Tailspin launches,
+  below, as rows 414, 514, 680, 686 and 689 to 691, in group 6's section below.
 
 Group 3's part C, in [#95](https://github.com/horststaley/tailspin/pull/95): spec run 190, at
 `main`'s bb7528f, stated rows 562 to 616 of `src/core`'s spec for `tar.c` and `taildrop.c` as #84
@@ -1529,10 +1675,15 @@ of C and its library.
   over D-Bus to the file manager's `ShowFolders`; and a terminal over SSH to a device, through
   `ssh_host_for`, `ts_window_open_ssh`, `find_program`, `start_terminal` and
   `ts_window_copy_ssh_command`, whose host, user and command line `src/core/ssh.c` gives, proved at
-  `main`'s code: no run. To prove: only an `http://` or `https://` URL reaches
+  `main`'s code: no run at `main`'s d8ee2ea. To prove: only an `http://` or `https://` URL reaches
   `gtk_uri_launcher_new`; only the address `ts_drive_folder_uri` gives is opened or shown; and the
   command started is exactly `ts_ssh_command`'s, its first word an absolute path, with no shell and
-  no search of `PATH`, and the command copied exactly `ts_ssh_command_text`'s.
+  no search of `PATH`, and the command copied exactly `ts_ssh_command_text`'s. Spec run 126 stated
+  these as rows 678 to 696 of `src/ui`'s spec, with the five rows it restated for `main`'s code,
+  408, 414, 508, 510 and 514, and run 152, at #87's ee3458b, whose code for these fourteen functions
+  and `on_shared_folders_launched` is `main`'s, proved them, as group 6's part C2 records, with its
+  limits: `check_login`'s row that it opens the page once doesn't cover writes through a cast or an
+  offset, and its condition that `apply_snapshot` gives it a snapshot isn't proved there.
 - Proved at `main`'s code: the sidebar's rows and groups, `src/core/sidebar.c` but for
   `ts_section_title`, which takes no outside input, and the one case of `ts_sidebar_group_rows`
   below, and `ts_pins_rank` in `src/core/pins.c`, in the sections on devices by person and on pins
@@ -1549,7 +1700,11 @@ of C and its library.
   `ts_strbuf_append_str`, `ts_strbuf_append_json_string` and `ts_strbuf_finish`, with `reserve`, in
   `src/core/strbuf.c`, which build the text of the requests and the messages, their contracts proved
   as those of functions `drive.c` calls, in the section on Taildrive's shares, `strbuf.c` reading
-  the same since Tailspin's first commit.
+  the same since Tailspin's first commit. #87 has since changed `ts_sidebar_build`,
+  `ts_sidebar_groups` and `name_shared` and added `first_with_id`: run 118, at #87's fa267d7, whose
+  `sidebar.c` is `main`'s but for a comment, proved them as rows 285 to 317 of `src/core`'s spec,
+  which replace `main`'s nine rows on them, as group 6's section below records. #87 also changed the
+  traffic's texts, which an entry below names.
 - `ts_sidebar_group_rows` in `src/core/sidebar.c` with no rows: proved by run 118, at #87's
   fa267d7, as row 81, below, as spec run 114 restated it, saying more: for a `row_groups` that
   points to no `size_t` it can write, such as one past an array's end, no undefined behaviour,
@@ -1563,11 +1718,14 @@ of C and its library.
   changed since: [#51](https://github.com/horststaley/tailspin/pull/51) has marked its texts for
   translation and [#56](https://github.com/horststaley/tailspin/pull/56) has reworded three of its
   explanations. To prove: #41's rows on it again, at `main`'s code, the five explanations differing
-  from each other.
+  from each other. Run 118, at #87's fa267d7, whose `relay.c` is `main`'s, proved them as rows 295
+  to 297 of `src/core`'s spec, the texts and their five explanations differing in prose, as they
+  rest on how the program's start fills a static table, in group 6's section below.
 - `ts_pins_account` and `ts_pins_listed` in `src/core/pins.c`, which make the settings file's key
   for an account from `tailscaled`'s user ID, tailnet and control server, and say which pins are
-  still listed, so that the others are dropped from the file: no run. To prove: no undefined
-  behaviour and no leak; two accounts get the same key exactly when their user IDs and tailnets are
+  still listed, so that the others are dropped from the file: no run at `main`'s d8ee2ea. To prove:
+  no undefined behaviour and no leak; two accounts get the same key exactly when their user IDs and
+  tailnets are
   the same and their control servers are too, as `pins.h` takes them, Tailscale's own servers, or
   none, counting as one and a slash at a URL's end ignored; and a pin counts as listed exactly when
   the status lists its ID, as this device's, a peer's or one of Mullvad's nodes', or the services
@@ -1598,17 +1756,27 @@ of C and its library.
   `https://b` keeps what was pinned under `1001 a https://b` by either, and the other starts again;
   the key is shared no longer. When both keys change, as for a tailnet `a https://h/%20` on
   Tailscale's server and a tailnet `a` on the server `https://h/%20`, both start again. Its run is
-  to prove the key unambiguous.
+  to prove the key unambiguous. Run 125, at #87's 75db70a, proved rows 329 to 338 and 432 of
+  `src/core`'s spec; once review round 1 had changed the key, run 163, at 7edf478, whose `pins.c` is
+  `main`'s, proved rows 329 to 331, 338 and 432 again, 330 that the key is unambiguous, and rows 332
+  to 337 stand, their functions unchanged, in group 6's section below.
 - Mullvad's countries and cities, `ts_mullvad_build` and `ts_mullvad_clear` in `src/core/mullvad.c`,
   with `first_set`, `compare_names`, `compare_preference`, `same_country`, `same_city`,
-  `compare_entries` and `node_in_use`: no run. To prove: `compare_entries` orders the entries
-  consistently, as `qsort` needs; there are at most as many countries and cities as Mullvad's nodes,
+  `compare_entries` and `node_in_use`: no run at `main`'s d8ee2ea. To prove: `compare_entries`
+  orders the entries consistently, as `qsort` needs; there are at most as many countries and cities
+  as Mullvad's nodes,
   each one's first city or node and count within them; the node in use marked in its city and
-  country; and nothing left allocated when it fails.
+  country; and nothing left allocated when it fails. Run 125, at #87's 75db70a, proved them as rows
+  371 to 389 of `src/core`'s spec; once review round 4 had `ts_mullvad_build` list only the first
+  node with each stable ID, run 163, at 7edf478, whose `mullvad.c` is `main`'s, proved rows 372, 373
+  and 389 again, 372 and 389 in prose, on the assumption that `qsort` leaves the array sorted by the
+  comparison's order, and the others stand, their functions unchanged, 374 and 375 resting on 373
+  alone, in group 6's section below.
 - The text of a device's traffic, `ts_traffic_describe`, `ts_traffic_format_scale`,
   `ts_traffic_scale` and `ts_traffic_free` in `src/core/traffic.c`, with `whole_bytes` and
-  `span_text`: no run. To prove: no undefined behaviour for any counters, and a NUL-terminated,
-  valid UTF-8 string within each buffer, as the rows on sizes, rates and times put it. The code as
+  `span_text`: no run at `main`'s d8ee2ea. To prove: no undefined behaviour for any counters, and a
+  NUL-terminated, valid UTF-8 string within each buffer, as the rows on sizes, rates and times put
+  it. The code as
   it is doesn't meet that where `snprintf` fails, for a text longer than `INT_MAX` bytes:
   `ts_traffic_format_scale`, `span_text` and `ts_traffic_describe` call `ts_format_trim` on what it
   left, and `ts_traffic_describe` formats `span` into its text, without checking, as `format.c`'s
@@ -1624,40 +1792,59 @@ of C and its library.
   format with no conversions has none in its translation, and, as the thread answered spec run
   112's follow-up, that no translation puts a precision on a `%s`, which `msgfmt` doesn't check
   and which could cut a character in two; and `span_text`'s rows ask its caller for
-  a start before the end, as `ts_traffic_describe` alone calls it, only then.
+  a start before the end, as `ts_traffic_describe` alone calls it, only then. Run 118, at #87's
+  fa267d7, whose `traffic.c` and `status.c`'s `ts_peer_describe_connection` are `main`'s, proved
+  them as rows 261 to 275 of `src/core`'s spec, with rows 252 and 253 on
+  `ts_peer_describe_connection`, in group 6's section below. Of their rows, the results of
+  `ts_peer_describe_connection`, `span_text` and `ts_traffic_describe`, and both of
+  `ts_traffic_free`'s, are mixed, and both of `ts_traffic_format_scale`'s are prose.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
-  `ts_relay_address_varies` in `src/core/relay.c`: no run. To prove: no undefined behaviour, and the
-  results their headers state.
+  `ts_relay_address_varies` in `src/core/relay.c`: no run at `main`'s d8ee2ea. To prove: no
+  undefined behaviour, and the results their headers state. Run 118, at #87's fa267d7, whose
+  `watch.c` and `relay.c` are `main`'s, proved them as rows 278 to 283, 298 and 299 of `src/core`'s
+  spec, in group 6's section below.
 - The commands and labels made from names `tailscaled` gives: `ts_shell_word`,
   `ts_operator_command`, `ts_add_account_command`, `ts_menu_escape`, `ts_account_title` and
-  `ts_account_label` in `src/ui/accounts.c`: no run. To prove: a POSIX shell reads `ts_shell_word`'s
-  text back as exactly the word it was given; the commands are those words; and `ts_menu_escape`'s
+  `ts_account_label` in `src/ui/accounts.c`: no run at `main`'s d8ee2ea. To prove: a POSIX shell
+  reads `ts_shell_word`'s text back as exactly the word it was given; the commands are those words;
+  and `ts_menu_escape`'s
   text shows as the text it was given, with no mnemonic. And the tray's tooltip and menu, from the
   tailnet's, the exit node's and this device's names and addresses `tailscaled` gives: `running`,
   `exit_node_name`, `connected_text`, `ts_tray_status_icon`, `ts_tray_status_text`,
   `ts_tray_state_text`, `ts_tray_device_address` and `ts_tray_device_label` in
-  `src/ui/tray-status.c`: no run. To prove: no undefined behaviour for any snapshot, NULL among
-  them; the texts and the address `tray-status.h` states; and the label's name and address, put
-  through `ts_menu_escape`, shown as they are, with no mnemonic but its own.
+  `src/ui/tray-status.c`: no run at `main`'s d8ee2ea. To prove: no undefined behaviour for any
+  snapshot, NULL among them; the texts and the address `tray-status.h` states; and the label's name
+  and address, put
+  through `ts_menu_escape`, shown as they are, with no mnemonic but its own. Run 152, at #87's
+  ee3458b, proved both files' functions as rows 630 to 635, 637 to 640, 647 to 652, 655 to 662 and
+  674 of `src/ui`'s spec, each against a published Lean statement; once review round 4 had
+  `exit_node_name` name the device `ts_status_find_peer` gives, run 165, at 7edf478, proved rows
+  639, 656, 657 and 659 again; `main` has both runs' code for these functions, as group 6's section
+  below records.
 - `tailscaled`'s prefs as Tailspin reads them: `ts_prefs_uses_exit_node`,
   `ts_prefs_uses_auto_exit_node`, `ts_prefs_can_toggle_exit_node`, `ts_prefs_advertises_exit_node`,
   `ts_prefs_remembers_auto_exit_node`, `ts_prefs_hold_login`, `ts_prefs_uses_control_url`,
   `ts_route_is_exit`, `has_route` and `is_bad_via` in `src/core/prefs.c`: `ts_prefs_uses_exit_node`,
   `ts_prefs_can_toggle_exit_node` and `ts_prefs_remembers_auto_exit_node` proved at `main`'s code,
-  in the section on the recommended exit node; the others no run, though the proof of
-  `ts_netrule_decide`, in the section on exit node by network, states its result through
+  in the section on the recommended exit node; the others no run at `main`'s d8ee2ea, though the
+  proof of `ts_netrule_decide`, in the section on exit node by network, states its result through
   `ts_prefs_uses_auto_exit_node`. To prove: no undefined behaviour for any prefs `ts_prefs_parse`
-  gives, and the results `prefs.h` states.
+  gives, and the results `prefs.h` states. Run 125, at #87's 75db70a, whose `prefs.c` is `main`'s,
+  proved them as rows 340 to 349, 368, 370, 417 and 418 of `src/core`'s spec, row 370,
+  `ts_prefs_uses_control_url`'s result, in prose, in group 6's section below.
 - The routes the prefs list, which `ts_prefs_check_route` reads with `ts_prefix_parse`, trimming the
   text with `is_space` in `src/core/prefs.c`, and `ts_prefix_format`, `ts_prefix_mask` and
   `ts_prefix_is_masked` in `src/core/prefix.c`, with their static helpers; and `edit_routes`,
   `ts_prefs_edit_add_route`, `ts_prefs_edit_remove_route`, `ts_prefs_edit_advertise_exit_node` and
-  `completes_family` in `src/core/prefs.c`: no run. To prove: `ts_prefix_parse` takes exactly an
-  IPv4 or IPv6 prefix in CIDR form, writing only its result; `ts_prefix_format` writes within the
+  `completes_family` in `src/core/prefs.c`: no run at `main`'s d8ee2ea. To prove: `ts_prefix_parse`
+  takes exactly an IPv4 or IPv6 prefix in CIDR form, writing only its result; `ts_prefix_format`
+  writes within the
   buffer `prefix.h` names; `ts_prefs_check_route` gives the route, masked, or the problem `prefs.h`
-  names for it; and each edit lists exactly the routes it keeps and adds, each a JSON string.
+  names for it; and each edit lists exactly the routes it keeps and adds, each a JSON string. Run
+  125, at #87's 75db70a, whose `prefs.c` and `prefix.c` are `main`'s, proved them as rows 390 to 430
+  of `src/core`'s spec, in group 6's section below.
 
 #87 was rebased onto `main`'s da5aea7, Tailspin 0.3.2, which changed no C file, then onto 122a230,
 which added [#90](https://github.com/horststaley/tailspin/pull/90)'s fixes to `src/core/localapi.c`,
@@ -2651,6 +2838,68 @@ the thread has seen, lists one.
 Review round 1 also found that `accounts.h`, CHANGELOG and the limit on dialogs without an account
 said such a dialog acts only while Tailscale is on no account, where a failed read of the accounts
 gives none too. The words now say so; the code, kept as the owner chose, and row 636 are unchanged.
+
+### What's still open, at `main`'s 0721c9b
+
+Each entry above was checked against the run records and against `main`'s code at 7837911, and again
+at 0721c9b, from which only `tar.c` and `tar.h` differ in `src`: a proof made at a PR's head or an
+older commit counts here only where `git diff` from that commit to 0721c9b leaves the functions it
+proved as they were, or a later run proved those that changed. Of the 57 entries, 34 are proved
+whole at that code, under the assumptions and limits their sections state, one of them only pointing
+to another; and 23 have a part still open, each as its entry says:
+- The event stream's thread, `src/ui/bus.c`: no run.
+- `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`: no run.
+- `src/ui/client.c`'s reads, sends and transfers: no run but `get`'s row and `netcheck_thread`'s
+  call of the DERP lookups.
+- The window's handlers of `tailscaled`'s answers: what the entry asks, the memory safety of the
+  functions no run covers, `ping-run.c`'s, `connection-check.c`'s and `watcher.c`'s among them, and
+  rows 778, 796, 799 and 803.
+- What the window sends for a change: what the entry asks, the clause on a dialog's account among
+  it, row 798, and the memory safety of the functions no row names.
+- The dialogs that check what the user types: `control-server.c`, `offer-route.c`, `share-port.c`,
+  `rename-share.c` and `file-sharing-page.c`'s functions, with no run.
+- The pages' controls: what the entry asks of most of them, `ts_menu_shape` injective among it.
+- The requests built from outside input: `ts_ping_path`, `delete_thread`, the four edits of
+  `prefs.c`, `ts_prefs_use_exit_node_path`, `ts_prefs_admin_console_url` and
+  `ts_profile_switch_path`, with no run.
+- The tray's menu: its callers' condition on the window, row 797, with rows 760 and 774.
+- The tray's icon: the same, `on_tray_activate`, with no run, and the gap on a late registration
+  reply, which can't happen at this code.
+- GNOME's search: that `window.c` gives `ts_search_row_device` only devices' rows, read, not proved.
+- What GNOME's search and the D-Bus calls reach: `ts_window_get_snapshot`, `ts_window_get_pins` and
+  `ts_window_shows_offline`, with no run, and row 793.
+- The application's actions: `networks.c`'s call, which no run has checked against their callers'
+  conditions.
+- The actions' export: rows 788, 789 and 760, with row 789's assumption that no caller casts a menu
+  back to a `GMenu`.
+- The window's actions that take what a caller gives: rows 718, 738, 739, 741, 778, 790, 791, 792,
+  795, 796 and 799 to 803, `files.c`'s part of the fact on the dialogs' handlers, `close_hidden`,
+  `on_mini_close_request` and four getters, with no run, and `main.c`'s part of `on_mini_window`.
+- The command line: `ts_window_new`, row 388, and row 794.
+- The notification server: its callers' condition, row 798, with row 774.
+- NetworkManager: the window's `ts_window_follow_networks`, `on_system_bus` and
+  `ts_window_set_untrusted_exit_node`, with no run, `ts_window_set_network_trust` but for run 79's
+  check of its key, row 798, the network's name as text in a rule's notification, and `client.c`'s
+  part of the networks' conditions.
+- The rest of the network check: row 172's three cases, which the proof can't state.
+- A file received: `client.c`'s functions, with no run.
+- Which received files are saved without asking: `files.c`'s functions but three, with no run, once
+  `on_chosen_to_send`'s count of files is kept from wrapping, as the entry says.
+- A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`, with
+  no run.
+- A folder sent, as a tar archive: rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629, on
+  `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, which are of the code before
+  CDT-95, and the functions #98 added, with no run; and that every entry's bytes come from under the
+  folder chosen, each folder on the way opened without following a link, still to prove.
+
+Rows 788 to 803 are group 6's part D2's, and 718, 738, 739, 741, 760, 774 and 778 its part D1's,
+each unresolved: D2's mostly for GLib's or GTK's behaviour or code outside the run's files, with no
+further run planned, and D1's 760, 774 and 778 prose checked only by reading, 738, 739 and 741
+proved but for each model step's match with its call's contract, which was read, and 718 proved for
+`window-policy.c` alone, as those records say. Run 163 moved `src/core`'s Lean project to a newer
+Lean, and the earlier rows it didn't take up no longer build there; they stand as their own runs
+reported them, as group 6's records say, each counted here only where `main` has the code it proved.
+Each result is partial correctness: it holds whenever the call returns.
 
 ## HTTP responses
 
