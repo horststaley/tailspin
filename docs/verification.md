@@ -29,13 +29,12 @@ are next changed, and until then don't say which kind they are.
 This section lists every place Tailspin's own C code takes input it doesn't control, and where a bug
 could leak data, corrupt memory or run the wrong action, with the functions that handle it, as
 `main` had them at d8ee2ea, Tailspin 0.3.0, with the runs made since, each entry checked again
-against the code `main` has at 0721c9b, which the section's last part counts; where an entry says
-what holds at `main`'s 7837911, it holds at 0721c9b too, as only `tar.c` and `tar.h` changed in
-`src` between them. For each it says whether a run's proof covers those functions as `main` has
-them, naming the section that records it; or whether a run proved them on code that has changed
-since, which needs a run again; or that no run has. Each entry without a proof at `main`'s code
-gives a property to prove. The properties are proposals: each run's spec states them as Aristotle
-will check them, and the owner OKs it first.
+against `main`'s 0721c9b, which the section's last part counts; what an entry says holds at `main`'s
+7837911 holds at 0721c9b too, as that part explains. For each it says whether a run's proof covers
+those functions as `main` has them, naming the section that records it; or whether a run proved them
+on code that has changed since, which needs a run again; or that no run has. Each entry without a
+proof at `main`'s code gives a property to prove. The properties are proposals: each run's spec
+states them as Aristotle will check them, and the owner OKs it first.
 
 The input comes from five places: `tailscaled`'s answers over the LocalAPI socket, which carry what
 other devices and their users chose, such as their names and the files they send; D-Bus calls and
@@ -339,7 +338,7 @@ does with what it read.
   of changes, and that `on_fetched` shows a read only while no change waits, when none was sent or
   answered since it began, and when it isn't stale, under assumptions on the rest of `window.c` that
   stay open until `window.c` is split (CDT-89), as the section on what holds across the window's
-  code states. That split, CDT-89, has since put the logout's and switch's waits and the counts of
+  code states. That split has since put the logout's and switch's waits and the counts of
   changes in `window-changes.c`, which alone names them, and changed `apply_snapshot`, `on_fetched`
   and `ts_window_changed`, so that #81's results on those three no longer cover `main`'s code. At
   `main`'s 7837911, group 6's runs 157 and 158, at #87's fe83759 and 07a4cd6, and 168, at 7edf478,
@@ -1030,7 +1029,7 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   it. To prove, once `window.c` is split (CDT-89): that the window's other functions leave the
   accounts' menus alone between its calls, but through the functions that section names; the section
   on what holds across the window's code has the facts a run checked of the code's text and the
-  argument from them. That split, CDT-89, has changed `ts_window_init` and moved `update_accounts`'
+  argument from them. That split has changed `ts_window_init` and moved `update_accounts`'
   work into `window-menus.c`, whose menus and accounts' fields only it and `ts_window_policy_read`
   change. At `main`'s 7837911, runs 157 and 158 have proved `ts_window_init`, `update_accounts` and
   `ts_window_menus_update_accounts` free of undefined behaviour and leaks, rows 848, 823 and 751,
@@ -1144,8 +1143,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   while a logout or a switch waits. Proved in the section on what enables the window's actions, for
   each call of those functions: that each keeps the actions enabled as their items would be, and
   that `update_actions` enables no action the policy locks or hides; left until `window.c` is split
-  (CDT-89), as the owner chose on card 896, that the rest of `window.c` keeps them so. That split,
-  CDT-89, has made the flags' and counts' frame one of scoping, as only `window-changes.c` names
+  (CDT-89), as the owner chose on card 896, that the rest of `window.c` keeps them so. That split
+  has made the flags' and counts' frame one of scoping, as only `window-changes.c` names
   them; left only `window-dialogs.c` and `files.c` connecting a handler to a dialog's `closed` or
   `response`; and has the item states change only in `ts_window_policy_read`. At `main`'s 7837911:
   `ts_notifier_clicked` is proved, at #76's b8f330b, `main`'s code, as row 175, in the section on
