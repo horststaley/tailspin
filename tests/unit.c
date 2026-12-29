@@ -9989,7 +9989,8 @@ static void unswap_folder(const char *from, const char *aside)
 static void test_tar_swapped_folder(void)
 {
     const char *tmp = getenv("TMPDIR");
-    char root[256], docs[300], sub[300], deeper[300], aside[300], outside[300], ro[310], path[400];
+    char root[256], docs[300], sub[300], deeper[300], flat[300], aside[300], outside[300], ro[310];
+    char path[400];
     char out[16384];
     char *where = NULL;
     ts_tar *t;
@@ -10001,6 +10002,7 @@ static void test_tar_swapped_folder(void)
     snprintf(docs, sizeof docs, "%s/Docs", root);
     snprintf(sub, sizeof sub, "%s/Docs/sub", root);
     snprintf(deeper, sizeof deeper, "%s/Docs/sub/deeper", root);
+    snprintf(flat, sizeof flat, "%s/Docs/flat", root);
     snprintf(aside, sizeof aside, "%s/aside", root);
     snprintf(outside, sizeof outside, "%s/Outside", root);
     CHECK(mkdir(docs, 0755) == 0 && mkdir(sub, 0755) == 0 && mkdir(deeper, 0755) == 0);
@@ -10021,6 +10023,12 @@ static void test_tar_swapped_folder(void)
     write_file(path, "SECRET", 6);
     snprintf(path, sizeof path, "%s/z.txt", outside);
     write_file(path, "LAST", 4);
+    /* And a folder with only an empty file, whose listing alone can find it swapped. */
+    CHECK(mkdir(flat, 0755) == 0);
+    snprintf(path, sizeof path, "%s/only.txt", flat);
+    write_file(path, "", 0);
+    snprintf(path, sizeof path, "%s/only.txt", outside);
+    write_file(path, "OUT!", 4);
 
     /* Between the listing and the reading: the folder on the way to the next file, sub, ... */
     t = ts_tar_open(docs, "Docs", -1, &err, &where);
@@ -10072,6 +10080,15 @@ static void test_tar_swapped_folder(void)
     CHECK_STR(where, sub);
     free(where);
     unswap_folder(sub, aside);
+    /* and flat while it's listed, though nothing under it is read after. */
+    swap_on = "only.txt";
+    swap_from = flat;
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ELOOP);
+    CHECK(swap_on == NULL);
+    CHECK_STR(where, flat);
+    free(where);
+    unswap_folder(flat, aside);
+    swap_from = sub;
     swap_on = NULL;
 
     /* Unswapped, it's all read. */
@@ -10083,15 +10100,23 @@ static void test_tar_swapped_folder(void)
         ts_tar_free(t);
     }
 
-    /* What isn't a swap fails as it did: a folder gone while a folder in it is listed names its
-     * next entry, ENOENT, ... (Main's code named deeper/c.txt, which it reached by its path through
-     * sub; deeper is read through the descriptor that lists it, so sub's next entry is the first
-     * that can't be reached.) */
-    swap_on = "c.txt";
+    /* What isn't a swap fails as it did: a folder gone while it's listed names its first entry,
+     * ENOENT, ... */
+    swap_on = "only.txt";
     swap_then = swap_away;
+    swap_from = flat;
     CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOENT);
     CHECK(swap_on == NULL);
-    snprintf(path, sizeof path, "%s/e.txt", sub);
+    snprintf(path, sizeof path, "%s/only.txt", flat);
+    CHECK_STR(where, path);
+    free(where);
+    CHECK(rename(aside, flat) == 0);
+    swap_from = sub;
+    /* ... as does one on the way to a folder listed, ... */
+    swap_on = "c.txt";
+    CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == ENOENT);
+    CHECK(swap_on == NULL);
+    snprintf(path, sizeof path, "%s/c.txt", deeper);
     CHECK_STR(where, path);
     free(where);
     CHECK(rename(aside, sub) == 0);
@@ -10106,7 +10131,7 @@ static void test_tar_swapped_folder(void)
             ts_tar_free(t);
         }
         CHECK(chmod(sub, 0755) == 0);
-        /* ... one that can't be searched names its next entry, EACCES, ... */
+        /* ... one that can't be searched names that folder's first entry, EACCES, ... */
         swap_on = "c.txt";
         swap_then = swap_closed;
         CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == EACCES);
