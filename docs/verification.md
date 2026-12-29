@@ -118,13 +118,14 @@ does with what it read.
   `ts_ipnbus_unstreamed_reads`, `ts_ipnbus_read_all` and `ts_ipnbus_backoff_ms` proved at `main`'s
   code, in the section on the event stream; `ts_notify_reads` and `ts_notify_spaced` proved at #47's
   b22ce9a, on code that has changed since: [#50](https://github.com/horststaley/tailspin/pull/50)
-  added Taildrive's shares to both. To prove: rows 646 and 647, which group 3's part D, below,
-  states for the code as it is. `src/ui/bus.c`, which watches the stream on a thread of its own and
-  hands what it tells to the main loop: `watch_thread`, `on_message`, `post`, `deliver`,
-  `event_free`, `describe_down`, `wait_to_retry`, `drain`, `shared_ref`, `shared_unref`, `stopping`,
-  `open_pipe`, `poke`, `ts_bus_new`, `ts_bus_retry` and `ts_bus_free`: no run. To prove: each
-  message reaches the main loop at most once, in order, and is freed once; nothing reaches a bus
-  once `ts_bus_free` has returned; and the thread holds the shared state till it ends.
+  added Taildrive's shares to both. Run 196 proved the two again at #97's 20aa14c, whose `ipnbus.c`
+  reads as `main`'s, as rows 646 and 647, under the conditions group 3's part D, below, records.
+  `src/ui/bus.c`, which watches the stream on a thread of its own and hands what it tells to the
+  main loop: `watch_thread`, `on_message`, `post`, `deliver`, `event_free`, `describe_down`,
+  `wait_to_retry`, `drain`, `shared_ref`, `shared_unref`, `stopping`, `open_pipe`, `poke`,
+  `ts_bus_new`, `ts_bus_retry` and `ts_bus_free`: no run. To prove: each message reaches the main
+  loop at most once, in order, and is freed once; nothing reaches a bus once `ts_bus_free` has
+  returned; and the thread holds the shared state till it ends.
 - `ts_json_tokenize`, `ts_json_parse`, its accessors and `ts_json_free` in `src/core/json.c`, and
   `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
   in those on JSON and on fields when memory runs out, the latter's run proving that `ts_json_parse`
@@ -211,9 +212,10 @@ does with what it read.
   say. Run 86 proved, at #85's d93f3b8, in the section on the network check, with a published Lean
   statement, that the map's regions have IDs above 0, each once and in ascending order, and each
   score is 0 or finite and above 0. The earlier runs' other rows on `parse_scores` and
-  `ts_derp_map_parse`, of the code before the change, haven't been run again. Group 3's part D,
-  below, states every function of `derpmap.c` again, as rows 634 to 645, for the code as it is. To
-  prove: those rows.
+  `ts_derp_map_parse`, of the code before the change, haven't been run again. Run 196 proved every
+  function of `derpmap.c`, `parse_scores` and `ts_derp_map_parse` among them, at #97's 20aa14c,
+  whose `derpmap.c` reads as `main`'s, as rows 634 to 645, under the conditions group 3's part D,
+  below, records.
 - `ts_daemon_policy_parse` in `src/core/policy.c`, which reads `tailscaled`'s own system policy:
   proved at #23's 78e7fce, in the section on the administrator's policy, but for decision 8, which
   the run refuted where `*out` overlaps the input, on code that has changed since:
@@ -791,6 +793,33 @@ d018a55, comments only, has `derpmap.h` say which regions the parser keeps, as a
 say that `ts_notify_reads` calls for reading the exit node recommended when a message tells of one,
 as it does, and that `ts_ipnbus_reader_free` frees a refusal's body unless the caller takes it, as
 `watch_ended`, in `localapi.c`, does.
+
+Run 196, at #97's 20aa14c, took rows 634 to 647, as the PR's spec file records under "Proof run
+196": all 14 proved, none refuted, unresolved, restated or added. loopd's count, 194 of 375 proved,
+1 refuted and 180 unresolved, takes in the module's older entries, the refuted one row 460's first
+wording, from run 179; the 180 include these rows' spec-run entries, which stay as they were.
+`derpmap.c` and `ipnbus.c` are as they were at `main`'s 7865505. Each row is proved against its
+published contract, 13 as Lean and row 645 mixed. Of the clauses the spec run left in words, all but
+one are machine-checked by results the run didn't publish, which each row names: in rows 640 and
+643, that with no failure in `json.c` or `fields.c` a false comes only from the function's own
+`calloc`, at lines 139 and 210 of `derpmap.c`; in row 641, that `compare_regions` is a total order,
+and in rows 641 and 643, that `qsort`'s calls through the pointer give a direct call's result, so
+that the regions come out sorted; in row 644, that a parsed map's IDs are distinct, so that
+`ts_derp_map_find` finds the one region; and in row 646, that `ts_notify_reads` calls no function at
+all. Row 645's facts are proved of the published description of the parser's map, and hold of the C
+function through row 643; its case of every allocation failing in turn is argued in words from row
+643's contract. The run's entries word the claims of rows 634, 637, 639, 641 and 643 otherwise than
+the spec file, which keeps its own; no change of meaning was found.
+
+The proofs rest on the premises above: `json.c`'s and `fields.c`'s contracts in #48's leak-free
+form; `qsort` sorting with its comparison, as the premise `qsort_sorts` that row 171 published,
+`qsort` itself not verified; that `calloc` may fail and its bytes read as NULL, 0, false and +0.0;
+`free(NULL)` and `memset` as C11 has them; a text shorter than 2^62 bytes; and rule 1. `isfinite` is
+no premise: the run proved its body. Each function a row's function calls in `derpmap.c` is used
+through its own proof, not assumed. No published contract lacked a fact the code relies on. No row
+says a call returns. The results are for x86-64 Linux with strict aliasing, C11 and IEEE 754 doubles
+rounded to nearest, ties to even, without contraction, and rest on Aristotle's model of C and its
+library.
 
 ### D-Bus calls
 
@@ -4266,8 +4295,9 @@ memory as "", but fail the message's read, telling a string that holds U+0000, w
 "", with `ts_json_string_holds_nul` first. #47's rows on those four are of the code before, and so
 are its rows 9 and 10, of `ts_notify_parse`, whose own code reads the same, as they state what
 `string_of` gave then. #56's run, below, proved `string_of`, `tells_of` and `ts_notify_parse` as
-they are; no run has checked `ts_notify_reads` and `ts_notify_spaced` as #50 left them. The reader
-and the other functions read the same on `main`. Of the run's context,
+they are; no run checked `ts_notify_reads` and `ts_notify_spaced` as #50 left them till run 196,
+which group 3's part D, in the section on replies from `tailscaled`, records. The reader and the
+other functions read the same on `main`. Of the run's context,
 [#49](https://github.com/horststaley/tailspin/pull/49) and #50 have given `status.h` fields and a
 function, none of which `ipnbus.c` reads, and [#51](https://github.com/horststaley/tailspin/pull/51)
 has given `format.h` a function and a macro, which it doesn't use, and #55 a comment. The Makefile
@@ -4363,7 +4393,9 @@ not its rules that compile the core.
 a score that isn't finite, such as one too large for a double, which `number_value` reads as
 infinity, as it ignores one of 0 or below. This run's rows on `parse_scores` and
 `ts_derp_map_parse` are of the code before that change. Run 86, in the section on the network
-check, proved the map's shape at #85's code, but not these rows again.
+check, proved the map's shape at #85's code, but not these rows again. Run 196, which group 3's part
+D, in the section on replies from `tailscaled`, records, proved every function of `derpmap.c` at
+20aa14c, #97's head, its code as `main` has it.
 
 ## Opening a terminal over SSH
 
