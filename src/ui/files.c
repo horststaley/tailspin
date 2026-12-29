@@ -10,9 +10,9 @@
 
 /* Sends, and saves, running at once; the rest wait their turn. */
 #define MAX_RUNNING 2
-/* A list holding this many files or more is refused (ts_files_list_array): their number, and one
- * more for the array's NULL, must fit the guint that ts_files_send takes. The tests' build sets
- * fewer. */
+/* A list, or a model, holding this many files or more is refused (ts_files_list_array,
+ * ts_files_model_array): their number, and one more for the array's NULL, must fit the guint that
+ * ts_files_send takes. The tests' build sets fewer. */
 #ifndef TS_FILES_MAX
 #define TS_FILES_MAX G_MAXUINT
 #endif
@@ -578,6 +578,22 @@ GFile **ts_files_list_array(GSList *list, guint *n)
     return array;
 }
 
+GFile **ts_files_model_array(GListModel *model, guint *n)
+{
+    guint count = g_list_model_get_n_items(model);
+    GFile **array;
+
+    *n = 0;
+    if (count >= TS_FILES_MAX)
+        return NULL;
+    array = g_new(GFile *, count + 1);
+    for (guint i = 0; i < count; i++)
+        array[i] = g_list_model_get_item(model, i);
+    array[count] = NULL;
+    *n = count;
+    return array;
+}
+
 void ts_files_send(TsFiles *files, const char *peer_id, GFile *const *list, guint n)
 {
     if (!allowed(files, _("Couldn't send the files")))
@@ -704,12 +720,11 @@ static void on_chosen_to_send(GObject *source, GAsyncResult *result, gpointer da
     else
         chosen = gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG(source), result, NULL);
     if (chosen != NULL && files != NULL) {
-        guint n = g_list_model_get_n_items(chosen);
-        GFile **list = g_new0(GFile *, n + 1);
+        guint n;
+        GFile **list = ts_files_model_array(chosen, &n);
 
-        for (guint i = 0; i < n; i++)
-            list[i] = g_list_model_get_item(chosen, i);
-        ts_files_send(files, ask->peer_id, list, n);
+        if (list != NULL) /* NULL for too many to count: refused, nothing sent, as on_drop does */
+            ts_files_send(files, ask->peer_id, list, n);
         for (guint i = 0; i < n; i++)
             g_object_unref(list[i]);
         g_free(list);

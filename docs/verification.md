@@ -1555,39 +1555,42 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `on_delete_response`, which sends the delete the user confirms, `allowed`, Taildrop's policy check
   for each save, send and delete, and `hold`, `held_free` and `lists`, which keep the files not to
   save again, in `src/ui/files.c`, with the sends' `ts_files_send`, `ts_files_choose`,
-  `on_chosen_to_send`, `sending_to`, `on_sent` and `on_progress`: no run. To prove: a file is saved
-  without asking only while saving files automatically is on, turning it off or freeing the files'
-  state stopping any save not yet begun, only one `tailscaled` lists for the account current, into
-  the receive folder set, once; a file is deleted only as the user asks or once it's saved; each
-  transfer's answer and progress reach the transfer they're for, once, a transfer begun freed by its
-  answer alone and one not begun when it's dropped, cancelled or the files' state is freed, and
-  nothing reaches the files' state once `ts_files_free` has returned, a cancelled transfer's
-  progress changing only its own counts; and files are sent only to the device the user picked them
-  for. The code as it is meets the clause on the account current only as far as `account_error` in
-  `client.c` reads it, just before `save_thread`'s and `delete_thread`'s requests: a switch made
-  between that read and the request, by Tailspin or another program, goes unseen, so that a file of
-  the same name waiting for the account switched to can be saved or deleted; and when the snapshot
-  has no accounts, its read of them having failed, `current_profile`, `save_waiting` and
-  `ts_files_update` in `files.c` give no account, `account_error` checks none, and a switch at any
-  time after the files were listed goes unseen. A send keeps no account at all: `send_file_thread`
-  in `client.c` sends to the device picked on whichever account is current when it goes. And a save
-  or a delete names the file by its name alone, so that where another program removed it and a new
-  file of that name came meanwhile, the new one is saved or deleted in its place. Group 1's PR is to
-  close that window and refuse a save or a delete without an account, or, as a file's request names
-  no account, to state what's left, and its run to prove it. It refuses a save, a delete and a send
-  without an account, and checks the account, with `on_account`, in place of `account_error`, just
-  before each request, a send on the account it was queued on, which `files.c`'s `add` keeps;
-  without an account it reads none, and when `tailscaled` refuses to say which account it's on, it
-  says that only root and Tailscale's operator can send and receive files, with `tailscaled`'s
-  answer. What's left, as `docs/usage.md` says too: a switch between that check and the request goes
-  unseen, and a file is named by its name alone. Of the functions above, `on_saved`, `count_done`
-  and `transfer_free` of a finished transfer: free of undefined behaviour and leaks, proved at #81's
-  code, under the conditions on their callers and the assumptions that section states, in the
-  section on what holds across the window's code, with `on_saved` telling a failed automatic save
-  without bringing the window up. Known, for the run that proves the sends: `on_chosen_to_send`
-  counts the files chosen in a `guint`, so that a choice of `G_MAXUINT` files would wrap its `n + 1`
-  as `on_drop`'s count did before #81. As the owner decided for drops on card 800, it is to be
-  fixed, its limit stated, before that run.
+  `on_chosen_to_send`, `ts_files_model_array`, `sending_to`, `on_sent` and `on_progress`: no run. To
+  prove: a file is saved without asking only while saving files automatically is on, turning it off
+  or freeing the files' state stopping any save not yet begun, only one `tailscaled` lists for the
+  account current, into the receive folder set, once; a file is deleted only as the user asks or
+  once it's saved; each transfer's answer and progress reach the transfer they're for, once, a
+  transfer begun freed by its answer alone and one not begun when it's dropped, cancelled or the
+  files' state is freed, and nothing reaches the files' state once `ts_files_free` has returned, a
+  cancelled transfer's progress changing only its own counts; and files are sent only to the device
+  the user picked them for. The code as it is meets the clause on the account current only as far as
+  `account_error` in `client.c` reads it, just before `save_thread`'s and `delete_thread`'s
+  requests: a switch made between that read and the request, by Tailspin or another program, goes
+  unseen, so that a file of the same name waiting for the account switched to can be saved or
+  deleted; and when the snapshot has no accounts, its read of them having failed, `current_profile`,
+  `save_waiting` and `ts_files_update` in `files.c` give no account, `account_error` checks none,
+  and a switch at any time after the files were listed goes unseen. A send keeps no account at all:
+  `send_file_thread` in `client.c` sends to the device picked on whichever account is current when
+  it goes. And a save or a delete names the file by its name alone, so that where another program
+  removed it and a new file of that name came meanwhile, the new one is saved or deleted in its
+  place. Group 1's PR is to close that window and refuse a save or a delete without an account, or,
+  as a file's request names no account, to state what's left, and its run to prove it. It refuses a
+  save, a delete and a send without an account, and checks the account, with `on_account`, in place
+  of `account_error`, just before each request, a send on the account it was queued on, which
+  `files.c`'s `add` keeps; without an account it reads none, and when `tailscaled` refuses to say
+  which account it's on, it says that only root and Tailscale's operator can send and receive files,
+  with `tailscaled`'s answer. What's left, as `docs/usage.md` says too: a switch between that check
+  and the request goes unseen, and a file is named by its name alone. Of the functions above,
+  `on_saved`, `count_done` and `transfer_free` of a finished transfer: free of undefined behaviour
+  and leaks, proved at #81's code, under the conditions on their callers and the assumptions that
+  section states, in the section on what holds across the window's code, with `on_saved` telling a
+  failed automatic save without bringing the window up. `on_chosen_to_send` counted the files chosen
+  in a `guint`, so that a choice of `G_MAXUINT` files wrapped its `n + 1` to 0 and it wrote through
+  the NULL that `g_new0` returned, as `on_drop`'s count did before #81. As the owner decided for
+  drops on card 800, [#102](https://github.com/horststaley/tailspin/pull/102) has it take the array
+  from `ts_files_model_array`, which refuses a choice of `G_MAXUINT` files or more before allocating
+  anything, its limit stated in `files.h`: nothing is sent and nothing shown, as for such a drop.
+  The files test checks it with the limit set to 4 in the tests' build; no run has checked it yet.
 - Which received files a notification tells of, `src/core/notices.c`: `ts_notices_told`,
   `ts_notices_find`, `ts_notices_account`, `index_of`, `listed`, `chosen` and `connectable`: proved
   at `main`'s code, in the section on Taildrop's names, the tar archive and the received files'
@@ -3075,8 +3078,7 @@ to another; and 23 have a part still open, each as its entry says:
   part of the networks' conditions.
 - The rest of the network check: row 172's three cases, which the proof can't state.
 - A file received: `client.c`'s functions, with no run.
-- Which received files are saved without asking: `files.c`'s functions but three, with no run, once
-  `on_chosen_to_send`'s count of files is kept from wrapping, as the entry says.
+- Which received files are saved without asking: `files.c`'s functions but three, with no run.
 - A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`, with
   no run.
 - A folder sent, as a tar archive: the system-call premises run 213's results rest on, published
