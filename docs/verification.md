@@ -561,8 +561,8 @@ does with what it read.
   assumptions. Of these,
   `on_window_event` and `on_copy_timeout` in `window.c`: free of undefined behaviour and leaks,
   proved at #81's code, in the section on the window's actions without a target. At `main`'s
-  7837911: run 118, at #87's fa267d7, has proved rows 285 to 316, its `sidebar.c` and `relay.c`
-  reading as `main`'s but for a comment; `sharing-page.c`'s `rows_key` is gone, its key now
+  7837911: run 118, at #87's fa267d7, has proved rows 285 to 316, its `relay.c` reading as `main`'s
+  and its `sidebar.c` but for a comment; `sharing-page.c`'s `rows_key` is gone, its key now
   `ts_share_rows_key` in `row-keys.c`, row 643; of run 152's rows, those on `update_exit_node` and
   the Mullvad page's update, which #87's review changed after ee3458b, 644, 645, 646, 668 and 671,
   were proved again by run 165, at 7edf478, `main`'s code, and the others stand, their code
@@ -1033,8 +1033,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   state open; each account's target its profile's ID isn't stated again for `main`'s code; and
   what's left of the accounts' menus is row 789, with row 760, that `window-menus.c`'s fields are
   its own, both unresolved, and that no caller casts a menu the getters give back to a `GMenu` to
-  change it, which no row states. `ts_exit_node_can_pick`, which enables the exit node's action, and
-  `ts_exit_node_choice`, against which `on_exit_node_changed` checks a caller's target, in
+  change it, which row 789 takes as an assumption and no run proves. `ts_exit_node_can_pick`, which
+  enables the exit node's action, and `ts_exit_node_choice`, against which `on_exit_node_changed`
+  checks a caller's target, in
   `src/ui/exit-node-menu.c`: proved at `main`'s code, in the section on the mini window's exit node
   picker, as `exit-node-menu.c` has changed since #22's a02c2db only in an include and other
   functions' texts.
@@ -1777,8 +1778,9 @@ of C and its library.
   a start before the end, as `ts_traffic_describe` alone calls it, only then. Run 118, at #87's
   fa267d7, whose `traffic.c` and `status.c`'s `ts_peer_describe_connection` are `main`'s, proved
   them as rows 261 to 275 of `src/core`'s spec, with rows 252 and 253 on
-  `ts_peer_describe_connection`, `ts_peer_describe_connection`, `span_text`, `ts_traffic_describe`
-  and `ts_traffic_free` mixed and `ts_traffic_format_scale` in prose, in group 6's section below.
+  `ts_peer_describe_connection`, in group 6's section below. Of their rows, the results of
+  `ts_peer_describe_connection`, `span_text` and `ts_traffic_describe`, and both of
+  `ts_traffic_free`'s, are mixed, and both of `ts_traffic_format_scale`'s are prose.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
@@ -2854,7 +2856,8 @@ and 22 have a part still open, each as its entry says:
   `ts_window_shows_offline`, with no run, and row 793.
 - The application's actions: their callers' conditions, row 798, and `networks.c`'s call, which no
   run has checked against them.
-- The actions' export: rows 788, 789 and 760, and that no caller casts a menu back to a `GMenu`.
+- The actions' export: rows 788, 789 and 760, with row 789's assumption that no caller casts a menu
+  back to a `GMenu`.
 - The window's actions that take what a caller gives: rows 718, 738, 739, 741, 778, 790, 791, 792,
   795, 796 and 799 to 803, `files.c`'s part of the fact on the dialogs' handlers, `close_hidden`,
   `on_mini_close_request` and four getters, with no run, and `main.c`'s part of `on_mini_window`.
