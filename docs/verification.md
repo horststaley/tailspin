@@ -776,8 +776,9 @@ is kept, so that in `{"1":5,"1":{...}}` the second is; and row 645 that `007` re
 The rows rest on the request's rules. A non-NULL pointer passed with a length of 0 still points
 into, or one past the end of, a live object, as both of `ts_derp_map_parse`'s callers' do:
 `netcheck_thread` and `region_name`, in `src/ui/client.c`, pass the body of an answer they asked for
-with a limit of `TS_LOCALAPI_MAX_RESPONSE` bytes, 64 MiB, NULL or a block `malloc` gave. Rows 638 to
-640, 642 and 643 take the text to be shorter than 2^62 bytes, as these answers are; below that, the
+with a limit of `TS_LOCALAPI_MAX_RESPONSE` bytes, 64 MiB, NULL or a block `malloc` gave, and a map
+of their own, apart from it, which row 643 needs, as run 196's record, below, says. Rows 638 to 640,
+642 and 643 take the text to be shorter than 2^62 bytes, as these answers are; below that, the
 (`SIZE_MAX` - 1) / 3 bytes over which `ts_json_get_string` refuses a string without an allocation
 failing are out of reach. `json.c`'s and `fields.c`'s contracts, rows 36 to 53, in the leak-free
 form #48's run proved, are premises, not proved again: nothing stays allocated when they fail, and
@@ -814,12 +815,17 @@ the spec file, which keeps its own; no change of meaning was found.
 The proofs rest on the premises above: `json.c`'s and `fields.c`'s contracts in #48's leak-free
 form; `qsort` sorting with its comparison, as the premise `qsort_sorts` that row 171 published,
 `qsort` itself not verified; that `calloc` may fail and its bytes read as NULL, 0, false and +0.0;
-`free(NULL)` and `memset` as C11 has them; a text shorter than 2^62 bytes; and rule 1. `isfinite` is
-no premise: the run proved its body. Each function a row's function calls in `derpmap.c` is used
-through its own proof, not assumed. No published contract lacked a fact the code relies on. No row
-says a call returns. The results are for x86-64 Linux with strict aliasing, C11 and IEEE 754 doubles
-rounded to nearest, ties to even, without contraction, and rest on Aristotle's model of C and its
-library.
+`free(NULL)` and `memset` as C11 has them; a text shorter than 2^62 bytes; and rule 1. One more is
+implied, though neither row 643's text nor the run's report says so: the published contract takes
+`json`'s `len` bytes and `*out` as separate objects, as it must, since `ts_derp_map_parse` zeroes
+`*out` before it reads `json`, so that with the two overlapping it could give false for an object it
+takes. Both callers meet it, and through `ts_derp_map_parse` the other rows' outputs, `*id`, `*out`,
+`*n`, `*r` and the map, are its locals, blocks it allocated or its `*out`, so that it covers them
+too; `derpmap.h` now says so for callers. `isfinite` is no premise: the run proved its body. Each
+function a row's function calls in `derpmap.c` is used through its own proof, not assumed. No
+published contract lacked a fact the code relies on. No row says a call returns. The results are for
+x86-64 Linux with strict aliasing, C11 and IEEE 754 doubles rounded to nearest, ties to even,
+without contraction, and rest on Aristotle's model of C and its library.
 
 ### D-Bus calls
 
