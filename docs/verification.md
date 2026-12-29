@@ -349,12 +349,13 @@ does with what it read.
   `reading_of` and the two notices, now in `window-notify.c`, `make_notifier` as
   `ts_window_notify_make`; and row 867, that `apply_snapshot` leaves the two waits alone,
   `on_fetched` clearing them as it shows a read. #81's results on `on_change_sent`,
-  `on_logout_sent`, `on_control_server_read`, `window_active` and `surface_focused` stand, their
-  code unchanged. Still open: the rest of what this entry asks, the memory safety of the other
-  functions, `ping-run.c`'s, `connection-check.c`'s and `watcher.c`'s among them, and what's left of
-  the waits' frame now that only `window-changes.c` names them: row 778, that its fields are its
-  own, and rows 796, 799 and 803, which rest on it, unresolved, with no run planned, as group 6's
-  part D2 records.
+  `on_logout_sent`, `on_control_server_read`, `window_active` and `surface_focused`, and its rows
+  496 to 498 and 501, that `show_permission_dialog`, `tell_failure`, `report_failure` and
+  `schedule_watch_due` are free of undefined behaviour and leaks, stand, their code unchanged. Still
+  open: the rest of what this entry asks, the memory safety of the other functions, `ping-run.c`'s,
+  `connection-check.c`'s and `watcher.c`'s among them, and what's left of the waits' frame now that
+  only `window-changes.c` names them: row 778, that its fields are its own, and rows 796, 799 and
+  803, which rest on it, unresolved, with no run planned, as group 6's part D2 records.
 - What the window sends `tailscaled` for a change the user makes, in `src/ui/window.c`:
   `send_change`, `send_edit_to`, `send_edit`, `change_sent`, `change_answered`, `allowed`,
   `flag_item`, `ts_window_set_flag`, `ts_window_set_auto_exit_node`, `send_routes_edit`,
@@ -420,10 +421,11 @@ does with what it read.
   157, 158 and 168, at `main`'s code for these files, have proved those functions free of undefined
   behaviour and leaks, and run 157 that each answer pairs with its send within `window-changes.c`,
   row 785; #81's results on `send_change`, `on_control_url_set`, `on_share_changed`,
-  `on_folder_shared` and `drive_change_sent` stand, their code unchanged. Still open: what this
-  entry asks to prove, the clause on a dialog's account among it; that the window's side of an
-  action calls no `ts_actions_` function but `ts_actions_error_quark`, row 798, unresolved; and the
-  other functions' memory safety.
+  `on_folder_shared` and `drive_change_sent`, and its rows 499 and 500, that `report_share_change`
+  and `report_drive_change` are free of undefined behaviour and leaks, stand, their code unchanged.
+  Still open: what this entry asks to prove, the clause on a dialog's account among it; that the
+  window's side of an action calls no `ts_actions_` function but `ts_actions_error_quark`, row 798,
+  unresolved; and the other functions' memory safety.
 - The dialogs that check what the user types against what `tailscaled` said last before the window
   sends it, with the constructors that keep the account, the share's name and the text the dialog
   opens with, and their state's free functions: `ts_control_server_dialog_new`, `control_server_of`,
@@ -568,8 +570,9 @@ does with what it read.
   were proved again by run 165, at 7edf478, `main`'s code, and the others stand, their code
   unchanged; and `update_sidebar` and `ts_window_set_tray_icon`, which the split changed, are proved
   free of undefined behaviour and leaks, rows 856 and 820, by runs 158 and 168, in group 6's
-  section. Still open: the rest of what this entry asks, `ts_menu_shape` and `list_shape` injective
-  among it, and the memory safety of the functions no row names.
+  section. `list_shape`'s injectivity and the page's indexes in bounds are row 671's, so proved, for
+  statuses as `ts_status_parse` gives them. Still open: the rest of what this entry asks,
+  `ts_menu_shape` injective among it, and the memory safety of the functions no row names.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
@@ -1005,7 +1008,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   first device with each stable ID, and the 13 rows that reach it were proved again by run 165, at
   #87's 7edf478, `main`'s code, in group 6's section below; the other functions read as at 66b0b65.
   Of their callers' conditions, pass B1 checked `main.c`'s and `command-line.c`'s; `window.c`'s,
-  which run 75 checked at #81's code, is row 798 for `main`'s, unresolved; and no run has checked
+  which run 75 checked at #81's code, are row 798's for `main`'s, whose sentences on the callers of
+  `ts_actions_run` run 158 proved, the row unresolved as it rests on row 774; and no run has checked
   `networks.c`'s call against them.
 - The actions' export: `ts_application_class_init` in `src/ui/main.c`, which installs the
   application's registration, unregistration and platform data callbacks, `on_startup`, which adds
@@ -2843,8 +2847,7 @@ and 22 have a part still open, each as its entry says:
   it, row 798, and the memory safety of the functions no row names.
 - The dialogs that check what the user types: `control-server.c`, `offer-route.c`, `share-port.c`,
   `rename-share.c` and `file-sharing-page.c`'s functions, with no run.
-- The pages' controls: what the entry asks of most of them, `ts_menu_shape` and `list_shape`
-  injective among it.
+- The pages' controls: what the entry asks of most of them, `ts_menu_shape` injective among it.
 - The requests built from outside input: `ts_ping_path`, `delete_thread`, the four edits of
   `prefs.c`, `ts_prefs_use_exit_node_path`, `ts_prefs_admin_console_url` and
   `ts_profile_switch_path`, with no run.
@@ -2854,8 +2857,8 @@ and 22 have a part still open, each as its entry says:
 - GNOME's search: that `window.c` gives `ts_search_row_device` only devices' rows, read, not proved.
 - What GNOME's search and the D-Bus calls reach: `ts_window_get_snapshot`, `ts_window_get_pins` and
   `ts_window_shows_offline`, with no run, and row 793.
-- The application's actions: their callers' conditions, row 798, and `networks.c`'s call, which no
-  run has checked against them.
+- The application's actions: `networks.c`'s call, which no run has checked against their callers'
+  conditions.
 - The actions' export: rows 788, 789 and 760, with row 789's assumption that no caller casts a menu
   back to a `GMenu`.
 - The window's actions that take what a caller gives: rows 718, 738, 739, 741, 778, 790, 791, 792,
