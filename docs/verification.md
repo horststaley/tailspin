@@ -749,9 +749,10 @@ above, stated of the code before.
 
 The mixed rows give in words what their Lean doesn't state. In rows 640 and 643, it's that a false
 with no failure in `json.c` or `fields.c`, in row 643 for a text whose value is null or an object,
-means the function's own `calloc` returned NULL: the Lean says false only when memory ran out there
-or, for `parse_region`, `Nodes` is a non-empty array, and for `ts_derp_map_parse`, `Regions` is an
-object with a member, the only cases in which each calls `calloc`. In row 641, it's that
+means a `calloc` in `derpmap.c` returned NULL, `parse_region`'s, or in row 643 `ts_derp_map_parse`'s
+own or one of `parse_region`'s: the Lean says false only when memory ran out there or, for
+`parse_region`, `Nodes` is a non-empty array, and for `ts_derp_map_parse`, `Regions` is an object
+with a member, the only cases in which each reaches `calloc`. In row 641, it's that
 `compare_regions`' result is a consistent total order for `qsort`, which follows from the result the
 Lean states; that `qsort`'s calls through the pointer behave as a direct call does is left to row
 643. In row 644, it's that for a map `ts_derp_map_parse` built, the region found is the only one
@@ -801,16 +802,16 @@ wording, from run 179; the 180 include these rows' spec-run entries, which stay 
 `derpmap.c` and `ipnbus.c` are as they were at `main`'s 7865505. Each row is proved against its
 published contract, 13 as Lean and row 645 mixed. Of the clauses the spec run left in words, all but
 one are machine-checked by results the run didn't publish, which each row names: in rows 640 and
-643, that with no failure in `json.c` or `fields.c` a false comes only from the function's own
-`calloc`, at lines 139 and 210 of `derpmap.c`, in row 643 for a text whose value is null or an
-object; in row 641, that `compare_regions` is a total order, and in rows 641 and 643, that `qsort`'s
-calls through the pointer give a direct call's result, so that the regions come out sorted; in row
-644, that a parsed map's IDs are distinct, so that `ts_derp_map_find` finds the one region; and in
-row 646, that `ts_notify_reads` calls no function at all. Row 645's facts are proved of the
-published description of the parser's map, and hold of the C function through row 643; its case of
-every allocation failing in turn is argued in words from row 643's contract. The run's entries word
-the claims of rows 634, 637, 639, 641 and 643 otherwise than the spec file, which keeps its own; no
-change of meaning was found.
+643, that with no failure in `json.c` or `fields.c` a false comes only from a `calloc` in
+`derpmap.c`, at line 139, `parse_region`'s, or, in row 643, for a text whose value is null or an
+object, at line 210 or 139; in row 641, that `compare_regions` is a total order, and in rows 641 and
+643, that `qsort`'s calls through the pointer give a direct call's result, so that the regions come
+out sorted; in row 644, that a parsed map's IDs are distinct, so that `ts_derp_map_find` finds the
+one region; and in row 646, that `ts_notify_reads` calls no function at all. Row 645's facts are
+proved of the published description of the parser's map, and hold of the C function through row 643;
+its case of every allocation failing in turn is argued in words from row 643's contract. The run's
+entries word the claims of rows 634, 637, 639, 641 and 643 otherwise than the spec file, which keeps
+its own; no change of meaning was found.
 
 The proofs rest on the premises above: `json.c`'s and `fields.c`'s contracts in #48's leak-free
 form; `qsort` sorting with its comparison, as the premise `qsort_sorts` that row 171 published,
@@ -822,11 +823,12 @@ implied, though neither row 643's text nor the run's report says so: the publish
 takes. Both callers meet it, passing a map of their own, apart from the body, and through
 `ts_derp_map_parse` the other rows' outputs, `*id`, `*out`, `*n`, `*r` and the map, are its locals,
 blocks it allocated or its `*out`, so that it covers them too; `derpmap.h` now says so for callers.
-`isfinite` is no premise: the run proved its body. Each function a row's function calls in
-`derpmap.c` is used through its own proof, not assumed. No published contract lacked a fact the code
-relies on. No row says a call returns. The results are for x86-64 Linux with strict aliasing, C11
-and IEEE 754 doubles rounded to nearest, ties to even, without contraction, and rest on Aristotle's
-model of C and its library.
+`isfinite` is no premise: the run proved its body. Each function the run's report names as called in
+`derpmap.c` is used through its own proof, not assumed; the report's list leaves out
+`ts_derp_map_find`, which `ts_derp_map_parse` calls to keep an ID's first region, and which row 644
+proves. No published contract lacked a fact the code relies on. No row says a call returns. The
+results are for x86-64 Linux with strict aliasing, C11 and IEEE 754 doubles rounded to nearest, ties
+to even, without contraction, and rest on Aristotle's model of C and its library.
 
 ### D-Bus calls
 
