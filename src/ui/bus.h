@@ -29,10 +29,17 @@ typedef void (*TsBusNotified)(const ts_notify *notify, gpointer data);
 TsBus *ts_bus_new(const ts_localapi_addr *addr, TsBusChanged changed, TsBusNotified notified,
                   gpointer data);
 
-/* Watches again at once, if it waits to after a failure, as when tailscaled answers again. */
+/*
+ * Watches again at once, if it waits to after a failure, as when tailscaled answers again. A call
+ * while a watch runs is kept: the wait after that watch ends at once.
+ */
 void ts_bus_retry(TsBus *bus);
 
-/* Stops watching, and frees the bus; its thread ends once its watch, or its wait, notices. */
+/*
+ * Stops watching, and frees the bus; its thread ends once its watch, or its wait, notices. Call
+ * ts_bus_free on the thread that runs the main context ts_bus_new took, the thread-default one
+ * then; a callback may call it.
+ */
 void ts_bus_free(TsBus *bus);
 
 #endif
