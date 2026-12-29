@@ -830,11 +830,12 @@ map's pointers name one block, else a block would be freed twice; in row 642, `r
 `n_regions` regions it may read and write. Every state the parser builds meets both. `isfinite` is
 no premise: the run proved its body. Each function the run's report names as called in `derpmap.c`
 is used through its own proof, not assumed; the report's list leaves out `ts_derp_map_find`, which
-`ts_derp_map_parse` calls to keep an ID's first region, and `node_clear` and `region_clear`, which
-`region_clear` and `ts_derp_map_clear` call, proved in this run as rows 644, 634 and 635. The run
-found no published contract lacking a fact the code relies on. No row says a call returns. The
-results are for x86-64 Linux with strict aliasing, C11 and IEEE 754 doubles rounded to nearest, ties
-to even, without contraction, and rest on Aristotle's model of C and its library.
+`ts_derp_map_parse` calls to keep an ID's first region, and two calls of the clearing functions,
+`region_clear`'s of `node_clear` and `ts_derp_map_clear`'s of `region_clear`, these three functions
+proved in this run as rows 644, 634 and 635. The run found no published contract lacking a fact the
+code relies on. No row says a call returns. The results are for x86-64 Linux with strict aliasing,
+C11 and IEEE 754 doubles rounded to nearest, ties to even, without contraction, and rest on
+Aristotle's model of C and its library.
 
 ### D-Bus calls
 
