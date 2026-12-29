@@ -1693,8 +1693,9 @@ and `tar.h` are as they were at `main`'s 9d694e1. Proved as worded: rows 659 and
 new layout, so that rows 134, 612 to 616, 631 and 632 are no longer premises; rows 670 to 676, 680
 and 682, of #98's functions; and row 684, of paths, linked to the code through rows 671 to 673 and
 the restated rows. Rows 660 and 661, which rows 667 and 668 replace, weren't attempted, as asked;
-row 685 is prose, and no result claims what it leaves out; and row 686 holds the premises. The run
-found no bug in `tar.c`.
+row 685 is prose, and no result claims what it leaves out; and row 686 holds the premises. Every
+proved result, the run says, was rebuilt in one full build of all its proofs, with no step left
+unproved and no assumption but those it lists. The run found no bug in `tar.c`.
 
 Row 678, `open_folder`, is refuted as first worded, on an input no caller gives: with a NUL byte
 inside the `len` bytes it is given, it opens the name up to the NUL, as a program the run built on
