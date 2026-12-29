@@ -411,11 +411,12 @@ does with what it read.
   `on_action_started`, `on_action_sent` and `on_action_done`: proved free of undefined behaviour and
   leaks at #81's code, calling no `ts_actions_` function but `ts_actions_error_quark` and finalizing
   nothing, in the section on the window's actions that change `tailscaled`. The split, CDT-89, has
-  since changed `change_sent`, `change_answered`, `allowed`, `ts_window_offer_route`,
-  `ts_window_share_port`, `ts_window_stop_share`, `ts_window_share_folder`,
-  `ts_window_rename_share`, `ts_window_stop_sharing_folder` and the window's side of an action, each
-  now asking `window-changes.c` whether a logout or a switch waits, and moved `on_logout_response`
-  into `window-dialogs.c`, its send now `ts_window_logout_confirmed`'s. At `main`'s 7837911, runs
+  since changed `ts_window_offer_route`, `ts_window_share_port`, `ts_window_stop_share`,
+  `ts_window_share_folder`, `ts_window_rename_share` and `ts_window_stop_sharing_folder`, each now
+  asking `window-changes.c` whether a logout or a switch waits; `change_sent`, `change_answered` and
+  the window's side of an action, which now count through it; and `allowed`, which reads the policy
+  through `window-policy.c`; and it moved `on_logout_response` into `window-dialogs.c`, its send now
+  `ts_window_logout_confirmed`'s. At `main`'s 7837911, runs
   157, 158 and 168, at `main`'s code for these files, have proved those functions free of undefined
   behaviour and leaks, and run 157 that each answer pairs with its send within `window-changes.c`,
   row 785; #81's results on `send_change`, `on_control_url_set`, `on_share_changed`,
@@ -587,8 +588,9 @@ does with what it read.
   `/localapi/v0/profiles/` and the ID, letters and digits as they are and every other byte as `%XX`,
   so that no ID makes a `.` or `..` segment. Run 125, at #87's 75db70a, whose `prefs.c` is `main`'s,
   has proved `ts_prefs_check_control_url`, with its seven helpers, and `ts_prefs_tailscale_control`,
-  with `is_tailscale_control`, as rows 339 and 350 to 369, in group 6's section below, row 369, that
-  the check takes exactly the URLs `prefs.h` states, in prose, on the `strncasecmp` reading. The
+  with `is_tailscale_control`, as rows 339, 350 to 367 and 369, in group 6's section below, row 369,
+  that the check takes exactly the URLs `prefs.h` states, in prose, on the `strncasecmp` reading.
+  The
   others have no run at `main`'s 7837911.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
@@ -1141,8 +1143,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `response`; and has the item states change only in `ts_window_policy_read`. At `main`'s 7837911:
   `ts_notifier_clicked` is proved, at #76's b8f330b, `main`'s code, as row 175, in the section on
   the command line's service, the desktop's notifications and NetworkManager's networks;
-  `on_pin_changed`'s rows, whose proofs took `pins.h` as #87 has since changed it, and the rows of
-  `ask_where`, which #87 changed, were proved again by runs 168 and 165, at 7edf478; of the
+  `on_pin_changed`'s rows and `show_peers`', 373, 396 and 435, whose proofs took `pins.h` as #87 has
+  since changed it, and the rows of `ask_where`, which #87 changed, were proved again by runs 168
+  and 165, at 7edf478; of the
   functions the split changed or moved, `on_account_changed`, `ts_window_open_notification`,
   `on_notification_clicked`, `on_logout_action`, `on_logout_response`, `tray_shown`, six of the
   sixteen actions, `update_actions`, `can_change_control_server`, `logged_out_idle`, the getters of
@@ -1150,7 +1153,8 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `show_control_server`, with `logout_body`, `has_other_accounts`, `has_account` and
   `command_label`, now in `window-accounts.c` and `window-dialogs.c`, are proved free of undefined
   behaviour and leaks by runs 157 and 158, at `main`'s code. Still open: the frame, rows 778, 796
-  and 799; what a notification's kind shows, row 790; quitting, row 792, with `close_hidden` and
+  and 799; what a notification's kind shows, row 790; that no other code sets the logout dialog's
+  text, row 791, read, not proved; quitting, row 792, with `close_hidden` and
   `on_mini_close_request`, which have no run; the fact on the dialogs' handlers, proved for
   `window-dialogs.c`'s connections as row 737, with rows 738, 739, 741 and 800 unresolved and
   `files.c`'s part with no run, which `on_present_action`, `on_mini_window_action` and
@@ -1206,8 +1210,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   the server after it, under a condition on its callers that pass B of this group is to check, and
   with a limit stated there: a notification sent after another server took the name, but before
   Tailspin's watch of the name reports it, goes out with the old server's markup and actions. Pass
-  B's run 79 checked that condition at #81's code, and run 157 that only two functions free the
-  notifier, row 773; that nothing a click reaches frees it during the call is row 798, which rests
+  B's run 79 checked that condition in part, at #81's code, proving that only `stop_work` frees the
+  notifier and that its handlers return with the window in its application; and run 157 that only
+  two functions free the notifier, row 773; that nothing a click reaches frees it during the call is
+  row 798, which rests
   on row 774, both unresolved.
 - NetworkManager, on the system bus, which says which network the computer is on, a Wi-Fi network's
   name being whatever its access point sends, all of `src/ui/networks.c`: `id_name`,
@@ -1239,8 +1245,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `src/ui/window.c`: no run. To prove: no undefined behaviour; nothing reaches a window once it's
   gone; and a rule's notification holds the network's name as text. At `main`'s 7837911:
   `on_networks_changed` and `on_network_ruled`, which the split changed, are proved free of
-  undefined behaviour and leaks by run 158, rows 838 and 842; the other four have no run; and
-  nothing reaching a window once it's gone is row 798, unresolved. Of `networks.c`'s callers'
+  undefined behaviour and leaks by run 158, rows 838 and 842; `ts_window_follow_networks`,
+  `on_system_bus` and `ts_window_set_untrusted_exit_node` have no run, and
+  `ts_window_set_network_trust` only run 79's check, below; and nothing reaching a window once it's
+  gone is row 798, unresolved. Of `networks.c`'s callers'
   conditions, pass B's run 79 checked at #81's code that only `stop_work` disposes of the networks
   and that `ts_window_set_network_trust` passes its key on unchanged; that the handlers don't is row
   798; and that `ts_client_fetch_finish` gives NULL after a cancel is `client.c`'s, with no run.
@@ -1769,9 +1777,8 @@ of C and its library.
   a start before the end, as `ts_traffic_describe` alone calls it, only then. Run 118, at #87's
   fa267d7, whose `traffic.c` and `status.c`'s `ts_peer_describe_connection` are `main`'s, proved
   them as rows 261 to 275 of `src/core`'s spec, with rows 252 and 253 on
-  `ts_peer_describe_connection`, `span_text`, `ts_traffic_describe` and
-  `ts_peer_describe_connection` mixed and `ts_traffic_format_scale` in prose, in group 6's section
-  below.
+  `ts_peer_describe_connection`, `ts_peer_describe_connection`, `span_text`, `ts_traffic_describe`
+  and `ts_traffic_free` mixed and `ts_traffic_format_scale` in prose, in group 6's section below.
 - `ts_watch_start`, `ts_watch_pause`, `ts_watch_read` and `ts_watch_due` in `src/core/watch.c`,
   with `lasts_at`: proved at #73's cbfda2a, in the section on devices watched.
 - `ts_watch_shows`, `ts_watch_find` and `ts_watch_listed` in `src/core/watch.c`, and
@@ -2848,14 +2855,15 @@ and 22 have a part still open, each as its entry says:
 - The application's actions: their callers' conditions, row 798, and `networks.c`'s call, which no
   run has checked against them.
 - The actions' export: rows 788, 789 and 760, and that no caller casts a menu back to a `GMenu`.
-- The window's actions that take what a caller gives: rows 718, 738, 739, 741, 778, 790, 792, 795,
-  796 and 799 to 803, `files.c`'s part of the fact on the dialogs' handlers, `close_hidden`,
+- The window's actions that take what a caller gives: rows 718, 738, 739, 741, 778, 790, 791, 792,
+  795, 796 and 799 to 803, `files.c`'s part of the fact on the dialogs' handlers, `close_hidden`,
   `on_mini_close_request` and four getters, with no run, and `main.c`'s part of `on_mini_window`.
 - The command line: `ts_window_new`, row 388, and row 794.
 - The notification server: its callers' condition, row 798, with row 774.
 - NetworkManager: the window's `ts_window_follow_networks`, `on_system_bus` and
-  `ts_window_set_untrusted_exit_node`, with no run, row 798, the network's name as text in a rule's
-  notification, and `client.c`'s part of the networks' conditions.
+  `ts_window_set_untrusted_exit_node`, with no run, `ts_window_set_network_trust` but for run 79's
+  check of its key, row 798, the network's name as text in a rule's notification, and `client.c`'s
+  part of the networks' conditions.
 - The rest of the network check: row 172's three cases, which the proof can't state.
 - A file received: `client.c`'s functions, with no run.
 - Which received files are saved without asking: `files.c`'s functions but three, with no run, once
@@ -2865,11 +2873,12 @@ and 22 have a part still open, each as its entry says:
 
 Rows 788 to 803 are group 6's part D2's, and 718, 738, 739, 741, 760, 774 and 778 its part D1's,
 each unresolved: D2's mostly for GLib's or GTK's behaviour or code outside the run's files, with no
-further run planned, and D1's checked only by reading, as those records say. Run 163 moved
-`src/core`'s Lean project to a newer Lean, and the earlier rows it didn't take up no longer build
-there; they stand as their own runs reported them, as group 6's records say, each counted here only
-where `main` has the code it proved. Each result is partial correctness: it holds whenever the call
-returns.
+further run planned, and D1's 760, 774 and 778 prose checked only by reading, 738, 739 and 741
+proved but for each model step's match with its call's contract, which was read, and 718 proved for
+`window-policy.c` alone, as those records say. Run 163 moved `src/core`'s Lean project to a newer
+Lean, and the earlier rows it didn't take up no longer build there; they stand as their own runs
+reported them, as group 6's records say, each counted here only where `main` has the code it proved.
+Each result is partial correctness: it holds whenever the call returns.
 
 ## HTTP responses
 
