@@ -125,9 +125,14 @@ does with what it read.
   `src/ui/bus.c`, which watches the stream on a thread of its own and hands what it tells to the
   main loop: `watch_thread`, `on_message`, `post`, `deliver`, `event_free`, `describe_down`,
   `wait_to_retry`, `drain`, `shared_ref`, `shared_unref`, `stopping`, `open_pipe`, `poke`,
-  `ts_bus_new`, `ts_bus_retry` and `ts_bus_free`: no run. To prove: each message reaches the main
-  loop at most once, in order, and is freed once; nothing reaches a bus once `ts_bus_free` has
-  returned; and the thread holds the shared state till it ends.
+  `ts_bus_new`, `ts_bus_retry` and `ts_bus_free`: run 208, at #100's 7970bb6, whose `bus.c` is
+  `main`'s, proved, in group 3's part E, below, each function's behaviour and memory safety, some as
+  restated; and, of a model of one bus whose steps are those functions' contracts, that each message
+  reaches the main loop at most once, in order, and, once its source is dispatched, is freed exactly
+  once, that no callback starts from the moment `ts_bus_free` sets `freed`, and that the thread
+  holds the shared state till it ends. Open:
+  that a run of the two threads is a run of that model, argued in words, and with it that the last
+  holder of the shared state, and it alone, frees it.
 - `ts_json_tokenize`, `ts_json_parse`, its accessors and `ts_json_free` in `src/core/json.c`, and
   `src/core/fields.c`: proved at `main`'s code, in the section on devices by person, and before it
   in those on JSON and on fields when memory runs out, the latter's run proving that `ts_json_parse`
@@ -896,6 +901,109 @@ proved in this run as rows 644, 634 and 635. The run found no published contract
 code relies on. No row says a call returns. The results are for x86-64 Linux with strict aliasing,
 C11 and IEEE 754 doubles rounded to nearest, ties to even, without contraction, and rest on
 Aristotle's model of C and its library.
+
+Group 3's part E, in [#100](https://github.com/horststaley/tailspin/pull/100): spec run 202, at
+`main`'s 9d694e1, stated rows 868 to 898 of `src/ui`'s spec for `src/ui/bus.c`, the event stream's
+thread, none with a result before the PR's proof run. #100 adds two comments to `bus.h`, which the
+rows take as stated: `ts_bus_free` runs on the thread of the main context `ts_bus_new` took, and a
+callback may call it; and a `ts_bus_retry` made while a watch runs is kept. Rows 868 to 877 are the
+functions' behaviour, rows 883 to 898 each function's memory safety, and rows 878 to 882 the
+survey's properties: each event delivered at most once and, once its source is dispatched, freed
+exactly once; delivers starting in the order the events were posted; no callback starting from the
+moment `ts_bus_free` sets `freed`; the shared state held by the thread and by every event not yet
+freed; and UP and DOWN in blocks, a lone DOWN for a watch that never came up, or UP, one or more
+NOTIFYs, then DOWN, so that at least one DOWN lies between two UPs.
+
+Rows 878 to 882 are stated of a published model of one bus, each of whose steps is one function's
+contract from rows 868 to 877, with 873, 876 and 877 in their restated forms after run 208, not of
+the two threads' C code run together: that a run of the two threads is a run of the model rests on
+words, on `g_atomic_int_*` being sequentially consistent and on the attached sources and the pipes
+being all the threads share. Their premises on GLib's behaviour, beyond its documentation, are
+named: sources of equal priority dispatched in the order attached, and a source's destroy notify
+called before its dispatch ends. Row 882 rests too on a premise no proved row states, that
+`ts_localapi_watch` hands `on_message` lines only for an answer with status 200, which `ipnbus.c`'s
+reader bears out: it hands out messages only in its stream phase, which it enters only for status
+200.
+
+Three answers in the spec run changed rows from their first wording, as the spec file records: row
+882's first wording, exactly one DOWN between two UPs, was wrong, as `main`'s code posts UP, NOTIFY,
+DOWN, DOWN, UP when a watch ends and the next can't connect; rows 879 to 881 keep statements
+stronger than their first wording, each implying it; and rows 870 and 886 assume that the stopped
+text stays under `INT_MAX` bytes, and the spec file's note on row 870 corrects one point of the
+reason given, and says why the stream's error is shorter than its message, and so than 16 MiB.
+
+Run 208, at #100's 7970bb6, took rows 868 to 898, as the PR's spec file records under "Proof run
+208": of the 31 as first worded, 25 proved, 4 refuted and 2 unresolved, with 24 restated statements
+beside them, rows 899 to 922, 20 of them proved and 4 unresolved. loopd's count, 317 of 552 proved,
+4 refuted and 231 unresolved, takes in the module's older entries, which stay as they were. `bus.c`
+is as it was at `main`'s 9d694e1, and `bus.h` differs only in #100's two comments. Proved as worded:
+rows 868, 874, 875, 883, 884, 889, 891, 892, 894 and 896 to 898; rows 869 to 872 and 885 to 888
+under a named assumption, that each string or body the rows' structures own, `describe_down`'s text
+among them, is a block of exactly its length and 1 bytes; and rows 878 to 882, of the model. The run
+found no bug in `bus.c`.
+
+Rows 873 and 890, `on_message`, and 876 and 893, `watch_thread`, are refuted as first worded, on one
+case. Rows 873 and 890 promise the count of references to the shared state back as its start plus 1
+for each event posted, and rows 876 and 893 as its start plus the events posted, less 1, after the
+thread's final release, for any start; and from `INT_MAX` - 1 `g_atomic_int_inc` wraps it to
+`INT_MIN`, as two programs the run built on unchanged `bus.c` show. The count is 1 for the thread, 1
+more until `ts_bus_free` returns and 1 for each event not yet freed, each its own Event and GSource
+on the heap, so that it gets there only with about 2^31 such events at once, which no real run
+reaches. The named assumption the rows were asked for excludes it: fewer than `INT_MAX` - 2 events
+not yet freed at any moment, those a call has just posted included. The restated rows state it at
+each call as a bound on the count. The fault is the statements', not the code's. Restated with that
+bound, and with `watch_thread`'s count shared with `ts_bus_free` and `event_free` on the main loop,
+as rows 899 to 902, all four are proved.
+
+Rows 877 and 895, `ts_bus_new`, are unresolved as worded, the code not shown wrong, and the other
+five parts of row 877 proved. `ts_bus_new` starts the thread, so its claims cover the thread's whole
+run, and the rows lack the premises of the functions the thread calls; and `g_new0`'s premise
+doesn't say that its block is aligned for a `Shared`, without which converting the pointer to
+`Shared *` is undefined. Restated with the thread's premises, as rows 903 and 904, they stay
+unresolved, for want of the alignment; with that added as a named assumption, true of GLib 2.80,
+whose `g_malloc0` calls `calloc` or `malloc`, they are proved, as rows 919 to 922.
+
+The run asked whether to restate the rows that own strings for blocks of any size: a DOWN for an
+answer other than 200 read whole, such as a 403, a 404 or a 500, carries the refusal's body, which
+`ipnbus.c` keeps in a block of 4097 bytes whatever its length, and `json.c` gives its strings blocks
+of `raw * 3 + 1` bytes. The thread's answer was yes; the run's texts call it the user's decision,
+which the spec file corrects in recording. Restated with each owned string or body a block of at
+least its length and 1 bytes, its NUL at that index, freed whole by its owner's free, rows 869 to
+873, 876, 885 to 888, 890 and 893 are proved, as rows 905 to 916, and rows 877 and 895 with the
+alignment too, as rows 921 and 922. These forms carry the rows' results, as the first wordings leave
+such DOWNs out.
+
+The results rest on earlier runs' results, not proved again: run 179's `ts_localapi_watch`,
+`ts_localapi_response_free` and `ts_localapi_describe_failure`, #56's `ts_notify_parse` and
+`ts_notify_clear`, and #47's `ts_ipnbus_backoff_ms`. The published premise for `ts_notify_parse` had
+its success case the wrong way round, asking the caller for the filled-in `*out`; the restated rows
+state it as its words say. Where a row asks more of one of these than its statement gives, the run
+names the rest as an added assumption, and the code meets those it can be checked against:
+`ts_localapi_describe_failure` taken for any address, where the bus's is the one
+`ts_localapi_addr_parse` filled in `main.c`, passed on through `ts_window_new`; `ts_localapi_watch`
+taken for any `cancel_fd`, where the thread's reference keeps both ends of the stop pipe open while
+a watch may poll it; its ETag left NULL, as it zeroes the response it fills and sets none;
+`on_message` called only for status 200, as above; and `ts_notify_clear` and
+`ts_localapi_response_free` leaving `errno` as it was, as glibc's `free` has since 2.33, and `bus.c`
+reads `errno` only straight after `poll`. The others say what those functions touch and leave, and
+one, `ts_ipnbus_backoff_ms(0)`, is for a case `bus.c` never gives. Named besides: the bound on the
+events not yet freed; the stopped text under `INT_MAX` bytes, for rows 870, 871, 886 and 887; the
+translation of "tailscaled stopped sending changes: %s" keeping its one `%s`;
+`g_get_monotonic_time()` in [0, 2^62); a new thread starting with its own `errno` and an empty call
+record; `g_unix_set_fd_nonblocking` not failing on a fresh pipe end; the two GLib behaviours above;
+and #100's two comments in `bus.h`.
+
+The limits are these. The restated `watch_thread` rows let `ts_bus_free` and `event_free` change the
+count only while the thread is inside `ts_localapi_watch`, and they can lower it at any other time
+too, as during `wait_to_retry` or between two posts, where the C proofs take the count as the
+thread's own; so that the last holder of the shared state, and it alone, frees it rests on model row
+881 and the count's changes being atomic, joined to the C code in words, not on rows 876 and 893
+alone. Rows 878 to 882 are proved of the model, not of the two threads' C code together. That the
+watch thread's premises can all hold together was checked by reading only. The results are for the
+production build, with `TS_BUS_RETRY_SCALE` 1; the test build's 10 isn't covered. No row says a call
+returns: that `drain` returns and that `watch_thread` runs until it is stopped are argued in words,
+as is the threads' noticing `ts_bus_free`. The results are for x86-64 Linux with strict aliasing,
+C11, a signed `char` and GLib 2.80, and rest on Aristotle's model of C, its library and GLib.
 
 ### D-Bus calls
 
@@ -2924,7 +3032,9 @@ older commit counts here only where `git diff` from that commit to 0721c9b leave
 proved as they were, or a later run proved those that changed. Of the 57 entries, 34 are proved
 whole at that code, under the assumptions and limits their sections state, one of them only pointing
 to another; and 23 have a part still open, each as its entry says:
-- The event stream's thread, `src/ui/bus.c`: no run.
+- The event stream's thread, `src/ui/bus.c`: that a run of its two threads is a run of the model of
+  one bus that rows 878 to 882 are proved of, argued in words, and with it that the last holder of
+  the shared state, and it alone, frees it.
 - `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`: no run.
 - `src/ui/client.c`'s reads, sends and transfers: no run but `get`'s row and `netcheck_thread`'s
   call of the DERP lookups.
