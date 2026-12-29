@@ -9965,7 +9965,7 @@ static void unswap_folder(const char *from, const char *aside)
 static void test_tar_swapped_folder(void)
 {
     const char *tmp = getenv("TMPDIR");
-    char root[256], docs[300], sub[300], deeper[300], aside[300], outside[300], path[400];
+    char root[256], docs[300], sub[300], deeper[300], aside[300], outside[300], ro[310], path[400];
     char out[16384];
     char *where = NULL;
     ts_tar *t;
@@ -10056,6 +10056,49 @@ static void test_tar_swapped_folder(void)
         CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
         CHECK(holds(out, have, "inside") && !holds(out, have, "SECRET"));
         ts_tar_free(t);
+    }
+
+    /* What isn't a swap fails as it did: a folder on the way gone since the listing names the
+     * file, ENOENT. */
+    t = ts_tar_open(docs, "Docs", -1, &err, &where);
+    CHECK(t != NULL && err == 0);
+    if (t != NULL) {
+        CHECK(rename(sub, aside) == 0);
+        CHECK(read_into(t, out, sizeof out, &have) == -1 && errno == ENOENT);
+        snprintf(path, sizeof path, "%s/c.txt", deeper);
+        CHECK_STR(ts_tar_failed(t), path);
+        ts_tar_free(t);
+        CHECK(rename(aside, sub) == 0);
+    }
+    if (geteuid() != 0) {
+        /* A folder on the way that can be searched, but no longer read, is read through, ... */
+        t = ts_tar_open(docs, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0);
+        if (t != NULL) {
+            CHECK(chmod(sub, 0100) == 0);
+            CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+            CHECK(ts_tar_failed(t) == NULL && holds(out, have, "inside"));
+            ts_tar_free(t);
+            CHECK(chmod(sub, 0755) == 0);
+        }
+        /* ... and one that can be read but not searched is sent empty, or fails on its first
+         * entry, EACCES, named. */
+        snprintf(ro, sizeof ro, "%s/ro", docs);
+        CHECK(mkdir(ro, 0755) == 0 && chmod(ro, 0400) == 0);
+        t = ts_tar_open(docs, "Docs", -1, &err, &where);
+        CHECK(t != NULL && err == 0 && where == NULL);
+        if (t != NULL) {
+            CHECK(read_into(t, out, sizeof out, &have) == 0 && have == ts_tar_size(t));
+            ts_tar_free(t);
+        }
+        snprintf(path, sizeof path, "%s/x.txt", ro);
+        CHECK(chmod(ro, 0700) == 0);
+        write_file(path, "x", 1);
+        CHECK(chmod(ro, 0400) == 0);
+        CHECK(ts_tar_open(docs, "Docs", -1, &err, &where) == NULL && err == EACCES);
+        CHECK_STR(where, path);
+        free(where);
+        CHECK(chmod(ro, 0700) == 0);
     }
     CHECK(nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }

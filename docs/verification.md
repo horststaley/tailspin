@@ -1286,9 +1286,11 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_tar_read` opened each file by its whole path, `O_NOFOLLOW` guarding only the last part. Now
   `ts_tar_open` opens the folder chosen once, which may itself be a link, and keeps it open; every
   folder under it is opened from there one segment at a time with `openat`, `O_NOFOLLOW` and
-  `O_DIRECTORY`, listed with `fdopendir`, and its entries checked with `fstatat`, `readlinkat` and
-  `openat`, in the listing and in each file's reading alike. A folder found swapped fails the send,
-  `ENOTDIR`, and names the folder; an entry's path here of `PATH_MAX` bytes or more still fails it,
+  `O_DIRECTORY`, a folder on the way with Linux's `O_PATH`, which needs only search permission, as
+  a path's lookup did, so that `tar.c` now defines `_GNU_SOURCE`; listed with `fdopendir`; and its
+  entries checked with `fstatat`, `readlinkat` and `openat`, in the listing and in each file's
+  reading alike. A folder found swapped, `ENOTDIR`, fails the send and is named; any other error
+  names what it did before; an entry's path here of `PATH_MAX` bytes or more still fails it,
   `ENAMETOOLONG`, as `lstat` did; and at most 3 descriptors are open at once, however deep the
   folder. So rows 566 to 571, 574, 575, 578, 583, 619 to 627 and 629 of `src/core`'s spec, on
   `ts_tar_open`, `ts_tar_read`, `ts_tar_free`, `walk` and `list_names`, and their results above,

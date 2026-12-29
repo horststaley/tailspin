@@ -1,3 +1,4 @@
+#define _GNU_SOURCE /* O_PATH */
 #include "tar.h"
 
 #include <dirent.h>
@@ -428,10 +429,10 @@ static size_t keep_unique(char **names, size_t n)
 
 /* The entry names of the folder open at fd, but "." and "..", in byte order, each once, though
  * readdir may give one twice while the folder changes: else a name could be a link and a folder,
- * with entries under it. The folder is opened again, so that its listing starts at its start. */
+ * with entries under it. It's listed from its start through a copy of fd, which fdopendir takes. */
 static int list_names(int fd, char ***out, size_t *count)
 {
-    int again = openat(fd, ".", O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+    int again = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     DIR *dir = again >= 0 ? fdopendir(again) : NULL;
     char **names = NULL;
     size_t n = 0, cap = 0, kept;
@@ -446,6 +447,7 @@ static int list_names(int fd, char ***out, size_t *count)
             close(again);
         return err;
     }
+    rewinddir(dir);
     for (;;) {
         errno = 0;
         d = readdir(dir);
@@ -535,6 +537,20 @@ static size_t folder_len(const char *rel, size_t len)
     return len > 0 ? len - 1 : 0;
 }
 
+/* How a folder's segment is opened, never following a link: the folder to list, to read it; a
+ * folder on the way as a path alone, which needs only search permission, as a path's lookup does. */
+static int segment_flags(bool to_list)
+{
+    return O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW | (to_list ? O_RDONLY : O_PATH);
+}
+
+/* Whether opening a folder on the way failed as it does for one swapped for a link, or for
+ * anything else but a folder: then the folder is named, rather than what was to be opened. */
+static bool swapped(int err)
+{
+    return err == ENOTDIR || err == ELOOP;
+}
+
 /* The last of the first n entries that's a folder whose source is source's first len bytes: n if
  * none is. */
 static size_t folder_entry(const entry *entries, size_t n, const char *source, size_t len)
@@ -549,12 +565,13 @@ static size_t folder_entry(const entry *entries, size_t n, const char *source, s
 }
 
 /*
- * Opens the folder at rel's first len bytes, segment by segment from the folder chosen, each
- * without following a link: 0 with *fd, the folder chosen's own for len 0, else an errno, with
- * *upto the length of rel's part whose last segment couldn't be opened. At most two are open at
- * once besides the folder chosen.
+ * Opens the folder at rel's first len bytes, segment by segment from the folder chosen, as
+ * segment_flags says, the last to be listed if to_list: 0 with *fd, the folder chosen's own for
+ * len 0, else an errno, with *upto the length of rel's part whose last segment couldn't be opened.
+ * At most two are open at once besides the folder chosen.
  */
-static int open_folder(const ts_tar *t, const char *rel, size_t len, int *fd, size_t *upto)
+static int open_folder(const ts_tar *t, const char *rel, size_t len, bool to_list, int *fd,
+                       size_t *upto)
 {
     char name[NAME_BYTES];
     size_t at = 0;
@@ -568,7 +585,7 @@ static int open_folder(const ts_tar *t, const char *rel, size_t len, int *fd, si
         if (seg < sizeof name) {
             memcpy(name, rel + at, seg);
             name[seg] = '\0';
-            next = openat(dir, name, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+            next = openat(dir, name, segment_flags(to_list && at + seg == len));
             err = errno;
         }
         if (dir != t->root_fd)
@@ -582,18 +599,18 @@ static int open_folder(const ts_tar *t, const char *rel, size_t len, int *fd, si
     return 0;
 }
 
-/* Opens the folder at source, as open_folder does: an errno if it couldn't, after which *where
- * names the folder on the way that couldn't be opened. */
+/* Opens the folder at source to list it, as open_folder does: an errno if it couldn't, after which
+ * *where names it, or the folder on the way found swapped. */
 static int open_listed(const ts_tar *t, const char *source, int *fd, char **where)
 {
     const char *rel = below(t, source);
     size_t upto = 0, k;
-    int err = open_folder(t, rel, strlen(rel), fd, &upto);
+    int err = open_folder(t, rel, strlen(rel), true, fd, &upto);
 
     if (err == 0)
         return 0;
     k = folder_entry(t->entries, t->n, source, (size_t)(rel - source) + upto);
-    return failed_at(where, k < t->n ? t->entries[k].source : source, err);
+    return failed_at(where, swapped(err) && k < t->n ? t->entries[k].source : source, err);
 }
 
 /* Closes the folder fd, unless it's the folder chosen's or -1. */
@@ -857,8 +874,8 @@ static open_result opened(ts_tar *t, int err, const struct stat *st)
 }
 
 /* Decides as opened does, but when a folder on the way to the current file couldn't be opened, the
- * one whose source is its first len bytes, len being less than all of it: that fails the read, and
- * names the folder. */
+ * one whose source is its first len bytes, len being less than all of it: that fails the read,
+ * naming the folder if it was found swapped. */
 static open_result opened_under(ts_tar *t, int err, size_t len, const struct stat *st)
 {
     size_t k;
@@ -867,7 +884,7 @@ static open_result opened_under(ts_tar *t, int err, size_t len, const struct sta
         return opened(t, err, st);
     k = folder_entry(t->entries, t->next, t->current->source, len);
     fail(t, err);
-    if (k < t->next)
+    if (swapped(err) && k < t->next)
         t->failed = t->entries[k].source;
     return OPEN_FAILED;
 }
@@ -882,7 +899,7 @@ static int open_file(const ts_tar *t, const char *source, int *fd, size_t *upto)
 {
     const char *rel = below(t, source);
     size_t len = strlen(rel), folder = folder_len(rel, len);
-    int dir = -1, err = open_folder(t, rel, folder, &dir, upto);
+    int dir = -1, err = open_folder(t, rel, folder, false, &dir, upto);
 
     if (err != 0) {
         *upto += (size_t)(rel - source);
