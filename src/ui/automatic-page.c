@@ -82,20 +82,18 @@ GtkWidget *ts_automatic_page_get_widget(TsAutomaticPage *page)
 static char *unsupported(const char *version)
 {
     size_t n = strcspn(version, "-");
-    char *shown, *escaped, *text;
+    char *escaped, *text;
 
     if (n == 0)
         return g_strdup(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
                           "and this device's tailscaled doesn't say which version it is."));
-    shown = g_strndup(version, n);
-    escaped = g_markup_escape_text(shown, -1);
+    escaped = g_markup_escape_text(version, (gssize)n);
     /* A negative precision is taken as none (C11 7.21.6.1): the escaped version is written whole. */
     /* Translators: %.*s is tailscaled's version, as "1.84.0". */
     text = g_strdup_printf(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
                              "and this device's is %.*s."),
                            -1, escaped);
     g_free(escaped);
-    g_free(shown);
     return text;
 }
 

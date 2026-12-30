@@ -343,8 +343,8 @@ def server_kept(address, made):
 STATES = [
     # With tailscaled choosing the exit node itself, the Automatic choice's
     # switch is on, and the mini window names the exit node after Automatic.
-    # This run, and the two after it, save the other pages too, which the
-    # fourth saves again, with the tailnet's own exit node in use.
+    # This run, and the three after it, save the other pages too, which the
+    # fifth saves again, with the tailnet's own exit node in use.
     (AUTOMATIC, [], ["automatic-in-use", "mini-automatic"], set()),
     # With one of Mullvad's exit nodes in use, its city's switch is on, and the
     # mini window names its server.
