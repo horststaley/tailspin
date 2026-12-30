@@ -609,6 +609,7 @@ check: declarations tailspin $(BUILD)/test/tailspin $(BUILD)/test/unit $(BUILD)/
 	$(BUILD)/test/networks $(PYTHON) $(FAKE) tests/dbus.conf
 	$(BUILD)/test/translations $(BUILD)/test/tailspin
 	$(BUILD)/test/flatpak
+	$(PYTHON) tests/compare_screenshots_test.py
 
 check-daemon: $(BUILD)/test/daemon
 	$(BUILD)/test/daemon $(TAILSCALED)
