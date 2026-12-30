@@ -367,6 +367,42 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
     g_task_return_pointer(task, fetched, fetched_free);
 }
 
+/*
+ * A request's source object and callback, held apart from its GTask. A GTask
+ * run in a thread may be finalized on its worker, which drops the last
+ * reference to it after the callback has run; a source the GTask held, a
+ * window among them, would then be disposed of there.
+ */
+typedef struct {
+    GObject *source;
+    GAsyncReadyCallback callback;
+    gpointer data;
+} Reply;
+
+static void on_reply(GObject *none, GAsyncResult *result, gpointer data)
+{
+    Reply *reply = data;
+
+    (void)none;
+    if (reply->callback != NULL)
+        reply->callback(reply->source, result, reply->data);
+    g_clear_object(&reply->source);
+    g_free(reply);
+}
+
+/* A GTask as g_task_new's, but with no source object: callback gets source, held till it
+ * returns. Should the main context stop before then, the source is kept for good. */
+static GTask *new_task(gpointer source, GCancellable *cancellable, GAsyncReadyCallback callback,
+                       gpointer user_data)
+{
+    Reply *reply = g_new(Reply, 1);
+
+    reply->source = source != NULL ? g_object_ref(source) : NULL;
+    reply->callback = callback;
+    reply->data = user_data;
+    return g_task_new(NULL, cancellable, on_reply, reply);
+}
+
 static Request *request_new(const ts_localapi_addr *addr, const char *method, const char *path,
                             const char *body)
 {
@@ -383,7 +419,7 @@ void ts_client_fetch_some_async(const ts_localapi_addr *addr, unsigned reads, gp
                                 GCancellable *cancellable, GAsyncReadyCallback callback,
                                 gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
     Request *request = request_new(addr, NULL, NULL, NULL);
 
     request->reads = reads & TS_READ_ALL;
@@ -445,7 +481,7 @@ static void send_thread(GTask *task, gpointer source, gpointer task_data, GCance
 static void run_send(Request *request, int timeout_ms, gpointer source, GCancellable *cancellable,
                      GAsyncReadyCallback callback, gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
 
     request->timeout_ms = timeout_ms;
     g_task_set_task_data(task, request, request_free);
@@ -541,7 +577,7 @@ void ts_client_drive_share_async(const ts_localapi_addr *addr, const char *path,
                                  const char *folder, gpointer source, GCancellable *cancellable,
                                  GAsyncReadyCallback callback, gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
     DriveShareRequest *request = g_new0(DriveShareRequest, 1);
 
     request->addr = *addr;
@@ -656,7 +692,7 @@ static void share_thread(GTask *task, gpointer source, gpointer task_data,
 static void run_share(ShareRequest *request, gpointer source, GCancellable *cancellable,
                       GAsyncReadyCallback callback, gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
 
     g_task_set_task_data(task, request, share_request_free);
     g_task_run_in_thread(task, share_thread);
@@ -889,7 +925,7 @@ static void start_job(Job *job, const ts_localapi_addr *addr, GFile *file, gpoin
                       GCancellable *cancellable, TsClientProgress progress, gpointer progress_data,
                       GAsyncReadyCallback callback, gpointer user_data, GTaskThreadFunc thread)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
 
     /* The worker tells whether it was cancelled: a send the device took, or a
      * save placed in its folder, went, though a cancel came after. */
@@ -1380,7 +1416,7 @@ void ts_client_delete_file_async(const ts_localapi_addr *addr, const char *name,
                                  GCancellable *cancellable, GAsyncReadyCallback callback,
                                  gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
     Job *job = g_new0(Job, 1);
 
     job->addr = *addr;
@@ -1562,7 +1598,7 @@ void ts_client_netcheck_async(const ts_localapi_addr *addr, const ts_netcheck_op
                               gpointer source, GCancellable *cancellable,
                               GAsyncReadyCallback callback, gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
     NetcheckJob *job = g_new0(NetcheckJob, 1);
 
     job->addr = *addr;
@@ -1697,7 +1733,7 @@ void ts_client_ping_async(const ts_localapi_addr *addr, const char *ip, int time
                           gpointer source, GCancellable *cancellable,
                           GAsyncReadyCallback callback, gpointer user_data)
 {
-    GTask *task = g_task_new(source, cancellable, callback, user_data);
+    GTask *task = new_task(source, cancellable, callback, user_data);
     PingJob *job = g_new0(PingJob, 1);
 
     job->addr = *addr;
