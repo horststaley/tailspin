@@ -221,6 +221,9 @@ AdwDialog *ts_preferences_new(TsWindow *window, TsSettings *settings)
                               _("While a tray shows it, closing the window leaves Tailspin running there"),
                               G_CALLBACK(on_tray_icon_toggled), dialog);
     p->refresh = adw_spin_row_new_with_range(TS_SETTINGS_REFRESH_MIN, TS_SETTINGS_REFRESH_MAX, 1);
+    /* Its subtitle can quote tailscaled's error, which is text, not markup: said first, as the title
+     * is read as it's set. */
+    adw_preferences_row_set_use_markup(ADW_PREFERENCES_ROW(p->refresh), FALSE);
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(p->refresh), _("Refresh Every"));
     /* Its subtitle, which says what it reads, follows tailscaled's event stream: see
      * ts_preferences_update. */
