@@ -338,6 +338,19 @@ Tailspin's icons in `data/icons`, as an installed Tailspin finds them, for the A
 notifications.
 
 ```sh
+python3 tests/compare_screenshots.py BEFORE AFTER --output changes.png
+```
+
+This compares two folders of those pictures, such as the `screenshots` artifacts of two CI runs,
+each unpacked in a folder of its own. It lists the pages missing from `AFTER`, the extra ones, those
+whose size changed, and, for each other page that changed, how many pixels did and the area they're
+in. With `--output`, it also saves one picture of those areas, `BEFORE`'s on the left and `AFTER`'s
+on the right, one page below the other. Clock times, "N days ago" and measured latencies differ
+between any two runs, so it reports what differs and doesn't fail on it: it fails only if it can't
+read a folder or a picture. It needs nothing but Python; `make check` runs its test,
+`tests/compare_screenshots_test.py`, on pictures the test makes.
+
+```sh
 make readme-images
 ```
 
