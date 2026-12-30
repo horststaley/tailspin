@@ -5,7 +5,6 @@
  * started: nothing tested here opens a dialog.
  */
 #include <errno.h>
-#include <fcntl.h>
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 #include <stdlib.h>
@@ -823,43 +822,39 @@ static void test_save_into(const char *dir)
 
 /* Saved as it came in a folder it then can't sync, as one it may write in but not read:
  * tailscaled keeps its copy, and the toast and the row give the whole reason, which names the
- * folder, past 512 bytes of it and not cut inside a character. Not as root, who reads any
- * folder. */
+ * folder, past 512 bytes of it and not cut inside a character. Only when not root, who may read
+ * it all the same. */
 static void test_kept_long_reason(TsSettings *settings, const char *dir)
 {
-    GString *name = g_string_new(NULL);
+    GString *name;
     char *outer, *out, *reason, *toast, *row;
-    int fd;
 
+    if (geteuid() == 0)
+        return;
+    name = g_string_new(NULL);
     for (int i = 0; i < 120; i++)
         g_string_append(name, "é");
     outer = g_build_filename(dir, name->str, NULL);
     out = g_build_filename(outer, name->str, NULL);
     CHECK(g_mkdir(outer, 0755) == 0);
     CHECK(g_mkdir(out, 0300) == 0);
-    fd = open(out, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd >= 0) {
-        close(fd);
-        printf("files: %s can be read, as by root: its sync can't fail\n", out);
-    } else {
-        reason = g_strdup_printf("The folder %s couldn't be written: %s.", out, g_strerror(EACCES));
-        toast = g_strdup_printf("Saved “long.txt”, but Tailscale kept its copy: %s", reason);
-        row = g_strdup_printf("Saved as “long.txt”, but Tailscale kept its copy: %s", reason);
-        CHECK(strlen(reason) > 512);
-        CHECK(ts_settings_set_receive_folder(settings, out, NULL));
-        g_ptr_array_set_size(toasts, 0);
-        scenario("{\"waiting\":[{\"name\":\"long.txt\",\"data\":\"l\"}]}");
-        reread();
-        run_transfers();
-        CHECK(waiting("long.txt"));
-        CHECK(toasted(toast));
-        CHECK_STR(ts_files_get_save_failure(the_files, "long.txt"), row);
-        ts_files_set_auto_save(the_files, FALSE);
-        g_free(row);
-        g_free(toast);
-        g_free(reason);
-    }
+    reason = g_strdup_printf("The folder %s couldn't be written: %s.", out, g_strerror(EACCES));
+    toast = g_strdup_printf("Saved “long.txt”, but Tailscale kept its copy: %s", reason);
+    row = g_strdup_printf("Saved as “long.txt”, but Tailscale kept its copy: %s", reason);
+    CHECK(strlen(reason) > 512);
+    CHECK(ts_settings_set_receive_folder(settings, out, NULL));
+    g_ptr_array_set_size(toasts, 0);
+    scenario("{\"waiting\":[{\"name\":\"long.txt\",\"data\":\"l\"}]}");
+    reread();
+    run_transfers();
+    CHECK(waiting("long.txt"));
+    CHECK(toasted(toast));
+    CHECK_STR(ts_files_get_save_failure(the_files, "long.txt"), row);
+    ts_files_set_auto_save(the_files, FALSE);
     CHECK(g_chmod(out, 0755) == 0);
+    g_free(row);
+    g_free(toast);
+    g_free(reason);
     g_free(out);
     g_free(outer);
     g_string_free(name, TRUE);
