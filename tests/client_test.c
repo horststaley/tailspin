@@ -560,6 +560,7 @@ static void on_watched_reply(GObject *source, GAsyncResult *result, gpointer dat
     SourceWatch *w = data;
 
     w->called = TRUE;
+    CHECK(!w->gone); /* still held while the callback runs */
     w->got_source = source == w->source;
     w->result = g_object_ref(result);
     g_main_loop_quit(w->loop);
