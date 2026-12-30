@@ -246,6 +246,11 @@ AUTOMATIC = CONNECTED + [
 
 # Connected to a tailscaled that recommends no exit node, nor chooses one itself.
 OLD_TAILSCALED = [("POST", "/fake/scenario", '{"traffic": 61, "version": "1.64.2-t1a2b3c4d5-g6e7f8a9b0"}')]
+# The same, its version holding markup, and refusing its event stream with an error that holds
+# markup, which the Automatic choice's page and the preferences' Refresh Every must show as text:
+# Pango refuses the "&", a GLib warning that stops Tailspin, and would read the tags.
+MARKUP_TEXT = [("POST", "/fake/scenario",
+                '{"traffic": 61, "version": "1.64.2<b>&</b>-t1a2b3c4d5", "bus": "refuse-markup"}')]
 
 # Disconnected, as after `tailscale down`: logged in, not wanting to run.
 DISCONNECTED = [("POST", "/fake/scenario", '{"state": "stopped"}')]
@@ -345,7 +350,11 @@ STATES = [
     # mini window names its server.
     (MULLVAD_IN_USE, [], ["mullvad-in-use", "mini-mullvad"], set()),
     # With a tailscaled before 1.66, nothing is recommended, and the
-    # Automatic choice's page says why it has no switch.
+    # Automatic choice's page says why it has no switch, quoting its version
+    # as text, though it holds markup, as the preferences quote tailscaled's
+    # error; that run's pages are saved over by the next, which saves the
+    # ordinary ones.
+    (MARKUP_TEXT, [], [], set()),
     (OLD_TAILSCALED, [], ["automatic-unsupported"], set()),
     # --screenshot alone changes nothing, though another account is saved; the
     # network check only reads the DERP map, and the ping asks tailscaled to

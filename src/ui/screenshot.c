@@ -2811,15 +2811,58 @@ static GtkWidget *find_button(GtkWidget *widget, const char *label)
     return NULL;
 }
 
+/* The label under widget that was given this text, as markup or not, or NULL. */
+static GtkWidget *find_label(GtkWidget *widget, const char *text)
+{
+    if (GTK_IS_LABEL(widget) && g_strcmp0(gtk_label_get_label(GTK_LABEL(widget)), text) == 0)
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_label(child, text);
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* Whether the page of the Automatic choice, from a tailscaled that can't choose the exit node
+ * itself, shows the version tailscaled says as it is, without its build's suffix: its description,
+ * the page's one group's, untitled, is markup, which must quote the version as text. Read from the
+ * label as it shows it, which markup changes, not from the group's description, which it doesn't. */
+static gboolean version_told(TsWindow *window, const char *version)
+{
+    GtkWidget *group = find_group(GTK_WIDGET(window), NULL);
+    const char *description =
+        group != NULL ? adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(group)) : NULL;
+    GtkWidget *label = description != NULL ? find_label(group, description) : NULL;
+    char *told = g_strndup(version, strcspn(version, "-"));
+    gboolean shown = label != NULL && strstr(gtk_label_get_text(GTK_LABEL(label)), told) != NULL;
+
+    g_free(told);
+    return shown;
+}
+
+/* Whether the preferences' Refresh Every shows its subtitle as it was given, as text, though it may
+ * quote tailscaled's error, as it does while tailscaled's event stream is down. */
+static gboolean refresh_told(TsWindow *window)
+{
+    GtkWidget *row = find_row(GTK_WIDGET(window), "Refresh Every");
+    const char *subtitle = row != NULL ? adw_action_row_get_subtitle(ADW_ACTION_ROW(row)) : NULL;
+    GtkWidget *label = subtitle != NULL ? find_label(row, subtitle) : NULL;
+
+    return label != NULL && strcmp(gtk_label_get_text(GTK_LABEL(label)), subtitle) == 0;
+}
+
 /* Whether the page of the Automatic choice shows what tailscaled can do: its switch, on while
- * tailscaled chooses the exit node itself, or, from a tailscaled that can't, no switch. */
+ * tailscaled chooses the exit node itself, or, from a tailscaled that can't, no switch, and its
+ * version (see version_told). */
 static gboolean automatic_matches(TsWindow *window)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GtkWidget *row = find_row(GTK_WIDGET(window), "Choose Automatically");
 
     if (!ts_auto_exit_node_supported(snapshot->status.version))
-        return row == NULL;
+        return row == NULL && version_told(window, snapshot->status.version);
     return row != NULL && !adw_switch_row_get_active(ADW_SWITCH_ROW(row)) ==
                               !ts_prefs_uses_auto_exit_node(&snapshot->prefs);
 }
@@ -3715,6 +3758,10 @@ static void show_next(Screenshots *s)
         g_action_group_activate_action(G_ACTION_GROUP(s->window), page->dialog_action, NULL);
         if (!dialog_shown(s->window, page->dialog_heading)) {
             fail(s, "the window didn't show the dialog its action presents");
+            return;
+        }
+        if (g_strcmp0(page->dialog_heading, TS_PREFERENCES_TITLE) == 0 && !refresh_told(s->window)) {
+            fail(s, "the preferences' Refresh Every doesn't show its subtitle as text");
             return;
         }
         if (page->about && !about_follows(s->window)) {

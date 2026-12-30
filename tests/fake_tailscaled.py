@@ -1042,8 +1042,9 @@ class Daemon:
         self.work_operator = bool(options.get("work_operator", True))
         self.chunked = bool(options.get("chunked", False))
         # The IPN bus: None as tailscaled has it, from 1.34 on; "refuse", answering 403, as
-        # tailscaled does a client it won't let read; "garbage", a stream that isn't chunked as it
-        # says.
+        # tailscaled does a client it won't let read; "refuse-markup", the same with an error that
+        # holds markup, which Tailspin must show as text; "garbage", a stream that isn't chunked as
+        # it says.
         self.bus = options.get("bus")
         # A login finished since the bus was last told, which it then tells of.
         self.login_finished = False
@@ -1944,6 +1945,8 @@ class Daemon:
             return (403, "denied\n"), None
         if self.bus == "refuse":
             return (403, "watch ipn bus access denied\n"), None
+        if self.bus == "refuse-markup":
+            return (403, "watch <b>ipn bus</b> & access denied\n"), None
         text = parse_qs(query).get("mask", [""])[0]
         if text and not re.fullmatch(r"[0-9]+", text) or text and int(text) >= 1 << 64:
             return (400, "bad mask\n"), None
