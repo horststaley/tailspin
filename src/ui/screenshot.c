@@ -2811,14 +2811,23 @@ static GtkWidget *find_button(GtkWidget *widget, const char *label)
     return NULL;
 }
 
-/* The label under widget that was given this text, as markup or not, or NULL. */
-static GtkWidget *find_label(GtkWidget *widget, const char *text)
+/* The version the screenshots' markup run gives the fake tailscaled, up to its first "-": see
+ * MARKUP_TEXT in tests/screenshots.py, whose event stream is refused with an error holding
+ * markup too. */
+#define MARKUP_VERSION "1.64.2<b>&</b>"
+
+/* The group the window draws whose description, as shown, starts with this text. */
+static GtkWidget *find_described_group(GtkWidget *widget, const char *start)
 {
-    if (GTK_IS_LABEL(widget) && g_strcmp0(gtk_label_get_label(GTK_LABEL(widget)), text) == 0)
+    if (!gtk_widget_is_drawable(widget))
+        return NULL;
+    if (ADW_IS_PREFERENCES_GROUP(widget) &&
+        g_str_has_prefix(adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(widget)), start))
         return widget;
     for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
          child = gtk_widget_get_next_sibling(child)) {
-        GtkWidget *found = find_label(child, text);
+        GtkWidget *found = find_described_group(child, start);
+
         if (found != NULL)
             return found;
     }
@@ -2826,36 +2835,44 @@ static GtkWidget *find_label(GtkWidget *widget, const char *text)
 }
 
 /* Whether the page of the Automatic choice, from a tailscaled that can't choose the exit node
- * itself, shows the version tailscaled says as it is, without its build's suffix: its description,
- * the page's one group's, untitled, is markup, which must quote the version as text. Read from the
- * label as it shows it, which markup changes, not from the group's description, which it doesn't. */
+ * itself, quotes the version tailscaled says, without its build's suffix, unchanged: its group's
+ * description is markup, and its getter gives the text as shown, which markup would change. */
 static gboolean version_told(TsWindow *window, const char *version)
 {
-    GtkWidget *group = find_group(GTK_WIDGET(window), NULL);
-    const char *description =
-        group != NULL ? adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(group)) : NULL;
-    GtkWidget *label = description != NULL ? find_label(group, description) : NULL;
+    GtkWidget *group =
+        find_described_group(GTK_WIDGET(window), "Choosing the exit node automatically needs tailscaled");
     char *told = g_strndup(version, strcspn(version, "-"));
-    gboolean shown = label != NULL && strstr(gtk_label_get_text(GTK_LABEL(label)), told) != NULL;
+    gboolean quoted =
+        group != NULL &&
+        strstr(adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(group)), told) != NULL;
 
     g_free(told);
-    return shown;
+    return quoted;
 }
 
-/* Whether the preferences' Refresh Every shows its subtitle as it was given, as text, though it may
- * quote tailscaled's error, as it does while tailscaled's event stream is down. */
+/* Whether the preferences' Refresh Every quotes tailscaled's error unchanged while the event
+ * stream is down, as its subtitle shows it, which markup would change: the row's getter gives the
+ * label's text as shown, not as given. Shown or not, as the dialog may not be drawn yet. In the
+ * markup run the stream must be down with its error, or the check would pass for want of one. */
 static gboolean refresh_told(TsWindow *window)
 {
-    GtkWidget *row = find_row(GTK_WIDGET(window), "Refresh Every");
-    const char *subtitle = row != NULL ? adw_action_row_get_subtitle(ADW_ACTION_ROW(row)) : NULL;
-    GtkWidget *label = subtitle != NULL ? find_label(row, subtitle) : NULL;
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GtkWidget *row = find_any_row(GTK_WIDGET(window), "Refresh Every");
+    const char *why = NULL;
+    gboolean live = ts_window_is_live(window, &why);
+    gboolean markup_run = snapshot != NULL && g_str_has_prefix(snapshot->status.version, MARKUP_VERSION);
+    const char *shown = row != NULL ? adw_action_row_get_subtitle(ADW_ACTION_ROW(row)) : NULL;
 
-    return label != NULL && strcmp(gtk_label_get_text(GTK_LABEL(label)), subtitle) == 0;
+    if (shown == NULL)
+        return FALSE;
+    if (live || why == NULL)
+        return !markup_run;
+    return strstr(shown, why) != NULL;
 }
 
 /* Whether the page of the Automatic choice shows what tailscaled can do: its switch, on while
  * tailscaled chooses the exit node itself, or, from a tailscaled that can't, no switch, and its
- * version (see version_told). */
+ * version unchanged (see version_told). */
 static gboolean automatic_matches(TsWindow *window)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
