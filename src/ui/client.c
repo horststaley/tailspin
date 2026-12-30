@@ -371,9 +371,7 @@ static void fetch_thread(GTask *task, gpointer source, gpointer task_data, GCanc
  * A request's source object and callback, held apart from its GTask. A GTask
  * run in a thread may be finalized on its worker, which drops the last
  * reference to it after the callback has run; a source the GTask held, a
- * window among them, would then be disposed of there. The source is held here
- * instead, and let go of on the caller's main context, once the callback has
- * returned.
+ * window among them, would then be disposed of there.
  */
 typedef struct {
     GObject *source;

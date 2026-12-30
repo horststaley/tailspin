@@ -254,8 +254,8 @@ does with what it read.
   request's GTask and hand its answer on: no run. Since
   [#103](https://github.com/horststaley/tailspin/pull/103) the GTask has no source object:
   `new_task` holds the source, a window among them, and `on_reply` lets it go on the main thread
-  once the callback has returned, where before the worker that dropped the GTask's last reference,
-  as it could after the callback, disposed of the window there. To prove: each sends only the
+  once the callback has returned; before, the GTask held it, so a worker that dropped the GTask's
+  last reference after the callback disposed of the window there. To prove: each sends only the
   request its caller asked for, a port share's edit made from the serve configuration it just read
   and sent with that configuration's ETag, or with no condition when the read gave no ETag or an
   empty one, read again and edited anew only when `tailscaled` refuses the ETag, a bounded number of

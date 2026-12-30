@@ -261,20 +261,20 @@ sticky bits; one holding something Tailspin can't read isn't sent, and the messa
 `./tailspin FILE...` asks which device to send the files to, waiting while Tailscale starts up and
 connects, and so does a Tailspin started again with files. Files sent to this device wait on its
 page till you save or delete them; saving never replaces a file, as one with the same name gets a
-number, but on a file system with neither hard links nor a rename that refuses to replace one, where
-a file made under that name in the moment between Tailspin's check and its rename is replaced. Nor
-does it save a file twice, as one the same to the byte is taken for it, and `tailscaled` deletes its
-copy once the file is on the disk. `tailscaled` keeps each account's files apart, under the same
-names, so a file is saved, and deleted, only while Tailscale is on the account it came to, and files
-go only while it's on the account they were sent on: if Tailscale switches meanwhile, a save keeps
-`tailscaled`'s copy, and a delete or a send isn't made, nor is any while Tailspin couldn't read
-which account Tailscale was on. Tailscale's requests for files name no account, though, so a switch
-in the moment between Tailspin's check and its request goes unseen; and they name a file by its name
-alone, so a file another program deleted, and a new one of the same name that came meanwhile, is
-saved or deleted in its place. A save cut short leaves nothing in the folder where its file system
-can hold a file without a name till it's whole, as ext4, XFS, Btrfs and tmpfs can. Save Them as They
-Come saves them into a folder you choose as they arrive, but for those whose names start with a dot,
-hidden as a home folder's settings files are, which Save… saves; Tailspin keeps that folder in
+number (but on a file system with neither hard links nor a rename that refuses to replace one, one
+made under that name in the moment between Tailspin's check and its rename is replaced), nor saves
+one twice, as one the same to the byte is taken for it, and `tailscaled` deletes its copy once the
+file is on the disk. `tailscaled` keeps each account's files apart, under the same names, so a file
+is saved, and deleted, only while Tailscale is on the account it came to, and files go only while
+it's on the account they were sent on: if Tailscale switches meanwhile, a save keeps `tailscaled`'s
+copy, and a delete or a send isn't made, nor is any while Tailspin couldn't read which account
+Tailscale was on. Tailscale's requests for files name no account, though, so a switch in the moment
+between Tailspin's check and its request goes unseen; and they name a file by its name alone, so a
+file another program deleted, and a new one of the same name that came meanwhile, is saved or
+deleted in its place. A save cut short leaves nothing in the folder where its file system can hold a
+file without a name till it's whole, as ext4, XFS, Btrfs and tmpfs can. Save Them as They Come saves
+them into a folder you choose as they arrive, but for those whose names start with a dot, hidden as
+a home folder's settings files are, which Save… saves; Tailspin keeps that folder in
 `~/.config/tailspin/settings.ini`, as a `file:` URI if its name isn't UTF-8, and leaves a file there
 it can't read as it is. A file it couldn't save that way isn't saved that way again while it waits
 on the page, which says why, till you choose the folder again, but for one it couldn't save as it
