@@ -598,12 +598,12 @@ does with what it read.
   `prefs.c` is `main`'s, has proved `ts_prefs_check_control_url`, with its seven helpers, and
   `ts_prefs_tailscale_control`, with `is_tailscale_control`, as rows 339, 350 to 367 and 369, in
   group 6's section below, row 369, that the check takes exactly the URLs `prefs.h` states, in
-  prose, on the `strncasecmp` reading. The others have no proof run at `main`'s 7837911. Spec run
-  222, at `main`'s 007cb6f, has stated rows 705 to 722 of `src/core`'s spec for `ts_ping_path`,
+  prose, on the `strncasecmp` reading. The others have no run at `main`'s 7837911. Spec run 222, at
+  `main`'s 007cb6f, has stated rows 705 to 722 of `src/core`'s spec for `ts_ping_path`,
   `ts_profile_switch_path`, the four edits, `ts_prefs_use_exit_node_path` and
-  `ts_prefs_admin_console_url`, under Request 222 there, all unresolved till one; that those that
-  allocate give NULL only when memory runs out, and `ts_ping_path` also whenever `inet_pton` refuses
-  the address, a proof run can argue but not prove.
+  `ts_prefs_admin_console_url`, under Request 222 there, all unresolved till a proof run; that those
+  that allocate give NULL only when memory runs out, and `ts_ping_path` also whenever `inet_pton`
+  refuses the address, a proof run can argue but not prove.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
 `main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
