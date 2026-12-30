@@ -357,12 +357,14 @@ static void on_saved(GObject *source, GAsyncResult *result, gpointer data)
             not_again = FALSE;
         } else if (done->path != NULL &&
                    (done->local_error != NULL || !ts_localapi_succeeded(&done->response))) {
-            char reason[512];
+            char described[512];
+            const char *reason = done->local_error;
             char *saved = g_filename_display_basename(done->path);
-            if (done->local_error != NULL)
-                g_strlcpy(reason, done->local_error, sizeof reason);
-            else
-                ts_localapi_describe_failure(&files->addr, &done->response, reason, sizeof reason);
+            if (reason == NULL) {
+                ts_localapi_describe_failure(&files->addr, &done->response, described,
+                                             sizeof described);
+                reason = described;
+            }
             if (strcmp(saved, t->info.name) != 0)
                 toastf(files->window, _("Saved “%s” as “%s”, but Tailscale kept its copy: %s"),
                        t->info.name, saved, reason);
