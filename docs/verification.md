@@ -608,11 +608,10 @@ does with what it read.
   `ts_profile_switch_path`, the four edits, `ts_prefs_use_exit_node_path` and
   `ts_prefs_admin_console_url`, under Request 222 there, all unresolved till a proof run; that those
   that allocate give NULL only when memory runs out, and `ts_ping_path` also whenever `inet_pton`
-  refuses the address, a proof run can argue but not prove. Proof run 224, at #104's 08b0daf,
-  whose `src/core` is `main`'s, proved all 18, as worded, rows 705, 708, 711, 713, 716 and 719 in
-  their Lean parts, those two clauses argued, not proved; and row 431,
-  `ts_strbuf_append_json_string`'s contract, against `strbuf.c`, as group 3's part G, below,
-  records.
+  refuses the address, a proof run can argue but not prove. Run 224, at #104's 08b0daf, whose
+  `src/core` is `main`'s, proved all 18 as worded, those two clauses argued, not proved, and row
+  431, `ts_strbuf_append_json_string`'s contract, against `strbuf.c`, as group 3's part G, below,
+  records. Open: `delete_thread`, with no run, and those two clauses.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
 `main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
@@ -1016,6 +1015,41 @@ production build, with `TS_BUS_RETRY_SCALE` 1; the test build's 10 isn't covered
 returns: that `drain` returns and that `watch_thread` runs until it is stopped are argued in words,
 as is the threads' noticing `ts_bus_free`. The results are for x86-64 Linux with strict aliasing,
 C11, a signed `char` and GLib 2.80, and rest on Aristotle's model of C, its library and GLib.
+
+Group 3's part G, in [#104](https://github.com/horststaley/tailspin/pull/104): spec run 222, at
+`main`'s 007cb6f, stated rows 705 to 722 of `src/core`'s spec for the requests Tailspin builds from
+what it was given: `ts_ping_path` (705 to 707), `ts_profile_switch_path` (708 to 710),
+`ts_prefs_edit_flag` (711, 712), `ts_prefs_edit_exit_node` (713 to 715), `ts_prefs_edit_control_url`
+(716 to 718), `ts_prefs_edit_auto_exit_node` (719, 720), `ts_prefs_use_exit_node_path` (721) and
+`ts_prefs_admin_console_url` (722), none with a result before the PR's proof run. #104 changes no
+code.
+
+Run 224, at #104's 08b0daf, took rows 705 to 722, as the PR's spec file records under "Proof run
+224": all 18 proved as worded, none refuted or unresolved, and row 431,
+`ts_strbuf_append_json_string`'s contract, proved against `strbuf.c`, so that rows 713, 715, 716 and
+718 rest on a proved row, not an open premise. loopd's count, 249 of 508 proved, 2 refuted and 257
+unresolved, takes in the module's older entries, the refuted ones the first wordings of rows 460 and
+678, from runs 179 and 213. `ping.c`, `profiles.c`, `prefs.c` and `strbuf.c` are as they were at
+`main`'s 007cb6f, and still are at its 920e1f2. Rows 705, 708, 711, 713, 716 and 719 are mixed:
+their Lean parts are proved, and their prose parts argued, not proved: that `ts_ping_path` gives
+NULL whenever `inet_pton` doesn't return 1, and that each gives NULL only when memory runs out. Row
+431 and the other 12 rows, two of them pure facts of the JSON text with no premise, are Lean. Row
+722's premise, run 125's contract of `ts_prefs_tailscale_control`, is proved again here, in a proof
+the run didn't publish.
+
+The limits are these. The link from `prefs.c` and `ping.c` to `strbuf.c` is a named premise,
+`strbuf.c`'s contracts, with no single theorem over the linked program. The rows' one library
+hypothesis covers the whole C library, more than the request's premises on `inet_pton`, `strchr`,
+`strdup`, `strlen` and the allocator, so a statement doesn't show which facts its proof used. The
+run lists them, and three go past those premises: `strncmp`, in proving row 722's premise; `memcpy`
+and `realloc` keeping a block's bytes, in row 431; and `inet_pton`, whose hypothesis describes
+exactly the strings glibc's takes, though the proofs use only which characters it takes. The run
+couldn't tell whether row 431's wording is the one #55's run proved for Taildrive's shares, not
+having that statement. Set beside it as the comment that reports #55's run gives it, neither says
+all the other does: row 431 names the bytes escaped and says that a buffer fails only when memory
+runs out, and #55's says in words that each `strbuf.c` function is memory safe and leaks nothing. No
+row says a call returns. The results are for x86-64 Linux, C11 with the Makefile's flags, signed
+`char` and a 64-bit `size_t`, and rest on Aristotle's model of C and its library.
 
 ### D-Bus calls
 
@@ -1869,43 +1903,6 @@ entry" for every entry but the first, the folder itself, as row 657's words do, 
 corrects. No row says a call returns. The results are for x86-64 Linux with strict aliasing, C11
 with the Makefile's flags and `_GNU_SOURCE`, and rest on Aristotle's model of C, its library and the
 system calls.
-
-Group 3's part G, in [#104](https://github.com/horststaley/tailspin/pull/104): spec run 222, at
-`main`'s 007cb6f, stated rows 705 to 722 of `src/core`'s spec for the requests Tailspin builds from
-what it was given: `ts_ping_path` (705 to 707), `ts_profile_switch_path` (708 to 710),
-`ts_prefs_edit_flag` (711, 712), `ts_prefs_edit_exit_node` (713 to 715),
-`ts_prefs_edit_control_url` (716 to 718), `ts_prefs_edit_auto_exit_node` (719, 720),
-`ts_prefs_use_exit_node_path` (721) and `ts_prefs_admin_console_url` (722), none with a result
-before the PR's proof run. #104 changes no code.
-
-Run 224, at #104's 08b0daf, took rows 705 to 722, as the PR's spec file records under "Proof run
-224": all 18 proved as worded, none refuted or unresolved, and row 431,
-`ts_strbuf_append_json_string`'s contract, proved against `strbuf.c`, so that rows 713, 715, 716
-and 718 rest on a proved row, not an open premise. loopd's count, 249 of 508 proved, 2 refuted and
-257 unresolved, takes in the module's older entries, the refuted ones rows 460's and 678's first
-wordings, from runs 179 and 213. The run proved `src/core` as at `main`'s 007cb6f, and it reads the
-same at `main`'s 920e1f2. Rows 705, 708, 711, 713, 716 and 719 are mixed: their Lean parts are
-proved, and their prose parts argued, not proved: that `ts_ping_path` gives NULL whenever
-`inet_pton` doesn't return 1, and that each gives NULL only when memory runs out, the only NULL
-coming from a failed buffer, or `strdup`'s, and the text staying far below `PTRDIFF_MAX` under the
-request's bound, so that a buffer fails only when `realloc` gives NULL. The other 12 rows, two of
-them pure facts of the JSON text with no premise, and row 431 are Lean. Row 722's premise, run
-125's contract of `ts_prefs_tailscale_control`, is proved again here, in a proof the run didn't
-publish; row 709's own premise is that each `char` of the ID is from -128 to 127.
-
-The limits are these. The link from `prefs.c` and `ping.c` to `strbuf.c` is a named premise, its
-contracts, with no single theorem over the linked program. The rows' one library hypothesis covers
-the whole C library, more than the request's premises on `inet_pton`, `strchr`, `strdup`, `strlen`
-and the allocator, so a statement doesn't show which facts its proof used; the run lists them, and
-three go past those premises: `strncmp`, in proving row 722's premise; `memcpy` and `realloc`
-keeping a block's bytes, in row 431; and `inet_pton`, whose hypothesis describes exactly the strings
-glibc's takes, though the proofs use only which characters it takes. The run couldn't tell whether
-row 431's wording is the one #55's run proved for Taildrive's shares, not having that statement;
-compared with it as the comment that reports #55's run gives it, they differ, neither saying all the
-other does: row 431 names the bytes escaped and says that a buffer fails only when memory runs out,
-and #55's says in words that each `strbuf.c` function is memory safe and leaks nothing. No row says
-a call returns. The results are for x86-64 Linux, C11 with the Makefile's flags, signed `char` and a
-64-bit `size_t`, and rest on Aristotle's model of C and its library.
 
 ### What Tailspin does with what it read
 
@@ -3103,12 +3100,9 @@ to another; and 23 have a part still open, each as its entry says:
 - The dialogs that check what the user types: `control-server.c`, `offer-route.c`, `share-port.c`,
   `rename-share.c` and `file-sharing-page.c`'s functions, with no run.
 - The pages' controls: what the entry asks of most of them, `ts_menu_shape` injective among it.
-- The requests built from outside input: `delete_thread`, with no run; and of `ts_ping_path`, the
-  four edits of `prefs.c`, `ts_prefs_use_exit_node_path`, `ts_prefs_admin_console_url` and
-  `ts_profile_switch_path`, which run 224 proved at #104's 08b0daf, whose `ping.c`, `profiles.c`,
-  `prefs.c` and `strbuf.c` are 0721c9b's, the clauses argued, not proved: that `ts_ping_path` gives
-  NULL whenever `inet_pton` refuses the address, and that each that allocates gives NULL only when
-  memory runs out.
+- The requests built from outside input: `delete_thread`, with no run; and, argued in words, not
+  proved, that `ts_ping_path` gives NULL whenever `inet_pton` refuses the address and that each
+  builder that allocates gives NULL only when memory runs out.
 - The tray's menu: its callers' condition on the window, row 797, with rows 760 and 774.
 - The tray's icon: the same, `on_tray_activate`, with no run, and the gap on a late registration
   reply, which can't happen at this code.
