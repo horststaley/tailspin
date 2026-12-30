@@ -2811,15 +2811,75 @@ static GtkWidget *find_button(GtkWidget *widget, const char *label)
     return NULL;
 }
 
+/* The version the screenshots' markup run gives the fake tailscaled, up to its first "-": see
+ * MARKUP_TEXT in tests/screenshots.py, whose event stream is refused with an error holding
+ * markup too. */
+#define MARKUP_VERSION "1.64.2<b>&</b>"
+
+/* The group the window draws whose description, as shown, starts with this text. */
+static GtkWidget *find_described_group(GtkWidget *widget, const char *start)
+{
+    if (!gtk_widget_is_drawable(widget))
+        return NULL;
+    if (ADW_IS_PREFERENCES_GROUP(widget) &&
+        g_str_has_prefix(adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(widget)), start))
+        return widget;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+         child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *found = find_described_group(child, start);
+
+        if (found != NULL)
+            return found;
+    }
+    return NULL;
+}
+
+/* Whether the page of the Automatic choice, from a tailscaled that can't choose the exit node
+ * itself, quotes the version tailscaled says, without its build's suffix, unchanged: its group's
+ * description is markup, and its getter gives the text as shown, which markup would change. */
+static gboolean version_told(TsWindow *window, const char *version)
+{
+    GtkWidget *group =
+        find_described_group(GTK_WIDGET(window), "Choosing the exit node automatically needs tailscaled");
+    char *told = g_strndup(version, strcspn(version, "-"));
+    gboolean quoted =
+        group != NULL &&
+        strstr(adw_preferences_group_get_description(ADW_PREFERENCES_GROUP(group)), told) != NULL;
+
+    g_free(told);
+    return quoted;
+}
+
+/* Whether the preferences' Refresh Every quotes tailscaled's error unchanged while the event
+ * stream is down, as its subtitle shows it, which markup would change: the row's getter gives the
+ * label's text as shown, not as given. Shown or not, as the dialog may not be drawn yet. In the
+ * markup run the stream must be down with its error, or the check would pass for want of one. */
+static gboolean refresh_told(TsWindow *window)
+{
+    const TsSnapshot *snapshot = ts_window_get_snapshot(window);
+    GtkWidget *row = find_any_row(GTK_WIDGET(window), "Refresh Every");
+    const char *why = NULL;
+    gboolean live = ts_window_is_live(window, &why);
+    gboolean markup_run = snapshot != NULL && g_str_has_prefix(snapshot->status.version, MARKUP_VERSION);
+    const char *shown = row != NULL ? adw_action_row_get_subtitle(ADW_ACTION_ROW(row)) : NULL;
+
+    if (shown == NULL)
+        return FALSE;
+    if (live || why == NULL)
+        return !markup_run;
+    return strstr(shown, why) != NULL;
+}
+
 /* Whether the page of the Automatic choice shows what tailscaled can do: its switch, on while
- * tailscaled chooses the exit node itself, or, from a tailscaled that can't, no switch. */
+ * tailscaled chooses the exit node itself, or, from a tailscaled that can't, no switch, and its
+ * version unchanged (see version_told). */
 static gboolean automatic_matches(TsWindow *window)
 {
     const TsSnapshot *snapshot = ts_window_get_snapshot(window);
     GtkWidget *row = find_row(GTK_WIDGET(window), "Choose Automatically");
 
     if (!ts_auto_exit_node_supported(snapshot->status.version))
-        return row == NULL;
+        return row == NULL && version_told(window, snapshot->status.version);
     return row != NULL && !adw_switch_row_get_active(ADW_SWITCH_ROW(row)) ==
                               !ts_prefs_uses_auto_exit_node(&snapshot->prefs);
 }
@@ -3715,6 +3775,10 @@ static void show_next(Screenshots *s)
         g_action_group_activate_action(G_ACTION_GROUP(s->window), page->dialog_action, NULL);
         if (!dialog_shown(s->window, page->dialog_heading)) {
             fail(s, "the window didn't show the dialog its action presents");
+            return;
+        }
+        if (g_strcmp0(page->dialog_heading, TS_PREFERENCES_TITLE) == 0 && !refresh_told(s->window)) {
+            fail(s, "the preferences' Refresh Every doesn't show its subtitle as text");
             return;
         }
         if (page->about && !about_follows(s->window)) {

@@ -77,18 +77,24 @@ GtkWidget *ts_automatic_page_get_widget(TsAutomaticPage *page)
     return page->widget;
 }
 
-/* Why the page can't offer the choice: the version tailscaled says, without its build's suffix. */
+/* Why the page can't offer the choice, as markup for the group's description: the version
+ * tailscaled says, without its build's suffix, escaped, as it's text from tailscaled. */
 static char *unsupported(const char *version)
 {
     size_t n = strcspn(version, "-");
+    char *escaped, *text;
 
     if (n == 0)
         return g_strdup(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
                           "and this device's tailscaled doesn't say which version it is."));
+    escaped = g_markup_escape_text(version, (gssize)n);
+    /* A negative precision is taken as none (C11 7.21.6.1): the escaped version is written whole. */
     /* Translators: %.*s is tailscaled's version, as "1.84.0". */
-    return g_strdup_printf(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
+    text = g_strdup_printf(_("Choosing the exit node automatically needs tailscaled 1.86 or newer, "
                              "and this device's is %.*s."),
-                           (int)n, version);
+                           -1, escaped);
+    g_free(escaped);
+    return text;
 }
 
 void ts_automatic_page_update(TsAutomaticPage *page, const ts_status *status, const ts_prefs *prefs,

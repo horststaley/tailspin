@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **Preferences and the Automatic choice:** `tailscaled`'s text is shown as text. The preferences'
+  Refresh Every, while `tailscaled`'s event stream is down, and the Automatic choice's page, for a
+  `tailscaled` too old to choose the exit node itself, read `tailscaled`'s error and version as
+  markup, so a `&` or `<` showed nothing and markup was drawn as such.
 - **Pins:** two accounts no longer share their pins, watched devices, collapsed groups and SSH user
   names when one's tailnet or control server holds a space, as user 1001 on tailnet `a https://b`
   and user 1001 on tailnet `a` with the server `https://b` did, nor when one has no tailnet name and

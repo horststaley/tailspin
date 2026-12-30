@@ -584,6 +584,20 @@ does with what it read.
   section. `list_shape`'s injectivity and the page's indexes in bounds are row 671's, so proved, for
   statuses as `ts_status_parse` gives them. Still open: the rest of what this entry asks,
   `ts_menu_shape` injective among it, and the memory safety of the functions no row names.
+  Drafting this entry's spec at 2efcd97 found two labels that read text from `tailscaled` as
+  Pango markup, where every other label keeps such text plain or escapes it. The preferences'
+  Refresh Every, an `AdwSpinRow`, kept `use-markup` at its default, `TRUE`, so its subtitle,
+  which while the event stream is down quotes why, `tailscaled`'s own error from the stream or
+  `ts_localapi_describe_failure`'s text, was markup; and `unsupported` in `automatic-page.c` put
+  `tailscaled`'s version, up to its first `-`, in the page's description, always markup,
+  unescaped. A text with `&` or `<` made GTK warn and show nothing; valid markup was drawn, a
+  link among it. The row's `use-markup` is now `FALSE`, and the version is escaped; the
+  screenshots check both labels as they show them against a fake `tailscaled` whose version and
+  stream error hold markup, checks that fail without the fix. No proved row reads the lines
+  changed: rows 668 and 669 are `update_exit_node`'s and `update_network_rows`', no proved row
+  names `ts_preferences_new`, `update_refresh` or `automatic-page.c`'s functions: rows 732 and
+  832, which name `ts_preferences_new`, are stated but not proved, and `preferences.h`, which
+  describes it, is unchanged.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
