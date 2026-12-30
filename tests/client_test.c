@@ -495,14 +495,12 @@ static void test_prefs_failure(const fake_daemon *fake)
     ts_snapshot_free(s);
 }
 
-static void test_unreachable(void)
+/* An address nothing listens at, a port just let go of: spec, "tcp:127.0.0.1:PORT". */
+static void unused_addr(ts_localapi_addr *addr, char *spec, size_t size)
 {
     struct sockaddr_in sin;
     socklen_t len = sizeof sin;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
-    char spec[64], want[128];
-    ts_localapi_addr addr;
-    TsSnapshot *s;
 
     memset(&sin, 0, sizeof sin);
     sin.sin_family = AF_INET;
@@ -510,8 +508,17 @@ static void test_unreachable(void)
     CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&sin, sizeof sin) == 0 &&
           getsockname(fd, (struct sockaddr *)&sin, &len) == 0);
     close(fd);
-    snprintf(spec, sizeof spec, "tcp:127.0.0.1:%u", (unsigned)ntohs(sin.sin_port));
-    CHECK(ts_localapi_addr_parse(spec, &addr));
+    snprintf(spec, size, "tcp:127.0.0.1:%u", (unsigned)ntohs(sin.sin_port));
+    CHECK(ts_localapi_addr_parse(spec, addr));
+}
+
+static void test_unreachable(void)
+{
+    char spec[64], want[128];
+    ts_localapi_addr addr;
+    TsSnapshot *s;
+
+    unused_addr(&addr, spec, sizeof spec);
     s = fetch(&addr, NULL, FALSE);
     CHECK(s != NULL && !s->ok);
     if (s == NULL)
@@ -519,6 +526,124 @@ static void test_unreachable(void)
     snprintf(want, sizeof want, "Nothing is listening at %s. Is tailscaled running?", spec + 4);
     CHECK_STR(s->error, want);
     ts_snapshot_free(s);
+}
+
+/* ---- Sources ---- */
+
+/* A request's source, and where it was finalized. */
+typedef struct {
+    GMainLoop *loop;
+    GObject *source;      /* the one passed, or NULL; not a reference */
+    GAsyncResult *result; /* the callback's, a reference to it kept; NULL till it ran */
+    GThread *gone_on;     /* the thread the source was finalized on, NULL till then */
+} SourceWatch;
+
+static gboolean on_timeout_quit(gpointer loop)
+{
+    g_main_loop_quit(loop);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_source_gone(gpointer data, GObject *was)
+{
+    SourceWatch *w = data;
+
+    (void)was;
+    w->gone_on = g_thread_self();
+}
+
+static void on_watched_reply(GObject *source, GAsyncResult *result, gpointer data)
+{
+    SourceWatch *w = data;
+
+    CHECK(w->gone_on == NULL); /* still held while the callback runs */
+    CHECK(source == w->source);
+    w->result = g_object_ref(result);
+    g_main_loop_quit(w->loop);
+}
+
+/* Starts a watch, its source a new GObject, else NULL. */
+static void watch_source(SourceWatch *w, gboolean with_source)
+{
+    memset(w, 0, sizeof *w);
+    w->loop = g_main_loop_new(NULL, FALSE);
+    if (with_source) {
+        w->source = g_object_new(G_TYPE_OBJECT, NULL);
+        g_object_weak_ref(w->source, on_source_gone, w);
+    }
+}
+
+/* Called once the request started: lets go of the test's reference to the source, waits for the
+ * callback, then checks the source was let go of on this thread as it returned, while the
+ * GTask, kept, is still there. The GTask frees the result it holds. */
+static void end_watch(SourceWatch *w)
+{
+    guint timeout = g_timeout_add_seconds(20, on_timeout_quit, w->loop);
+
+    if (w->source != NULL)
+        g_object_unref(w->source);
+    CHECK(w->gone_on == NULL); /* held while the request is out */
+    g_main_loop_run(w->loop);
+    CHECK(w->result != NULL);
+    if (w->result != NULL)
+        g_source_remove(timeout);
+    if (w->source != NULL) {
+        CHECK(w->gone_on == g_thread_self());
+        if (w->gone_on == NULL)
+            g_object_weak_unref(w->source, on_source_gone, w);
+    }
+    g_clear_object(&w->result);
+    g_main_loop_unref(w->loop);
+}
+
+/* Each kind of request holds its source till its callback returns, then lets it go on the main
+ * thread, not on the worker, which may drop the GTask's last reference; and takes NULL. Nothing
+ * listens at the address, so each fails, as quickly as it can. */
+static void test_sources(void)
+{
+    const char *dir = g_get_tmp_dir();
+    char spec[64];
+    ts_localapi_addr addr;
+    SourceWatch w;
+    GFile *file = g_file_new_for_path("/dev/null"), *folder = g_file_new_for_path(dir);
+
+    unused_addr(&addr, spec, sizeof spec);
+    for (int with_source = 1; with_source >= 0; with_source--) {
+        watch_source(&w, with_source);
+        ts_client_fetch_some_async(&addr, TS_READ_PREFS, w.source, NULL, on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_send_async(&addr, "POST", "/localapi/v0/start", "{}", TS_LOCALAPI_TIMEOUT_MS,
+                             w.source, NULL, on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_drive_share_async(&addr, dir, "folder", w.source, NULL, on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_share_port_async(&addr, "self.example.ts.net", 443, 8080, FALSE, w.source,
+                                   NULL, on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_send_file_async(&addr, "nPeer1CNTRL", "nSelf1CNTRL", FALSE, "a1b2", file,
+                                  w.source, NULL, NULL, NULL, on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_save_file_async(&addr, "a.txt", "a1b2", folder, w.source, NULL, NULL, NULL,
+                                  on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_delete_file_async(&addr, "a.txt", "a1b2", w.source, NULL, on_watched_reply,
+                                    &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_netcheck_async(&addr, NULL, w.source, NULL, on_watched_reply, &w);
+        end_watch(&w);
+        watch_source(&w, with_source);
+        ts_client_ping_async(&addr, "100.64.0.2", 1000, w.source, NULL, on_watched_reply, &w);
+        end_watch(&w);
+    }
+    g_object_unref(file);
+    g_object_unref(folder);
 }
 
 static void test_cancelled(const fake_daemon *fake)
@@ -3355,25 +3480,14 @@ static void test_bus_unreachable(void)
     BusLog log = {g_main_loop_new(NULL, FALSE), g_ptr_array_new_with_free_func(g_free), 0};
     ts_localapi_addr addr;
     TsBus *bus;
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in sin;
-    socklen_t len = sizeof sin;
     char spec[64], *want;
     guint n;
 
-    memset(&sin, 0, sizeof sin);
-    sin.sin_family = AF_INET;
-    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    CHECK(fd >= 0 && bind(fd, (struct sockaddr *)&sin, sizeof sin) == 0 &&
-          getsockname(fd, (struct sockaddr *)&sin, &len) == 0);
-    snprintf(spec, sizeof spec, "tcp:127.0.0.1:%u", (unsigned)ntohs(sin.sin_port));
-    close(fd);
-    CHECK(ts_localapi_addr_parse(spec, &addr));
+    unused_addr(&addr, spec, sizeof spec);
     bus = ts_bus_new(&addr, on_bus_changed, on_bus_notified, &log);
     /* A tenth of a second, then two, then four: three tries in a second. */
     CHECK(bus_wait(&log, 3, 2000));
-    want = g_strdup_printf("down: Nothing is listening at 127.0.0.1:%u. Is tailscaled running?",
-                           (unsigned)ntohs(sin.sin_port));
+    want = g_strdup_printf("down: Nothing is listening at %s. Is tailscaled running?", spec + 4);
     for (guint i = 0; i < log.events->len; i++)
         CHECK_STR(g_ptr_array_index(log.events, i), want);
     g_free(want);
@@ -3426,6 +3540,7 @@ int main(int argc, char **argv)
     test_bus(&fake);
     fake_stop(&fake);
     test_unreachable();
+    test_sources();
     test_bus_unreachable();
     test_app_id();
     /* "client", "client-fallback", the build that saves without O_TMPFILE or hard links, or

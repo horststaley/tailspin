@@ -1,4 +1,10 @@
-/* LocalAPI requests run on a worker thread; results come back on the main loop. */
+/*
+ * LocalAPI requests run on a worker thread; results come back on the main loop.
+ * Each _async function's source, a GObject or NULL, is what its callback gets
+ * as its first argument: held till the callback returns, and let go of there,
+ * on the main loop, never on the worker. The GAsyncResult, a GTask, has no
+ * source object.
+ */
 #ifndef TAILSPIN_CLIENT_H
 #define TAILSPIN_CLIENT_H
 
@@ -84,7 +90,7 @@ gint64 ts_client_boot_time(void);
 /* Reads status and prefs, then the profiles, the files, the services, what
  * this device shares, tailscaled's system policy, the exit node recommended
  * and the folders this device shares through Taildrive, whose absence isn't a
- * failure. source is the GTask's source object. */
+ * failure. */
 void ts_client_fetch_async(const ts_localapi_addr *addr, gpointer source, GCancellable *cancellable,
                            GAsyncReadyCallback callback, gpointer user_data);
 

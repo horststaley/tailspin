@@ -250,18 +250,23 @@ does with what it read.
   and the DERP map's requests, `ts_client_app_id`, which makes the application's D-Bus name from the
   socket's address, and `start_job`, `job_free`, `return_transfer`, `on_progress`,
   `report_progress`, `progress_clear`, `progress_release`, `progress_whole` and `progress_finish`,
-  which run a file's transfer and tell its progress: no run. To prove: each sends only the request
-  its caller asked for, a port share's edit made from the serve configuration it just read and sent
-  with that configuration's ETag, or with no condition when the read gave no ETag or an empty one,
-  read again and edited anew only when `tailscaled` refuses the ETag, a bounded number of times; a
-  Taildrive share's name chosen against the shares it just read, and its share sent with no
+  which run a file's transfer and tell its progress, and `new_task` and `on_reply`, which make each
+  request's GTask and hand its answer on: no run. Since
+  [#103](https://github.com/horststaley/tailspin/pull/103) the GTask has no source object:
+  `new_task` holds the source, a window among them, and `on_reply` lets it go on the main thread
+  once the callback has returned; before, the GTask held it, so a worker that dropped the GTask's
+  last reference after the callback disposed of the window there. To prove: each sends only the
+  request its caller asked for, a port share's edit made from the serve configuration it just read
+  and sent with that configuration's ETag, or with no condition when the read gave no ETag or an
+  empty one, read again and edited anew only when `tailscaled` refuses the ETag, a bounded number of
+  times; a Taildrive share's name chosen against the shares it just read, and its share sent with no
   condition, as `drive_share_thread` does, so that a share another program adds under that name in
   between is replaced; each answer, and each transfer's progress, is handed back once, its owner
-  freeing it once, and no progress after the transfer's answer; and `ts_client_app_id` gives what
-  `client.h` states, a valid D-Bus name for any address. At `main`'s 7837911, run 91, at #85's
-  01a8406, whose `client.c` is `main`'s, has proved `get`'s row 533 and `netcheck_thread`'s body as
-  the caller of the DERP servers' lookups, row 532, in the section on those lookups; the rest has no
-  run.
+  freeing it once, and no progress after the transfer's answer; `ts_client_app_id` gives what
+  `client.h` states, a valid D-Bus name for any address; and each request's source is let go of on
+  the main thread, never on its worker. At `main`'s 7837911, run 91, at #85's 01a8406, whose
+  `client.c` is `main`'s, has proved `get`'s row 533 and `netcheck_thread`'s body as the caller of
+  the DERP servers' lookups, row 532, in the section on those lookups; the rest has no run.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -6698,7 +6703,9 @@ The run's files were `client.c` and `client.h`, with the Makefile and the header
 `ping.h`, `policy.h`, `prefs.h`, `profiles.h`, `serve.h`, `services.h`, `status.h`, `suggest.h`,
 `taildrop.h` and `tar.h`. A run takes at most 16 context files, so four headers those include were
 left out: `format.h`, `http.h` and `prefix.h` in `src/core`, and `src/ui/flatpak.h`, none of which
-declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c` hasn't changed.
+declares anything the lookups use. It used 246 credits. Since 01a8406, `client.c` has changed only
+in [#103](https://github.com/horststaley/tailspin/pull/103), which gives each request's GTask no
+source object, and which neither row reaches.
 
 ## The policy file and the Flatpak functions
 
