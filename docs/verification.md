@@ -594,8 +594,10 @@ does with what it read.
   link among it. The row's `use-markup` is now `FALSE`, and the version is escaped; the
   screenshots check both labels as they show them against a fake `tailscaled` whose version and
   stream error hold markup, checks that fail without the fix. No proved row reads the lines
-  changed: rows 668 and 669 are `update_exit_node`'s and `update_network_rows`', and no row
-  names `ts_preferences_new`, `update_refresh` or `automatic-page.c`'s functions.
+  changed: rows 668 and 669 are `update_exit_node`'s and `update_network_rows`', no proved row
+  names `ts_preferences_new`, `update_refresh` or `automatic-page.c`'s functions: rows 732 and
+  832, which name `ts_preferences_new`, are stated but not proved, and `preferences.h`, which
+  describes it, is unchanged.
 - The requests Tailspin builds from what `tailscaled`, another program or the user gave:
   `ts_ping_path` in `src/core/ping.c`, which `ping_thread` in `src/ui/client.c` sends with a
   device's address; `delete_thread` in `client.c`, which deletes a waiting file by the name
