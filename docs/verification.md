@@ -1047,9 +1047,10 @@ exactly the strings glibc's takes, though the proofs use only which characters i
 couldn't tell whether row 431's wording is the one #55's run proved for Taildrive's shares, not
 having that statement. Set beside it as the comment that reports #55's run gives it, neither says
 all the other does: row 431 names the bytes escaped and says that a buffer fails only when memory
-runs out, and #55's says in words that each `strbuf.c` function is memory safe and leaks nothing. No
-row says a call returns. The results are for x86-64 Linux, C11 with the Makefile's flags, signed
-`char` and a 64-bit `size_t`, and rest on Aristotle's model of C and its library.
+runs out, and #55's says in words that each of the five `strbuf.c` functions `drive.c` calls is
+memory safe and leaks nothing. No row says a call returns. The results are for x86-64 Linux, C11
+with the Makefile's flags, signed `char` and a 64-bit `size_t`, and rest on Aristotle's model of C
+and its library.
 
 ### D-Bus calls
 
