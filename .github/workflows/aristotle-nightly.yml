@@ -125,6 +125,11 @@ jobs:
               fi
             fi
           fi
+          # The CLI leaves out a file whose name isn't UTF-8, and would pass without it.
+          if ! git diff --name-only --diff-filter=d -z "$base" HEAD | iconv -f UTF-8 -t UTF-8 > /dev/null 2>&1; then
+            echo "::error::A file changed since $base has a name that isn't UTF-8, so the review would leave it out."
+            exit 1
+          fi
           echo "::notice::Reviewing what changed from $base to $GITHUB_SHA."
           echo "base=$base" >> "$GITHUB_OUTPUT"
 
