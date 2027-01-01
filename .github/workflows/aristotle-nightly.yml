@@ -54,12 +54,14 @@ jobs:
           workflow="${GITHUB_WORKFLOW_REF%%@refs/*}"
           # This workflow's runs on this branch, the latest attempt's newest first: "<conclusion> <commit> <url> <start>",
           # <start> the first attempt's, and the conclusion "unfinished" for one gh gives none. Not those from a chosen
-          # commit: they may have left out code that no night has passed. The newest 1000, almost three years of nights.
+          # commit: they may have left out code that no night has passed. The newest 1000, almost three years of nights,
+          # and first the line "full" when there may be more.
           runs() {
             gh run list --repo "$GITHUB_REPOSITORY" --workflow "${workflow##*/}" --branch "$GITHUB_REF_NAME" \
               --limit 1000 --json conclusion,headSha,url,createdAt,startedAt,displayTitle "$@" \
-              --jq 'map(select(.displayTitle == "Aristotle nightly")) | sort_by(.startedAt) | reverse | .[] |
-                "\(if (.conclusion // "") == "" then "unfinished" else .conclusion end) \(.headSha) \(.url) \(.createdAt)"'
+              --jq '(if length == 1000 then "full" else empty end),
+                (map(select(.displayTitle == "Aristotle nightly")) | sort_by(.startedAt) | reverse | .[] |
+                "\(if (.conclusion // "") == "" then "unfinished" else .conclusion end) \(.headSha) \(.url) \(.createdAt)")'
           }
           if [ -n "$SINCE" ]; then
             base=$(git rev-parse --verify "$SINCE^{commit}")
@@ -81,28 +83,38 @@ jobs:
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # The newest pass that main's history still holds, as a rewrite can drop or undo later ones, and that no later
-            # attempt at its commit failed: a night with no new commits passes on another's word. A rerun reviews its
-            # commit again, not from a pass there.
+            # The newest pass that main's history still holds, as a rewrite can drop or undo later ones, and at none of
+            # whose commits a later attempt failed: a night with no new commits passes on another's word, and a rerun of
+            # an older night can fail after later nights passed. A rerun reviews its commit again, not from a pass there.
             base=
-            failed=" "
-            [ "$GITHUB_RUN_ATTEMPT" = 1 ] || failed=" $GITHUB_SHA "
+            failed=
+            [ "$GITHUB_RUN_ATTEMPT" = 1 ] || failed=$GITHUB_SHA
             while read -r conclusion pass _; do
               if [ "$conclusion" = failure ]; then
-                failed="$failed$pass "
-              elif [ "$conclusion" = success ] && [[ "$failed" != *" $pass "* ]] &&
-                git merge-base --is-ancestor "$pass" HEAD 2> /dev/null; then
+                [[ " $failed " == *" $pass "* ]] || failed="$failed $pass"
+              elif [ "$conclusion" = success ] && git merge-base --is-ancestor "$pass" HEAD 2> /dev/null; then
+                for f in $failed; do
+                  git merge-base --is-ancestor "$f" "$pass" 2> /dev/null && continue 2
+                done
                 base=$pass
                 break
               fi
             done <<< "$finished"
             if [ -z "$base" ]; then
+              all=$(runs)
+              if [ "$(head -n 1 <<< "$finished")" = full ] || [ "$(head -n 1 <<< "$all")" = full ]; then
+                echo "::error::No pass is among the newest 1000 runs. Run the workflow by hand from a chosen commit."
+                exit 1
+              fi
               # No night has passed yet: from where the first night began, a day before it started, as nothing it
               # covered has passed. Of any status, as a rerun of it is in progress. With no night yet, the past day.
-              all=$(runs)
-              read -r _ _ _ start <<< "$(sort -k 4 <<< "$all" | head -n 1)" || true
+              # Along main's own line, as a merge brings older commits, and from the first night's commit, as a later
+              # commit can bear an older date, unless a rewrite has dropped it.
+              read -r _ first _ start <<< "$(sort -k 4 <<< "$all" | head -n 1)" || true
               start=$(date -u -d "${start:-now} 24 hours ago" +%FT%TZ)
-              base=$(git rev-list -1 --before="$start" HEAD)
+              ref=HEAD
+              [ -n "$first" ] && git merge-base --is-ancestor "$first" HEAD 2> /dev/null && ref=$first
+              base=$(git rev-list -1 --first-parent --before="$start" "$ref")
               # From the first commit, the review would leave out that commit's code, and pass.
               if [ -z "$base" ]; then
                 echo "::error::No commit is older than $start, where the review would start."
