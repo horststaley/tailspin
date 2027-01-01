@@ -7128,9 +7128,11 @@ each on a worker thread that hands its answer back to the main one. A spec run o
 a run for CDT-81, stated 71 properties of its 29 functions that do so, rows 923 to 993 of
 `src/ui/aristotle-spec.md`; `client.c` and `client.h` there are as at `main`'s 27303ed. It proved
 none, as it was asked only to state them. **No proof run has checked them yet, so nothing here is
-proved.** The proof run is to check `client.c`, with `client.h`, as the pull request that adds this
-section has them, which changes no C code, only a comment in `client.h`. Its results go here and
-under the rows.
+proved.** The proof run is to check `client.c`, with `client.h`, at the finished commit of
+[#109](https://github.com/horststaley/tailspin/pull/109), where both are as at `main`'s b31bc95:
+`client.c` as the spec run read it, and `client.h` with only a comment changed since, by
+[#108](https://github.com/horststaley/tailspin/pull/108), which added this section. Its results go
+here and under the rows, in #109 too.
 
 The rows are for the build as released, with `TS_SAVE_FALLBACK` undefined: `no_link` and
 `no_renameat2`, which only the tests' builds have, get none.
@@ -7200,7 +7202,7 @@ The spec run added five assumptions, which neither the request nor the documenta
 - That a call returns: each says what holds if it does.
 - On a file system with neither hard links nor a rename that refuses to replace, that a save
   replaces nothing: a file made under the name between `rename_new`'s check and its `rename` is
-  replaced. `client.h` says so since this section's pull request, as `docs/usage.md` did.
+  replaced. `client.h` says so since #108, as `docs/usage.md` did.
 - That a switch of `tailscaled`'s account between the check and the request is seen, or that the
   file a request names is still the one listed, as a request names no account and a file by its name
   alone.
