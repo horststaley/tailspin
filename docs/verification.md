@@ -7128,11 +7128,13 @@ each on a worker thread that hands its answer back to the main one. A spec run o
 a run for CDT-81, stated 71 properties of its 29 functions that do so, rows 923 to 993 of
 `src/ui/aristotle-spec.md`; `client.c` and `client.h` there are as at `main`'s 27303ed. It proved
 none, as it was asked only to state them. **No proof run has checked them yet, so nothing here is
-proved.** The proof run is to check `client.c`, with `client.h`, at the finished commit of
-[#109](https://github.com/horststaley/tailspin/pull/109), where both are as at `main`'s b31bc95:
-`client.c` as the spec run read it, and `client.h` with only a comment changed since, by
+proved.** [#109](https://github.com/horststaley/tailspin/pull/109) was to hold the proof, but its
+request was refused as too long before anything ran, so #109 merged with corrections to this file
+only. The proof run is now to check `client.c`, with `client.h`, at the finished commit of the pull
+request that follows #109, where both are as at `main`'s b31bc95: `client.c` as the spec run read
+it, and `client.h` with only a comment changed since, by
 [#108](https://github.com/horststaley/tailspin/pull/108), which added this section. Its results go
-here and under the rows, in #109 too.
+here and under the rows, in that pull request too.
 
 The rows are for the build as released, with `TS_SAVE_FALLBACK` undefined: `no_link` and
 `no_renameat2`, which only the tests' builds have, get none.
@@ -7157,7 +7159,9 @@ safety of the three requests, stated before #103 and never proved.
 
 ### What the proof run is asked for
 
-65 of the 71, by name, as the rows state them. Left out:
+65 of the 71, as the rows state them. To keep the request short, it gives each by its name and row
+number alone, but for the three below, as Aristotle's project already holds their text. So each
+result is compared with its row before it's recorded. Left out:
 - 950, 966, 970, 984 and 987, each replaced by its `.long_text` form, rows 989 to 993 in that order.
   The five claim that every message a transfer builds with `g_strdup_printf` is there, however long;
   the spec run expects that to fail from `INT_MAX` bytes on, where GLib 2.80 gives NULL. The
