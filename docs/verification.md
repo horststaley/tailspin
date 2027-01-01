@@ -271,7 +271,10 @@ does with what it read.
   `new_task`, `on_reply`, `request_cancellable`, `on_account`, `start_job`, `job_free`,
   `ts_transfer_free`, `transfer_free`, `return_transfer` and the six functions of a transfer's
   progress do, and as rows 976 to 978 that a transfer's answer and progress are handed back as asked
-  here; none has a result yet, as the section on the window client's file transfers, below, says.
+  here. The proof run at #110's 0d14684 proved those of `request_cancellable`, `on_account`,
+  `ts_transfer_free` and `transfer_free`, rows 939 to 944, and, of a written model of a transfer
+  only, rows 976 and 978; the others are unresolved as worded, as the section on the window client's
+  file transfers, below, says.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -630,8 +633,10 @@ does with what it read.
   refuses the address, a proof run can argue but not prove. Run 224, at #104's 08b0daf, whose
   `src/core` is `main`'s, proved all 18 as worded, those two clauses argued, not proved, and row
   431, `ts_strbuf_append_json_string`'s contract, against `strbuf.c`, as group 3's part G, below,
-  records. Open: `delete_thread`, stated since at `main`'s 2efcd97 as rows 970, 971 and 991 of
-  `src/ui`'s spec, with no result yet, and those two clauses.
+  records. `delete_thread` has been stated since, at `main`'s 2efcd97, as rows 970, 971 and 991 of
+  `src/ui`'s spec: the run at #110's 0d14684 proved its memory safety, row 971, and its contract,
+  row 991, of a written model only, as the section on the window client's file transfers, below,
+  says. Open: that the model matches it, and those two clauses.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
 `main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
@@ -1615,7 +1620,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   no run. The spec run at `main`'s 2efcd97 has since stated them, as rows 941, 942, 954 to 975, 990
   and 991 of `src/ui`'s spec, and what holds across them as rows 976 to 988 and 992, among them that
   a name that isn't one path segment makes no request and that a save writes only in the folder
-  chosen; none has a result yet, as the section on the window client's file transfers, below, says.
+  chosen. The run at #110's 0d14684 proved rows 941, 942, 954, 955 and 971, and, of a written model
+  only, 974 to 976, 978 to 981, 983, 985, 986, 988, 991 and 992; it refuted 990 as worded, where
+  the code is right; and the others it was asked for are unresolved as worded, as the section on the
+  window client's file transfers, below, says.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -1676,8 +1684,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   #71's code, in the section on Taildrop's names, the tar archive and the received files' notices;
   `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and `ts_taildrop_put_path`,
   unresolved there; `client.c`'s no run, but stated since, at `main`'s 2efcd97, as rows 948 to 953
-  and 989 of `src/ui`'s spec, with rows 976 to 988, 992 and 993 on what holds across a transfer,
-  none with a result yet, as the section on the window client's file transfers, below, says. Since
+  and 989 of `src/ui`'s spec, with rows 976 to 988, 992 and 993 on what holds across a transfer. Of
+  them, the run at #110's 0d14684 proved `read_stream`'s, rows 948 and 949, and most of those across
+  a transfer, of a written model only; `send_file_thread`'s and `ts_client_send_file_async`'s are
+  unresolved as worded, as the section on the window client's file transfers, below, says. Since
   then #84 has changed `ts_taildrop_send_name` and `ts_taildrop_put_path`, so that group 3's part C
   states their rows again, which run 191 proved at #95's 24fa096, below, as rows 563 to 565, 572 and
   618, with the helpers #84 added for them as rows 584 to 588, 591 and 592, its clauses on when they
@@ -3116,9 +3126,10 @@ to another; and 23 have a part still open, each as its entry says:
   one bus that rows 878 to 882 are proved of, argued in words, and with it that the last holder of
   the shared state, and it alone, frees it.
 - `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`: no run.
-- `src/ui/client.c`'s reads, sends and transfers: no proof but `get`'s row and `netcheck_thread`'s
-  call of the DERP lookups. The transfers are stated since, in the section on the window client's
-  file transfers, with no result yet; the reads and the other sends have no run.
+- `src/ui/client.c`'s reads, sends and transfers: no proof but `get`'s row, `netcheck_thread`'s
+  call of the DERP lookups and, since, some of the transfers' rows, as the section on the window
+  client's file transfers says, with 38 of them unresolved as worded, row 977 false and row 990
+  refuted as worded; the reads and the other sends have no run.
 - The window's handlers of `tailscaled`'s answers: what the entry asks, the memory safety of the
   functions no run covers, `ping-run.c`'s, `connection-check.c`'s and `watcher.c`'s among them, and
   rows 778, 796, 799 and 803.
@@ -3127,9 +3138,10 @@ to another; and 23 have a part still open, each as its entry says:
 - The dialogs that check what the user types: `control-server.c`, `offer-route.c`, `share-port.c`,
   `rename-share.c` and `file-sharing-page.c`'s functions, with no run.
 - The pages' controls: what the entry asks of most of them, `ts_menu_shape` injective among it.
-- The requests built from outside input: `delete_thread`, stated since, with no result yet; and,
-  argued in words, not proved, that `ts_ping_path` gives NULL whenever `inet_pton` refuses the
-  address and that each builder that allocates gives NULL only when memory runs out.
+- The requests built from outside input, each argued in words, not proved: that `delete_thread`
+  matches the written model its contract, row 991, has since been proved of; that `ts_ping_path`
+  gives NULL whenever `inet_pton` refuses the address; and that each builder that allocates gives
+  NULL only when memory runs out.
 - The tray's menu: its callers' condition on the window, row 797, with rows 760 and 774.
 - The tray's icon: the same, `on_tray_activate`, with no run, and the gap on a late registration
   reply, which can't happen at this code.
@@ -3150,10 +3162,12 @@ to another; and 23 have a part still open, each as its entry says:
   check of its key, row 798, the network's name as text in a rule's notification, and `client.c`'s
   part of the networks' conditions.
 - The rest of the network check: row 172's three cases, which the proof can't state.
-- A file received: `client.c`'s functions, stated since, with no result yet.
+- A file received: `client.c`'s functions, but for `on_account`, `rename_new` and
+  `delete_thread`'s memory safety, proved since: the others' rows are unresolved as worded, or
+  proved of a written model only, and row 990 is refuted as worded.
 - Which received files are saved without asking: `files.c`'s functions but three, with no run.
-- A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`,
-  stated since, with no result yet.
+- A file sent: `client.c`'s `ts_client_send_file_async` and `send_file_thread`, stated since and
+  unresolved as worded; `read_stream` is proved since.
 - A folder sent, as a tar archive: the system-call premises run 213's results rest on, published
   only in words; and, argued in words, that the record of calls agrees with the real file system and
   that a folder still a link when next opened makes `walk`, or a read, fail with `ELOOP`.
@@ -7126,15 +7140,17 @@ Row 558's part 2 also assumes, as in run 108, that `g_chmod` succeeds. It used 7
 `src/ui/client.c` sends files and folders through Taildrop, saves received ones and deletes them,
 each on a worker thread that hands its answer back to the main one. A spec run on `main` at 2efcd97,
 a run for CDT-81, stated 71 properties of its 29 functions that do so, rows 923 to 993 of
-`src/ui/aristotle-spec.md`; `client.c` and `client.h` there are as at `main`'s 27303ed. It proved
-none, as it was asked only to state them. **No proof run has checked them yet, so nothing here is
-proved.** [#109](https://github.com/horststaley/tailspin/pull/109) was to hold the proof, but its
-request was refused as too long before anything ran, so #109 merged with corrections to this file
-only. The proof run is now to check `client.c`, with `client.h`, at the finished commit of
-[#110](https://github.com/horststaley/tailspin/pull/110), where both are as at `main`'s b31bc95:
-`client.c` as the spec run read it, and `client.h` with only a comment changed since, by
-[#108](https://github.com/horststaley/tailspin/pull/108), which added this section. Its results go
-here and under the rows, in #110 too.
+`src/ui/aristotle-spec.md`. It proved none, as it was asked only to state them.
+[#109](https://github.com/horststaley/tailspin/pull/109) was to hold the proof, but its request was
+refused as too long before anything ran, so #109 merged with corrections to this file only.
+
+One proof run, at [#110](https://github.com/horststaley/tailspin/pull/110)'s 0d14684, then checked
+65 of the 71. **It proved 25 as stated, 14 of them only of a written model of a transfer, left 39
+unresolved, one of those false as worded, and refuted one as worded. It found no bug in the code**,
+and #110 changes none: `client.c` and `client.h` at 0d14684 are as at `main`'s b31bc95, `client.c`
+as the spec run read it and `client.h` with only a comment changed since, by
+[#108](https://github.com/horststaley/tailspin/pull/108), which added this section. What the run
+came to is below and under each row.
 
 The rows are for the build as released, with `TS_SAVE_FALLBACK` undefined: `no_link` and
 `no_renameat2`, which only the tests' builds have, get none.
@@ -7155,28 +7171,105 @@ The rows are for the build as released, with `TS_SAVE_FALLBACK` undefined: `no_l
   matches the code is in words.
 
 Rows 951 and 953 replace row 22, rows 967 and 969 row 19, and rows 971 and 973 row 20: the memory
-safety of the three requests, stated before #103 and never proved.
+safety of the three requests, stated before #103. Of the six, only 971 is proved as worded.
 
-### What the proof run is asked for
+### What the proof run was asked for
 
-65 of the 71, as the rows state them. To keep the request short, it gives each by its name and row
-number alone, but for the three below, as Aristotle's project already holds their text. So each
-result is compared with its row before it's recorded. Left out:
+65 of the 71, as the rows state them. Aristotle's project already holds the rows' text, so the
+request named 62 by name and row number alone, and wrote out only the corrections to the other
+three. Left out:
 - 950, 966, 970, 984 and 987, each replaced by its `.long_text` form, rows 989 to 993 in that order.
   The five claim that every message a transfer builds with `g_strdup_printf` is there, however long;
-  the spec run expects that to fail from `INT_MAX` bytes on, where GLib 2.80 gives NULL. The
+  the spec run expected that to fail from `INT_MAX` bytes on, where GLib 2.80 gives NULL. The
   `.long_text` forms claim a message whose length has no bound only when it's shorter than that;
 - 982, which is prose about limits and claims nothing.
 
-Three are asked for in other words than the rows', as the notes under the rows say:
+Three were asked for in other words than the rows', as the notes under the rows say:
 - 990 and 992: a name that's refused makes no request, and no file-system call that uses the name or
   changes anything, where the rows say no file-system call. In a Flatpak, `save_thread` reads the
   name to show for the folder chosen, an extended attribute of that folder, before it checks the
   file's name;
 - 990 also: when `tailscaled` is asked to delete its copy, `response` is its answer, as row 986
   says, so that a delete that failed is told there, `path` set and `local_error` NULL;
-- 979: that the premises allow a normal transfer is to be shown by an example of a send and of a
-  save too. The spec run checked one of a delete only.
+- 979: that the premises allow a normal transfer, shown by an example of a send and of a save too.
+  The spec run had checked one of a delete only.
+
+### What the proof run found
+
+The [comment that reports the
+run](https://github.com/horststaley/tailspin/pull/110#issuecomment-8288130993) counts 123 properties
+proved, 7 refuted and 39 unresolved, of 169: the 65, the corrected statements the run added, and
+earlier rows it checked again. What's here is from that comment, which cuts the run's summary before
+its end. It was compared with the rows' text, but the formal statements the run proved aren't in
+this repository, so that each is its row's, word for word, is the report's claim and wasn't checked.
+
+Each result is for the code at 0d14684, built for x86-64 as released, with GLib 2.80's headers, and
+rests on the row's own premises. It says what holds if a call returns, not that it returns. A row
+marked "mixed" has a part in words, which is argued, not proved.
+
+**Proved as stated, 11, of the functions themselves**: rows 939 to 942, `request_cancellable` and
+`on_account`; 943 and 944, `ts_transfer_free` and `transfer_free`; 948 and 949, `read_stream`; 954
+and 955, `rename_new`; and 971, `delete_thread`'s memory safety.
+
+**Proved as stated, 14, of the written model**: rows 976, 978 to 981, 983, 985, 986, 988, 992 and
+993, which hold across a transfer, 979 and 992 as corrected above; and 974, 975 and 991,
+`ts_client_transfer_finish` and `delete_thread`'s contract. The report lists those three among the
+statements about the model, though their text speaks of the functions, so they're recorded as the
+weaker statement. That the model matches `client.c` is argued in words. Row 983 doesn't use its
+premise that the worker returned once.
+
+**Unresolved as worded, 38, each with a corrected statement proved in a row of its own**: 923 to
+938, 945 to 947, 951 to 953, 956 to 965, 967 to 969, 972, 973 and 989. Their words leave out
+something the code needs, which isn't a bug in it. The corrected statements don't replace the rows,
+and aren't counted as the rows proved. In 951 to 953 and 989, the premise on the read callback lists
+its arguments in another order than the code's `data`, `buf`, `n`. The corrected statements add
+these premises:
+- a transfer's `Progress` lock is live while it's held or lent;
+- the casts to `GFile *` and `Progress *` in `start_job`, and `G_INPUT_STREAM` in
+  `send_file_thread`, are of aligned pointers;
+- the descriptors `open` and `g_mkstemp_full` give are below 2^31;
+- `open_temp`, `link_temp` and `place` are lent the string literals they use, and give them back;
+- the value `on_reply` leaves in `reply->source`, and those `job_free` leaves in `file` and
+  `progress`, are as the code clears them;
+- a GObject, or the tar archive in `send_file_thread`, is live when its pointer is compared with
+  NULL;
+- `g_io_error_quark`'s result fits a `GQuark`;
+- the progress a streamed request logs comes from the progress callback it was given.
+
+The run didn't prove that these premises can all hold together with each statement's others, so a
+corrected statement could be empty.
+
+**Unresolved, and false as worded, 1**: row 977, that no progress is told after a transfer's own
+callback. The model allows a delete with a progress callback, which breaks it; the code has none.
+Limited to deletes without one, it's proved, of the model, in a row of its own.
+
+**Refuted as worded, 1**: row 990, `save_thread`'s contract, by its clause on `other_account` alone.
+When `ts_profile_parse` fails on a good answer that names the save's own account, as when memory
+runs out in it, `other_account` is TRUE, and the program that shows it expected FALSE. The run's
+summary words this the other way round. The code is right, as `client.h` says `other_account` is set
+when the account "couldn't be read", and nothing is fetched or deleted then. The row's note restates
+the clause by what the first account check came to. The report says that form is proved, but it's no
+row, so it isn't counted. Row 966, the strict form, has the same clause.
+
+The run also refuted six of the first rows on these functions, stated before the code they ask for
+was written. In each the code does what its documentation and the later rows say, and the statement
+is wrong, so each row's note restates it and no code changes:
+- 1 and 6: a refused save, delete or send that was already cancelled gives NULL, as any cancelled
+  transfer does, not a result with `local_error`;
+- 2: with a `profile_id` of "" no account is read, as with NULL;
+- 3: where the file system has no `O_TMPFILE`, hard links or rename that refuses to replace, a save
+  can replace a file made in the moment between the check and the rename, the limit stated below;
+- 5 and 16: `same_contents` looks at the cancellable only before it compares a piece. A cancel it
+  doesn't see comes too late: the file is saved, `tailscaled`'s copy is deleted, and the save is
+  told as saved, not as cancelled. More looks would leave fewer such cancels, never none. The
+  function's comment, "or -1 with errno ECANCELED once cancellable is", says more than the code
+  does; it stays as it is here so that `client.c` stays the file the run checked.
+
+Of the earlier rows it checked again, the report says that `get`'s, the DERP lookups', all of
+`files.c`'s it checked, and those of `update_exit_node`, `update_network_rows` and row 644's part in
+`preferences.c` still hold. `files.c`'s `on_saved` now keeps the whole error text, so an earlier
+supporting statement that it keeps 511 bytes no longer fits and wasn't restated, and
+`ts_files_model_array` has no property.
 
 ### What the rows assume
 
