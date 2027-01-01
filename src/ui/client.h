@@ -229,8 +229,11 @@ void ts_client_send_file_async(const ts_localapi_addr *addr, const char *stable_
 
 /*
  * Saves the file tailscaled received as name into the folder dir: as name,
- * or "STEM (2).EXT" and on when that's taken, never over another file; one
- * there that holds just the same is taken as this one, path then naming it.
+ * or "STEM (2).EXT" and on when that's taken, never over another file, but on
+ * a file system with neither hard links nor a rename that refuses to replace
+ * one, where a file made under that name between the check and the rename is
+ * replaced; one there that holds just the same is taken as this one, path then
+ * naming it.
  * It's fetched only from, and deleted only on, profile_id, the account it was
  * listed on, as tailscaled keeps each account's files apart, under the same
  * names: local_error says so if tailscaled switched, and with profile_id NULL

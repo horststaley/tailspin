@@ -266,7 +266,12 @@ does with what it read.
   `client.h` states, a valid D-Bus name for any address; and each request's source is let go of on
   the main thread, never on its worker. At `main`'s 7837911, run 91, at #85's 01a8406, whose
   `client.c` is `main`'s, has proved `get`'s row 533 and `netcheck_thread`'s body as the caller of
-  the DERP servers' lookups, row 532, in the section on those lookups; the rest has no run.
+  the DERP servers' lookups, row 532, in the section on those lookups; the rest has no proof. Since
+  then the spec run at `main`'s 2efcd97 has stated, as rows 923 to 947 of `src/ui`'s spec, what
+  `new_task`, `on_reply`, `request_cancellable`, `start_job`, `job_free`, `return_transfer` and the
+  six functions of a transfer's progress do, and as rows 976 to 978 that a transfer's answer and
+  progress are handed back as asked here; none has a result yet, as the section on the window
+  client's file transfers, below, says.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -625,7 +630,8 @@ does with what it read.
   refuses the address, a proof run can argue but not prove. Run 224, at #104's 08b0daf, whose
   `src/core` is `main`'s, proved all 18 as worded, those two clauses argued, not proved, and row
   431, `ts_strbuf_append_json_string`'s contract, against `strbuf.c`, as group 3's part G, below,
-  records. Open: `delete_thread`, with no run, and those two clauses.
+  records. Open: `delete_thread`, stated since at `main`'s 2efcd97 as rows 970, 971 and 991 of
+  `src/ui`'s spec, with no result yet, and those two clauses.
 
 Group 3's part A, in [#91](https://github.com/horststaley/tailspin/pull/91): spec run 175, at
 `main`'s 85e1021, stated rows 433 to 490 of `src/core`'s spec for this section's first two
@@ -1606,7 +1612,10 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   empty, `.` or `..` and holding no `/`; `ts_taildrop_file_path` and `ts_taildrop_put_path` give no
   path for a name, or a stable ID, that isn't one; and `delete_thread` refuses such a name, as
   `save_thread` does, before any request. At `main`'s 7837911 `client.c`'s functions here still have
-  no run.
+  no run. The spec run at `main`'s 2efcd97 has since stated them, as rows 941, 942, 954 to 975, 990
+  and 991 of `src/ui`'s spec, and what holds across them as rows 976 to 988 and 992, among them that
+  a name that isn't one path segment makes no request and that a save writes only in the folder
+  chosen; none has a result yet, as the section on the window client's file transfers, below, says.
 - Which received files are saved without the user asking, and where: `ts_files_update`,
   `save_waiting`, `save_into`, `drop_automatic`, `start`, `start_next`, `add`, `on_saved`,
   `ts_files_save`, `ts_files_save_into`, `ts_files_delete`, `keep_receive_folder`,
@@ -1666,18 +1675,20 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   `ts_taildrop_can_send`, `ts_taildrop_target_from_int` and `ts_taildrop_target_reason` proved at
   #71's code, in the section on Taildrop's names, the tar archive and the received files' notices;
   `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and `ts_taildrop_put_path`,
-  unresolved there; `client.c`'s no run. Since then #84 has changed `ts_taildrop_send_name` and
-  `ts_taildrop_put_path`, so that group 3's part C states their rows again, which run 191 proved at
-  #95's 24fa096, below, as rows 563 to 565, 572 and 618, with the helpers #84 added for them as rows
-  584 to 588, 591 and 592, its clauses on when they give NULL argued in words; the static helpers
-  and the other three are unchanged, and their results stand. To prove, what's left of: for any
-  local name, no undefined behaviour and no leak; the name sent is valid UTF-8, holds no character
-  `tailscaled` refuses but one Unicode hasn't assigned, which `taildrop.h` says stays, as Tailspin
-  has no Unicode tables, and the receiver refuses, nor `?` for a Windows device, is at most the
-  bytes that leave room for `.SENDER_ID.partial` within 255, or 16 when the sender's ID leaves less,
-  isn't empty, `.` or `..`, doesn't end in `.partial` or `.deleted`, and isn't a Windows device's
-  for a Windows device; and the path escapes the stable ID and the name, with no `.` or `..`
-  segment, as above.
+  unresolved there; `client.c`'s no run, but stated since, at `main`'s 2efcd97, as rows 948 to 953
+  and 989 of `src/ui`'s spec, with rows 976 to 988 and 993 on what holds across a transfer, none
+  with a result yet, as the section on the window client's file transfers, below, says. Since then
+  #84 has changed `ts_taildrop_send_name` and `ts_taildrop_put_path`, so that group 3's part C
+  states their rows again, which run 191 proved at #95's 24fa096, below, as rows 563 to 565, 572 and
+  618, with the helpers #84 added for them as rows 584 to 588, 591 and 592, its clauses on when they
+  give NULL argued in words; the static helpers and the other three are unchanged, and their results
+  stand. To prove, what's left of: for any local name, no undefined behaviour and no leak; the name
+  sent is valid UTF-8, holds no character `tailscaled` refuses but one Unicode hasn't assigned,
+  which `taildrop.h` says stays, as Tailspin has no Unicode tables, and the receiver refuses, nor
+  `?` for a Windows device, is at most the bytes that leave room for `.SENDER_ID.partial` within
+  255, or 16 when the sender's ID leaves less, isn't empty, `.` or `..`, doesn't end in `.partial`
+  or `.deleted`, and isn't a Windows device's for a Windows device; and the path escapes the stable
+  ID and the name, with no `.` or `..` segment, as above.
 - A folder sent, as a tar archive: all of `src/core/tar.c`, `ts_tar_open`, `ts_tar_size`,
   `ts_tar_read`, `ts_tar_failed` and `ts_tar_free` with their static helpers: `ts_tar_open`'s
   refusal of a folder name that isn't one segment proved at #71's code, in the section on Taildrop's
@@ -3105,8 +3116,9 @@ to another; and 23 have a part still open, each as its entry says:
   one bus that rows 878 to 882 are proved of, argued in words, and with it that the last holder of
   the shared state, and it alone, frees it.
 - `debug_info` and `ts_about_dialog_new` in `src/ui/about.c`: no run.
-- `src/ui/client.c`'s reads, sends and transfers: no run but `get`'s row and `netcheck_thread`'s
-  call of the DERP lookups.
+- `src/ui/client.c`'s reads, sends and transfers: no proof but `get`'s row and `netcheck_thread`'s
+  call of the DERP lookups. The transfers are stated since, in the section on the window client's
+  file transfers, with no result yet; the reads and the other sends have no run.
 - The window's handlers of `tailscaled`'s answers: what the entry asks, the memory safety of the
   functions no run covers, `ping-run.c`'s, `connection-check.c`'s and `watcher.c`'s among them, and
   rows 778, 796, 799 and 803.
@@ -3115,9 +3127,9 @@ to another; and 23 have a part still open, each as its entry says:
 - The dialogs that check what the user types: `control-server.c`, `offer-route.c`, `share-port.c`,
   `rename-share.c` and `file-sharing-page.c`'s functions, with no run.
 - The pages' controls: what the entry asks of most of them, `ts_menu_shape` injective among it.
-- The requests built from outside input: `delete_thread`, with no run; and, argued in words, not
-  proved, that `ts_ping_path` gives NULL whenever `inet_pton` refuses the address and that each
-  builder that allocates gives NULL only when memory runs out.
+- The requests built from outside input: `delete_thread`, stated since, with no result yet; and,
+  argued in words, not proved, that `ts_ping_path` gives NULL whenever `inet_pton` refuses the
+  address and that each builder that allocates gives NULL only when memory runs out.
 - The tray's menu: its callers' condition on the window, row 797, with rows 760 and 774.
 - The tray's icon: the same, `on_tray_activate`, with no run, and the gap on a late registration
   reply, which can't happen at this code.
@@ -3138,10 +3150,10 @@ to another; and 23 have a part still open, each as its entry says:
   check of its key, row 798, the network's name as text in a rule's notification, and `client.c`'s
   part of the networks' conditions.
 - The rest of the network check: row 172's three cases, which the proof can't state.
-- A file received: `client.c`'s functions, with no run.
+- A file received: `client.c`'s functions, stated since, with no result yet.
 - Which received files are saved without asking: `files.c`'s functions but three, with no run.
-- A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`, with
-  no run.
+- A file sent: `client.c`'s `ts_client_send_file_async`, `send_file_thread` and `read_stream`,
+  stated since, with no result yet.
 - A folder sent, as a tar archive: the system-call premises run 213's results rest on, published
   only in words; and, argued in words, that the record of calls agrees with the real file system and
   that a folder still a link when next opened makes `walk`, or a read, fail with `ELOOP`.
@@ -7108,3 +7120,90 @@ and the key file come to:
 - a translation of each format keeps its `%s` conversions.
 
 Row 558's part 2 also assumes, as in run 108, that `g_chmod` succeeds. It used 75 credits.
+
+## The window client's file transfers
+
+`src/ui/client.c` sends files and folders through Taildrop, saves received ones and deletes them,
+each on a worker thread that hands its answer back to the main one. A spec run on `main` at 2efcd97,
+a run for CDT-81, stated 71 properties of its 29 functions that do so, rows 923 to 993 of
+`src/ui/aristotle-spec.md`; `client.c` and `client.h` there are as at `main`'s 27303ed. It proved
+none, as it was asked only to state them. **No proof run has checked them yet, so nothing here is
+proved.** The proof run is to check `client.c`, with `client.h`, as the pull request that adds this
+section has them, which changes no C code, only a comment in `client.h`. Its results go here and
+under the rows.
+
+The rows are for the build as released, with `TS_SAVE_FALLBACK` undefined: `no_link` and
+`no_renameat2`, which only the tests' builds have, get none.
+- Rows 923 to 938 and 943 to 947: `new_task` and `on_reply`, which hand an answer back; the progress
+  reports, `progress_clear`, `progress_release`, `report_progress`, `on_progress`, `progress_whole`
+  and `progress_finish`; and `job_free`, `ts_transfer_free`, `transfer_free`, `start_job` and
+  `return_transfer`, which hold a transfer's data.
+- Rows 939 to 942: `request_cancellable` and `on_account`, which reads the account `tailscaled` is
+  on.
+- Rows 948 to 953 and 989: a send, `read_stream`, `send_file_thread` and
+  `ts_client_send_file_async`.
+- Rows 954 to 969 and 990: a save, `rename_new`, `open_temp`, `link_temp`, `same_contents`, `place`,
+  `sync_folder`, `save_thread` and `ts_client_save_file_async`.
+- Rows 970 to 973 and 991: a delete, `delete_thread` and `ts_client_delete_file_async`; and rows 974
+  and 975, `ts_client_transfer_finish`.
+- Rows 976 to 988, 992 and 993: what holds across a whole transfer, stated of a small model of the
+  main thread, one worker and the requests, whose steps are the functions' contracts. That the model
+  matches the code is in words.
+
+Rows 951 and 953 replace row 22, rows 967 and 969 row 19, and rows 971 and 973 row 20: the memory
+safety of the three requests, stated before #103 and never proved.
+
+### What the proof run is asked for
+
+65 of the 71, by name, as the rows state them. Left out:
+- 950, 966, 970, 984 and 987, each replaced by its `.long_text` form, rows 989 to 993 in that order.
+  The five claim that every message a transfer builds with `g_strdup_printf` is there, however long;
+  the spec run expects that to fail from `INT_MAX` bytes on, where GLib 2.80 gives NULL. The
+  `.long_text` forms claim a message whose length has no bound only when it's shorter than that;
+- 982, which is prose about limits and claims nothing.
+
+Four are asked for in other words than the rows', as the notes under the rows say:
+- 990 and 992: a name that's refused makes no request, and no file-system call that uses the name or
+  changes anything, where the rows say no file-system call. In a Flatpak, `save_thread` reads the
+  name to show for the folder chosen, an extended attribute of that folder, before it checks the
+  file's name;
+- 990 also: when `tailscaled` is asked to delete its copy, `response` is its answer, as row 986
+  says, so that a delete that failed is told there, `path` set and `local_error` NULL;
+- 979: that the premises allow a normal transfer is to be shown by an example of a send and of a
+  save too. The spec run checked one of a delete only.
+
+### What the rows assume
+
+Each row names its premises. They are of three kinds:
+- that Linux and GLib and GIO 2.80 behave as documented, and the C library as Aristotle's model has
+  it;
+- that functions of other files behave as earlier runs stated them: `localapi.c`'s at #91's 6e7a8f5,
+  `profiles.c`'s at #92's 9f77e6e, `taildrop.c`'s at #95's 24fa096, `tar.c`'s at #101's ce5fcfa and
+  `ts_flatpak_display_name` at #86's 11d076f. Those functions are the same at `main`'s 27303ed;
+- conditions on the caller, such as an address filled as `ts_localapi_addr_parse` fills one, a name
+  and a device's ID that aren't NULL, and a cancellable nobody resets while the worker runs.
+
+The spec run added five assumptions, which neither the request nor the documentation gives:
+- `ts_localapi_request_stream` calls its progress callback only during the call, on the thread that
+  made it (rows 976, 978 and 979);
+- `g_strerror`'s texts and the three formats of a save's messages, translated, are each under 128
+  bytes (rows 967 to 969 and 990);
+- `g_strdup_printf` gives NULL, with nothing allocated, for a text of `INT_MAX` bytes or more, as
+  GLib 2.80 does without documenting it (the workers' and the three requests' rows, and 992 and 993
+  through them);
+- a translation keeps each format's `%s` arguments (the same rows);
+- `ts_flatpak_display_name`'s text for a path shorter than `PATH_MAX` is under `INT_MAX` - 256 bytes
+  (rows 967 to 969, 979, 986 and 990).
+
+### What the rows don't claim
+
+- That a call returns: each says what holds if it does.
+- On a file system with neither hard links nor a rename that refuses to replace, that a save
+  replaces nothing: a file made under the name between `rename_new`'s check and its `rename` is
+  replaced. `client.h` says so since this section's pull request, as `docs/usage.md` did.
+- That a switch of `tailscaled`'s account between the check and the request is seen, or that the
+  file a request names is still the one listed, as a request names no account and a file by its name
+  alone.
+- That the order of a save's calls puts the file on the disk, which is in words, or that a file
+  already there with the same contents, taken as the one saved, was synced: only its folder is.
+- That a send's bytes are the file's, which is in words.
