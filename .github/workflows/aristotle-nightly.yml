@@ -71,7 +71,8 @@ jobs:
           else
             finished=$(runs --status completed)
             read -r conclusion commit url _ <<< "$(grep -m1 -E '^(success|failure) ' <<< "$finished" || true)" || true
-            if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$commit" = "$GITHUB_SHA" ]; then
+            # A rerun is in progress, so not among these: it would go by the next night at its commit.
+            if [ "$GITHUB_RUN_ATTEMPT" = 1 ] && [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$commit" = "$GITHUB_SHA" ]; then
               if [ "$conclusion" = failure ]; then
                 echo "::error::No new commits since $url failed. Run the workflow by hand to review again."
                 exit 1
@@ -81,9 +82,11 @@ jobs:
               exit 0
             fi
             # The newest pass that main's history still holds, as a rewrite can drop or undo later ones, and that no later
-            # attempt at its commit failed: a night with no new commits passes on another's word.
+            # attempt at its commit failed: a night with no new commits passes on another's word. A rerun reviews its
+            # commit again, not from a pass there.
             base=
             failed=" "
+            [ "$GITHUB_RUN_ATTEMPT" = 1 ] || failed=" $GITHUB_SHA "
             while read -r conclusion pass _; do
               if [ "$conclusion" = failure ]; then
                 failed="$failed$pass "
