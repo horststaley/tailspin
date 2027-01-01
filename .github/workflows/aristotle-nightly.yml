@@ -103,8 +103,8 @@ jobs:
             if [ -z "$base" ]; then
               all=$(runs)
               if [ "$(head -n 1 <<< "$finished")" = full ] || [ "$(head -n 1 <<< "$all")" = full ]; then
-                # Runs from a chosen commit aren't passes.
-                echo "::error::No pass main holds is among the newest 1000 runs. Nights fail until the workflow changes."
+                # One that counts, as above. Runs from a chosen commit aren't passes.
+                echo "::error::No pass that counts is among the newest 1000 runs. Nights fail until the workflow changes."
                 exit 1
               fi
               # No night has passed yet: from where the first night began, a day before it started, as nothing it
