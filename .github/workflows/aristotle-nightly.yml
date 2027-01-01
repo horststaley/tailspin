@@ -125,8 +125,10 @@ jobs:
               fi
             fi
           fi
-          # The CLI leaves out a file whose name isn't UTF-8, and would pass without it.
-          if ! git diff --name-only --diff-filter=d -z "$base" HEAD | iconv -f UTF-8 -t UTF-8 > /dev/null 2>&1; then
+          # The CLI leaves out a file whose name isn't UTF-8, and would pass without it. By its own test: iconv takes
+          # some that Python doesn't.
+          if ! git diff --name-only --diff-filter=d -z "$base" HEAD |
+            python3 -I -c 'import sys; sys.stdin.buffer.read().decode("utf-8")' 2> /dev/null; then
             echo "::error::A file changed since $base has a name that isn't UTF-8, so the review would leave it out."
             exit 1
           fi
