@@ -103,7 +103,8 @@ jobs:
             if [ -z "$base" ]; then
               all=$(runs)
               if [ "$(head -n 1 <<< "$finished")" = full ] || [ "$(head -n 1 <<< "$all")" = full ]; then
-                echo "::error::No pass is among the newest 1000 runs. Run the workflow by hand from a chosen commit."
+                # Runs from a chosen commit aren't passes.
+                echo "::error::No pass main holds is among the newest 1000 runs. Nights fail until the workflow changes."
                 exit 1
               fi
               # No night has passed yet: from where the first night began, a day before it started, as nothing it
@@ -115,9 +116,10 @@ jobs:
               ref=HEAD
               [ -n "$first" ] && git merge-base --is-ancestor "$first" HEAD 2> /dev/null && ref=$first
               base=$(git rev-list -1 --first-parent --before="$start" "$ref")
-              # From the first commit, the review would leave out that commit's code, and pass.
+              # From the first commit, the review would leave out that commit's code, and pass. The first night stays
+              # the first.
               if [ -z "$base" ]; then
-                echo "::error::No commit is older than $start, where the review would start."
+                echo "::error::No commit is older than $start. Nights fail until the workflow changes."
                 exit 1
               fi
             fi
@@ -161,7 +163,7 @@ jobs:
           review=$!
           code=0
           wait "$review" || code=$?
-          if [ -n "${stopped:-}" ]; then # the signal ended that wait, not the CLI
+          if [ -n "${stopped:-}" ] && [ "$code" -gt 128 ]; then # the signal ended that wait, not the CLI
             code=0
             wait "$review" || code=$?
           fi
