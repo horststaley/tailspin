@@ -268,10 +268,10 @@ does with what it read.
   `client.c` is `main`'s, has proved `get`'s row 533 and `netcheck_thread`'s body as the caller of
   the DERP servers' lookups, row 532, in the section on those lookups; the rest has no proof. Since
   then the spec run at `main`'s 2efcd97 has stated, as rows 923 to 947 of `src/ui`'s spec, what
-  `new_task`, `on_reply`, `request_cancellable`, `start_job`, `job_free`, `return_transfer` and the
-  six functions of a transfer's progress do, and as rows 976 to 978 that a transfer's answer and
-  progress are handed back as asked here; none has a result yet, as the section on the window
-  client's file transfers, below, says.
+  `new_task`, `on_reply`, `request_cancellable`, `on_account`, `start_job`, `job_free`,
+  `ts_transfer_free`, `transfer_free`, `return_transfer` and the six functions of a transfer's
+  progress do, and as rows 976 to 978 that a transfer's answer and progress are handed back as asked
+  here; none has a result yet, as the section on the window client's file transfers, below, says.
 - The window's and its pages' handlers of those answers: `report_failure`, `tell_failure`,
   `ts_window_report_failure`, `ts_window_report_files_refused`, `show_permission_dialog`,
   `show_operator_dialog` and `show_logout_failure`, which tell what failed and, for a 403, give the
@@ -1676,9 +1676,9 @@ Any program on the session bus can call Tailspin's objects, and send the signals
   #71's code, in the section on Taildrop's names, the tar archive and the received files' notices;
   `ts_taildrop_send_name`'s freedom from undefined behaviour and leaks, and `ts_taildrop_put_path`,
   unresolved there; `client.c`'s no run, but stated since, at `main`'s 2efcd97, as rows 948 to 953
-  and 989 of `src/ui`'s spec, with rows 976 to 988 and 993 on what holds across a transfer, none
-  with a result yet, as the section on the window client's file transfers, below, says. Since then
-  #84 has changed `ts_taildrop_send_name` and `ts_taildrop_put_path`, so that group 3's part C
+  and 989 of `src/ui`'s spec, with rows 976 to 988, 992 and 993 on what holds across a transfer,
+  none with a result yet, as the section on the window client's file transfers, below, says. Since
+  then #84 has changed `ts_taildrop_send_name` and `ts_taildrop_put_path`, so that group 3's part C
   states their rows again, which run 191 proved at #95's 24fa096, below, as rows 563 to 565, 572 and
   618, with the helpers #84 added for them as rows 584 to 588, 591 and 592, its clauses on when they
   give NULL argued in words; the static helpers and the other three are unchanged, and their results
@@ -7162,7 +7162,7 @@ safety of the three requests, stated before #103 and never proved.
   `.long_text` forms claim a message whose length has no bound only when it's shorter than that;
 - 982, which is prose about limits and claims nothing.
 
-Four are asked for in other words than the rows', as the notes under the rows say:
+Three are asked for in other words than the rows', as the notes under the rows say:
 - 990 and 992: a name that's refused makes no request, and no file-system call that uses the name or
   changes anything, where the rows say no file-system call. In a Flatpak, `save_thread` reads the
   name to show for the folder chosen, an extended attribute of that folder, before it checks the
