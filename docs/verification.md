@@ -7130,11 +7130,11 @@ a run for CDT-81, stated 71 properties of its 29 functions that do so, rows 923 
 none, as it was asked only to state them. **No proof run has checked them yet, so nothing here is
 proved.** [#109](https://github.com/horststaley/tailspin/pull/109) was to hold the proof, but its
 request was refused as too long before anything ran, so #109 merged with corrections to this file
-only. The proof run is now to check `client.c`, with `client.h`, at the finished commit of the pull
-request that follows #109, where both are as at `main`'s b31bc95: `client.c` as the spec run read
-it, and `client.h` with only a comment changed since, by
+only. The proof run is now to check `client.c`, with `client.h`, at the finished commit of
+[#110](https://github.com/horststaley/tailspin/pull/110), where both are as at `main`'s b31bc95:
+`client.c` as the spec run read it, and `client.h` with only a comment changed since, by
 [#108](https://github.com/horststaley/tailspin/pull/108), which added this section. Its results go
-here and under the rows, in that pull request too.
+here and under the rows, in #110 too.
 
 The rows are for the build as released, with `TS_SAVE_FALLBACK` undefined: `no_link` and
 `no_renameat2`, which only the tests' builds have, get none.
