@@ -53,14 +53,15 @@ jobs:
         run: |
           workflow="${GITHUB_WORKFLOW_REF%%@refs/*}"
           # This workflow's runs on this branch, the latest attempt's newest first: "<conclusion> <commit> <url> <start>",
-          # <start> the first attempt's, and the conclusion "unfinished" for one gh gives none. Not those from a chosen
-          # commit: they may have left out code that no night has passed. The newest 1000, almost three years of nights,
-          # and first the line "full" when there may be more.
+          # <start> the first attempt's, and the conclusion "unfinished" for one gh gives none. Of two that started in
+          # the same second, a failure first. Not those from a chosen commit: they may have left out code that no night
+          # has passed. The newest 1000, almost three years of nights, and first the line "full" when there may be more.
           runs() {
             gh run list --repo "$GITHUB_REPOSITORY" --workflow "${workflow##*/}" --branch "$GITHUB_REF_NAME" \
               --limit 1000 --json conclusion,headSha,url,createdAt,startedAt,displayTitle "$@" \
               --jq '(if length == 1000 then "full" else empty end),
-                (map(select(.displayTitle == "Aristotle nightly")) | sort_by(.startedAt) | reverse | .[] |
+                (map(select(.displayTitle == "Aristotle nightly")) |
+                sort_by(.startedAt, (.conclusion == "failure")) | reverse | .[] |
                 "\(if (.conclusion // "") == "" then "unfinished" else .conclusion end) \(.headSha) \(.url) \(.createdAt)")'
           }
           if [ -n "$SINCE" ]; then
