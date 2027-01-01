@@ -54,10 +54,10 @@ jobs:
           workflow="${GITHUB_WORKFLOW_REF%%@refs/*}"
           # This workflow's runs on this branch, the latest attempt's newest first: "<conclusion> <commit> <url> <start>",
           # <start> the first attempt's, and the conclusion "unfinished" for one gh gives none. Not those from a chosen
-          # commit: they may have left out code that no night has passed.
+          # commit: they may have left out code that no night has passed. The newest 1000, almost three years of nights.
           runs() {
             gh run list --repo "$GITHUB_REPOSITORY" --workflow "${workflow##*/}" --branch "$GITHUB_REF_NAME" \
-              --limit 100 --json conclusion,headSha,url,createdAt,startedAt,displayTitle "$@" \
+              --limit 1000 --json conclusion,headSha,url,createdAt,startedAt,displayTitle "$@" \
               --jq 'map(select(.displayTitle == "Aristotle nightly")) | sort_by(.startedAt) | reverse | .[] |
                 "\(if (.conclusion // "") == "" then "unfinished" else .conclusion end) \(.headSha) \(.url) \(.createdAt)"'
           }
