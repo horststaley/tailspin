@@ -81,15 +81,19 @@ jobs:
               exit 0
             fi
             passed=$(runs --status success)
-            read -r _ base _ <<< "$passed" || true
-            if [ -n "$base" ] && ! git merge-base --is-ancestor "$base" HEAD; then
-              # Main was rewritten: from where the two histories part. Without the old one, as if none had passed.
-              base=$(git merge-base "$base" HEAD 2> /dev/null || true)
-            fi
+            # The newest that main's history still holds: a rewrite can drop or undo the later ones.
+            base=
+            while read -r _ pass _; do
+              if [ -n "$pass" ] && git merge-base --is-ancestor "$pass" HEAD 2> /dev/null; then
+                base=$pass
+                break
+              fi
+            done <<< "$passed"
             if [ -z "$base" ]; then
               # No night has passed yet: from where the first night began, a day before it started, as nothing it
               # covered has passed. Of any status, as a rerun of it is in progress. With no night yet, the past day.
-              read -r _ _ _ start <<< "$(runs | tail -n 1)" || true
+              all=$(runs)
+              read -r _ _ _ start <<< "$(tail -n 1 <<< "$all")" || true
               start=$(date -u -d "${start:-now} 24 hours ago" +%FT%TZ)
               base=$(git rev-list -1 --before="$start" HEAD)
               # From the first commit, the review would leave out that commit's code, and pass.
@@ -148,7 +152,8 @@ jobs:
           import sys, xml.etree.ElementTree as ET
           cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
           n = lambda tag: sum(c.find(tag) is not None for c in cases)
-          print(f"Properties: {len(cases)}. Refuted: {n('failure')}. Errors: {n('error')}. No result: {n('skipped')}.")
+          # The case with an error is the run's own, saying why it stopped, not a property.
+          print(f"Properties: {len(cases) - n('error')}. Refuted: {n('failure')}. Errors: {n('error')}. No result: {n('skipped')}.")
           PY
           fi
           case "$code" in
