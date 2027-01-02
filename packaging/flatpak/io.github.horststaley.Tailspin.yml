@@ -34,8 +34,6 @@ modules:
       - make -j"$FLATPAK_BUILDER_N_JOBS" PREFIX="$FLATPAK_DEST"
       - make install PREFIX="$FLATPAK_DEST"
     sources:
-      # NOT YET FILLED: v0.3.3 isn't tagged yet, so its tarball has no sha256 to pin. Once it's
-      # tagged, packaging/README.md says how to put the tarball's here, in this placeholder's place.
       - type: archive
         url: https://github.com/horststaley/tailspin/archive/refs/tags/v0.3.3.tar.gz
-        sha256: NOT-YET-FILLED
+        sha256: add3f196023360190e2803083d7a270ac1e45781a410587c803fed800a473d6d
