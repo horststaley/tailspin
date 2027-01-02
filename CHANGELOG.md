@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3 - 2027-01-02
 
 ### Fixed
 
@@ -44,7 +44,14 @@
 - **Taildrop:** a folder sent holds only what's in it, even when another program swaps a folder in
   it for a symbolic link while it's being sent: the send fails, naming that folder, where it sent
   the files the link led to, outside the folder chosen, under the names it had listed. A symbolic
-  link that was there from the start is still sent as a link.
+  link that was there from the start is still sent as a link. Choosing 4,294,967,295 files or more
+  to send is refused, sending nothing, as a drop of them is, where it could crash Tailspin. When a
+  file is saved but Tailscale keeps its copy, the toast and the file's row give the whole reason,
+  where one naming a long folder was cut at 511 bytes, which could lose why, or cut a character in
+  two.
+- **Closing the window:** a window closed while a request to `tailscaled` is under way, as while a
+  file is being sent, can no longer be freed on the request's own thread, which could crash
+  Tailspin.
 
 ## 0.3.2 - 2026-12-23
 

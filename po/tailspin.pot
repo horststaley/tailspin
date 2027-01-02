@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tailspin\n"
 "Report-Msgid-Bugs-To: https://github.com/horststaley/tailspin/issues\n"
-"POT-Creation-Date: 2026-12-23 12:23-0800\n"
+"POT-Creation-Date: 2027-01-02 03:33+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -176,6 +176,24 @@ msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
 msgid "Choosing the device to send a file to"
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Fixes: two accounts no longer share their pins, watched devices, collapsed "
+"groups and SSH user names when their tailnets' names or control servers read "
+"alike; a device listed twice gets one row; a folder being sent no longer "
+"takes in files from outside it when a folder in it is swapped for a link; a "
+"dialog opened before Tailspin knew the account no longer acts on another; "
+"and Tailscale's own text is shown as text, not markup."
+msgstr ""
+
+#: data/io.github.horststaley.Tailspin.metainfo.xml
+msgid ""
+"Some accounts lose their saved pins, watched devices, collapsed groups and "
+"SSH user names once: those whose tailnet name or control server holds a "
+"space or a percent sign, and those with no tailnet name and a control server "
+"other than Tailscale's whose URL isn't just a slash."
 msgstr ""
 
 #: data/io.github.horststaley.Tailspin.metainfo.xml
