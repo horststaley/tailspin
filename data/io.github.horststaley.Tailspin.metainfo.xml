@@ -95,6 +95,23 @@
   </branding>
 
   <releases>
+    <release version="0.3.3" date="2027-01-02">
+      <description>
+        <p>
+          Fixes: two accounts no longer share their pins, watched devices, collapsed groups and SSH
+          user names when their tailnets' names or control servers read alike; a device listed twice
+          gets one row; a folder being sent no longer takes in files from outside it when a folder
+          in it is swapped for a link; a dialog opened before Tailspin knew the account no longer
+          acts on another; and Tailscale's own text is shown as text, not markup.
+        </p>
+        <p>
+          Some accounts lose their saved pins, watched devices, collapsed groups and SSH user names
+          once: those whose tailnet name or control server holds a space or a percent sign, and
+          those with no tailnet name and a control server other than Tailscale's whose URL isn't
+          just a slash.
+        </p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-23">
       <description>
         <p>
