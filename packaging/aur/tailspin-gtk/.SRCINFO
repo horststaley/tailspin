@@ -22,6 +22,6 @@ pkgbase = tailspin-gtk
 	optdepends = openssh: open a terminal on a device over Tailscale SSH
 	optdepends = xdg-terminal-exec: open Tailscale SSH in the terminal you prefer
 	source = tailspin-gtk-0.3.3.tar.gz::https://github.com/horststaley/tailspin/archive/refs/tags/v0.3.3.tar.gz
-	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+	sha256sums = add3f196023360190e2803083d7a270ac1e45781a410587c803fed800a473d6d
 
 pkgname = tailspin-gtk
